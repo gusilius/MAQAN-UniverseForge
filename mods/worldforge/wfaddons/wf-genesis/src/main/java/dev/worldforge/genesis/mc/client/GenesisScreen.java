@@ -117,11 +117,45 @@ public class GenesisScreen extends Screen {
 
     // ------------------------------------------------------------------ отрисовка
 
+    private double uiScale() {
+        // The design is authored in a 960x540 logical workspace. Scale it as a
+        // single surface so panels, hit targets, preview and text stay aligned
+        // on smaller GUI-scaled viewports instead of clipping past the edges.
+        return Math.min(1.0, Math.min(Math.max(1, width - 16) / (double) W,
+                Math.max(1, height - 16) / (double) H));
+    }
+
+    private int uiLeft(double scale) {
+        return (int) Math.round((width - W * scale) / 2.0);
+    }
+
+    private int uiTop(double scale) {
+        return (int) Math.round((height - H * scale) / 2.0);
+    }
+
+    private double toUiX(double mouseX) {
+        double scale = uiScale();
+        return (mouseX - uiLeft(scale)) / scale;
+    }
+
+    private double toUiY(double mouseY) {
+        double scale = uiScale();
+        return (mouseY - uiTop(scale)) / scale;
+    }
+
     @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
         renderBackground(g);
+
+        double scale = uiScale();
+        int mx = (int) Math.floor(toUiX(mouseX));
+        int my = (int) Math.floor(toUiY(mouseY));
+        g.pose().pushPose();
+        g.pose().translate(uiLeft(scale), uiTop(scale), 0.0);
+        g.pose().scale((float) scale, (float) scale, 1.0F);
+
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Создание персонажа");
         // шаги
         int sy = y + 28;
@@ -181,7 +215,14 @@ public class GenesisScreen extends Screen {
         }
         if (step != 3) { /* поле названия скрыто вне шага поселения */ }
         super.render(g, mx, my, pt);
-        for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; } }
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            Hit h = hits.get(i);
+            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) {
+                WFUi.tooltip(g, font, W, H, mx, my, List.of(h.tip));
+                break;
+            }
+        }
+        g.pose().popPose();
     }
 
     private boolean stepDone(int i) {
@@ -346,7 +387,11 @@ public class GenesisScreen extends Screen {
 
     private int lastMx;
 
-    @Override public void mouseMoved(double mx, double my) { lastMx = (int) mx; super.mouseMoved(mx, my); }
+    @Override public void mouseMoved(double mx, double my) {
+        double ux = toUiX(mx), uy = toUiY(my);
+        lastMx = (int) Math.floor(ux);
+        super.mouseMoved(ux, uy);
+    }
 
     private static int parse(String hex) { try { return 0xFF000000 | Integer.parseInt(hex.substring(1), 16); } catch (RuntimeException e) { return 0xFF808080; } }
 
@@ -630,12 +675,23 @@ public class GenesisScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
-        lastMx = (int) mx;
+        double ux = toUiX(mx), uy = toUiY(my);
+        int ix = (int) Math.floor(ux), iy = (int) Math.floor(uy);
+        lastMx = ix;
         if (b == 0) {
-            if (nameBox != null && nameBox.visible && nameBox.mouseClicked(mx, my, b)) { setFocused(nameBox); return true; }
-            for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && h.run != null) { h.run.run(); return true; } }
+            if (nameBox != null && nameBox.visible && nameBox.mouseClicked(ux, uy, b)) {
+                setFocused(nameBox);
+                return true;
+            }
+            for (int i = hits.size() - 1; i >= 0; i--) {
+                Hit h = hits.get(i);
+                if (WFUi.over(ix, iy, h.x, h.y, h.w, h.h) && h.run != null) {
+                    h.run.run();
+                    return true;
+                }
+            }
         }
-        return super.mouseClicked(mx, my, b);
+        return super.mouseClicked(ux, uy, b);
     }
 
     @Override
