@@ -351,7 +351,10 @@ public final class CommandMode {
             String workerOwner=workerString(e,"ownerId");
             return owner.equals(workerOwner)||mc.hasSingleplayerServer();
         }
-        if(isOwnedNpcEntity(e))return owner.equals(npcOwnerId(e));
+        if (isOwnedNpcEntity(e)) {
+            String npcOwner = npcOwnerId(e);
+            return owner.equals(npcOwner) || (mc.hasSingleplayerServer() && npcOwner.isBlank());
+        }
         return false;
     }
 
