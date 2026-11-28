@@ -615,10 +615,10 @@ public final class PlatformShellScreen extends Screen {
         int[] preferred = preferredViewport(view);
         int viewWidth = preferred == null ? Math.max(1, content.w) : preferred[0];
         int viewHeight = preferred == null ? Math.max(1, content.h) : preferred[1];
+        // Fixed-layout provider screens scale both down and up to occupy the actual
+        // workspace viewport. Adaptive screens already receive the content dimensions.
         float scale = preferred == null ? 1.0F
                 : Math.min(content.w / (float) viewWidth, content.h / (float) viewHeight);
-        // Immersive RTS must fill the complete game viewport, including >1.0 scaling.
-        if (!immersiveRts()) scale = Math.min(1.0F, scale);
         scale = Math.max(0.01F, scale);
         viewTransform = new ViewportTransform(scale,
                 (content.w - viewWidth * scale) * 0.5D,
