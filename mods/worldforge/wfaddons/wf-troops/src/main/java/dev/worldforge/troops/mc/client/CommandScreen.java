@@ -334,14 +334,12 @@ public final class CommandScreen extends Screen {
         };
         int topY = "elf".equals(skin) ? 17 : 22;
         String[] topNames = {"Государство","Законы","Послания","Совет","Религия","Награды","Культура","Дипломатия","Хаос"};
-        String[] topPanels = {"navigation","tools","timeline","navigation","tools","timeline","inspector","tools","timeline"};
+        String[] topPanels = {"navigation","tools","timeline","tools","tools","timeline","inspector","tools","timeline"};
         List<Btn> out = new ArrayList<>();
         for (int i = 0; i < tx.length; i++) {
             final int index = i;
             Runnable action = switch (i) {
                 case 0 -> () -> settlementOpen = !settlementOpen;
-                case 1 -> () -> toggleShellPanel(topPanels[index]);
-                case 2 -> this::toggleShellNotifications;
                 default -> () -> toggleShellPanel(topPanels[index]);
             };
             out.add(centered(topNames[i], tx[i], topY, 42, 36, false, action));
@@ -354,14 +352,14 @@ public final class CommandScreen extends Screen {
             default -> new int[]{119,167,215,267,317,362,410};
         };
         int leftX = switch (skin) { case "iron" -> 37; case "grim" -> 36; case "elf" -> 30; default -> 31; };
-        String[] leftNames = {"Состояние","Инспектор","Поиск","Хроника","Политика","Поселение","RTS"};
-        String[] leftPanels = {"navigation","inspector","search","timeline","navigation","tools","inspector"};
+        String[] leftNames = {"Государство","Вассалы","Совет","Законы","Экономика","Население","Владения"};
+        String[] leftPanels = {"navigation","inspector","tools","tools","timeline","inspector","navigation"};
         for (int i = 0; i < leftY.length; i++) {
             final int index = i;
             Runnable action = switch (i) {
                 case 0 -> () -> settlementOpen = !settlementOpen;
-                case 2 -> this::toggleShellSearch;
-                case 6 -> () -> selectAllNpcs();
+                case 2 -> () -> toggleShellPanel("tools");
+                case 6 -> () -> settlementOpen = !settlementOpen;
                 default -> () -> toggleShellPanel(leftPanels[index]);
             };
             out.add(centered(leftNames[i], leftX, leftY[i], 40, 42, false, action));
@@ -382,11 +380,32 @@ public final class CommandScreen extends Screen {
                     () -> toggleShellPanel(rightPanels[index])));
         }
 
+        int mapButtonX = switch (skin) { case "iron" -> 260; case "grim" -> 253; default -> 249; };
+        int[] mapButtonY = switch (skin) {
+            case "iron" -> new int[]{595,632,668,706,742};
+            case "grim" -> new int[]{595,632,667,704,738};
+            case "elf" -> new int[]{595,632,668,708,742};
+            default -> new int[]{585,622,661,698,733};
+        };
+        String[] mapNames = {"Политический слой","Слои карты","Рельеф","Отдалить","Приблизить"};
+        for (int i = 0; i < mapButtonY.length; i++) {
+            final int mapAction = i;
+            Runnable action = switch (i) {
+                case 0 -> () -> CommandMode.RIG.transitionTo(CameraRig.View.STRATEGIC);
+                case 1 -> () -> toggleShellPanel("navigation");
+                case 2 -> () -> toggleShellPanel("timeline");
+                case 3 -> () -> CommandMode.RIG.zoomBy(-1);
+                default -> () -> CommandMode.RIG.zoomBy(1);
+            };
+            out.add(centered(mapNames[i], mapButtonX, mapButtonY[i], 34, 34, false, action));
+        }
+
         out.add(centered("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
         int[] speedX = {1217,1252,1283,1316};
+        int[] speedValues = {0,1,2,4};
         String[] speedNames = {"Пауза","×1","×2","×4"};
         for (int i = 0; i < speedX.length; i++) {
-            final int speed = i;
+            final int speed = speedValues[i];
             out.add(centered(speedNames[i], speedX[i], 21, 32, 32, false,
                     () -> toggleShellClock(speed == 0 ? "toggle" : "speed " + speed)));
         }
@@ -845,8 +864,10 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) return;
         try {
             Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
-            themes.getMethod("renderWindow", GuiGraphics.class, int.class, int.class, int.class, int.class, String.class)
-                    .invoke(null, g, x, y, w, h, panelId);
+            String side = "navigation".equals(panelId) ? "left" : "right";
+            themes.getMethod("renderConceptPanel", GuiGraphics.class, int.class, int.class,
+                    int.class, int.class, String.class)
+                    .invoke(null, g, x, y, w, h, side);
         } catch (ReflectiveOperationException | LinkageError ignored) {
             // Standalone troop screens retain their local panels without MAQAN Platform.
         }

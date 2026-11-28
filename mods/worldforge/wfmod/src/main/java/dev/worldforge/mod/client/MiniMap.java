@@ -37,21 +37,39 @@ public final class MiniMap implements IGuiOverlay {
         TitleData d=MapTextures.titles;
         int px=(int)Math.floor((mc.player.getX()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginX:0.0))/d.bpp+d.w/2.0);
         int pz=(int)Math.floor((mc.player.getZ()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginZ:0.0))/d.bpp+d.h/2.0);
-        drawMap(g,sw-SIZE-8,sh-SIZE-28,px,pz,d);
+
+        // The MAQAN concept's minimap is a bottom-left framed module. These are
+        // the transparent viewport centers measured from each supplied mm texture.
+        String skin = "royal";
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("selectedTheme").invoke(null);
+            if (value instanceof String selected) skin = selected;
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        int logicalX = switch (skin) { case "iron" -> 52; case "grim" -> 46; case "elf" -> 44; default -> 43; };
+        int logicalY = switch (skin) { case "iron" -> 573; case "grim" -> 570; case "elf" -> 568; default -> 568; };
+        float scale = Math.min(sw / 1368.0f, sh / 760.0f);
+        int mapSize = Math.max(64, Math.round(160 * scale));
+        int x = Math.round(logicalX * sw / 1368.0f);
+        int y = Math.round(logicalY * sh / 760.0f);
+        drawMap(g,x,y,mapSize,px,pz,d);
     }
 
     private static void drawMap(GuiGraphics g,int x,int y,int px,int pz,TitleData d){
+        drawMap(g,x,y,SIZE,px,pz,d);
+    }
+
+    private static void drawMap(GuiGraphics g,int x,int y,int size,int px,int pz,TitleData d){
         int u=Math.max(0,Math.min(d.w-SRC,px-SRC/2)),v=Math.max(0,Math.min(d.h-SRC,pz-SRC/2));
-        g.fill(x-2,y-2,x+SIZE+2,y+SIZE+2,0xFF2B3547);
-        g.blit(MapTextures.id,x,y,SIZE,SIZE,(float)u,(float)v,SRC,SRC,MapTextures.w,MapTextures.h);
-        double sx=x+(px+0.5-u)*SIZE/SRC,sy=y+(pz+0.5-v)*SIZE/SRC;
-        if(sx>=x&&sx<x+SIZE&&sy>=y&&sy<y+SIZE){
+        g.blit(MapTextures.id,x,y,size,size,(float)u,(float)v,SRC,SRC,MapTextures.w,MapTextures.h);
+        double sx=x+(px+0.5-u)*size/SRC,sy=y+(pz+0.5-v)*size/SRC;
+        if(sx>=x&&sx<x+size&&sy>=y&&sy<y+size){
             g.fill((int)sx-2,(int)sy-2,(int)sx+3,(int)sy+3,0xFFFFFFFF);
             g.fill((int)sx-1,(int)sy-1,(int)sx+2,(int)sy+2,0xFFFF3B3B);
         }
         TitleData.Title province=d.provinceAtPixelPublic(px,pz);
         if(province!=null)g.drawString(Minecraft.getInstance().font,province.name,
-                x+SIZE-Minecraft.getInstance().font.width(province.name),y+SIZE+5,0xFFE8E2D0);
+                x+size-Minecraft.getInstance().font.width(province.name),y+size+5,0xFFE8E2D0);
     }
 
     private void trackBanner(GuiGraphics g, TitleData d, int px, int pz, int sw) {

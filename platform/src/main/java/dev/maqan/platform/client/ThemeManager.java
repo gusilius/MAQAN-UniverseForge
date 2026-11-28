@@ -228,12 +228,14 @@ public final class ThemeManager {
         if (showRtsConsole) drawChromeElement(graphics, "bot", sx, sy);
     }
 
-    /** Draw one of the two concept side-window plates only while its RTS window is open. */
-    public static synchronized void renderConceptPanel(GuiGraphics graphics, int width, int height, String side) {
+    /** Draw a concept-native side panel using the exact lp/rp texture family. */
+    public static synchronized void renderConceptPanel(GuiGraphics graphics, int x, int y,
+                                                         int width, int height, String side) {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return;
         String element = "left".equalsIgnoreCase(side) ? "lp" : "rp";
-        drawChromeElement(graphics, element, width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        Texture texture = TEXTURES.get(element);
+        if (texture != null) drawNineSlice(graphics, texture, x, y, width, height, windowBorderPixels);
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element, float sx, float sy) {
