@@ -69,6 +69,19 @@ public class SettleScreen extends Screen {
 
     private void hit(int x, int y, int w, int h, Runnable r, String title, List<String> tip) { hits.add(new Object[]{x, y, w, h, r, title, tip}); }
 
+    /** Uniformly fit authored panel geometry into the usable game viewport. */
+    private float uiScale() {
+        float sx = Math.max(0.01F, (width - 24.0F) / W);
+        float sy = Math.max(0.01F, (height - 24.0F) / H);
+        return Math.min(1.0F, Math.min(sx, sy));
+    }
+    private double uiOffsetX(float scale) { return (width - W * scale) * 0.5D; }
+    private double uiOffsetY(float scale) { return (height - H * scale) * 0.5D; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
+
+
     private static int sev(int v) { return v >= 2 ? WFUi.BAD : v == 1 ? WFUi.GOLD : WFUi.MUTED; }
 
     private boolean embeddedInMaqan;
@@ -125,7 +138,13 @@ public class SettleScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float pt) {
         publishWorkspaceSelection();
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         int ap = s.approval();
         WFUi.panel(g, font, x, y, W, H, s.name + "  ·  жителей " + s.population()
                 + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap);
@@ -151,9 +170,10 @@ public class SettleScreen extends Screen {
         for (int i = hits.size() - 1; i >= 0; i--) {
             Object[] hh = hits.get(i);
             @SuppressWarnings("unchecked") List<String> tip = (List<String>) hh[6];
-            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, width, height, (String) hh[5], tip); break; }
+            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), (String) hh[5], tip); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     // ------------------------------------------------------------------ Обзор
@@ -881,6 +901,9 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Object[] h = hits.get(i);
@@ -892,7 +915,7 @@ public class SettleScreen extends Screen {
             }
         }
         if (tab == 8 && button == 0) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 mapDragging = true;
                 mapLastX = (int) mx;
@@ -905,6 +928,9 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (mapDragging && tab == 8 && button == 0) {
             mapPanX += mx - mapLastX;
             mapPanY += my - mapLastY;
@@ -917,14 +943,20 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (button == 0) mapDragging = false;
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (tab == 8) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 double next = Math.max(0.5, Math.min(4.0, mapZoom * Math.exp(d * 0.18)));
                 double ratio = next / mapZoom;

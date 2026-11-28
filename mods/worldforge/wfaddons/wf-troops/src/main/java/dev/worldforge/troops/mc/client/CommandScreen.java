@@ -282,7 +282,13 @@ public final class CommandScreen extends Screen {
 
     /** Hitbox coordinates are the exact top-left x/y values used by hs() in the concept HTML. */
     private Btn hotspot(String label, int x, int y, int w, int h, boolean on, Runnable action) {
-        return new Btn(label, ux(x), uy(y), Math.max(1, ux(w)), Math.max(1, uy(h)), on, action);
+        // Clip the authored icon rectangle to the same 1368x760 concept viewport as its skin.
+        int safeX = Math.max(0, Math.min(x, 1368 - Math.max(1, w)));
+        int safeY = Math.max(0, Math.min(y, 760 - Math.max(1, h)));
+        int safeW = Math.max(1, Math.min(w, 1368 - safeX));
+        int safeH = Math.max(1, Math.min(h, 760 - safeY));
+        return new Btn(label, ux(safeX), uy(safeY),
+                Math.max(1, ux(safeW)), Math.max(1, uy(safeH)), on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs

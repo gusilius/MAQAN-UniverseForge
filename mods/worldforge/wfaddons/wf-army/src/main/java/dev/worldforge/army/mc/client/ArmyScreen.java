@@ -79,12 +79,31 @@ public class ArmyScreen extends Screen {
 
     private void hit(int x, int y, int w, int h, Runnable run, String title, List<String> tip) { hits.add(new Hit(x, y, w, h, run, title, tip)); }
 
+    /** Uniformly fit authored panel geometry into the usable game viewport. */
+    private float uiScale() {
+        float sx = Math.max(0.01F, (width - 24.0F) / W);
+        float sy = Math.max(0.01F, (height - 24.0F) / H);
+        return Math.min(1.0F, Math.min(sx, sy));
+    }
+    private double uiOffsetX(float scale) { return (width - W * scale) * 0.5D; }
+    private double uiOffsetY(float scale) { return (height - H * scale) * 0.5D; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
+
+
     private void say(String m) { msg = m; msgUntil = System.currentTimeMillis() + 4000; }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Армии и экономика  ·  " + (realm == null ? "все государства" : name(realm)) + "  ·  день " + e.day);
         int ty = y + 24;
         int tw = WFUi.tabs(g, font, x + 10, ty, 410, TABS, tab, mx, my);
@@ -102,9 +121,10 @@ public class ArmyScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hh = hits.get(i);
-            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, width, height, hh.title, hh.tip); break; }
+            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), hh.title, hh.tip); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     // ------------------------------------------------------------------ Войны
@@ -347,6 +367,9 @@ public class ArmyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (button == 0 || button == 1) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit h = hits.get(i);
@@ -359,6 +382,9 @@ public class ArmyScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         scroll = Math.max(0, scroll - (int) Math.signum(d) * 2);
         return true;
     }
