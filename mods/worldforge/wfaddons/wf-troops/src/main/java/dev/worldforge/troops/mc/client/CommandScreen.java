@@ -1081,7 +1081,9 @@ public final class CommandScreen extends Screen {
         for(String id:ids){
             if(row>=8)break;
             net.minecraft.world.entity.Entity entity=null;
-            for(net.minecraft.world.entity.Entity candidate:minecraft.level.entitiesForRendering())
+            if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id))
+                entity = minecraft.player;
+            if (entity == null) for(net.minecraft.world.entity.Entity candidate:minecraft.level.entitiesForRendering())
                 if(candidate.getUUID().toString().equals(id)){entity=candidate;break;}
             int y=inspectY()+22+row*INSPECT_ROW;
             if(entity==null){g.drawString(font,"Недоступен · "+id.substring(0,Math.min(8,id.length())),inspectX()+6,y+4,0xFF888888,false);row++;continue;}

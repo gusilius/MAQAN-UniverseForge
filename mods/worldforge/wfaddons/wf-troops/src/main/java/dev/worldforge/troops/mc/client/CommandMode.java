@@ -747,7 +747,11 @@ public final class CommandMode {
                 exit(mc); // Exit only when the embedded command view is no longer active.
             if (active) {
                 java.util.Set<String> alive = new java.util.HashSet<>();
-                for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) if (en.isAlive()) alive.add(en.getUUID().toString());
+                for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering())
+                    if (en.isAlive()) alive.add(en.getUUID().toString());
+                // The local player may not be in entitiesForRendering() while the
+                // detached RTS camera is active; never prune their own body from selection.
+                if (mc.player.isAlive()) alive.add(mc.player.getUUID().toString());
                 SEL.retain(alive);
             }
         }
