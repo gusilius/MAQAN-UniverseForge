@@ -74,7 +74,7 @@ public final class ProviderInspectorBootstrap {
                     living.getHealth(), living.getMaxHealth()));
         }
 
-        addAccessor(fields, entity, "Canonical Character", "globalCharacterId");
+        addCanonicalCharacter(fields, entity);
         addAccessor(fields, entity, "Profession", "professionId");
         addAccessor(fields, entity, "Owner", "ownerId");
         addAccessor(fields, entity, "Colony", "syncedColonyId");
@@ -117,6 +117,15 @@ public final class ProviderInspectorBootstrap {
         if (value == null) return;
         String text = String.valueOf(value);
         if (!text.isBlank() && !"0".equals(text)) add(fields, "PROVIDER DATA", label, text);
+    }
+
+    private static void addCanonicalCharacter(List<WorkspaceRuntime.InspectorField> fields, Entity entity) {
+        // Different providers expose the same global identity through their established public API.
+        Object value = invoke(entity, "globalCharacterId");
+        if (value == null) value = invoke(entity, "syncedCharacterId");
+        if (value == null) value = invoke(entity, "characterId");
+        if (value instanceof String id && !id.isBlank())
+            add(fields, "IDENTITY", "Canonical Character", id);
     }
 
     private static Object invoke(Entity entity, String methodName) {
