@@ -81,9 +81,9 @@ public class ArmyScreen extends Screen {
 
     /** Uniformly fit authored panel geometry into the usable game viewport. */
     private float uiScale() {
-        float sx = Math.max(0.01F, (width - 24.0F) / W);
-        float sy = Math.max(0.01F, (height - 24.0F) / H);
-        return Math.min(1.0F, Math.min(sx, sy));
+        float sx = width < W ? Math.max(0.01F, (width - 8.0F) / W) : 1.0F;
+        float sy = height < H ? Math.max(0.01F, (height - 8.0F) / H) : 1.0F;
+        return Math.min(sx, sy);
     }
     private double uiOffsetX(float scale) { return (width - W * scale) * 0.5D; }
     private double uiOffsetY(float scale) { return (height - H * scale) * 0.5D; }
