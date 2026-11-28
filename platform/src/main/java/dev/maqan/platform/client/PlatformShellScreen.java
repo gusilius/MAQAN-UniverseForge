@@ -1179,6 +1179,7 @@ public final class PlatformShellScreen extends Screen {
     private void openQuickMapMode(String mode) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        settingsVisible = false;
         if (!"RTS".equals(mode)) leaveRtsCamera();
         if ("RTS".equals(mode)) {
             setProfile(Profile.RTS);
@@ -2153,8 +2154,8 @@ public final class PlatformShellScreen extends Screen {
         if (draggingPopup == null && (settingsVisible || workspaceManagerVisible
                 || notificationCenterVisible || searchVisible || contextMenuVisible)) return true;
         if (draggingPopup != null) {
-            int pw=draggingPopup.equals("manager")?360:draggingPopup.equals("notifications")?440:260;
-            int ph=draggingPopup.equals("manager")?270:draggingPopup.equals("notifications")?300:190;
+            int pw=draggingPopup.equals("manager")?360:draggingPopup.equals("notifications")?440:draggingPopup.equals("settings")?480:260;
+            int ph=draggingPopup.equals("manager")?270:draggingPopup.equals("notifications")?300:draggingPopup.equals("settings")?270:190;
             int x=Math.max(8,Math.min((int)mx-pointerOffsetX,Math.max(8,width-popupW(pw)-8)));
             int y=Math.max(34,Math.min((int)my-pointerOffsetY,Math.max(34,height-popupH(ph)-8)));
             switch(draggingPopup) {

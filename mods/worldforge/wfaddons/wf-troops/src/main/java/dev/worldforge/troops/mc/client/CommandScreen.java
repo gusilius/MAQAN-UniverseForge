@@ -49,6 +49,7 @@ public final class CommandScreen extends Screen {
     // Logical UI coordinates are distinct from the full game viewport used for world picking.
     private double hostedScreenOriginX, hostedScreenOriginY;
     private double hostedScreenScale = 1.0D;
+    private Map<String, net.minecraft.world.entity.Entity> visibleEntityIndex = Map.of();
 
     /** Called by PlatformShellScreen whenever the embedded command viewport changes. */
     public void setHostedInputTransform(double originX, double originY, double scale) {
@@ -307,15 +308,15 @@ public final class CommandScreen extends Screen {
         return cachedSkin;
     }
 
-    /** Hitbox coordinates are the exact top-left x/y values used by hs() in the concept HTML. */
+    /** Hitboxes use the exact concept coordinates and are clipped to the visible viewport without being shifted over neighbouring icons. */
     private Btn hotspot(String label, int x, int y, int w, int h, boolean on, Runnable action) {
-        // Clip the authored icon rectangle to the same 1368x760 concept viewport as its skin.
-        int safeX = Math.max(0, Math.min(x, 1368 - Math.max(1, w)));
-        int safeY = Math.max(0, Math.min(y, 760 - Math.max(1, h)));
-        int safeW = Math.max(1, Math.min(w, 1368 - safeX));
-        int safeH = Math.max(1, Math.min(h, 760 - safeY));
-        return new Btn(label, ux(safeX), uy(safeY),
-                Math.max(1, ux(safeW)), Math.max(1, uy(safeH)), on, action);
+        int left = Math.max(0, Math.min(1368, x));
+        int top = Math.max(0, Math.min(760, y));
+        int right = Math.max(left, Math.min(1368, x + w));
+        int bottom = Math.max(top, Math.min(760, y + h));
+        int visibleW = right - left, visibleH = bottom - top;
+        return new Btn(label, ux(left), uy(top),
+                Math.max(0, ux(visibleW)), Math.max(0, uy(visibleH)), on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
@@ -1031,11 +1032,20 @@ public final class CommandScreen extends Screen {
         g.drawString(font, "Рабочие, армия, стройка и приказы — в этом командном пространстве", x + 6, y + h - 11, 0xFF9EA4B5, false);
     }
 
+    private void refreshVisibleEntityIndex() {
+        if (minecraft == null || minecraft.level == null) { visibleEntityIndex = Map.of(); return; }
+        Map<String, net.minecraft.world.entity.Entity> index = new HashMap<>();
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            index.put(entity.getUUID().toString(), entity);
+        if (minecraft.player != null) index.put(minecraft.player.getUUID().toString(), minecraft.player);
+        visibleEntityIndex = Map.copyOf(index);
+    }
+
     private net.minecraft.world.entity.Entity selectedEntity(String id) {
         if (id == null || minecraft == null || minecraft.level == null) return null;
+        net.minecraft.world.entity.Entity entity = visibleEntityIndex.get(id);
+        if (entity != null) return entity;
         if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id)) return minecraft.player;
-        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
-            if (entity.getUUID().toString().equals(id)) return entity;
         return null;
     }
 
@@ -1634,6 +1644,7 @@ public final class CommandScreen extends Screen {
         mx = mxi; my = myi;
         Minecraft mc = minecraft;
         if (mc.level == null || mc.player == null) return;
+        refreshVisibleEntityIndex();
         int w = width, h = height;
         if (CommandMode.vp != null) {
             // Only explicitly selected entities receive the RTS ground ring and name label.

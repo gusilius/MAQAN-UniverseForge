@@ -11,6 +11,10 @@ import dev.worldforge.troops.mc.OrderPacket;
 import dev.worldforge.troops.mc.TroopEntity;
 import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.CameraType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -84,11 +88,43 @@ public final class CommandMode {
             if (id == null || id.isBlank()) continue;
             java.util.ArrayDeque<Vec3> route = COMMAND_ROUTES.computeIfAbsent(id, ignored -> new java.util.ArrayDeque<>());
             if (!append) route.clear();
-            if (route.isEmpty() || route.peekLast().distanceToSqr(destination) > 0.25D)
-                route.addLast(destination);
-            while (route.size() > 8) route.removeLast();
+            List<Vec3> preview = append ? List.of(destination) : previewNavigationPath(id, destination);
+            for (Vec3 waypoint : preview) {
+                if (route.isEmpty() || route.peekLast().distanceToSqr(waypoint) > 0.25D)
+                    route.addLast(waypoint);
+            }
+            while (route.size() > 32) route.removeLast();
             COMMAND_ROUTE_ISSUED.put(id, System.currentTimeMillis());
         }
+    }
+
+    /** Ask the same client-side Minecraft navigator for a one-time path preview; fall back to a direct order line. */
+    private static List<Vec3> previewNavigationPath(String id, Vec3 destination) {
+        net.minecraft.world.entity.Entity entity = entityByUuid(Minecraft.getInstance(), id);
+        if (entity instanceof Mob mob) {
+            try {
+                Path path = mob.getNavigation().createPath(
+                        BlockPos.containing(destination.x, destination.y, destination.z), 0);
+                if (path != null && path.getNodeCount() > 1) {
+                    List<Vec3> points = new ArrayList<>();
+                    int count = path.getNodeCount();
+                    int stride = Math.max(1, (count + 19) / 20);
+                    for (int i = stride; i < count - 1; i += stride) {
+                        Node node = path.getNode(i);
+                        points.add(new Vec3(node.x + 0.5D, node.y, node.z + 0.5D));
+                    }
+                    Node last = path.getNode(count - 1);
+                    Vec3 end = new Vec3(last.x + 0.5D, last.y, last.z + 0.5D);
+                    if (points.isEmpty() || points.get(points.size() - 1).distanceToSqr(end) > 0.25D)
+                        points.add(end);
+                    if (end.distanceToSqr(destination) > 1.0D) points.add(destination);
+                    return List.copyOf(points);
+                }
+            } catch (RuntimeException ignored) {
+                // Some client-side entity navigators do not expose a calculable preview path.
+            }
+        }
+        return List.of(destination);
     }
 
     static void clearCommandRoutes(List<String> ids) {
@@ -112,10 +148,14 @@ public final class CommandMode {
 
     private static void updateCommandRoutes(Minecraft mc) {
         long now = System.currentTimeMillis();
+        Map<String, net.minecraft.world.entity.Entity> entities = new java.util.HashMap<>();
+        for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering())
+            entities.put(entity.getUUID().toString(), entity);
+        if (mc.player != null) entities.put(mc.player.getUUID().toString(), mc.player);
         var iterator = COMMAND_ROUTES.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
-            net.minecraft.world.entity.Entity entity = entityByUuid(mc, entry.getKey());
+            net.minecraft.world.entity.Entity entity = entities.get(entry.getKey());
             Long issued = COMMAND_ROUTE_ISSUED.get(entry.getKey());
             if (entity == null || !entity.isAlive() || issued == null || now - issued > 180_000L) {
                 COMMAND_ROUTE_ISSUED.remove(entry.getKey());
