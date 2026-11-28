@@ -41,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<Integer> VARIANT = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final double LEASH = 12.0;
 
     private String charId = "";
@@ -67,11 +68,13 @@ public class WFNpc extends PathfinderMob {
         super.defineSynchedData();
         this.entityData.define(VARIANT, 0);
         this.entityData.define(OWNER, "");
+        this.entityData.define(CHARACTER, "");
     }
 
     public int variant() { return this.entityData.get(VARIANT); }
 
-    public String characterId() { return charId; }
+    /** Client-visible canonical Character UUID; the physical entity UUID is never used as identity. */
+    public String characterId() { return this.entityData.get(CHARACTER); }
     public String ownerId() { return this.entityData.get(OWNER); }
     public void setOwnerId(String owner) {
         ownerId=owner==null?"":owner;
@@ -87,6 +90,8 @@ public class WFNpc extends PathfinderMob {
     /** Привязывает тело к персонажу: имя, облик. */
     public void bind(Character c) {
         charId = c.id;
+        if (!level().isClientSide && !charId.equals(this.entityData.get(CHARACTER)))
+            this.entityData.set(CHARACTER, charId);
         this.entityData.set(VARIANT, "f".equals(c.gender) ? 1 : 0);
         setCustomName(Component.literal(PeopleMod.label(c)));
         setCustomNameVisible(true);
@@ -263,6 +268,7 @@ public class WFNpc extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         charId = tag.getString("wf_char");
+        this.entityData.set(CHARACTER, charId);
         ownerId=tag.getString("wf_owner");
         this.entityData.set(OWNER,ownerId);
         hasPost = tag.getBoolean("wf_has_post");
