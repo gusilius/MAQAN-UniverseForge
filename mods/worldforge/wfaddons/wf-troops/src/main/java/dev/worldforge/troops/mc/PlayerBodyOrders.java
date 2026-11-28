@@ -34,7 +34,13 @@ final class PlayerBodyOrders {
         if(player==null||packet==null||packet.action()!=OrderPacket.PLAYER_BODY
                 ||packet.ids().size()!=1||!packet.ids().get(0).equals(player.getUUID().toString()))
             return ActionResult.fail("Приказ тела отклонён: неверный владелец");
-        int action=packet.arg();Order order;
+        int action=packet.arg();
+        if (action == OrderPacket.BODY_STOP) {
+            ORDERS.remove(player.getUUID());
+            player.setDeltaMovement(Vec3.ZERO);
+            return ActionResult.ok("Персонаж остановлен");
+        }
+        Order order;
         if(action==OrderPacket.BODY_MOVE)order=new Order(Kind.MOVE,packet.x(),packet.z(),null,null);
         else if(action==OrderPacket.BODY_ATTACK){
             UUID target;try{target=UUID.fromString(packet.target());}catch(RuntimeException ex){return ActionResult.fail("Цель атаки не найдена");}

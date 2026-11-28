@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 /** Клиент -> сервер: приказ выделенным. requestId is generated once per client intent and reused for packet retries. */
 public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
                           boolean queue, int arg, String requestId) {
-    public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3;
+    public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4;
     public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14;
 
     /** Source-compatible constructor for existing UI and internal call sites. */
@@ -48,7 +48,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
         if(action<ORDER||action>NPC_TASK)return false;
         if(action==PLAYER_BODY){
-            if(ids.size()!=1||arg<0||arg>3)return false;
+            if(ids.size()!=1||arg<0||arg>4)return false;
             try{UUID.fromString(ids.get(0));}catch(RuntimeException ex){return false;}
             if(arg==BODY_ATTACK){try{UUID.fromString(target);}catch(RuntimeException ex){return false;}}
             if(arg==BODY_CHOP||arg==BODY_BUILD){
