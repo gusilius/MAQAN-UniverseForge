@@ -26,10 +26,12 @@ final class NpcSpawner {
     static final int PER_PLAYER = 24;
     private static final int COURT_RECONCILE_EVERY_PASSES = 6;
     private static final Map<MapData, Long> LAST_COURT_RECONCILE_PASS = new WeakHashMap<>();
+    private static final Map<MapData, TargetIndex> TARGET_INDEX_CACHE = new WeakHashMap<>();
     private static long passCounter;
 
     static void clearRuntimeState() {
         LAST_COURT_RECONCILE_PASS.clear();
+        TARGET_INDEX_CACHE.clear();
         passCounter = 0;
     }
 
@@ -71,11 +73,46 @@ final class NpcSpawner {
     private NpcSpawner() {}
 
     static void pass(MinecraftServer server) {
-        // Deliberately do not materialize court/title NPCs from player proximity.
-        // Their canonical Character records remain available to dialogue, court and
-        // strategic simulation. Physical residents are represented by settlement-owned
-        // bodies only after the corresponding settlement has a real generated structure.
-        // Existing saved WFNpc entities are preserved; proximity is never a cleanup rule.
+        if (server == null || server.getPlayerList().getPlayers().isEmpty()) return;
+        long pass = ++passCounter;
+        for (ServerLevel level : server.getAllLevels()) {
+            MapData map = EditorManager.dataFor(level);
+            if (map == null || map.titles == null) continue;
+            CharacterRegistry registry = PeopleMod.registry(map);
+            if (registry == null) continue;
+
+            TargetIndex index = TARGET_INDEX_CACHE.get(map);
+            long lastBuild = LAST_COURT_RECONCILE_PASS.getOrDefault(map, Long.MIN_VALUE);
+            if (index == null || pass - lastBuild >= COURT_RECONCILE_EVERY_PASSES) {
+                try {
+                    index = buildTargetIndex(level, map, registry);
+                    TARGET_INDEX_CACHE.put(map, index);
+                    LAST_COURT_RECONCILE_PASS.put(map, pass);
+                } catch (RuntimeException failure) {
+                    PeopleMod.LOGGER.error("wf_people: court NPC target index failed for {}: {}",
+                            level.dimension().location(), failure.toString(), failure);
+                    continue;
+                }
+            }
+
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player.serverLevel() != level) continue;
+                try {
+                    Map<String, WFNpc> bodies = new LinkedHashMap<>();
+                    for (WFNpc body : level.getEntitiesOfClass(WFNpc.class,
+                            player.getBoundingBox().inflate(FAR))) {
+                        String characterId = body.characterId();
+                        if (body.isAlive() && characterId != null && !characterId.isBlank())
+                            bodies.putIfAbsent(characterId, body);
+                    }
+                    spawnFor(level, registry, player, bodies, index);
+                } catch (RuntimeException failure) {
+                    PeopleMod.LOGGER.error("wf_people: NPC materialization failed near {} in {}: {}",
+                            player.getGameProfile().getName(), level.dimension().location(),
+                            failure.toString(), failure);
+                }
+            }
+        }
     }
 
     private static TargetIndex buildTargetIndex(ServerLevel level, MapData map, CharacterRegistry registry) {
