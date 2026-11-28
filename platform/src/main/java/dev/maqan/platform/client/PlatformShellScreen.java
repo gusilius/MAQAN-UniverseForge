@@ -615,8 +615,10 @@ public final class PlatformShellScreen extends Screen {
         int[] preferred = preferredViewport(view);
         int viewWidth = preferred == null ? Math.max(1, content.w) : preferred[0];
         int viewHeight = preferred == null ? Math.max(1, content.h) : preferred[1];
-        float scale = preferred == null ? 1.0F : Math.min(1.0F,
-                Math.min(content.w / (float) viewWidth, content.h / (float) viewHeight));
+        float scale = preferred == null ? 1.0F
+                : Math.min(content.w / (float) viewWidth, content.h / (float) viewHeight);
+        // Immersive RTS must fill the complete game viewport, including >1.0 scaling.
+        if (!immersiveRts()) scale = Math.min(1.0F, scale);
         scale = Math.max(0.01F, scale);
         viewTransform = new ViewportTransform(scale,
                 (content.w - viewWidth * scale) * 0.5D,
@@ -1172,14 +1174,69 @@ public final class PlatformShellScreen extends Screen {
         contextMenuVisible = false;
     }
 
+    private static final String[] QUICK_MAP_MODES =
+            {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+
+    private void openQuickMapMode(String mode) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
+        if ("POLITICAL".equals(mode) || "GEOGRAPHIC".equals(mode) || "MILITARY".equals(mode)) {
+            CapabilityRegistry.Capability mapCapability = CapabilityRegistry.available().stream()
+                    .filter(capability -> capability.id().equals("worldforge.map")).findFirst().orElse(null);
+            if (mapCapability == null) {
+                WorkspaceRuntime.publish(WorkspaceRuntime.Severity.WARNING, "maqan.platform", "map-mode",
+                        "WorldForge map provider is not installed", mode, "");
+                return;
+            }
+            openCapability(mapCapability);
+            Screen view = activeView();
+            if (view != null) try {
+                view.getClass().getMethod("setWorkspaceMapMode", String.class).invoke(view, mode);
+                WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.valueOf(mode));
+                layoutWorkspace(); initViewInContent(view); saveWorkspaceState();
+            } catch (ReflectiveOperationException | LinkageError error) {
+                LOGGER.warn("Unable to switch WorldForge map mode {}", mode, error);
+            }
+            return;
+        }
+        String capabilityId = switch (mode) {
+            case "EXPLORATION" -> "maqan.atlas.exploration";
+            case "DIORAMA_3D" -> "maqan.atlas.diorama";
+            case "NAVIGATION" -> "maqan.atlas.cosmos";
+            default -> "";
+        };
+        CapabilityRegistry.available().stream().filter(capability -> capability.id().equals(capabilityId))
+                .findFirst().ifPresentOrElse(this::openCapability, () ->
+                        WorkspaceRuntime.publish(WorkspaceRuntime.Severity.WARNING, "maqan.platform", "map-mode",
+                                "Requested Atlas map mode is unavailable", mode, ""));
+    }
+
+    private void cycleQuickMapMode() {
+        WorkspaceMapState.ViewType current = WorkspaceMapState.viewType();
+        int index = 0;
+        for (int i = 0; i < QUICK_MAP_MODES.length; i++)
+            if (QUICK_MAP_MODES[i].equals(current.name())) { index = i; break; }
+        openQuickMapMode(QUICK_MAP_MODES[(index + 1) % QUICK_MAP_MODES.length]);
+    }
+
     private boolean handleSettingsClick(double mx, double my) {
-        int w=popupW(260),h=popupH(220),sx=popupX(settingsX,260,false),sy=popupY(settingsY,220,height-h-12);
+        int w=popupW(420),h=popupH(270),sx=popupX(settingsX,420,false),sy=popupY(settingsY,270,height-h-12);
         if(mx>=sx+w-28&&mx<sx+w&&my>=sy&&my<sy+26){settingsVisible=false;return true;}
         if(mx>=sx&&mx<sx+w-28&&my>=sy&&my<sy+26){
             draggingPopup="settings";pointerOffsetX=(int)mx-sx;pointerOffsetY=(int)my-sy;return true;
         }
         if(mx>=sx&&mx<sx+w&&my>=sy+32&&my<sy+59){ambientGrid=!ambientGrid;saveWorkspaceState();return true;}
         if(mx>=sx&&mx<sx+w&&my>=sy+59&&my<sy+86){panelShadows=!panelShadows;saveWorkspaceState();return true;}
+        if(mx>=sx&&mx<sx+w&&my>=sy+136&&my<sy+174){
+            int startX = sx + 12, step = 64;
+            int index = (int) ((mx - startX) / step);
+            if (index >= 0 && index < 6 && mx < startX + 6 * step - 4) {
+                String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+                settingsVisible = false;
+                openQuickMapMode(modes[index]);
+            }
+            return true;
+        }
         if(mx>=sx&&mx<sx+w&&my>=sy+91&&my<sy+119){
             String[] themes=ThemeManager.themes();
             String current=ThemeManager.selectedTheme();
@@ -1202,7 +1259,7 @@ public final class PlatformShellScreen extends Screen {
     }
 
     private void drawSettings(GuiGraphics g, int mx, int my) {
-        int w=popupW(260),h=popupH(220),x=popupX(settingsX,260,false),y=popupY(settingsY,220,height-h-12);
+        int w=popupW(420),h=popupH(270),x=popupX(settingsX,420,false),y=popupY(settingsY,270,height-h-12);
         g.fill(x+3,y+4,x+w+3,y+h+4,0x80000000);
         drawCodeWindow(g, x, y, w, h, "SETTINGS", "settings");
         g.enableScissor(x,y,x+w,y+h);
@@ -1217,9 +1274,19 @@ public final class PlatformShellScreen extends Screen {
         g.fill(x+10,y+91,x+w-10,y+92,EDGE);
         g.drawString(font,"Interface theme",x+12,y+101,TEXT,false);
         g.drawString(font,ThemeManager.selectedTheme().toUpperCase(java.util.Locale.ROOT)+"  ›",x+w-78,y+101,CYAN,false);
-        g.drawString(font,"Renderer",x+12,y+137,TEXT,false);
-        g.drawString(font,"JAVA + THEMED SKIN",x+12,y+155,CYAN,false);
-        if(h>178)g.drawString(font,"Shared MAQAN texture renderer",x+12,y+181,MUTED,false);
+        g.drawString(font,"Quick map mode  ·  Ctrl+M cycles",x+12,y+128,TEXT,false);
+        String[] labels = {"POLIT", "TERRAIN", "ARMY", "EXPLORE", "3D", "ATLAS"};
+        String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+        WorkspaceMapState.ViewType current = WorkspaceMapState.viewType();
+        for (int i = 0; i < labels.length; i++) {
+            int bx = x + 12 + i * 64, by = y + 145;
+            boolean active = modes[i].equals(current.name());
+            g.fill(bx, by, bx + 60, by + 22, active ? 0xFF36566B : 0xAA171F2B);
+            g.renderOutline(bx, by, 60, 22, active ? CYAN : EDGE);
+            g.drawCenteredString(font, labels[i], bx + 30, by + 7, active ? 0xFFFFFFFF : TEXT);
+        }
+        g.drawString(font,"Renderer  ·  JAVA + THEMED SKIN",x+12,y+184,TEXT,false);
+        g.drawString(font,"Shared MAQAN texture renderer",x+12,y+202,MUTED,false);
         if(mx>=x+w-28&&my>=y&&my<y+26) g.renderTooltip(font,Component.literal("Close settings"),mx,my);
         g.disableScissor();
     }
@@ -1959,6 +2026,47 @@ public final class PlatformShellScreen extends Screen {
                 return;
             }
         }
+        if ("maqan.atlas.diorama".equals(capability.id())) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) return;
+            try {
+                Class<?> parentType = Class.forName("com.maqan.galacticnavigator.client.NavigatorScreen");
+                Screen parent = (Screen) parentType.getDeclaredConstructor().newInstance();
+                Class<?> mapType = Class.forName("com.maqan.galacticnavigator.client.NavigatorTerrain3DScreen");
+                Screen map = (Screen) mapType.getConstructor(String.class, Screen.class)
+                        .newInstance(mc.level.dimension().location().toString(), parent);
+                Screen previous = embeddedView;
+                if (previous != null && previous != map) previous.removed();
+                embeddedView = map;
+                initializedView = null;
+                WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.DIORAMA_3D);
+                initViewInContent(map);
+                saveWorkspaceState();
+                return;
+            } catch (ReflectiveOperationException | LinkageError error) {
+                LOGGER.warn("Unable to open the native Diorama 3D map", error);
+                return;
+            }
+        }
+        if ("maqan.atlas.cosmos".equals(capability.id()) || "maqan.atlas.worlds".equals(capability.id())) {
+            try {
+                Class<?> type = Class.forName("com.maqan.galacticnavigator.client.NavigatorScreen");
+                Screen map = (Screen) type.getDeclaredConstructor().newInstance();
+                try { type.getMethod("setEmbeddedInMaqan", boolean.class).invoke(map, true); }
+                catch (ReflectiveOperationException ignored) { }
+                Screen previous = embeddedView;
+                if (previous != null && previous != map) previous.removed();
+                embeddedView = map;
+                initializedView = null;
+                WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.NAVIGATION);
+                initViewInContent(map);
+                saveWorkspaceState();
+                return;
+            } catch (ReflectiveOperationException | LinkageError error) {
+                LOGGER.warn("Unable to open Atlas navigation map", error);
+                return;
+            }
+        }
         Screen view = activeView();
         if (view != null) {
             initViewInContent(view);
@@ -2144,6 +2252,10 @@ public final class PlatformShellScreen extends Screen {
         }
         if (contextMenuVisible && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             contextMenuVisible = false; return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_M && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+            cycleQuickMapMode();
+            return true;
         }
         if (keyCode == GLFW.GLFW_KEY_K && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
             closeTransientOverlays();

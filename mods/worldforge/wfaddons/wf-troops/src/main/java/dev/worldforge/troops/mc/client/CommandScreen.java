@@ -437,7 +437,7 @@ public final class CommandScreen extends Screen {
             out.add(hotspot("Закрыть левое окно", close[0], close[1], 34, 34, false,
                     () -> { conceptLeftPanel = -1; settlementOpen = false; }));
         }
-        if (conceptRightPanel >= 0 || buildOpen || recruitOpen || !CommandMode.selected().isEmpty()) {
+        if (conceptRightPanel >= 0 || buildOpen || recruitOpen) {
             int[] close = switch (skin) {
                 case "iron" -> new int[]{1305,139};
                 case "grim" -> new int[]{1277,132};
@@ -445,7 +445,7 @@ public final class CommandScreen extends Screen {
                 default -> new int[]{1297,136};
             };
             out.add(hotspot("Закрыть правое окно", close[0], close[1], 34, 34, false,
-                    () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; CommandMode.SEL.clear(); }));
+                    () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; }));
         }
         out.add(hotspot("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
         int[] speedX = {1217,1252,1283,1316};
@@ -532,7 +532,7 @@ public final class CommandScreen extends Screen {
             case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
             case 6 -> toggleBuild();
             case 7 -> cycleSelectedStance();
-            case 8 -> sendSelectedOrder(Squads.Kind.PATROL);
+            case 8 -> armOrder(Squads.Kind.PATROL);
             case 9 -> sendSelectedOrder(Squads.Kind.FOLLOW);
             default -> { }
         }
@@ -773,6 +773,7 @@ public final class CommandScreen extends Screen {
             return;
         }
         CommandMode.send(new OrderPacket(OrderPacket.ORDER,ids,order.ordinal(),0,0,"",false,0));
+        if (order == Squads.Kind.STOP || order == Squads.Kind.HOLD) CommandMode.clearCommandRoutes(ids);
     }
 
     private void cycleSelectedFormation(){
@@ -911,7 +912,7 @@ public final class CommandScreen extends Screen {
             if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
         if (!CommandMode.selected().isEmpty() && px >= inspectX() && px < inspectX() + inspectW()
-                && py >= inspectY() && py < inspectY() + (embeddedInMaqan ? conceptWindowRect(false)[3] : 110)) return true;
+                && py >= inspectY() && py < inspectY() + inspectPanelHeight()) return true;
         return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
     }
 
@@ -953,35 +954,27 @@ public final class CommandScreen extends Screen {
     // ---------- инспектор выбранных персонажей ----------
     private static final int INSPECT_ROW = 19;
     private int settlementSummaryHeight() { return embeddedInMaqan ? conceptWindowRect(true)[3] : height < 250 ? 40 : 106; }
-    private int inspectX() { return embeddedInMaqan ? conceptWindowRect(false)[0] : 4; }
-    private int inspectW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : 250; }
-    private int inspectY() { return embeddedInMaqan ? conceptWindowRect(false)[1] : settlementOpen ? 34 + settlementSummaryHeight() + 8 : 34; }
-    private int inspectorRowsFit() {
-        return Math.max(1, Math.min(8, (height - inspectY() - 42) / INSPECT_ROW));
-    }
+    /** Warcraft-style selection dock: lower-center, above the existing command/group controls. */
+    private int inspectW() { return Math.max(1, Math.min(720, width - 20)); }
+    private int inspectX() { return (width - inspectW()) / 2; }
+    private int inspectY() { return Math.max(6, height - 246); }
+    private int inspectPanelHeight() { return Math.max(1, Math.min(112, height - inspectY() - 6)); }
+    private int inspectorRowsFit() { return 2; }
 
     private boolean inspectAt(double x,double y) {
-        List<String> ids=CommandMode.selected();
-        if (ids.size() == 1) {
-            if (x < inspectX() || x >= inspectX() + inspectW()
-                    || y < inspectY() || y >= inspectY() + 110) return false;
-            focusSelection();
-            return true;
-        }
-        if(x<inspectX()||x>=inspectX()+inspectW()||y<inspectY()+22)return false;
-        int row=(int)((y-(inspectY()+22))/INSPECT_ROW);
-        if(row<0||row>=Math.min(inspectorRowsFit(),ids.size()))return false;
-        String id=ids.get(row);
-        if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id)) {
-            CommandMode.SEL.set(List.of(id));
-            CommandMode.RIG.focusOn(minecraft.player.getX(), minecraft.player.getZ());
-            return true;
-        }
-        for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering()){
-            if(!entity.isAlive()||!entity.getUUID().toString().equals(id))continue;
-            CommandMode.SEL.set(List.of(id));
-            CommandMode.RIG.focusOn(entity.getX(),entity.getZ());
-            return true;
+        List<String> ids = CommandMode.selected();
+        if (ids.isEmpty() || x < inspectX() || x >= inspectX() + inspectW()
+                || y < inspectY() || y >= inspectY() + inspectPanelHeight()) return false;
+        if (ids.size() == 1) { focusSelection(); return true; }
+        int columns = Math.max(1, (inspectW() - 16) / 76);
+        int col = (int) ((x - inspectX() - 8) / 76);
+        int row = (int) ((y - inspectY() - 22) / 42);
+        int index = row * columns + col;
+        if (row < 0 || row > 1 || col < 0 || col >= columns || index >= ids.size()) return true;
+        net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
+        if (entity != null) {
+            CommandMode.SEL.set(List.of(ids.get(index)));
+            CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
         }
         return true;
     }
@@ -1038,132 +1031,107 @@ public final class CommandScreen extends Screen {
         g.drawString(font, "Рабочие, армия, стройка и приказы — в этом командном пространстве", x + 6, y + h - 11, 0xFF9EA4B5, false);
     }
 
-    /** One selected body gets a real renderer-backed portrait; every vanilla/modded LivingEntity uses its registered renderer. */
+    private net.minecraft.world.entity.Entity selectedEntity(String id) {
+        if (id == null || minecraft == null || minecraft.level == null) return null;
+        if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id)) return minecraft.player;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity.getUUID().toString().equals(id)) return entity;
+        return null;
+    }
+
+    private void drawSelectionPanelFrame(GuiGraphics g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, 0xE5101722);
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            themes.getMethod("renderWindow", GuiGraphics.class, int.class, int.class, int.class, int.class, String.class)
+                    .invoke(null, g, x, y, w, h, "inspector");
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            g.renderOutline(x, y, w, h, 0xFF64758A);
+        }
+        g.fill(x, y, x + w, y + 2, 0xFFE6C068);
+    }
+
+    /** Single selected character: portrait and status in the lower-center Warcraft-style dock. */
     private void drawSingleUnitPortrait(GuiGraphics g, LivingEntity entity, String entityUuid) {
-        int x = inspectX(), y = inspectY();
-        int panelHeight = embeddedInMaqan ? conceptWindowRect(false)[3] : 110;
-        int portraitHeight = 110;
-        drawConceptWindow(g, "inspector");
-        g.fill(x, y, x + inspectW(), y + panelHeight, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
-        g.fill(x, y, x + inspectW(), y + 1, 0xFF8A7040);
+        int x = inspectX(), y = inspectY(), w = inspectW(), h = inspectPanelHeight();
+        drawSelectionPanelFrame(g, x, y, w, h);
         boolean troop = entity instanceof TroopEntity;
         String role, identity = "", state = "";
         int morale = -1, xp = -1;
         if (entity instanceof TroopEntity t) {
             role = t.def() == null ? t.unitId() : t.def().role();
-            morale = t.moralePct();
-            identity = t.syncedCharacterId() == null ? "" : t.syncedCharacterId();
-            xp = t.syncedCombatXp();
-            state = t.squadId() == null || t.squadId().isBlank() ? "" : "Отряд " + t.squadId();
+            morale = t.moralePct(); identity = t.syncedCharacterId() == null ? "" : t.syncedCharacterId();
+            xp = t.syncedCombatXp(); state = t.squadId() == null || t.squadId().isBlank() ? "" : "Отряд " + t.squadId();
         } else if (CommandMode.isWorkerEntity(entity)) {
             role = CommandMode.workerString(entity, "professionId");
             if (role.isBlank()) role = "Рабочий";
             identity = CommandMode.workerString(entity, "characterId");
             state = CommandMode.workerString(entity, "statusLabel");
-            int assigned = CommandMode.workerInt(entity, "assignedBuildingId");
-            if (assigned > 0) state += " · здание #" + assigned;
-        } else {
-            role = entity.getType().builtInRegistryHolder().key().location().toString();
-        }
-        g.drawString(font, troop ? "КОМАНДИР ОТРЯДА" : "ВЫБРАННЫЙ ПЕРСОНАЖ",
-                x + 6, y + 6, 0xFFE6C875, false);
-        g.fill(x + 4, y + 20, x + 78, y + portraitHeight - 4, 0xFF202733);
-        g.renderOutline(x + 4, y + 20, 74, portraitHeight - 24, 0xFF6A7482);
-        g.enableScissor(x + 5, y + 21, x + 77, y + portraitHeight - 5);
+        } else role = entity.getType().builtInRegistryHolder().key().location().toString();
+        g.drawString(font, troop ? "ОТРЯД / ГЕРОЙ" : "ПЕРСОНАЖ", x + 8, y + 7, 0xFFE6C875, false);
+        g.fill(x + 8, y + 22, x + 82, y + h - 8, 0xFF202733);
+        g.renderOutline(x + 8, y + 22, 74, h - 30, 0xFF6A7482);
+        g.enableScissor(x + 9, y + 23, x + 81, y + h - 9);
         try {
-            InventoryScreen.renderEntityInInventoryFollowsMouse(g,
-                    x + 41, y + portraitHeight - 5, 34,
-                    (float) (mx - (x + 41)), (float) (my - (y + 55)), entity);
+            InventoryScreen.renderEntityInInventoryFollowsMouse(g, x + 45, y + h - 8, 30,
+                    (float) (mx - (x + 45)), (float) (my - (y + 58)), entity);
         } catch (RuntimeException rendererFailure) {
-            g.drawCenteredString(font, "MODEL", x + 41, y + 55, 0xFF9EA4B5);
-        } finally {
-            g.disableScissor();
-        }
-        int tx = x + 84;
-        int health = entity.getMaxHealth() > 0
-                ? Math.round(100 * entity.getHealth() / entity.getMaxHealth()) : 0;
-        g.drawString(font, font.plainSubstrByWidth(entity.getDisplayName().getString(), inspectW() - 92),
-                tx, y + 23, troop ? 0xFFE6C875 : 0xFFB8D8A0, false);
-        g.drawString(font, font.plainSubstrByWidth(role, inspectW() - 92), tx, y + 35, 0xFFD7DCE8, false);
-        g.drawString(font, "Здоровье " + health + "%"
-                        + (morale >= 0 ? " · Мораль " + morale + "%" : "")
-                        + (xp >= 0 ? " · XP " + xp : ""),
-                tx, y + 47, 0xFFB5B7C2, false);
-        if (!state.isBlank())
-            g.drawString(font, font.plainSubstrByWidth(state, inspectW() - 92), tx, y + 59, 0xFF9EA4B5, false);
-        String id = identity.isBlank() ? entityUuid : identity;
-        g.drawString(font, id.length() > 22 ? id.substring(0, 22) + "…" : id,
-                tx, y + 72, 0xFF777F91, false);
-        g.drawString(font, "Клик по карточке — фокус камеры", tx, y + 83, 0xFF8F9AA9, false);
+            g.drawCenteredString(font, "MODEL", x + 45, y + 52, 0xFF9EA4B5);
+        } finally { g.disableScissor(); }
+        int tx = x + 94, available = w - 106;
+        int health = entity.getMaxHealth() > 0 ? Math.round(100 * entity.getHealth() / entity.getMaxHealth()) : 0;
+        g.drawString(font, font.plainSubstrByWidth(entity.getDisplayName().getString(), available),
+                tx, y + 27, troop ? 0xFFE6C875 : 0xFFB8D8A0, false);
+        g.drawString(font, font.plainSubstrByWidth(role, available), tx, y + 42, 0xFFD7DCE8, false);
+        g.fill(tx, y + 57, tx + Math.max(1, available), y + 63, 0xFF44272B);
+        g.fill(tx, y + 57, tx + Math.max(1, available * health / 100), y + 63, 0xFF9E3D43);
+        g.drawString(font, "HP " + health + "%" + (morale >= 0 ? " · Мораль " + morale + "%" : "")
+                + (xp >= 0 ? " · XP " + xp : ""), tx, y + 69, 0xFFB5B7C2, false);
+        String extra = state.isBlank() ? identity : state;
+        if (extra.isBlank()) extra = entityUuid;
+        g.drawString(font, font.plainSubstrByWidth(extra, available), tx, y + 84, 0xFF9EA4B5, false);
+        g.drawString(font, "Клик — центрировать · Shift — группа · 1–9 — отряды", tx, y + 99, 0xFF7F8D9D, false);
     }
 
+    /** Selected group shown as compact portraits in two rows, not as a side list. */
     private void drawUnitInspector(GuiGraphics g) {
-        List<String> ids=CommandMode.selected();
-        if(ids.isEmpty() || buildOpen || recruitOpen || (conceptRightPanel >= 0 && conceptRightPanel != 3))return;
+        List<String> ids = CommandMode.selected();
+        if (ids.isEmpty() || buildOpen || recruitOpen) return;
         if (ids.size() == 1) {
-            String selectedId = ids.get(0);
-            if (minecraft.player != null && minecraft.player.getUUID().toString().equals(selectedId)) {
-                drawSingleUnitPortrait(g, minecraft.player, selectedId);
-                return;
-            }
-            for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
-                if (!(entity instanceof LivingEntity living) || !entity.getUUID().toString().equals(selectedId)) continue;
-                drawSingleUnitPortrait(g, living, selectedId);
-                return;
-            }
+            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(0));
+            if (entity instanceof LivingEntity living) drawSingleUnitPortrait(g, living, ids.get(0));
+            return;
         }
-        int rows=Math.min(inspectorRowsFit(),ids.size());
-        int h=embeddedInMaqan ? conceptWindowRect(false)[3] : 38+rows*INSPECT_ROW;
-        drawConceptWindow(g, "inspector");
-        g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+h,embeddedInMaqan ? 0xAA101820 : 0xD910121A);
-        g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+1,0xFF8A7040);
-        g.drawString(font,"ИНСПЕКТОР · "+ids.size()+" ВЫБРАНО",inspectX()+6,inspectY()+6,0xFFE6C875,false);
-        int row=0;
-        for(String id:ids){
-            if(row>=8)break;
-            net.minecraft.world.entity.Entity entity=null;
-            if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id))
-                entity = minecraft.player;
-            if (entity == null) for(net.minecraft.world.entity.Entity candidate:minecraft.level.entitiesForRendering())
-                if(candidate.getUUID().toString().equals(id)){entity=candidate;break;}
-            int y=inspectY()+22+row*INSPECT_ROW;
-            if(entity==null){g.drawString(font,"Недоступен · "+id.substring(0,Math.min(8,id.length())),inspectX()+6,y+4,0xFF888888,false);row++;continue;}
-            boolean troop=entity instanceof TroopEntity;
-            String name=entity.getDisplayName().getString();
-            String role,identity="";
-            int morale=-1,xp=-1;
-            String state="";
-            if(entity instanceof TroopEntity t){
-                role=t.def()==null?t.unitId():t.def().role();
-                morale=t.moralePct();
-                identity=t.syncedCharacterId()==null?"":t.syncedCharacterId();
-                xp=t.syncedCombatXp();
-                state=t.squadId()==null||t.squadId().isBlank()?"":"Отряд "+t.squadId();
-            }else if(entity instanceof LivingEntity worker&&CommandMode.isWorkerEntity(worker)){
-                role=CommandMode.workerString(worker,"professionId");
-                if(role.isBlank())role="Рабочий";
-                identity=CommandMode.workerString(worker,"characterId");
-                state=CommandMode.workerString(worker,"statusLabel");
-                int assigned=CommandMode.workerInt(worker,"assignedBuildingId");
-                if(assigned>0)state+=" · здание #"+assigned;
-            }else role="Юнит";
-            g.fill(inspectX()+3,y,inspectX()+inspectW()-3,y+INSPECT_ROW-1,
-                    (row&1)==0?0x55333344:0x33222230);
-            int health=entity instanceof LivingEntity living&&living.getMaxHealth()>0
-                    ?Math.round(100*living.getHealth()/living.getMaxHealth()):0;
-            String detail=role+" · HP "+health+"%"+(morale>=0?" · Мораль "+morale+"%":"")+(xp>=0?" · XP "+xp:"")+(state.isBlank()?"":" · "+state);
-            int nameWidth=identity.isBlank()?inspectW()-14:inspectW()-88;
-            g.drawString(font,font.plainSubstrByWidth(name,nameWidth),inspectX()+7,y+2,
-                    troop?0xFFE6C875:0xFFB8D8A0,false);
-            g.drawString(font,font.plainSubstrByWidth(detail,inspectW()-14),inspectX()+7,y+11,0xFFB5B7C2,false);
-            if(!identity.isBlank()){
-                String shortId=identity.length()>16?identity.substring(0,16)+"…":identity;
-                g.drawString(font,shortId,inspectX()+inspectW()-7-font.width(shortId),y+2,0xFF777F91,false);
+        int x = inspectX(), y = inspectY(), w = inspectW(), h = inspectPanelHeight();
+        drawSelectionPanelFrame(g, x, y, w, h);
+        g.drawString(font, "ВЫДЕЛЕНО · " + ids.size(), x + 8, y + 7, 0xFFE6C875, false);
+        int columns = Math.max(1, (w - 16) / 76);
+        int shown = Math.min(ids.size(), columns * 2);
+        for (int i = 0; i < shown; i++) {
+            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
+            int col = i % columns, row = i / columns;
+            int cx = x + 8 + col * 76, cy = y + 22 + row * 42;
+            int cardW = Math.min(72, x + w - 4 - cx);
+            g.fill(cx, cy, cx + cardW, cy + 38, (i & 1) == 0 ? 0x88404B5C : 0x88404B42);
+            if (!(entity instanceof LivingEntity living)) {
+                g.drawString(font, "…", cx + 4, cy + 12, 0xFF9EA4B5, false);
+                continue;
             }
-            row++;
+            try {
+                g.enableScissor(cx + 2, cy + 1, cx + cardW - 2, cy + 31);
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, cx + cardW / 2, cy + 31, 14,
+                        (float) (mx - (cx + cardW / 2)), (float) (my - (cy + 16)), living);
+            } catch (RuntimeException ignored) {
+                g.drawCenteredString(font, "●", cx + cardW / 2, cy + 10, 0xFFE6C875);
+            } finally { g.disableScissor(); }
+            String label = font.plainSubstrByWidth(living.getDisplayName().getString(), cardW - 6);
+            g.drawCenteredString(font, label, cx + cardW / 2, cy + 30, 0xFFE6E8EE);
+            int hp = living.getMaxHealth() > 0 ? Math.round(100 * living.getHealth() / living.getMaxHealth()) : 0;
+            g.fill(cx + 4, cy + 36, cx + cardW - 4, cy + 38, 0xFF44272B);
+            g.fill(cx + 4, cy + 36, cx + 4 + Math.max(0, (cardW - 8) * hp / 100), cy + 38, 0xFF9E3D43);
         }
-        if(ids.size()>rows)g.drawString(font,"Ещё "+(ids.size()-rows)+" · прокрутите выбор",
-                inspectX()+6,inspectY()+h-10,0xFF9EA4B5,false);
+        if (ids.size() > shown)
+            g.drawString(font, "+" + (ids.size() - shown) + " ещё", x + w - 62, y + 7, 0xFF9EA4B5, false);
     }
 
     // ---------- ввод ----------
@@ -1226,12 +1194,18 @@ public final class CommandScreen extends Screen {
                 Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
                         0, 0, foe.getUUID().toString(), shift, 0));
+                if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
+                else CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
             } else if (g != null) {
                 // The single ORDER packet is routed by the server to workers and troops independently.
                 Squads.Kind selectedOrder = pendingOrderKind == null
                         ? (ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE) : pendingOrderKind;
                 if (selectedOrder == Squads.Kind.ATTACK) selectedOrder = Squads.Kind.ATTACK_MOVE;
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(), g.x, g.z, "", shift, 0));
+                if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
+                else if (selectedOrder == Squads.Kind.MOVE || selectedOrder == Squads.Kind.ATTACK_MOVE
+                        || selectedOrder == Squads.Kind.PATROL)
+                    CommandMode.recordMoveOrders(CommandMode.selected(), g, shift);
                 CommandMode.marker = g;
                 CommandMode.markerUntil = System.currentTimeMillis() + 1500;
             }
@@ -1525,8 +1499,10 @@ public final class CommandScreen extends Screen {
         if (CommandMode.SEL.selected().isEmpty()) return true;
         List<String> sel = CommandMode.selected();
         switch (key) {
-            case GLFW.GLFW_KEY_Z ->
-                    CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
+            case GLFW.GLFW_KEY_Z -> {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
+                CommandMode.clearCommandRoutes(sel);
+            }
             case GLFW.GLFW_KEY_X ->
                     CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(), 0, 0, "", false, 0));
             case GLFW.GLFW_KEY_C -> {
@@ -1665,6 +1641,8 @@ public final class CommandScreen extends Screen {
             drawGhost(g, mxi, myi, w, h);
             drawTaken(g, w, h);
             drawWorkAreas(g, w, h);
+            drawSelectedUnitMarkers(g, w, h);
+            drawCommandTrajectories(g, w, h);
             drawConstructionGhosts(g, w, h, mxi, myi);
         }
         if (dragging) {
@@ -1702,6 +1680,72 @@ public final class CommandScreen extends Screen {
     }
 
     /** Занятые места поселения на земле: тонкие рамки, видно, где уже стоят здания, пока открыто меню стройки. */
+    /** Selection rings are projected around actual entities, not detached screen-space icons. */
+    private void drawSelectedUnitMarkers(GuiGraphics g, int w, int h) {
+        int drawn = 0;
+        for (String id : CommandMode.selected()) {
+            if (drawn >= 64) break;
+            net.minecraft.world.entity.Entity entity = selectedEntity(id);
+            if (!(entity instanceof LivingEntity living) || !living.isAlive()) continue;
+            double radius = Math.max(0.42D, living.getBbWidth() * 0.72D);
+            double y = living.getY() + 0.08D;
+            double[] center = projectWorld(living.getX() - CommandMode.cam.x, y - CommandMode.cam.y,
+                    living.getZ() - CommandMode.cam.z, w, h);
+            if (center[2] <= 0) continue;
+            int color = entity instanceof TroopEntity ? 0xFFFFD36B : 0xFF69D7FF;
+            double px = Double.NaN, py = Double.NaN;
+            for (int i = 0; i <= 16; i++) {
+                double angle = Math.PI * 2.0D * i / 16.0D;
+                double[] point = projectWorld(living.getX() + Math.cos(angle) * radius - CommandMode.cam.x,
+                        y - CommandMode.cam.y,
+                        living.getZ() + Math.sin(angle) * radius - CommandMode.cam.z, w, h);
+                if (point[2] <= 0) { px = Double.NaN; py = Double.NaN; continue; }
+                if (i > 0 && Double.isFinite(px) && Double.isFinite(py))
+                    line(g, px, py, point[0], point[1], color);
+                px = point[0]; py = point[1];
+            }
+            g.drawCenteredString(font, font.plainSubstrByWidth(living.getDisplayName().getString(), 96),
+                    (int) center[0], (int) center[1] - 16, color);
+            drawn++;
+        }
+    }
+
+    /** Draw routes for every commanded unit; selection only changes route emphasis. */
+    private void drawCommandTrajectories(GuiGraphics g, int w, int h) {
+        Map<String, List<Vec3>> routes = CommandMode.commandRoutesSnapshot();
+        java.util.Set<String> selected = new java.util.HashSet<>(CommandMode.selected());
+        int drawn = 0;
+        for (Map.Entry<String, List<Vec3>> entry : routes.entrySet()) {
+            if (drawn >= 64) break;
+            net.minecraft.world.entity.Entity entity = selectedEntity(entry.getKey());
+            List<Vec3> route = entry.getValue();
+            if (route.isEmpty() || entity == null || !entity.isAlive()) continue;
+            double sx = entity.getX(), sy = entity.getY() + 0.12D, sz = entity.getZ();
+            boolean focused = selected.contains(entry.getKey());
+            int color = entity instanceof TroopEntity
+                    ? (focused ? 0xFFFFD36B : 0x887FAEDE)
+                    : (focused ? 0xFF72D8FF : 0x886FC2DD);
+            for (Vec3 target : route) {
+                double targetY = groundYFor(target.x, target.z);
+                double[] a = projectWorld(sx - CommandMode.cam.x, sy - CommandMode.cam.y,
+                        sz - CommandMode.cam.z, w, h);
+                double[] b = projectWorld(target.x - CommandMode.cam.x, targetY - CommandMode.cam.y,
+                        target.z - CommandMode.cam.z, w, h);
+                if (a[2] > 0 && b[2] > 0) {
+                    line(g, a[0], a[1], b[0], b[1], color);
+                    double dx = b[0] - a[0], dy = b[1] - a[1], length = Math.max(1.0D, Math.hypot(dx, dy));
+                    double ux = dx / length, uy = dy / length;
+                    line(g, b[0], b[1], b[0] - ux * 9 - uy * 4, b[1] - uy * 9 + ux * 4, color);
+                    line(g, b[0], b[1], b[0] - ux * 9 + uy * 4, b[1] - uy * 9 - ux * 4, color);
+                    g.fill((int) b[0] - 4, (int) b[1] - 4, (int) b[0] + 5, (int) b[1] + 5, 0xAA101820);
+                    g.renderOutline((int) b[0] - 4, (int) b[1] - 4, 9, 9, color);
+                }
+                sx = target.x; sy = targetY + 0.12D; sz = target.z;
+            }
+            drawn++;
+        }
+    }
+
     private void drawTaken(GuiGraphics g, int w, int h) {
         if (!buildOpen || picked == null) return;
         for (BuildGhost.Rect r : taken) outline(g, (int) Math.floor(r.cx()), (int) Math.floor(r.cz()), r.sx(), r.sz(), groundYFor(r.cx(), r.cz()), 0x88BBBBBB, w, h);

@@ -258,6 +258,17 @@ public class MapScreen extends Screen {
         return key;
     }
 
+    /** Quick-switch entry point for the shared MAQAN map-mode dock and settings. */
+    public void setWorkspaceMapMode(String mode) {
+        if (mode == null) return;
+        switch (mode.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "POLITICAL" -> { militaryView = false; setMode(MapImages.REALMS); }
+            case "GEOGRAPHIC" -> { militaryView = false; setMode(MapImages.TERRAIN); }
+            case "MILITARY" -> { militaryView = true; setMode(MapImages.TERRAIN); }
+            default -> { }
+        }
+    }
+
     private void setMode(String key) {
         if (MapImages.DIP.equals(key) && selected > 0 && MapTextures.ready()) {            // слот дипломатии: фокус на государстве выбранной земли
             TitleData.Realm r = MapTextures.titles.realmOf(MapTextures.titles.get(selected));
@@ -393,7 +404,7 @@ public class MapScreen extends Screen {
         publishWorkspaceViewport(
                 (centerPixelX - MapTextures.w * 0.5) * mapBpp + mapOriginX(),
                 (centerPixelZ - MapTextures.h * 0.5) * mapBpp + mapOriginZ(), zoom,
-                MapImages.TERRAIN.equals(ClientState.mode) ? "GEOGRAPHIC" : "POLITICAL");
+                militaryView ? "MILITARY" : MapImages.TERRAIN.equals(ClientState.mode) ? "GEOGRAPHIC" : "POLITICAL");
         int mxp = (int) camX, myp = (int) camY, mw = (int) (MapTextures.w * zoom), mh = (int) (MapTextures.h * zoom);
         g.fill(mxp + 5, myp + 6, mxp + mw + 5, myp + mh + 6, 0x66000000);                 // тень под картой
         g.pose().pushPose();

@@ -73,6 +73,68 @@ public final class CommandMode {
     static int formation, stance = 1;
     static Vec3 marker;
     static long markerUntil;
+    /** Client mirror of active player-issued movement orders, keyed by canonical entity UUID. */
+    private static final Map<String, java.util.ArrayDeque<Vec3>> COMMAND_ROUTES = new java.util.HashMap<>();
+    private static final Map<String, Long> COMMAND_ROUTE_ISSUED = new java.util.HashMap<>();
+
+    static void recordMoveOrders(List<String> ids, Vec3 destination, boolean append) {
+        if (ids == null || destination == null || !Double.isFinite(destination.x)
+                || !Double.isFinite(destination.y) || !Double.isFinite(destination.z)) return;
+        for (String id : ids) {
+            if (id == null || id.isBlank()) continue;
+            java.util.ArrayDeque<Vec3> route = COMMAND_ROUTES.computeIfAbsent(id, ignored -> new java.util.ArrayDeque<>());
+            if (!append) route.clear();
+            if (route.isEmpty() || route.peekLast().distanceToSqr(destination) > 0.25D)
+                route.addLast(destination);
+            while (route.size() > 8) route.removeLast();
+            COMMAND_ROUTE_ISSUED.put(id, System.currentTimeMillis());
+        }
+    }
+
+    static void clearCommandRoutes(List<String> ids) {
+        if (ids == null) return;
+        for (String id : ids) { COMMAND_ROUTES.remove(id); COMMAND_ROUTE_ISSUED.remove(id); }
+    }
+
+    static Map<String, List<Vec3>> commandRoutesSnapshot() {
+        Map<String, List<Vec3>> copy = new java.util.LinkedHashMap<>();
+        COMMAND_ROUTES.forEach((id, route) -> copy.put(id, List.copyOf(route)));
+        return Map.copyOf(copy);
+    }
+
+    private static net.minecraft.world.entity.Entity entityByUuid(Minecraft mc, String id) {
+        if (mc == null || mc.level == null || id == null) return null;
+        if (mc.player != null && mc.player.getUUID().toString().equals(id)) return mc.player;
+        for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering())
+            if (entity.getUUID().toString().equals(id)) return entity;
+        return null;
+    }
+
+    private static void updateCommandRoutes(Minecraft mc) {
+        long now = System.currentTimeMillis();
+        var iterator = COMMAND_ROUTES.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            net.minecraft.world.entity.Entity entity = entityByUuid(mc, entry.getKey());
+            Long issued = COMMAND_ROUTE_ISSUED.get(entry.getKey());
+            if (entity == null || !entity.isAlive() || issued == null || now - issued > 180_000L) {
+                COMMAND_ROUTE_ISSUED.remove(entry.getKey());
+                iterator.remove();
+                continue;
+            }
+            java.util.ArrayDeque<Vec3> route = entry.getValue();
+            while (!route.isEmpty()) {
+                Vec3 target = route.peekFirst();
+                double dx = target.x - entity.getX(), dz = target.z - entity.getZ();
+                if (dx * dx + dz * dz > 2.25D) break;
+                route.removeFirst();
+            }
+            if (route.isEmpty()) {
+                COMMAND_ROUTE_ISSUED.remove(entry.getKey());
+                iterator.remove();
+            }
+        }
+    }
     private static CameraType prevCamera = CameraType.FIRST_PERSON;
     private static Marker camEntity;
     private static boolean cameraPositionInitialized;
@@ -297,6 +359,7 @@ public final class CommandMode {
                 && target.isAlive() && !selectable(mc, target)) {
             send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.ATTACK.ordinal(),
                     0, 0, target.getUUID().toString(), false, 0));
+            recordMoveOrders(selected(), target.position(), false);
             mc.player.displayClientMessage(Component.literal("Приказ: атаковать цель"), true);
             return;
         }
@@ -306,6 +369,7 @@ public final class CommandMode {
                     || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
             send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.MOVE.ordinal(),
                     point.x, point.z, "", queue, 0));
+            recordMoveOrders(selected(), point, queue);
             mc.player.displayClientMessage(Component.literal(queue ? "Добавлена точка маршрута" : "Приказ: перемещение"), true);
         }
     }
@@ -700,6 +764,7 @@ public final class CommandMode {
             active = false; firstPersonCommand = false; camEntity = null;
             cameraPositionInitialized = false;
             hostedCommandView = null; SEL.clear();
+            COMMAND_ROUTES.clear(); COMMAND_ROUTE_ISSUED.clear();
         }
 
         @SubscribeEvent
@@ -721,6 +786,7 @@ public final class CommandMode {
                 return;
             }
             publishWorkspaceSelection(mc);
+            updateCommandRoutes(mc);
             boolean radialHeld = RADIAL_COMMAND.isDown();
             if (!radialHeld) radialSuppressed = false;
             if (mc.screen instanceof RadialCommandScreen radial) {

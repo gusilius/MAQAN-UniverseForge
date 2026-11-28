@@ -9,7 +9,7 @@ package dev.maqan.platform.client;
  */
 public final class WorkspaceMapState {
     public enum ViewType {
-        POLITICAL, GEOGRAPHIC, EXPLORATION, NAVIGATION, DIORAMA_3D
+        POLITICAL, GEOGRAPHIC, MILITARY, EXPLORATION, NAVIGATION, DIORAMA_3D
     }
 
     public record Selection(String providerId, String entityId, String entityType,
