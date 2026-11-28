@@ -224,7 +224,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         int mapLeft=18,mapTop=mapViewportTop(),mapRight=width-18,mapBottom=height-48;
         renderFogOfWar(g,mapLeft,mapTop,mapRight,mapBottom);
         for(int x=mapLeft;x<mapRight;x+=32)g.fill(x,mapTop,x+1,mapBottom,0x183A6680);
-        for(int y=mapTop;y<mapBottom;y+=32)g.fill(mapLeft,y,y+1,0x183A6680);
+        for(int y=mapTop;y<mapBottom;y+=32)g.fill(mapLeft,y,mapRight,y+1,0x183A6680);
 
         NavigatorPlayerPosition player=NavigatorPlayerPositionTracker.current();
         if(player!=null&&dimension.equals(player.dimensionId())
