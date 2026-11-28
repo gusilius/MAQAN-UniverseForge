@@ -74,7 +74,7 @@ public final class ProviderInspectorBootstrap {
                     living.getHealth(), living.getMaxHealth()));
         }
 
-        addAccessor(fields, entity, "Character", "characterId");
+        addAccessor(fields, entity, "Canonical Character", "globalCharacterId");
         addAccessor(fields, entity, "Profession", "professionId");
         addAccessor(fields, entity, "Owner", "ownerId");
         addAccessor(fields, entity, "Colony", "syncedColonyId");
