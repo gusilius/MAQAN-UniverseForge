@@ -220,12 +220,13 @@ public final class ThemeManager {
                                                    boolean showRtsConsole) {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return;
-        float sx = width / (float) REFERENCE_WIDTH;
-        float sy = height / (float) REFERENCE_HEIGHT;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
         for (String element : FRAME_ELEMENTS) {
-            drawChromeElement(graphics, element, sx, sy);
+            drawChromeElement(graphics, element, scale, offsetX, offsetY);
         }
-        if (showRtsConsole) drawChromeElement(graphics, "bot", sx, sy);
+        if (showRtsConsole) drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
     }
 
     /** Render the exact concept side-window plate at its manifest coordinates. */
@@ -233,17 +234,21 @@ public final class ThemeManager {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return;
         String element = "left".equalsIgnoreCase(side) ? "lp" : "rp";
-        drawChromeElement(graphics, element, width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        drawChromeElement(graphics, element, scale, offsetX, offsetY);
     }
 
-    private static void drawChromeElement(GuiGraphics graphics, String element, float sx, float sy) {
+    private static void drawChromeElement(GuiGraphics graphics, String element,
+                                          float scale, float offsetX, float offsetY) {
         int[] rect = RECTANGLES.get(element);
         Texture texture = TEXTURES.get(element);
         if (rect == null || texture == null) return;
-        int x = Math.round(rect[0] * sx);
-        int y = Math.round(rect[1] * sy);
-        int w = Math.max(1, Math.round((rect[2] - rect[0]) * sx));
-        int h = Math.max(1, Math.round((rect[3] - rect[1]) * sy));
+        int x = Math.round(offsetX + rect[0] * scale);
+        int y = Math.round(offsetY + rect[1] * scale);
+        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
+        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
         drawScaled(graphics, texture, x, y, w, h);
     }
 

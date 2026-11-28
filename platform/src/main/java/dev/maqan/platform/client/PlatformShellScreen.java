@@ -42,6 +42,10 @@ public final class PlatformShellScreen extends Screen {
         }
     }
 
+    private record ViewportTransform(float scale, double offsetX, double offsetY) {
+        static final ViewportTransform IDENTITY = new ViewportTransform(1.0F, 0.0D, 0.0D);
+    }
+
     private static final class Panel {
         final String id;
         String title;
@@ -95,6 +99,7 @@ public final class PlatformShellScreen extends Screen {
     private boolean workspaceStateLoaded;
     private Screen initializedView;
     private int initializedViewWidth = -1, initializedViewHeight = -1;
+    private ViewportTransform viewTransform = ViewportTransform.IDENTITY;
     private boolean providerMouseCaptured;
     /** True when this shell exists solely to host an explicitly entered RTS session. */
     private boolean rtsOnlyHost;
@@ -563,11 +568,33 @@ public final class PlatformShellScreen extends Screen {
 
     private Panel contentPanel() { return panels.get("content"); }
 
+    private static int[] preferredViewport(Screen view) {
+        // Logical design sizes for fixed-layout provider windows. Adaptive screens
+        // (Atlas, map, Genesis, Character, etc.) continue to receive the real viewport.
+        return switch (view.getClass().getSimpleName()) {
+            case "CommandScreen" -> new int[]{1368, 760};
+            case "SettleScreen", "ShopScreen", "TreasuryScreen" -> new int[]{640, 400};
+            case "ArmyScreen", "WarScreen", "TradeScreen", "CourtScreen" -> new int[]{780, 460};
+            case "RelationsScreen", "FormsScreen" -> new int[]{700, 420};
+            case "QuestScreen", "OrdersScreen" -> new int[]{760, 450};
+            case "OriginsScreen", "ProgressScreen" -> new int[]{860, 500};
+            case "DialogueScreen" -> new int[]{640, 360};
+            default -> null;
+        };
+    }
+
     private void initViewInContent(Screen view) {
         Panel content = contentPanel();
         if (view == null || content == null || width <= 0 || height <= 0) return;
-        int viewWidth = Math.max(1, content.w);
-        int viewHeight = Math.max(1, content.h);
+        int[] preferred = preferredViewport(view);
+        int viewWidth = preferred == null ? Math.max(1, content.w) : preferred[0];
+        int viewHeight = preferred == null ? Math.max(1, content.h) : preferred[1];
+        float scale = preferred == null ? 1.0F : Math.min(1.0F,
+                Math.min(content.w / (float) viewWidth, content.h / (float) viewHeight));
+        scale = Math.max(0.01F, scale);
+        viewTransform = new ViewportTransform(scale,
+                (content.w - viewWidth * scale) * 0.5D,
+                (content.h - viewHeight * scale) * 0.5D);
         if (view == initializedView && viewWidth == initializedViewWidth && viewHeight == initializedViewHeight) return;
         view.init(Minecraft.getInstance(), viewWidth, viewHeight);
         initializedView = view;
@@ -575,12 +602,21 @@ public final class PlatformShellScreen extends Screen {
         initializedViewHeight = viewHeight;
     }
 
+    private double viewMouseX(double mouseX, Panel content) {
+        return (mouseX - content.x - viewTransform.offsetX()) / viewTransform.scale();
+    }
+
+    private double viewMouseY(double mouseY, Panel content) {
+        return (mouseY - content.y - viewTransform.offsetY()) / viewTransform.scale();
+    }
+
     private boolean forwardViewMouseClicked(double mouseX, double mouseY, int button) {
         Screen view = activeView();
         Panel content = contentPanel();
         if (view == null || content == null
                 || !WorkspaceUi.contains(mouseX, mouseY, content.x, content.y, content.w, content.h)) return false;
-        providerMouseCaptured = view.mouseClicked(mouseX - content.x, mouseY - content.y, button);
+        initViewInContent(view);
+        providerMouseCaptured = view.mouseClicked(viewMouseX(mouseX, content), viewMouseY(mouseY, content), button);
         return providerMouseCaptured;
     }
 
@@ -588,14 +624,17 @@ public final class PlatformShellScreen extends Screen {
         Screen view = activeView();
         Panel content = contentPanel();
         if (view == null || content == null || !providerMouseCaptured) return false;
-        return view.mouseDragged(mouseX - content.x, mouseY - content.y, button, dx, dy);
+        initViewInContent(view);
+        return view.mouseDragged(viewMouseX(mouseX, content), viewMouseY(mouseY, content), button,
+                dx / viewTransform.scale(), dy / viewTransform.scale());
     }
 
     private boolean forwardViewMouseReleased(double mouseX, double mouseY, int button) {
         Screen view = activeView();
         Panel content = contentPanel();
         if (view == null || content == null || !providerMouseCaptured) return false;
-        boolean handled = view.mouseReleased(mouseX - content.x, mouseY - content.y, button);
+        initViewInContent(view);
+        boolean handled = view.mouseReleased(viewMouseX(mouseX, content), viewMouseY(mouseY, content), button);
         providerMouseCaptured = false;
         return handled;
     }
@@ -605,7 +644,8 @@ public final class PlatformShellScreen extends Screen {
         Panel content = contentPanel();
         if (view == null || content == null
                 || !WorkspaceUi.contains(mouseX, mouseY, content.x, content.y, content.w, content.h)) return false;
-        return view.mouseScrolled(mouseX - content.x, mouseY - content.y, delta);
+        initViewInContent(view);
+        return view.mouseScrolled(viewMouseX(mouseX, content), viewMouseY(mouseY, content), delta);
     }
 
     private void clampPanels() {
@@ -716,9 +756,13 @@ public final class PlatformShellScreen extends Screen {
             Screen view = activeView();
             if (view != null) {
                 initViewInContent(view);
+                initViewInContent(view);
                 g.pose().pushPose();
-                g.pose().translate(content.x, content.y, 0.0D);
-                view.render(g, mouseX - content.x, mouseY - content.y, partialTick);
+                g.pose().translate(content.x + viewTransform.offsetX(),
+                        content.y + viewTransform.offsetY(), 0.0D);
+                g.pose().scale(viewTransform.scale(), viewTransform.scale(), 1.0F);
+                view.render(g, (int) Math.round(viewMouseX(mouseX, content)),
+                        (int) Math.round(viewMouseY(mouseY, content)), partialTick);
                 g.pose().popPose();
             } else {
                 WorkspacePreviewRenderer.render(g, font, content.w, content.h, profile.name(),
