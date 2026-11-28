@@ -537,8 +537,13 @@ public final class CommandScreen extends Screen {
         Set<String> loaded = new HashSet<>();
         if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
             if (entity.isAlive()) loaded.add(entity.getUUID().toString());
+        // The controlled player body is not guaranteed to be returned by the
+        // render-entity iterator while the RTS camera is detached.
+        if (minecraft.player != null && minecraft.player.isAlive())
+            loaded.add(minecraft.player.getUUID().toString());
         List<String> valid = stored.stream().filter(loaded::contains).toList();
         CommandMode.SEL.set(valid);
+        focusSelection();
         if (minecraft.player != null) minecraft.player.displayClientMessage(
                 Component.literal(valid.isEmpty() ? "Группа не назначена или юниты не загружены" : "Выбрана группа: " + valid.size()), true);
     }
@@ -1521,6 +1526,10 @@ public final class CommandScreen extends Screen {
         net.minecraft.world.entity.Entity anchor = null;
         if (currentGroupOnly) {
             for (String selected : CommandMode.selected()) {
+                if (minecraft.player != null && minecraft.player.getUUID().toString().equals(selected)) {
+                    anchor = minecraft.player;
+                    break;
+                }
                 for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
                     if (entity.getUUID().toString().equals(selected)) { anchor = entity; break; }
                 }
@@ -1532,6 +1541,11 @@ public final class CommandScreen extends Screen {
         String squadId = anchor instanceof TroopEntity troop ? troop.squadId() : "";
         String colonyId = anchor instanceof LivingEntity living && CommandMode.isWorkerEntity(living)
                 ? CommandMode.workerString(living, "syncedColonyId") : "";
+        if (minecraft.player != null && minecraft.player.isAlive()
+                && (!currentGroupOnly || !(anchor instanceof TroopEntity) && !(anchor instanceof LivingEntity selectedWorker
+                && CommandMode.isWorkerEntity(selectedWorker)))) {
+            ids.add(minecraft.player.getUUID().toString());
+        }
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living) || !living.isAlive() || !CommandMode.selectable(minecraft, living)) continue;
             if (currentGroupOnly && anchor instanceof TroopEntity) {
