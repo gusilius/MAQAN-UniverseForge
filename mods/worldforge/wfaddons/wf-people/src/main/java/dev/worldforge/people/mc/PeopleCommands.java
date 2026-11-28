@@ -30,7 +30,9 @@ final class PeopleCommands {
     static void register(CommandDispatcher<CommandSourceStack> d) {
         d.register(Commands.literal("wfpeople")
                 .then(Commands.literal("spawn")
-                        .then(Commands.argument("name", StringArgumentType.string())
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(c -> spawnOwned(c.getSource(),
+                                        StringArgumentType.getString(c, "name"), 4))
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
                                         .executes(c -> spawnOwned(c.getSource(),
                                                 StringArgumentType.getString(c, "name"),
