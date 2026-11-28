@@ -1180,7 +1180,6 @@ public final class CommandScreen extends Screen {
                     case "NPC+","NPC +"->"Создать четыре принадлежащих вам автономных NPC";
                     case "ТЕЛО","Тело"->"Выделить собственное тело как единицу RTS";
                     case "1P","1-е лицо"->"Вернуться к непосредственному управлению от первого лица";
-                    case "ТЕЛО","Тело"->"Вернуться к виду от первого лица и приказам персонажу";
                     default->key;
                 };
                 g.renderTooltip(font,Component.literal(description),mxx,myy);
