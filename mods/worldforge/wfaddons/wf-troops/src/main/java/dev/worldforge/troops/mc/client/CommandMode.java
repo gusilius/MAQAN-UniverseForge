@@ -393,7 +393,8 @@ public final class CommandMode {
         if (!(t > 0.0 && t <= 250.0)) return null;
         Vec3 candidate = cam.add(dir.scale(t));
         int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
-        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
+        net.minecraft.core.BlockPos sample = new net.minecraft.core.BlockPos(
+                bx, mc.level.getMinBuildHeight() + 1, bz);
         if (!mc.level.hasChunkAt(sample)) return null;
         int surfaceY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
         return new Vec3(candidate.x, surfaceY, candidate.z);
