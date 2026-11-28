@@ -177,6 +177,8 @@ public final class PlatformShellScreen extends Screen {
 
     private static WorkspaceMapState.ViewType mapViewType(Screen view,
                                                                CapabilityRegistry.Capability capability) {
+        if ("TACTICAL".equals(capability.domain()) || "ARMY".equals(capability.domain()))
+            return WorkspaceMapState.ViewType.RTS;
         String className = view.getClass().getName();
         if (className.endsWith(".MapScreen")) return WorkspaceMapState.ViewType.POLITICAL;
         if (className.endsWith(".NavigatorSurfaceMapScreen"))
@@ -1303,7 +1305,7 @@ public final class PlatformShellScreen extends Screen {
         g.fill(x+10,y+91,x+w-10,y+92,EDGE);
         g.drawString(font,"Interface theme",x+12,y+101,TEXT,false);
         g.drawString(font,ThemeManager.selectedTheme().toUpperCase(java.util.Locale.ROOT)+"  ›",x+w-78,y+101,CYAN,false);
-        g.drawString(font,"Quick map mode  ·  Ctrl+M cycles",x+12,y+128,TEXT,false);
+        g.drawString(font,"Quick map mode  ·  Ctrl+Shift+M cycles",x+12,y+128,TEXT,false);
         String[] labels = {"ПОЛИТ", "РЕЛЬЕФ", "ВОЕН", "РАЗВЕД", "3D", "АТЛАС", "RTS"};
         String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION", "RTS"};
         WorkspaceMapState.ViewType current = WorkspaceMapState.viewType();
@@ -2284,7 +2286,9 @@ public final class PlatformShellScreen extends Screen {
         if (contextMenuVisible && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             contextMenuVisible = false; return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_M && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0) {
+        if (keyCode == GLFW.GLFW_KEY_M
+                && (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT))
+                == (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SHIFT)) {
             cycleQuickMapMode();
             return true;
         }
