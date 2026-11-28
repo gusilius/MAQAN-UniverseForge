@@ -89,9 +89,12 @@ public class WFNpc extends PathfinderMob {
 
     /** Привязывает тело к персонажу: имя, облик. */
     public void bind(Character c) {
+        // Keep the map-local key for this body's local registry lookups and old-save compatibility.
+        // Every cross-module/client-facing reference must use the stable world-wide UUID.
         charId = c.id;
-        if (!level().isClientSide && !charId.equals(this.entityData.get(CHARACTER)))
-            this.entityData.set(CHARACTER, charId);
+        String globalCharacterId = c.globalId == null ? "" : c.globalId;
+        if (!level().isClientSide && !globalCharacterId.equals(this.entityData.get(CHARACTER)))
+            this.entityData.set(CHARACTER, globalCharacterId);
         this.entityData.set(VARIANT, "f".equals(c.gender) ? 1 : 0);
         setCustomName(Component.literal(PeopleMod.label(c)));
         setCustomNameVisible(true);
@@ -256,7 +259,8 @@ public class WFNpc extends PathfinderMob {
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
-        tag.putString("wf_char", charId);
+        tag.putString("wf_char", charId); // legacy/map-local lookup key
+        tag.putString("wf_global_char", characterId()); // canonical cross-system identity
         tag.putString("wf_owner",ownerId());
         tag.putBoolean("wf_has_post", hasPost);
         tag.putInt("wf_post_x", postX);
@@ -268,7 +272,10 @@ public class WFNpc extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         charId = tag.getString("wf_char");
-        this.entityData.set(CHARACTER, charId);
+        // Older entity saves only have wf_char (the local ID). Do not publish that as a UUID;
+        // the next authoritative registry bind will repopulate the canonical synchronized ID.
+        String globalCharacterId = tag.getString("wf_global_char");
+        this.entityData.set(CHARACTER, globalCharacterId);
         ownerId=tag.getString("wf_owner");
         this.entityData.set(OWNER,ownerId);
         hasPost = tag.getBoolean("wf_has_post");
