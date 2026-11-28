@@ -49,7 +49,7 @@ public final class CommandScreen extends Screen {
     // стройка
     private static volatile Settlement incomingSettlement;
     private Settlement settlement = incomingSettlement;
-    private boolean settlementOpen = true;
+    private boolean settlementOpen;
     private boolean buildOpen;
     private boolean recruitOpen;
     private int recruitCount=1;
@@ -61,6 +61,8 @@ public final class CommandScreen extends Screen {
     private boolean workAreaDrag;
     private int workMode = -1;
     private int workOverlay = 2;
+    private Squads.Kind pendingOrderKind;
+    private static final Map<Integer, List<String>> CONTROL_GROUPS = new HashMap<>();
     private final List<BuildGhost.Def> defs = new ArrayList<>();
     private record ConstructionGhost(int x, int y, int z, String block) {}
     private final List<ConstructionGhost> constructionGhosts = new ArrayList<>();
@@ -252,8 +254,34 @@ public final class CommandScreen extends Screen {
     }
 
     // ---------- раскладка ----------
-    private record Btn(String label, int x, int y, int w, boolean on, Runnable run) {
-        boolean hit(double px, double py) { return px >= x && px < x + w && py >= y && py < y + BTN_H; }
+    private record Btn(String label, int x, int y, int w, int h, boolean on, Runnable run) {
+        boolean hit(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
+    }
+
+    private int ux(double value) { return (int) Math.round(value * width / 1368.0); }
+    private int uy(double value) { return (int) Math.round(value * height / 760.0); }
+
+    private static volatile String cachedSkin = "royal";
+    private static volatile long skinCacheUntil;
+
+    private String activeSkin() {
+        long now = System.currentTimeMillis();
+        if (now < skinCacheUntil) return cachedSkin;
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = manager.getMethod("selectedTheme").invoke(null);
+            if (value instanceof String skin) cachedSkin = skin;
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            cachedSkin = "royal";
+        }
+        skinCacheUntil = now + 1000L;
+        return cachedSkin;
+    }
+
+    private Btn centered(String label, int cx, int cy, int w, int h, boolean on, Runnable action) {
+        int buttonWidth = Math.max(1, ux(w)), buttonHeight = Math.max(1, uy(h));
+        return new Btn(label, ux(cx) - buttonWidth / 2,
+                uy(cy) - buttonHeight / 2, buttonWidth, buttonHeight, on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
@@ -286,68 +314,238 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private int commandButtonWidth() {
-        // Eight controls must remain reachable even at the smallest supported GUI scale.
-        return Math.max(18, Math.min(BTN_W, (width - 8 - 10) / 6));
+    /** The only visible mode switch in the supplied concept: MAP <-> RTS. */
+    private List<Btn> buttons() {
+        int x = ux(962), y = uy(8), w = Math.max(1, ux(42)), h = Math.max(1, uy(30));
+        return List.of(
+                new Btn("Карта", x, y, w, h, false, () -> CommandMode.exit(minecraft)),
+                new Btn("RTS", x + w, y, w, h, true, () -> { })
+        );
     }
 
-    private List<Btn> buttons() {
-        List<Btn> l = new ArrayList<>();
-        int buttonWidth = commandButtonWidth();
-        boolean compact = buttonWidth < 52;
-        int gap = 2;
-        int x = width - 4 - buttonWidth;
-        l.add(new Btn(compact ? "×" : "Выход (R)", x, 4, buttonWidth, false, () -> CommandMode.exit(minecraft)));
-        x -= buttonWidth + gap;
-        l.add(new Btn("RTS", x, 4, buttonWidth, CommandMode.RIG.view == CameraRig.View.SKY,
-                () -> CommandMode.RIG.transitionTo(CameraRig.View.SKY)));
-        x -= buttonWidth + gap;
-        l.add(new Btn(compact ? "ISO" : "Изометрия", x, 4, buttonWidth, CommandMode.RIG.view == CameraRig.View.TACTICS,
-                () -> CommandMode.RIG.transitionTo(CameraRig.View.TACTICS)));
-        x -= buttonWidth + gap;
-        l.add(new Btn(compact ? "F" : "Свободная", x, 4, buttonWidth, CommandMode.RIG.view == CameraRig.View.FREE,
-                () -> CommandMode.RIG.transitionTo(CameraRig.View.FREE)));
-        x -= buttonWidth + gap;
-        l.add(new Btn(compact ? "TOP" : "Сверху", x, 4, buttonWidth, CommandMode.RIG.view == CameraRig.View.TOP_DOWN,
-                () -> CommandMode.RIG.transitionTo(CameraRig.View.TOP_DOWN)));
-        x -= buttonWidth + gap;
-        l.add(new Btn(compact ? "POL" : "Политика", x, 4, buttonWidth, CommandMode.RIG.view == CameraRig.View.STRATEGIC,
-                () -> CommandMode.RIG.transitionTo(CameraRig.View.STRATEGIC)));
-        return l;
+    /** Invisible hit regions are aligned to the icons already baked into the four concept skins. */
+    private List<Btn> chromeButtons() {
+        String skin = activeSkin();
+        int[] tx = switch (skin) {
+            case "iron" -> new int[]{158,211,257,311,360,398,443,494,537};
+            case "grim" -> new int[]{157,208,254,307,356,405,454,505,546};
+            case "elf" -> new int[]{153,204,248,302,349,399,447,497,537};
+            default -> new int[]{160,210,257,309,357,405,454,503,543};
+        };
+        int topY = "elf".equals(skin) ? 17 : 22;
+        String[] topNames = {"Государство","Законы","Послания","Совет","Религия","Награды","Культура","Дипломатия","Хаос"};
+        String[] topPanels = {"navigation","tools","timeline","navigation","tools","timeline","inspector","tools","timeline"};
+        List<Btn> out = new ArrayList<>();
+        for (int i = 0; i < tx.length; i++) {
+            final int index = i;
+            Runnable action = switch (i) {
+                case 0 -> () -> settlementOpen = !settlementOpen;
+                case 1 -> () -> toggleShellPanel(topPanels[index]);
+                case 2 -> this::toggleShellNotifications;
+                default -> () -> toggleShellPanel(topPanels[index]);
+            };
+            out.add(centered(topNames[i], tx[i], topY, 42, 36, false, action));
+        }
+
+        int[] leftY = switch (skin) {
+            case "iron" -> new int[]{112,162,210,260,310,357,405};
+            case "grim" -> new int[]{115,160,205,258,308,355,402};
+            case "elf" -> new int[]{118,165,215,265,317,365,413};
+            default -> new int[]{119,167,215,267,317,362,410};
+        };
+        int leftX = switch (skin) { case "iron" -> 37; case "grim" -> 36; case "elf" -> 30; default -> 31; };
+        String[] leftNames = {"Состояние","Инспектор","Поиск","Хроника","Политика","Поселение","RTS"};
+        String[] leftPanels = {"navigation","inspector","search","timeline","navigation","tools","inspector"};
+        for (int i = 0; i < leftY.length; i++) {
+            final int index = i;
+            Runnable action = switch (i) {
+                case 0 -> () -> settlementOpen = !settlementOpen;
+                case 2 -> this::toggleShellSearch;
+                case 6 -> () -> selectAllNpcs();
+                default -> () -> toggleShellPanel(leftPanels[index]);
+            };
+            out.add(centered(leftNames[i], leftX, leftY[i], 40, 42, false, action));
+        }
+
+        int[] rightY = switch (skin) {
+            case "iron" -> new int[]{148,192,238,284,330,378,428,478};
+            case "grim" -> new int[]{142,187,235,283,328,378,425,472};
+            case "elf" -> new int[]{145,190,240,288,335,380,425,468,515};
+            default -> new int[]{148,192,238,288,335,383,432,482};
+        };
+        int rightX = switch (skin) { case "grim" -> 1342; case "elf" -> 1349; default -> 1352; };
+        String[] rightNames = {"Дипломатия","Религия","Фракции","Армии","Архив","Награды","Послы","События","События"};
+        String[] rightPanels = {"tools","tools","inspector","inspector","timeline","timeline","tools","timeline","timeline"};
+        for (int i = 0; i < rightY.length; i++) {
+            final int index = i;
+            out.add(centered(rightNames[i], rightX, rightY[i], 36, 42, false,
+                    () -> toggleShellPanel(rightPanels[index])));
+        }
+
+        out.add(centered("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
+        int[] speedX = {1217,1252,1283,1316};
+        String[] speedNames = {"Пауза","×1","×2","×4"};
+        for (int i = 0; i < speedX.length; i++) {
+            final int speed = i;
+            out.add(centered(speedNames[i], speedX[i], 21, 32, 32, false,
+                    () -> toggleShellClock(speed == 0 ? "toggle" : "speed " + speed)));
+        }
+        return out;
     }
 
     private List<Btn> dockButtons() {
-        String[] labels = {"Рабочие", "Войска", "NPC", "Стоп", "Удержать", "Формация", "Стойка",
-                "Участки", "Найм", "Стройка", "Жители +", "NPC +", "Тело", "1-е лицо"};
-        int count = labels.length, gap = 3, buttonWidth = 26;
-        int total = count * buttonWidth + (count - 1) * gap;
-        int x = Math.max(4, (width - total) / 2), y = height - 23;
-        List<Btn> out = new ArrayList<>(count);
-        Runnable[] actions = {
-                this::selectAllWorkers, this::selectAllTroops, this::selectAllNpcs,
-                () -> sendSelectedOrder(Squads.Kind.STOP), () -> sendSelectedOrder(Squads.Kind.HOLD),
-                this::cycleSelectedFormation, this::cycleSelectedStance,
-                this::cycleWorkMode, this::toggleRecruit, this::toggleBuild,
-                this::addWorkers, this::addNpcs, this::selectPlayerBody,
-                () -> CommandMode.enterBodyCommand(minecraft)
+        String skin = activeSkin();
+        int fx = switch (skin) { case "iron" -> 3; case "grim" -> -8; case "elf" -> -2; default -> 0; };
+        int fy = "grim".equals(skin) ? 1 : "elf".equals(skin) ? 7 : 0;
+        int cx = switch (skin) { case "iron" -> 4; case "grim" -> -12; default -> 0; };
+        int cy = switch (skin) { case "grim" -> 3; case "elf" -> 7; default -> 0; };
+        int[] formationX = {808,857,905}, formationY = {630,672,716};
+        String[] formationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
+        List<Btn> out = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            final int slot = i;
+            int col = i % 3, row = i / 3;
+            out.add(centered("Строй: " + formationNames[i], formationX[col] + fx, formationY[row] + fy,
+                    44, 40, false, () -> setFormationSlot(slot)));
+        }
+
+        int[] commandX = {958,1016,1076}, commandY = {628,680};
+        String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
+        for (int i = 0; i < 6; i++) {
+            final int command = i;
+            out.add(centered(commandNames[i], commandX[i % 3] + cx, commandY[i / 3] + cy,
+                    52, 46, false, () -> runCommandIcon(command)));
+        }
+        int[] lastX = {955,1002,1050,1098};
+        for (int i = 0; i < 4; i++) {
+            final int command = i + 6;
+            out.add(centered(commandNames[command], lastX[i] + cx, 726 + cy,
+                    46, 40, false, () -> runCommandIcon(command)));
+        }
+
+        int sx = switch (skin) { case "iron" -> 503; case "grim" -> 511; case "elf" -> 505; default -> 502; };
+        int[] slotY = switch (skin) {
+            case "iron" -> new int[]{635,708};
+            case "grim" -> new int[]{635,708};
+            case "elf" -> new int[]{637,710};
+            default -> new int[]{635,708};
         };
-        for (int i = 0; i < count; i++) {
-            boolean on = switch (i) {
-                case 0 -> !CommandMode.selected().isEmpty()
-                        && selectedWorkerIds().size() == CommandMode.selected().size();
-                case 1 -> !CommandMode.selected().isEmpty()
-                        && selectedTroopIds().size() == CommandMode.selected().size();
-                case 2 -> !CommandMode.selected().isEmpty()
-                        && selectedNpcIds().size() == CommandMode.selected().size();
-                case 7 -> workMode >= 0;
-                case 8 -> recruitOpen;
-                case 9 -> buildOpen;
-                default -> false;
-            };
-            out.add(new Btn(labels[i], x, y, buttonWidth, on, actions[i]));
-            x += buttonWidth + gap;
+        for (int i = 0; i < 10; i++) {
+            final int group = i;
+            int col = i % 5, row = i / 5;
+            out.add(centered("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
+                    sx + 51 * col, slotY[row], 48, 64,
+                    CONTROL_GROUPS.containsKey(i), () -> handleControlGroup(group)));
         }
         return out;
+    }
+
+    private void setFormationSlot(int slot) {
+        if (CommandMode.selected().isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
+            return;
+        }
+        Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.BLOCK, Formations.Type.LINE,
+                Formations.Type.BLOCK, Formations.Type.WEDGE, Formations.Type.COLUMN,
+                Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
+        CommandMode.formation = mapping[Math.max(0, Math.min(mapping.length - 1, slot))].ordinal();
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, CommandMode.selected(), 0, 0, 0, "", false, CommandMode.formation));
+    }
+
+    private void runCommandIcon(int command) {
+        switch (command) {
+            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 1 -> sendSelectedOrder(Squads.Kind.GUARD);
+            case 2 -> sendSelectedOrder(Squads.Kind.STOP);
+            case 3 -> armOrder(Squads.Kind.MOVE);
+            case 4 -> cancelPendingModes();
+            case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
+            case 6 -> toggleBuild();
+            case 7 -> cycleSelectedStance();
+            case 8 -> sendSelectedOrder(Squads.Kind.PATROL);
+            case 9 -> sendSelectedOrder(Squads.Kind.FOLLOW);
+            default -> { }
+        }
+    }
+
+    private void armOrder(Squads.Kind order) {
+        if (CommandMode.selected().isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
+            return;
+        }
+        pendingOrderKind = order;
+        if (minecraft.player != null) minecraft.player.displayClientMessage(
+                Component.literal("Приказ «" + order.title + "»: ПКМ по цели или точке на карте"), true);
+    }
+
+    private void cancelPendingModes() {
+        pendingOrderKind = null;
+        picked = null;
+        buildOpen = false;
+        recruitOpen = false;
+        workMode = -1;
+        dragging = false;
+        workAreaDrag = false;
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Текущий режим отменён"), true);
+    }
+
+    private void handleControlGroup(int group) {
+        if (hasControlDown()) {
+            CONTROL_GROUPS.put(group, List.copyOf(CommandMode.selected()));
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Группа " + (group == 9 ? "0" : group + 1) + " сохранена: " + CommandMode.selected().size()), true);
+            return;
+        }
+        List<String> stored = CONTROL_GROUPS.getOrDefault(group, List.of());
+        Set<String> loaded = new HashSet<>();
+        if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity.isAlive()) loaded.add(entity.getUUID().toString());
+        List<String> valid = stored.stream().filter(loaded::contains).toList();
+        CommandMode.SEL.set(valid);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(
+                Component.literal(valid.isEmpty() ? "Группа не назначена или юниты не загружены" : "Выбрана группа: " + valid.size()), true);
+    }
+
+    private void toggleShellPanel(String id) { invokeShell("toggleRtsOverlayPanel", new Class<?>[]{String.class}, id); }
+    private void toggleShellSearch() { invokeShell("toggleRtsSearch", new Class<?>[0]); }
+    private void toggleShellSettings() { invokeShell("toggleRtsSettings", new Class<?>[0]); }
+    private void toggleShellNotifications() { invokeShell("toggleRtsNotifications", new Class<?>[0]); }
+    private void toggleShellClock(String command) { invokeShell("commandRtsClock", new Class<?>[]{String.class}, command); }
+
+    private void invokeShell(String methodName, Class<?>[] signature, Object... args) {
+        try {
+            Class<?> shell = Class.forName("dev.maqan.platform.client.PlatformShellScreen");
+            shell.getMethod(methodName, signature).invoke(null, args);
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Панель MAQAN недоступна: " + methodName), true);
+        }
+    }
+
+    private void drawModeControl(GuiGraphics g, int mouseX, int mouseY) {
+        List<Btn> mode = buttons();
+        if (mode.isEmpty()) return;
+        int x = mode.get(0).x, y = mode.get(0).y, w = mode.get(0).w * 2, h = mode.get(0).h;
+        g.fill(x, y, x + w, y + h, 0xEE0A0D14);
+        g.renderOutline(x, y, w, h, 0xFFE6C068);
+        for (Btn b : mode) button(g, b, mouseX, mouseY);
+    }
+
+    private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
+        boolean over = b.hit(mouseX, mouseY);
+        if (b.on) g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x2CE6C068);
+        if (over) {
+            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
+            if (!b.label.equals(hoveredTooltipKey)) {
+                hoveredTooltipKey = b.label;
+                hoveredTooltipSince = System.currentTimeMillis();
+            }
+            if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
+                g.renderTooltip(font, Component.literal(b.label), mouseX, mouseY);
+        } else if (hoveredTooltipKey.equals(b.label)) {
+            hoveredTooltipKey = "";
+            hoveredTooltipSince = 0;
+        }
     }
 
     private List<String> selectedTroopIds() {
@@ -454,68 +652,9 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
-        List<Btn> dock = dockButtons();
-        if (dock.isEmpty()) return;
-        int left = dock.get(0).x - 6, right = dock.get(dock.size() - 1).x + dock.get(dock.size() - 1).w + 6;
-        int y = height - 28;
-        g.fill(left, y, right, height - 2, 0xB9101721);
-        g.fill(left, y, right, y + 1, 0xFF536D83);
-        g.renderOutline(left, y, right - left, height - y - 2, 0x884B657A);
-        for (Btn button : dock) drawDockButton(g, button, mouseX, mouseY);
-    }
-
-    private void drawDockButton(GuiGraphics g, Btn button, int mouseX, int mouseY) {
-        boolean over = button.hit(mouseX, mouseY);
-        g.fill(button.x, button.y, button.x + button.w, button.y + BTN_H,
-                button.on ? 0xEE345B4C : over ? 0xEE35495B : 0xDD151D29);
-        g.fill(button.x, button.y, button.x + button.w, button.y + 1,
-                button.on ? 0xFF86D8B2 : over ? 0xFF82B9D2 : 0xFF536D83);
-        String icon = switch (button.label) {
-            case "Рабочие", "NPC", "Жители +", "NPC +" -> "people";
-            case "Войска", "Найм" -> "sword";
-            case "Стоп" -> "stop";
-            case "Удержать" -> "shield";
-            case "Формация" -> "flag";
-            case "Стойка" -> "crown";
-            case "Участки" -> "wood";
-            case "Стройка" -> "build";
-            case "Тело" -> "heart";
-            case "1-е лицо" -> "move";
-            default -> "";
-        };
-        int color = button.on ? 0xFFB7F3D4 : over ? 0xFFE8F4FF : 0xFFE6C875;
-        if (!drawRtsIcon(g, icon, button.x + 5, button.y, 16, color))
-            g.drawCenteredString(font, button.label.substring(0, 1), button.x + button.w / 2,
-                    button.y + 4, color);
-        if (over) {
-            if (!button.label.equals(hoveredTooltipKey)) {
-                hoveredTooltipKey = button.label;
-                hoveredTooltipSince = System.currentTimeMillis();
-            }
-            if (System.currentTimeMillis() - hoveredTooltipSince >= 500) {
-                String description = switch (button.label) {
-                    case "Рабочие" -> "Выбрать доступных рабочих";
-                    case "Войска" -> "Выбрать подконтрольные военные подразделения";
-                    case "NPC" -> "Выбрать принадлежащих вам NPC и одиночных нейтральных жителей";
-                    case "Стоп" -> "Остановить выделенные сущности";
-                    case "Удержать" -> "Удерживать текущую позицию";
-                    case "Формация" -> "Сменить боевую формацию";
-                    case "Стойка" -> "Сменить боевую стойку";
-                    case "Участки" -> "Назначить рабочие зоны";
-                    case "Найм" -> "Открыть набор войск";
-                    case "Стройка" -> "Открыть каталог строительства";
-                    case "Жители +" -> "Добавить четырёх жителей поселения (творческий режим)";
-                    case "NPC +" -> "Создать четыре тестовых NPC (творческий режим)";
-                    case "Тело" -> "Выбрать собственное тело как единицу RTS";
-                    case "1-е лицо" -> "Вернуться к непосредственному управлению";
-                    default -> button.label;
-                };
-                g.renderTooltip(font, Component.literal(description), mouseX, mouseY);
-            }
-        } else if (hoveredTooltipKey.equals(button.label)) {
-            hoveredTooltipKey = "";
-            hoveredTooltipSince = 0;
-        }
+        for (Btn button : dockButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
+        for (Btn button : chromeButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
+        drawModeControl(g, mouseX, mouseY);
     }
 
     private void toggleRecruit(){
@@ -527,16 +666,17 @@ public final class CommandScreen extends Screen {
         picked=null;
     }
 
-    private int recruitPanelX(){return Math.max(4,width-panelW()-4);}
-    private int recruitPanelY(){return 30;}
-    private int recruitPanelH(){return Math.max(100,Math.min(height-72,300));}
+    private int recruitPanelX(){return panelX();}
+    private int recruitPanelY(){return panelY();}
+    private int recruitPanelH(){return panelH();}
     private boolean inRecruitPanel(double x,double y){
         return recruitOpen&&x>=recruitPanelX()&&x<recruitPanelX()+panelW()
                 &&y>=recruitPanelY()&&y<recruitPanelY()+recruitPanelH();
     }
     private void drawRecruitPanel(GuiGraphics g,int mouseX,int mouseY){
         int x=recruitPanelX(),y=recruitPanelY(),w=panelW(),h=recruitPanelH();
-        g.fill(x,y,x+w,y+h,0xE8101721);
+        drawConceptWindow(g, x, y, w, h, "tools");
+        g.fill(x,y,x+w,y+h,embeddedInMaqan ? 0xB8101821 : 0xE8101721);
         g.fill(x,y,x+w,y+2,0xFFD0A65B);
         g.renderOutline(x,y,w,h,0xFF536D83);
         g.drawString(font,"ВОЕННЫЙ НАБОР",x+8,y+7,0xFFFFD88B,false);
@@ -597,18 +737,20 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private int panelW() { return Math.max(1, Math.min(PANEL_W, width - 8)); }
-    private int panelX() { return Math.max(0, width - panelW() - 4); }
-    private int panelY() { return 26; }
+    private int panelW() {
+        return embeddedInMaqan ? Math.max(150, Math.min(ux(280), width - ux(72)))
+                : Math.max(1, Math.min(PANEL_W, width - 8));
+    }
+    private int panelX() { return embeddedInMaqan ? Math.max(0, width - ux(338)) : Math.max(0, width - panelW() - 4); }
+    private int panelY() { return embeddedInMaqan ? uy(62) : 26; }
     private int panelH() {
-        // Keep the build list above the shared RTS command dock.
-        int bottomReserve = 56;
+        int bottomReserve = embeddedInMaqan ? uy(180) : 56;
         return Math.max(3, height - panelY() - bottomReserve);
     }
 
     private boolean inBuildPanel(double px, double py) { return buildOpen && px >= panelX() && px < panelX() + panelW() && py >= panelY() && py < panelY() + panelH(); }
 
-    private boolean inSelPanel(double px, double py) { return px < 192 && py > height - 90; }
+    private boolean inSelPanel(double px, double py) { return !embeddedInMaqan && px < 192 && py > height - 90; }
 
     private int miniMapX() { return width - 146; }
     private int miniMapY() { return height - 104; }
@@ -617,16 +759,20 @@ public final class CommandScreen extends Screen {
     }
 
     boolean overPanel(double px, double py) {
-        if (py >= 4 && py < 4 + BTN_H + 2
-                && px >= width - 4 - 8 * commandButtonWidth() - 14) return true;
-        if (overHeightWidget(px,py)) return true;
-        if (py >= height-28 && py < height-2) return true;
+        for (Btn button : buttons()) if (button.hit(px, py)) return true;
+        for (Btn button : chromeButtons()) if (button.hit(px, py)) return true;
+        for (Btn button : dockButtons()) if (button.hit(px, py)) return true;
+        if (!embeddedInMaqan && overHeightWidget(px, py)) return true;
+        if (!embeddedInMaqan && py >= height - 28 && py < height - 2) return true;
         if (!embeddedInMaqan && onZoomSlider(px, py)) return true;
-        if (settlement != null && px >= 4 && px < 254
-                && py >= 34 && py < 34 + settlementSummaryHeight()) return true;
-        if (!CommandMode.selected().isEmpty() && px >= INSPECT_X && px < INSPECT_X + INSPECT_W
-                && py >= inspectY() && py < inspectY() + 96) return true;
-        return inBuildPanel(px, py) || inRecruitPanel(px,py) || inSelPanel(px, py);
+        if (settlementOpen && settlement != null) {
+            int sx = embeddedInMaqan ? ux(62) : 4, sy = embeddedInMaqan ? uy(62) : 34;
+            int sw = embeddedInMaqan ? ux(274) : 250;
+            if (px >= sx && px < sx + sw && py >= sy && py < sy + settlementSummaryHeight()) return true;
+        }
+        if (!CommandMode.selected().isEmpty() && px >= inspectX() && px < inspectX() + inspectW()
+                && py >= inspectY() && py < inspectY() + 110) return true;
+        return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
     }
 
     private List<String> categories() {
@@ -665,9 +811,11 @@ public final class CommandScreen extends Screen {
     }
 
     // ---------- инспектор выбранных персонажей ----------
-    private static final int INSPECT_X=4, INSPECT_W=250, INSPECT_ROW=19;
+    private static final int INSPECT_ROW = 19;
     private int settlementSummaryHeight() { return height < 250 ? 40 : 106; }
-    private int inspectY() { return settlementOpen ? 34 + settlementSummaryHeight() + 8 : 34; }
+    private int inspectX() { return embeddedInMaqan ? Math.max(ux(70), width - ux(338)) : 4; }
+    private int inspectW() { return embeddedInMaqan ? Math.max(150, ux(280)) : 250; }
+    private int inspectY() { return embeddedInMaqan ? uy(62) : settlementOpen ? 34 + settlementSummaryHeight() + 8 : 34; }
     private int inspectorRowsFit() {
         return Math.max(1, Math.min(8, (height - inspectY() - 42) / INSPECT_ROW));
     }
@@ -675,12 +823,12 @@ public final class CommandScreen extends Screen {
     private boolean inspectAt(double x,double y) {
         List<String> ids=CommandMode.selected();
         if (ids.size() == 1) {
-            if (x < INSPECT_X || x >= INSPECT_X + INSPECT_W
+            if (x < inspectX() || x >= inspectX() + inspectW()
                     || y < inspectY() || y >= inspectY() + 96) return false;
             focusSelection();
             return true;
         }
-        if(x<INSPECT_X||x>=INSPECT_X+INSPECT_W||y<inspectY()+22)return false;
+        if(x<inspectX()||x>=inspectX()+inspectW()||y<inspectY()+22)return false;
         int row=(int)((y-(inspectY()+22))/INSPECT_ROW);
         if(row<0||row>=Math.min(inspectorRowsFit(),ids.size()))return false;
         String id=ids.get(row);
@@ -693,10 +841,23 @@ public final class CommandScreen extends Screen {
         return true;
     }
 
+    private void drawConceptWindow(GuiGraphics g, int x, int y, int w, int h, String panelId) {
+        if (!embeddedInMaqan) return;
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            themes.getMethod("renderWindow", GuiGraphics.class, int.class, int.class, int.class, int.class, String.class)
+                    .invoke(null, g, x, y, w, h, panelId);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Standalone troop screens retain their local panels without MAQAN Platform.
+        }
+    }
+
     private void drawSettlementPanel(GuiGraphics g) {
-        if (settlement == null) return;
-        int x = 4, y = 34, w = 250, h = settlementSummaryHeight();
-        g.fill(x, y, x + w, y + h, 0xD910121A);
+        if (!settlementOpen || settlement == null) return;
+        int x = embeddedInMaqan ? ux(62) : 4, y = embeddedInMaqan ? uy(62) : 34;
+        int w = embeddedInMaqan ? ux(274) : 250, h = settlementSummaryHeight();
+        drawConceptWindow(g, x, y, w, h, "navigation");
+        g.fill(x, y, x + w, y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(x, y, x + w, y + 1, 0xFF8A7040);
         g.drawString(font, "ПОСЕЛЕНИЕ · " + settlement.name, x + 6, y + 5, 0xFFE6C875, false);
         String pop = "Жители " + settlement.workers.size() + " / жильё " + settlement.housing()
@@ -717,9 +878,10 @@ public final class CommandScreen extends Screen {
 
     /** One selected body gets a real renderer-backed portrait; every vanilla/modded LivingEntity uses its registered renderer. */
     private void drawSingleUnitPortrait(GuiGraphics g, LivingEntity entity, String entityUuid) {
-        int x = INSPECT_X, y = inspectY(), h = 96;
-        g.fill(x, y, x + INSPECT_W, y + h, 0xD910121A);
-        g.fill(x, y, x + INSPECT_W, y + 1, 0xFF8A7040);
+        int x = inspectX(), y = inspectY(), h = 110;
+        drawConceptWindow(g, x, y, inspectW(), h, "inspector");
+        g.fill(x, y, x + inspectW(), y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
+        g.fill(x, y, x + inspectW(), y + 1, 0xFF8A7040);
         boolean troop = entity instanceof TroopEntity;
         String role, identity = "", state = "";
         int morale = -1, xp = -1;
@@ -756,15 +918,15 @@ public final class CommandScreen extends Screen {
         int tx = x + 84;
         int health = entity.getMaxHealth() > 0
                 ? Math.round(100 * entity.getHealth() / entity.getMaxHealth()) : 0;
-        g.drawString(font, font.plainSubstrByWidth(entity.getDisplayName().getString(), INSPECT_W - 92),
+        g.drawString(font, font.plainSubstrByWidth(entity.getDisplayName().getString(), inspectW() - 92),
                 tx, y + 23, troop ? 0xFFE6C875 : 0xFFB8D8A0, false);
-        g.drawString(font, font.plainSubstrByWidth(role, INSPECT_W - 92), tx, y + 35, 0xFFD7DCE8, false);
+        g.drawString(font, font.plainSubstrByWidth(role, inspectW() - 92), tx, y + 35, 0xFFD7DCE8, false);
         g.drawString(font, "Здоровье " + health + "%"
                         + (morale >= 0 ? " · Мораль " + morale + "%" : "")
                         + (xp >= 0 ? " · XP " + xp : ""),
                 tx, y + 47, 0xFFB5B7C2, false);
         if (!state.isBlank())
-            g.drawString(font, font.plainSubstrByWidth(state, INSPECT_W - 92), tx, y + 59, 0xFF9EA4B5, false);
+            g.drawString(font, font.plainSubstrByWidth(state, inspectW() - 92), tx, y + 59, 0xFF9EA4B5, false);
         String id = identity.isBlank() ? entityUuid : identity;
         g.drawString(font, id.length() > 22 ? id.substring(0, 22) + "…" : id,
                 tx, y + 72, 0xFF777F91, false);
@@ -773,7 +935,7 @@ public final class CommandScreen extends Screen {
 
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids=CommandMode.selected();
-        if(ids.isEmpty())return;
+        if(ids.isEmpty() || buildOpen || recruitOpen)return;
         if (ids.size() == 1) {
             String selectedId = ids.get(0);
             for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
@@ -784,9 +946,10 @@ public final class CommandScreen extends Screen {
         }
         int rows=Math.min(inspectorRowsFit(),ids.size());
         int h=38+rows*INSPECT_ROW;
-        g.fill(INSPECT_X,inspectY(),INSPECT_X+INSPECT_W,inspectY()+h,0xD910121A);
-        g.fill(INSPECT_X,inspectY(),INSPECT_X+INSPECT_W,inspectY()+1,0xFF8A7040);
-        g.drawString(font,"ИНСПЕКТОР · "+ids.size()+" ВЫБРАНО",INSPECT_X+6,inspectY()+6,0xFFE6C875,false);
+        drawConceptWindow(g, inspectX(), inspectY(), inspectW(), h, "inspector");
+        g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+h,embeddedInMaqan ? 0xAA101820 : 0xD910121A);
+        g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+1,0xFF8A7040);
+        g.drawString(font,"ИНСПЕКТОР · "+ids.size()+" ВЫБРАНО",inspectX()+6,inspectY()+6,0xFFE6C875,false);
         int row=0;
         for(String id:ids){
             if(row>=8)break;
@@ -794,7 +957,7 @@ public final class CommandScreen extends Screen {
             for(net.minecraft.world.entity.Entity candidate:minecraft.level.entitiesForRendering())
                 if(candidate.getUUID().toString().equals(id)){entity=candidate;break;}
             int y=inspectY()+22+row*INSPECT_ROW;
-            if(entity==null){g.drawString(font,"Недоступен · "+id.substring(0,Math.min(8,id.length())),INSPECT_X+6,y+4,0xFF888888,false);row++;continue;}
+            if(entity==null){g.drawString(font,"Недоступен · "+id.substring(0,Math.min(8,id.length())),inspectX()+6,y+4,0xFF888888,false);row++;continue;}
             boolean troop=entity instanceof TroopEntity;
             String name=entity.getDisplayName().getString();
             String role,identity="";
@@ -814,23 +977,23 @@ public final class CommandScreen extends Screen {
                 int assigned=CommandMode.workerInt(worker,"assignedBuildingId");
                 if(assigned>0)state+=" · здание #"+assigned;
             }else role="Юнит";
-            g.fill(INSPECT_X+3,y,INSPECT_X+INSPECT_W-3,y+INSPECT_ROW-1,
+            g.fill(inspectX()+3,y,inspectX()+inspectW()-3,y+INSPECT_ROW-1,
                     (row&1)==0?0x55333344:0x33222230);
             int health=entity instanceof LivingEntity living&&living.getMaxHealth()>0
                     ?Math.round(100*living.getHealth()/living.getMaxHealth()):0;
             String detail=role+" · HP "+health+"%"+(morale>=0?" · Мораль "+morale+"%":"")+(xp>=0?" · XP "+xp:"")+(state.isBlank()?"":" · "+state);
-            int nameWidth=identity.isBlank()?INSPECT_W-14:INSPECT_W-88;
-            g.drawString(font,font.plainSubstrByWidth(name,nameWidth),INSPECT_X+7,y+2,
+            int nameWidth=identity.isBlank()?inspectW()-14:inspectW()-88;
+            g.drawString(font,font.plainSubstrByWidth(name,nameWidth),inspectX()+7,y+2,
                     troop?0xFFE6C875:0xFFB8D8A0,false);
-            g.drawString(font,font.plainSubstrByWidth(detail,INSPECT_W-14),INSPECT_X+7,y+11,0xFFB5B7C2,false);
+            g.drawString(font,font.plainSubstrByWidth(detail,inspectW()-14),inspectX()+7,y+11,0xFFB5B7C2,false);
             if(!identity.isBlank()){
                 String shortId=identity.length()>16?identity.substring(0,16)+"…":identity;
-                g.drawString(font,shortId,INSPECT_X+INSPECT_W-7-font.width(shortId),y+2,0xFF777F91,false);
+                g.drawString(font,shortId,inspectX()+inspectW()-7-font.width(shortId),y+2,0xFF777F91,false);
             }
             row++;
         }
         if(ids.size()>rows)g.drawString(font,"Ещё "+(ids.size()-rows)+" · прокрутите выбор",
-                INSPECT_X+6,inspectY()+h-10,0xFF9EA4B5,false);
+                inspectX()+6,inspectY()+h-10,0xFF9EA4B5,false);
     }
 
     // ---------- ввод ----------
@@ -838,12 +1001,13 @@ public final class CommandScreen extends Screen {
     public boolean mouseClicked(double x, double y, int button) {
         mx = x; my = y;
         boolean shift = hasShiftDown(), ctrl = hasControlDown();
-        if (clickHeightWidget(x, y)) return true;
+        if (!embeddedInMaqan && clickHeightWidget(x, y)) return true;
 
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
         if(button==0&&inspectAt(x,y))return true;
         if (button == 0) {
-            for(Btn b:dockButtons())if(b.hit(x,y)){b.run().run();return true;}
+            for (Btn b : dockButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
+            for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
             for (Btn b : buttons()) if (b.hit(x, y)) { b.run().run(); return true; }
             if (recruitOpen && inRecruitPanel(x,y)) { recruitPanelClick(x,y); return true; }
             if (buildOpen && inBuildPanel(x, y)) { panelClick(x, y); return true; }
@@ -861,7 +1025,7 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (button == 1) {
-            if (picked != null) { picked = null; return true; }
+            if (picked != null) { picked = null; pendingOrderKind = null; return true; }
             if (overPanel(x, y)) return true;
             if(ctrl&&minecraft.player!=null&&!CommandMode.SEL.selected().isEmpty()){
                 net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,x,y);
@@ -889,14 +1053,19 @@ public final class CommandScreen extends Screen {
             LivingEntity foe = CommandMode.enemyAt(minecraft, x, y);
             Vec3 g = CommandMode.groundAt(minecraft, x, y);
             if (foe != null) {
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), Squads.Kind.ATTACK.ordinal(), 0, 0, foe.getUUID().toString(), shift, 0));
+                Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
+                        0, 0, foe.getUUID().toString(), shift, 0));
             } else if (g != null) {
                 // The single ORDER packet is routed by the server to workers and troops independently.
-                Squads.Kind k = ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE;
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), k.ordinal(), g.x, g.z, "", shift, 0));
+                Squads.Kind selectedOrder = pendingOrderKind == null
+                        ? (ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE) : pendingOrderKind;
+                if (selectedOrder == Squads.Kind.ATTACK) selectedOrder = Squads.Kind.ATTACK_MOVE;
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(), g.x, g.z, "", shift, 0));
                 CommandMode.marker = g;
                 CommandMode.markerUntil = System.currentTimeMillis() + 1500;
             }
+            pendingOrderKind = null;
             return true;
         }
         return true;
@@ -958,6 +1127,23 @@ public final class CommandScreen extends Screen {
             else CommandMode.SEL.click(all, x, y, shift, System.currentTimeMillis());
         }
         return true;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        int group = !heightEditing && keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_9
+                ? keyCode - GLFW.GLFW_KEY_1 : !heightEditing && keyCode == GLFW.GLFW_KEY_0 ? 9 : -1;
+        if (group >= 0) {
+            handleControlGroup(group);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (pendingOrderKind != null || picked != null || workMode >= 0 || buildOpen || recruitOpen) {
+                cancelPendingModes();
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     private void focusMiniMap(double x, double y) {
@@ -1275,46 +1461,14 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private void button(GuiGraphics g, Btn b, int mxx, int myy) {
-        boolean over = b.hit(mxx, myy);
-        g.fill(b.x, b.y, b.x + b.w, b.y + BTN_H,
-                b.on ? 0xEE345B4C : over ? 0xEE35495B : 0xDD151D29);
-        g.fill(b.x, b.y, b.x + b.w, b.y + 1,
-                b.on ? 0xFF86D8B2 : over ? 0xFF82B9D2 : 0xFF536D83);
-        String icon = switch (b.label) {
-            case "×", "Выход (R)" -> "stop";
-            case "RTS" -> "sword";
-            case "ISO", "Изометрия" -> "flag";
-            case "F", "Свободная" -> "move";
-            case "TOP", "Сверху" -> "home";
-            case "POL", "Политика" -> "scroll";
-            default -> "";
-        };
-        int color = b.on ? 0xFFB7F3D4 : over ? 0xFFE8F4FF : 0xFFE6C875;
-        if (!drawRtsIcon(g, icon, b.x + (b.w - 14) / 2, b.y + 1, 14, color))
-            g.drawCenteredString(font, b.label, b.x + b.w / 2, b.y + 4, color);
-        if (over) {
-            String key = b.label;
-            if (!key.equals(hoveredTooltipKey)) {
-                hoveredTooltipKey = key;
-                hoveredTooltipSince = System.currentTimeMillis();
-            }
-            if (System.currentTimeMillis() - hoveredTooltipSince >= 500) {
-                String description = switch (key) {
-                    case "×", "Выход (R)" -> "Выйти из режима RTS";
-                    case "RTS" -> "Тактическая камера RTS";
-                    case "ISO", "Изометрия" -> "Изометрическая камера";
-                    case "F", "Свободная" -> "Свободная камера";
-                    case "TOP", "Сверху" -> "Камера строго сверху";
-                    case "POL", "Политика" -> "Политическая стратегическая камера";
-                    default -> key;
-                };
-                g.renderTooltip(font, Component.literal(description), mxx, myy);
-            }
-        } else if (hoveredTooltipKey.equals(b.label)) {
-            hoveredTooltipKey = "";
-            hoveredTooltipSince = 0;
-        }
+    private void button(GuiGraphics g, Btn b, int mouseX, int mouseY) {
+        boolean over = b.hit(mouseX, mouseY);
+        int fill = b.on ? 0xFFE6C068 : over ? 0xFF3A4050 : 0xFF151A24;
+        g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, fill);
+        g.drawCenteredString(font, b.label, b.x + b.w / 2, b.y + Math.max(2, (b.h - 9) / 2),
+                b.on ? 0xFF111318 : 0xFFEADCB8);
+        if (over) g.renderTooltip(font, Component.literal(
+                b.label.equals("Карта") ? "Выйти из управления RTS" : "Активный режим управления RTS"), mouseX, mouseY);
     }
 
     @Override
@@ -1356,22 +1510,27 @@ public final class CommandScreen extends Screen {
             g.fill(x1, y1, x2, y1 + 1, 0xFF66FF66); g.fill(x1, y2 - 1, x2, y2, 0xFF66FF66);
             g.fill(x1, y1, x1 + 1, y2, 0xFF66FF66); g.fill(x2 - 1, y1, x2, y2, 0xFF66FF66);
         }
-        for (Btn b : buttons()) button(g, b, mxi, myi);
         // The unit inspector is the detailed selection surface. Suppress the legacy
         // aggregate box while units are selected so the two panels cannot overlap.
         if (!embeddedInMaqan && CommandMode.selected().isEmpty()) drawSelection(g, h);
         if (settlementOpen) drawSettlementPanel(g);
         drawUnitInspector(g);
         if (!embeddedInMaqan) drawZoomSlider(g);
-        drawHeightWidget(g);
+        if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
-        String hint = workMode >= 0 ? "Участок: " + WORK_LABELS[workMode] + " · ЛКМ/рамка — назначить выделенным рабочим · O — видимость зоны · Y — сменить задачу" : picked != null ? "ЛКМ - поставить здание (Shift - ещё одно) · ПКМ/Esc - отмена"
-                : "ЛКМ выбор/рамка · ПКМ приказ · WASD — камера · Ctrl/СКМ+колесо — высота · колесо — приближение · СКМ — вращать · P патруль · G/ТЕЛО — управление персонажем · R — выход";
-        g.drawString(font, hint, 6, 6, 0xFFC8C8C8, true);
-        g.drawString(font, "Вид: " + CommandMode.RIG.view.title + "   Строй: " + Formations.Type.values()[CommandMode.formation].title + "   Поза: " + Squads.Stance.values()[CommandMode.stance].title,
-                6, 18, 0xFF9CCCFF, true);
+        if (workMode >= 0 || picked != null) {
+            String hint = workMode >= 0
+                    ? "Участок: " + WORK_LABELS[workMode] + " · выделите область ЛКМ"
+                    : "Строительство: ЛКМ — разместить · Shift — повторить · ПКМ — отмена";
+            int hintWidth = Math.min(width - 20, font.width(hint) + 18);
+            int hintX = (width - hintWidth) / 2, hintY = Math.max(uy(70), height - uy(205));
+            g.fill(hintX, hintY, hintX + hintWidth, hintY + uy(20), 0xCC0A0D14);
+            g.renderOutline(hintX, hintY, hintWidth, uy(20), 0x99E6C068);
+            g.drawCenteredString(font, font.plainSubstrByWidth(hint, hintWidth - 12),
+                    width / 2, hintY + uy(6), 0xFFEADCB8);
+        }
     }
 
     /** Занятые места поселения на земле: тонкие рамки, видно, где уже стоят здания, пока открыто меню стройки. */
@@ -1498,7 +1657,8 @@ public final class CommandScreen extends Screen {
 
     private void drawBuildPanel(GuiGraphics g, int mxi, int myi) {
         int x = panelX(), y = panelY(), pw = panelW(), ph = panelH();
-        g.fill(x, y, x + pw, y + ph, 0xDD101018);
+        drawConceptWindow(g, x, y, pw, ph, "tools");
+        g.fill(x, y, x + pw, y + ph, embeddedInMaqan ? 0xB8101821 : 0xDD101018);
         g.fill(x, y, x + pw, y + 1, 0xFF6A5A30);
         g.enableScissor(x + 1, y + 1, x + pw - 1, y + ph - 1);
         g.drawString(font, buildError.isEmpty() ? "Стройка: " + (colName.isEmpty() ? "…" : colName) : buildError, x + 6, y + 5, buildError.isEmpty() ? 0xFFE6C875 : 0xFFFF8888, false);

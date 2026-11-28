@@ -96,6 +96,8 @@ public final class PlatformShellScreen extends Screen {
     private Screen initializedView;
     private int initializedViewWidth = -1, initializedViewHeight = -1;
     private boolean providerMouseCaptured;
+    /** True when this shell exists solely to host an explicitly entered RTS session. */
+    private boolean rtsOnlyHost;
     private static final int WORKSPACE_SCHEMA = 2;
 
     public PlatformShellScreen() { super(Component.literal("MAQAN")); }
@@ -188,13 +190,15 @@ public final class PlatformShellScreen extends Screen {
     /** Optional providers may call this directly when opening a view outside ScreenEvent.Opening. */
     public static void openProviderView(String providerModId, Screen view) {
         Minecraft mc = Minecraft.getInstance();
-        // Reuse the live MAQAN shell when a provider is opened from inside it.
-        // Replacing the shell here discarded workspace state and could leave the
-        // provider's camera/input lifecycle detached from the visible host.
+        // Reuse an explicitly opened workspace; otherwise create an RTS-only host
+        // which is removed again when the player leaves command mode.
         if (mc.screen instanceof PlatformShellScreen current) {
             if (current.attachProviderView(providerModId, view)) return;
         }
-        mc.setScreen(wrapProviderView(providerModId, view));
+        PlatformShellScreen shell = wrapProviderView(providerModId, view);
+        shell.rtsOnlyHost = "wf_troops".equals(providerModId)
+                && view.getClass().getName().endsWith(".CommandScreen");
+        mc.setScreen(shell);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -484,7 +488,50 @@ public final class PlatformShellScreen extends Screen {
     /** Close a hosted provider view without dismissing the MAQAN workspace itself. */
     public static boolean closeEmbeddedProviderView(Screen view) {
         Minecraft mc = Minecraft.getInstance();
-        return mc.screen instanceof PlatformShellScreen shell && shell.detachProviderView(view);
+        if (!(mc.screen instanceof PlatformShellScreen shell) || !shell.detachProviderView(view)) return false;
+        if (shell.rtsOnlyHost) mc.setScreen(null);
+        return true;
+    }
+
+    /** Toggle one of the concept's dockable side workspaces while RTS owns the screen. */
+    public static void toggleRtsOverlayPanel(String id) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof PlatformShellScreen shell) || !shell.immersiveRts()) return;
+        if (!List.of("navigation", "inspector", "timeline", "tools").contains(id)) return;
+        if (!shell.rtsOverlayPanels.add(id)) shell.rtsOverlayPanels.remove(id);
+        shell.layoutWorkspace();
+    }
+
+    public static void toggleRtsSearch() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof PlatformShellScreen shell) || !shell.immersiveRts()) return;
+        shell.closeTransientOverlays();
+        shell.searchVisible = true;
+        shell.searchQuery = "";
+        shell.searchResults = List.of();
+        shell.refreshSearch();
+    }
+
+    public static void toggleRtsSettings() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof PlatformShellScreen shell) || !shell.immersiveRts()) return;
+        boolean open = !shell.settingsVisible;
+        shell.closeTransientOverlays();
+        shell.settingsVisible = open;
+    }
+
+    public static void toggleRtsNotifications() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof PlatformShellScreen shell) || !shell.immersiveRts()) return;
+        boolean open = !shell.notificationCenterVisible;
+        shell.closeTransientOverlays();
+        shell.notificationCenterVisible = open;
+    }
+
+    public static void commandRtsClock(String command) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof PlatformShellScreen shell && shell.immersiveRts())
+            shell.sendWorldClockCommand(command);
     }
 
     private boolean detachProviderView(Screen view) {
@@ -652,8 +699,10 @@ public final class PlatformShellScreen extends Screen {
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         layoutWorkspace();
         boolean immersive = immersiveRts() || immersiveMapWorkspace();
-        // The shell must not paint an opaque workspace background over Minecraft's live 3D scene.
+        // The battlefield remains visible. The concept's complete frame is rendered
+        // only for an active RTS session, never on world creation or ordinary play.
         if (!immersive) g.fill(0, 0, width, height, BG);
+        if (immersiveRts()) ThemeManager.renderChrome(g, width, height, true);
         Panel content = panels.get("content");
         if (content != null && content.visible) {
             g.enableScissor(content.x, content.y, content.x + content.w, content.y + content.h);
@@ -671,9 +720,7 @@ public final class PlatformShellScreen extends Screen {
             if (!immersiveRts() && !immersiveMapWorkspace()) WorkspaceMapLayerRegistry.render(g, content.x, content.y, content.w, content.h);
             g.disableScissor();
         }
-        // The shared skin is rendered by the shell itself, not by individual providers.
-        // Keep the live map/3D scene underneath the transparent frame artwork.
-        if (!immersive) ThemeManager.renderChrome(g, width, height, profile == Profile.RTS);
+        // Non-RTS workspaces do not paint the RTS concept frame.
         drawRtsMiniMap(g);
         if (!immersive) {
             drawTopBar(g, mouseX, mouseY);

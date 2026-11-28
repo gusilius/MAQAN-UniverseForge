@@ -34,21 +34,19 @@ public final class PlatformClient {
         @SubscribeEvent
         public static void routeWorldForgeScreens(ScreenEvent.Opening event) {
             Screen next = event.getScreen();
-            if (next instanceof PlatformShellScreen) return;
+            if (next == null || next instanceof PlatformShellScreen) return;
+            // WorldForge screens (including world-creation and editor screens) must
+            // never summon the MAQAN workspace by themselves. A provider may only
+            // mount into a shell the player explicitly opened already. RTS creates
+            // its dedicated shell through CommandMode.openUnified().
+            Minecraft mc = Minecraft.getInstance();
+            if (!(mc.screen instanceof PlatformShellScreen shell)) return;
             String className = next.getClass().getName();
             if (!className.startsWith("dev.worldforge.")) return;
             String packageRoot = className.substring("dev.worldforge.".length()).split("\\.")[0];
             String providerModId = packageRoot.equals("mod") ? "worldforge" : "wf_" + packageRoot;
             if (!ModList.get().isLoaded(providerModId) && !providerModId.equals("worldforge")) return;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.screen instanceof PlatformShellScreen shell
-                    && shell.attachProviderView(providerModId, next)) {
-                // Opening is cancellable: retain the current shell instance and
-                // mount the provider view without closing/removing the shell.
-                event.setCanceled(true);
-                return;
-            }
-            event.setNewScreen(PlatformShellScreen.wrapProviderView(providerModId, next));
+            if (shell.attachProviderView(providerModId, next)) event.setCanceled(true);
         }
 
         @SubscribeEvent

@@ -27,7 +27,7 @@ public final class ThemeManager {
     public static final int REFERENCE_HEIGHT = 760;
     private static final String[] THEMES = {"royal", "iron", "grim", "elf"};
     private static final String[] FRAME_ELEMENTS = {"top", "lcol", "rcol", "mm", "cor"};
-    private static final String[] CHROME_ELEMENTS = {"top", "lcol", "rcol", "mm", "bot", "cor"};
+    private static final String[] CHROME_ELEMENTS = {"top", "lcol", "rcol", "mm", "bot", "cor", "lp", "rp"};
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
@@ -226,6 +226,14 @@ public final class ThemeManager {
             drawChromeElement(graphics, element, sx, sy);
         }
         if (showRtsConsole) drawChromeElement(graphics, "bot", sx, sy);
+    }
+
+    /** Draw one of the two concept side-window plates only while its RTS window is open. */
+    public static synchronized void renderConceptPanel(GuiGraphics graphics, int width, int height, String side) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0) return;
+        String element = "left".equalsIgnoreCase(side) ? "lp" : "rp";
+        drawChromeElement(graphics, element, width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element, float sx, float sy) {
