@@ -46,6 +46,33 @@ public final class CommandScreen extends Screen {
     private long hoveredTooltipSince;
     public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
     private double dragX, dragY, mx, my;
+    // Logical UI coordinates are distinct from the full game viewport used for world picking.
+    private double hostedScreenOriginX, hostedScreenOriginY;
+    private double hostedScreenScale = 1.0D;
+
+    /** Called by PlatformShellScreen whenever the embedded command viewport changes. */
+    public void setHostedInputTransform(double originX, double originY, double scale) {
+        if (!Double.isFinite(originX) || !Double.isFinite(originY)
+                || !Double.isFinite(scale) || scale <= 0.0D) return;
+        hostedScreenOriginX = originX;
+        hostedScreenOriginY = originY;
+        hostedScreenScale = scale;
+    }
+
+    private double worldX(double logicalX) { return hostedScreenOriginX + logicalX * hostedScreenScale; }
+    private double worldY(double logicalY) { return hostedScreenOriginY + logicalY * hostedScreenScale; }
+    private double localWorldX(double screenX) { return (screenX - hostedScreenOriginX) / hostedScreenScale; }
+    private double localWorldY(double screenY) { return (screenY - hostedScreenOriginY) / hostedScreenScale; }
+
+    /** Project in the real Minecraft viewport, then map the point into the logical command canvas. */
+    private double[] projectWorld(double x, double y, double z, int ignoredWidth, int ignoredHeight) {
+        int screenWidth = minecraft == null ? width : minecraft.getWindow().getGuiScaledWidth();
+        int screenHeight = minecraft == null ? height : minecraft.getWindow().getGuiScaledHeight();
+        double[] point = projectWorld( x, y, z, screenWidth, screenHeight);
+        point[0] = localWorldX(point[0]);
+        point[1] = localWorldY(point[1]);
+        return point;
+    }
     // стройка
     private static volatile Settlement incomingSettlement;
     private Settlement settlement = incomingSettlement;
@@ -1168,7 +1195,7 @@ public final class CommandScreen extends Screen {
             if (picked != null) { picked = null; pendingOrderKind = null; return true; }
             if (overPanel(x, y)) return true;
             if(ctrl&&minecraft.player!=null&&!CommandMode.SEL.selected().isEmpty()){
-                net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,x,y);
+                net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(x),worldY(y));
                 if(target!=null){
                     String coordinates=target.getX()+","+target.getY()+","+target.getZ();
                     if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString()))
@@ -1184,14 +1211,14 @@ public final class CommandScreen extends Screen {
                     return true;
                 }
             }
-            LivingEntity resident = CommandMode.residentAt(minecraft, x, y);
+            LivingEntity resident = CommandMode.residentAt(minecraft, worldX(x), worldY(y));
             if (resident != null && minecraft.player != null) {
                 minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
                 return true;
             }
             if (CommandMode.SEL.selected().isEmpty()) return true;
-            LivingEntity foe = CommandMode.enemyAt(minecraft, x, y);
-            Vec3 g = CommandMode.groundAt(minecraft, x, y);
+            LivingEntity foe = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
+            Vec3 g = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (foe != null) {
                 Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
@@ -1245,15 +1272,15 @@ public final class CommandScreen extends Screen {
                 workAreaDrag = false;
                 boolean areaSelection = UnitSelection.isBox(dragX, dragY, x, y);
                 if (!areaSelection) {
-                    net.minecraft.core.BlockPos block = CommandMode.blockAt(minecraft, x, y);
+                    net.minecraft.core.BlockPos block = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
                     if (block != null) {
                         Vec3 exact = new Vec3(block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
                         sendWorkArea(exact, exact, 0);
                         return true;
                     }
                 }
-                Vec3 a = CommandMode.groundAt(minecraft, dragX, dragY);
-                Vec3 b = CommandMode.groundAt(minecraft, x, y);
+                Vec3 a = CommandMode.groundAt(minecraft, worldX(dragX), worldY(dragY));
+                Vec3 b = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
                 if (a != null && b != null) {
                     int radius = areaSelection
                             ? Math.min(64, (int) Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) * 0.5)) : 0;
@@ -1263,8 +1290,11 @@ public final class CommandScreen extends Screen {
             }
             List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
             boolean shift = hasShiftDown();
-            if (UnitSelection.isBox(dragX, dragY, x, y)) CommandMode.SEL.box(all, dragX, dragY, x, y, shift);
-            else CommandMode.SEL.click(all, x, y, shift, System.currentTimeMillis());
+            double wx1 = worldX(dragX), wy1 = worldY(dragY);
+            double wx2 = worldX(x), wy2 = worldY(y);
+            if (UnitSelection.isBox(wx1, wy1, wx2, wy2))
+                CommandMode.SEL.box(all, wx1, wy1, wx2, wy2, shift);
+            else CommandMode.SEL.click(all, wx2, wy2, shift, System.currentTimeMillis());
         }
         return true;
     }
@@ -1396,7 +1426,7 @@ public final class CommandScreen extends Screen {
                         GLFW.GLFW_MOUSE_BUTTON_MIDDLE) == GLFW.GLFW_PRESS) {
             CommandMode.RIG.adjustHeight(Math.signum(delta) * CameraRig.HEIGHT_STEP);
         } else {
-            CommandMode.zoomAtCursor(minecraft, x, y, delta);
+            CommandMode.zoomAtCursor(minecraft, worldX(x), worldY(y), delta);
         }
         return true;
     }
@@ -1437,7 +1467,7 @@ public final class CommandScreen extends Screen {
         if (key == GLFW.GLFW_KEY_TAB) { CommandMode.RIG.cycle(); return true; }
         if (key == GLFW.GLFW_KEY_X && minecraft.player!=null
                 &&!CommandMode.SEL.selected().isEmpty()) {
-            net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,mx,my);
+            net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(target!=null){
                 String coordinates=target.getX()+","+target.getY()+","+target.getZ();
                 if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString()))
@@ -1508,7 +1538,7 @@ public final class CommandScreen extends Screen {
             case GLFW.GLFW_KEY_V -> CommandMode.send(new OrderPacket(OrderPacket.APPOINT,sel,0,0,0,"",false,ctrl?-1:1));
             case GLFW.GLFW_KEY_P -> {
                 if(!overPanel(mx,my)){
-                    Vec3 patrol=CommandMode.groundAt(minecraft,mx,my);
+                    Vec3 patrol=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
                     if(patrol!=null){
                         CommandMode.send(new OrderPacket(OrderPacket.ORDER,sel,Squads.Kind.PATROL.ordinal(),
                                 patrol.x,patrol.z,"",hasShiftDown(),0));
@@ -1626,7 +1656,7 @@ public final class CommandScreen extends Screen {
         if (CommandMode.vp != null) {
             // Visible entities are never decorated with selection rings or health bars.
             if (CommandMode.marker != null && System.currentTimeMillis() < CommandMode.markerUntil) {
-                double[] p = Projection.project(CommandMode.vp, CommandMode.marker.x - CommandMode.cam.x, CommandMode.marker.y - CommandMode.cam.y, CommandMode.marker.z - CommandMode.cam.z, w, h);
+                double[] p = projectWorld( CommandMode.marker.x - CommandMode.cam.x, CommandMode.marker.y - CommandMode.cam.y, CommandMode.marker.z - CommandMode.cam.z, w, h);
                 if (p[2] > 0) { int x = (int) p[0], y = (int) p[1]; g.fill(x - 6, y - 1, x + 6, y + 1, 0xFFFFFF55); g.fill(x - 1, y - 6, x + 1, y + 6, 0xFFFFFF55); }
             }
             drawGhost(g, mxi, myi, w, h);
@@ -1678,7 +1708,7 @@ public final class CommandScreen extends Screen {
         if (constructionGhosts.isEmpty() || CommandMode.vp == null || minecraft.level == null) return;
         int visible = 0;
         for (ConstructionGhost ghost : constructionGhosts) {
-            double[] p = Projection.project(CommandMode.vp,
+            double[] p = projectWorld(
                     ghost.x() + 0.5 - CommandMode.cam.x,
                     ghost.y() + 0.5 - CommandMode.cam.y,
                     ghost.z() + 0.5 - CommandMode.cam.z, w, h);
@@ -1723,7 +1753,7 @@ public final class CommandScreen extends Screen {
                 int color = visibility == 1 ? 0x6688CCFF : 0xDD55DFFF;
                 outline(g, x, z, Math.max(1, halfX * 2 + 1), Math.max(1, halfZ * 2 + 1), y, color, w, h);
                 if (visibility == 2) {
-                    double[] center = Projection.project(CommandMode.vp, x - CommandMode.cam.x, y - CommandMode.cam.y, z - CommandMode.cam.z, w, h);
+                    double[] center = projectWorld( x - CommandMode.cam.x, y - CommandMode.cam.y, z - CommandMode.cam.z, w, h);
                     if (center[2] > 0) g.drawString(font, p[0] + " · r" + radius, (int) center[0] + 4, (int) center[1] - 8, color, true);
                 }
             } catch (NumberFormatException ignored) { }
@@ -1738,7 +1768,7 @@ public final class CommandScreen extends Screen {
         double[][] cs = BuildGhost.corners(cx, cz, sx, sz);
         double[][] pr = new double[4][];
         for (int i = 0; i < 4; i++) {
-            pr[i] = Projection.project(CommandMode.vp, cs[i][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[i][1] - CommandMode.cam.z, w, h);
+            pr[i] = projectWorld( cs[i][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[i][1] - CommandMode.cam.z, w, h);
             if (pr[i][2] <= 0) return;
         }
         for (int i = 0; i < 4; i++) line(g, pr[i][0], pr[i][1], pr[(i + 1) % 4][0], pr[(i + 1) % 4][1], color);
@@ -1747,7 +1777,7 @@ public final class CommandScreen extends Screen {
     private void drawGhost(GuiGraphics g, int mxi, int myi, int w, int h) {
         ghostAt = null;
         if (picked == null || overPanel(mxi, myi)) return;
-        Vec3 gp = CommandMode.groundAt(minecraft, mxi, myi);
+        Vec3 gp = CommandMode.groundAt(minecraft, worldX(mxi), worldY(myi));
         if (gp == null) return;
         ghostAt = BuildGhost.snap(gp.x, gp.z);
         ghostMsg = BuildGhost.check(picked, ghostAt[0], ghostAt[1], colX, colZ, taken, stock);
@@ -1756,8 +1786,8 @@ public final class CommandScreen extends Screen {
         double y = gp.y + 0.1;
         outline(g, ghostAt[0], ghostAt[1], picked.sx(), picked.sz(), y, col, w, h);
         double[][] cs = BuildGhost.corners(ghostAt[0], ghostAt[1], picked.sx(), picked.sz());
-        double[] a = Projection.project(CommandMode.vp, cs[0][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[0][1] - CommandMode.cam.z, w, h);
-        double[] b = Projection.project(CommandMode.vp, cs[2][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[2][1] - CommandMode.cam.z, w, h);
+        double[] a = projectWorld( cs[0][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[0][1] - CommandMode.cam.z, w, h);
+        double[] b = projectWorld( cs[2][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[2][1] - CommandMode.cam.z, w, h);
         if (a[2] > 0 && b[2] > 0) { line(g, a[0], a[1], b[0], b[1], col & 0x88FFFFFF); line(g, a[0], b[1], b[0], a[1], col & 0x88FFFFFF); }
         String label = picked.name() + " " + picked.sx() + "×" + picked.sz();
         String sub = !ghostMsg.isEmpty() ? ghostMsg : miss.isEmpty() ? "Можно строить" : "Не хватает: " + miss + " (стройка будет ждать)";

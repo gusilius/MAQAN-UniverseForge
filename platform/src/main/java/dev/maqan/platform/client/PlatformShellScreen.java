@@ -100,6 +100,9 @@ public final class PlatformShellScreen extends Screen {
     private Screen initializedView;
     private int initializedViewWidth = -1, initializedViewHeight = -1;
     private ViewportTransform viewTransform = ViewportTransform.IDENTITY;
+    private Screen inputTransformView;
+    private double inputTransformOriginX = Double.NaN, inputTransformOriginY = Double.NaN;
+    private float inputTransformScale = Float.NaN;
     private boolean providerMouseCaptured;
     /** True when this shell exists solely to host an explicitly entered RTS session. */
     private boolean rtsOnlyHost;
@@ -583,6 +586,28 @@ public final class PlatformShellScreen extends Screen {
         };
     }
 
+    private void syncHostedInputTransform(Screen view, Panel content) {
+        double originX = content.x + viewTransform.offsetX();
+        double originY = content.y + viewTransform.offsetY();
+        float scale = viewTransform.scale();
+        if (inputTransformView == view
+                && Math.abs(inputTransformOriginX - originX) < 0.001D
+                && Math.abs(inputTransformOriginY - originY) < 0.001D
+                && Math.abs(inputTransformScale - scale) < 0.0001F) return;
+        try {
+            view.getClass().getMethod("setHostedInputTransform", double.class, double.class, double.class)
+                    .invoke(view, originX, originY, (double) scale);
+        } catch (NoSuchMethodException ignored) {
+            // Other providers do not need the RTS world-picking transform.
+        } catch (ReflectiveOperationException | LinkageError error) {
+            LOGGER.debug("Provider input viewport transform is unavailable for {}", view.getClass().getName(), error);
+        }
+        inputTransformView = view;
+        inputTransformOriginX = originX;
+        inputTransformOriginY = originY;
+        inputTransformScale = scale;
+    }
+
     private void initViewInContent(Screen view) {
         Panel content = contentPanel();
         if (view == null || content == null || width <= 0 || height <= 0) return;
@@ -595,6 +620,7 @@ public final class PlatformShellScreen extends Screen {
         viewTransform = new ViewportTransform(scale,
                 (content.w - viewWidth * scale) * 0.5D,
                 (content.h - viewHeight * scale) * 0.5D);
+        syncHostedInputTransform(view, content);
         if (view == initializedView && viewWidth == initializedViewWidth && viewHeight == initializedViewHeight) return;
         view.init(Minecraft.getInstance(), viewWidth, viewHeight);
         initializedView = view;
