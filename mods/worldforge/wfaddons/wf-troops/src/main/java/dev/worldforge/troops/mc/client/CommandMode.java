@@ -110,7 +110,7 @@ public final class CommandMode {
                 String provider = selected instanceof TroopEntity ? "wf_troops"
                         : isWorkerEntity(selected) ? "wf_settle"
                         : isOwnedNpcEntity(selected) ? "wf_people" : "wf_troops";
-                String characterId = selected instanceof TroopEntity troop ? troop.characterId
+                String characterId = selected instanceof TroopEntity troop ? troop.syncedCharacterId()
                         : isWorkerEntity(selected) ? workerString(selected, "characterId")
                         : invokeCharacterId(selected);
                 String entityId = characterId.isBlank() ? physicalId : characterId;
