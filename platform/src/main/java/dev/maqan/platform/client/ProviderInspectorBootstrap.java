@@ -94,17 +94,11 @@ public final class ProviderInspectorBootstrap {
         String dimension = minecraft.level.dimension().location().toString();
         if (!selection.worldId().isBlank() && !selection.worldId().equals(dimension)) return null;
 
-        // Fast path for selections that already carry the physical entity UUID.
-        try {
-            Entity direct = minecraft.level.getEntity(java.util.UUID.fromString(selection.entityId()));
-            if (direct != null) return direct;
-        } catch (IllegalArgumentException ignored) {
-            // Canonical Character IDs and provider aggregate IDs are not entity UUIDs.
-        }
-        // Character UUIDs intentionally differ from physical body UUIDs; resolve through
-        // the synchronized client-side identity fields only when the direct lookup misses.
+        // Character UUIDs intentionally differ from physical body UUIDs. Resolve both
+        // physical and canonical identities from the client entity snapshot.
         for (Entity entity : minecraft.level.entitiesForRendering()) {
-            if (selection.entityId().equals(readString(entity, "characterId"))
+            if (selection.entityId().equals(entity.getUUID().toString())
+                    || selection.entityId().equals(readString(entity, "characterId"))
                     || selection.entityId().equals(readString(entity, "syncedCharacterId"))) {
                 return entity;
             }
