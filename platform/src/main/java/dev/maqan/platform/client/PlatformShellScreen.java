@@ -1174,11 +1174,31 @@ public final class PlatformShellScreen extends Screen {
     }
 
     private static final String[] QUICK_MAP_MODES =
-            {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+            {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION", "RTS"};
 
     private void openQuickMapMode(String mode) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
+        if (!"RTS".equals(mode)) leaveRtsCamera();
+        if ("RTS".equals(mode)) {
+            setProfile(Profile.RTS);
+            selectedDomain = "TACTICAL";
+            selectedCapabilityId = "worldforge.rts";
+            WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.RTS);
+            try {
+                Class<?> commandMode = Class.forName("dev.worldforge.troops.mc.client.CommandMode");
+                commandMode.getMethod("openUnified").invoke(null);
+                return;
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                LOGGER.warn("Unable to open the unified RTS command workspace", unavailable);
+            }
+            CapabilityRegistry.available().stream()
+                    .filter(capability -> capability.id().equals("worldforge.rts"))
+                    .findFirst().ifPresentOrElse(this::openCapability, () ->
+                            WorkspaceRuntime.publish(WorkspaceRuntime.Severity.WARNING, "maqan.platform", "map-mode",
+                                    "RTS provider is not installed", mode, ""));
+            return;
+        }
         if ("POLITICAL".equals(mode) || "GEOGRAPHIC".equals(mode) || "MILITARY".equals(mode)) {
             CapabilityRegistry.Capability mapCapability = CapabilityRegistry.available().stream()
                     .filter(capability -> capability.id().equals("worldforge.map")).findFirst().orElse(null);
@@ -1210,6 +1230,15 @@ public final class PlatformShellScreen extends Screen {
                                 "Requested Atlas map mode is unavailable", mode, ""));
     }
 
+    private void leaveRtsCamera() {
+        try {
+            Class<?> commandMode = Class.forName("dev.worldforge.troops.mc.client.CommandMode");
+            commandMode.getMethod("closeUnified").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // The optional troop module may not be installed or active.
+        }
+    }
+
     private void cycleQuickMapMode() {
         WorkspaceMapState.ViewType current = WorkspaceMapState.viewType();
         int index = 0;
@@ -1219,7 +1248,7 @@ public final class PlatformShellScreen extends Screen {
     }
 
     private boolean handleSettingsClick(double mx, double my) {
-        int w=popupW(420),h=popupH(270),sx=popupX(settingsX,420,false),sy=popupY(settingsY,270,height-h-12);
+        int w=popupW(480),h=popupH(270),sx=popupX(settingsX,480,false),sy=popupY(settingsY,270,height-h-12);
         if(mx>=sx+w-28&&mx<sx+w&&my>=sy&&my<sy+26){settingsVisible=false;return true;}
         if(mx>=sx&&mx<sx+w-28&&my>=sy&&my<sy+26){
             draggingPopup="settings";pointerOffsetX=(int)mx-sx;pointerOffsetY=(int)my-sy;return true;
@@ -1229,8 +1258,8 @@ public final class PlatformShellScreen extends Screen {
         if(mx>=sx&&mx<sx+w&&my>=sy+136&&my<sy+174){
             int startX = sx + 12, step = 64;
             int index = (int) ((mx - startX) / step);
-            if (index >= 0 && index < 6 && mx < startX + 6 * step - 4) {
-                String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+            if (index >= 0 && index < 7 && mx < startX + 7 * step - 4) {
+                String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION", "RTS"};
                 settingsVisible = false;
                 openQuickMapMode(modes[index]);
             }
@@ -1258,7 +1287,7 @@ public final class PlatformShellScreen extends Screen {
     }
 
     private void drawSettings(GuiGraphics g, int mx, int my) {
-        int w=popupW(420),h=popupH(270),x=popupX(settingsX,420,false),y=popupY(settingsY,270,height-h-12);
+        int w=popupW(480),h=popupH(270),x=popupX(settingsX,480,false),y=popupY(settingsY,270,height-h-12);
         g.fill(x+3,y+4,x+w+3,y+h+4,0x80000000);
         drawCodeWindow(g, x, y, w, h, "SETTINGS", "settings");
         g.enableScissor(x,y,x+w,y+h);
@@ -1274,8 +1303,8 @@ public final class PlatformShellScreen extends Screen {
         g.drawString(font,"Interface theme",x+12,y+101,TEXT,false);
         g.drawString(font,ThemeManager.selectedTheme().toUpperCase(java.util.Locale.ROOT)+"  ›",x+w-78,y+101,CYAN,false);
         g.drawString(font,"Quick map mode  ·  Ctrl+M cycles",x+12,y+128,TEXT,false);
-        String[] labels = {"POLIT", "TERRAIN", "ARMY", "EXPLORE", "3D", "ATLAS"};
-        String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION"};
+        String[] labels = {"ПОЛИТ", "РЕЛЬЕФ", "ВОЕН", "РАЗВЕД", "3D", "АТЛАС", "RTS"};
+        String[] modes = {"POLITICAL", "GEOGRAPHIC", "MILITARY", "EXPLORATION", "DIORAMA_3D", "NAVIGATION", "RTS"};
         WorkspaceMapState.ViewType current = WorkspaceMapState.viewType();
         for (int i = 0; i < labels.length; i++) {
             int bx = x + 12 + i * 64, by = y + 145;
@@ -2003,6 +2032,8 @@ public final class PlatformShellScreen extends Screen {
         setProfile(target);
         selectedDomain = capability.domain();
         selectedCapabilityId = capability.id();
+        if ("TACTICAL".equals(capability.domain()) || "ARMY".equals(capability.domain()))
+            WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.RTS);
         if ("maqan.atlas.exploration".equals(capability.id())) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null) return;

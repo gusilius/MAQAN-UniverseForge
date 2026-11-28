@@ -569,6 +569,13 @@ public final class CommandMode {
             openCommandView(mc, new CommandScreen());
     }
 
+    /** Public bridge for global workspace map-mode switching. */
+    public static void closeUnified() {
+        Minecraft mc = Minecraft.getInstance();
+        if (active) exit(mc);
+        firstPersonCommand = false;
+    }
+
     private static boolean isPlatformWorkspace(Screen screen) {
         return screen != null && screen.getClass().getName().equals("dev.maqan.platform.client.PlatformShellScreen");
     }
