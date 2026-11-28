@@ -256,6 +256,36 @@ public final class CommandScreen extends Screen {
         boolean hit(double px, double py) { return px >= x && px < x + w && py >= y && py < y + BTN_H; }
     }
 
+    // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
+    // when the optional RTS addon is not installed.
+    private static volatile java.lang.reflect.Method rtsIconDraw;
+    private static volatile boolean rtsIconLookupDone;
+
+    private static boolean drawRtsIcon(GuiGraphics graphics, String icon, int x, int y, int size, int color) {
+        if (!rtsIconLookupDone) {
+            synchronized (CommandScreen.class) {
+                if (!rtsIconLookupDone) {
+                    try {
+                        Class<?> icons = Class.forName("dev.worldforge.rts.mc.client.RtsIcons", false,
+                                CommandScreen.class.getClassLoader());
+                        rtsIconDraw = icons.getMethod("draw", GuiGraphics.class, String.class,
+                                int.class, int.class, int.class, int.class);
+                    } catch (ReflectiveOperationException | LinkageError unavailable) {
+                        rtsIconDraw = null;
+                    }
+                    rtsIconLookupDone = true;
+                }
+            }
+        }
+        java.lang.reflect.Method draw = rtsIconDraw;
+        if (draw == null) return false;
+        try {
+            return Boolean.TRUE.equals(draw.invoke(null, graphics, icon, x, y, size, color));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
     private int commandButtonWidth() {
         // Eight controls must remain reachable even at the smallest supported GUI scale.
         return Math.max(18, Math.min(BTN_W, (width - 8 - 10) / 6));
@@ -286,51 +316,85 @@ public final class CommandScreen extends Screen {
         return l;
     }
 
-    private List<Btn> dockButtons(){
-        String[] full={"Рабочие","Войска","Стоп","Удержать","Формация","Стойка","Участки","Найм","Стройка","Жители +","NPC +","Тело","1-е лицо"};
-        String[] shortLabels={"РАБ.","ВОЙ.","СТОП","ДЕРЖ.","ФОРМ.","СТОЙ.","ЗОНЫ","НАЙМ","СТРОЙ","ЖИТ+","NPC+","ТЕЛО","1P"};
-        int count=full.length,gap=3,available=Math.max(1,width-16);
-        int buttonWidth=Math.max(20,Math.min(92,(available-gap*(count-1))/count));
-        boolean compact=buttonWidth<64;
-        int total=count*buttonWidth+(count-1)*gap;
-        int x=Math.max(4,(width-total)/2),y=height-23;
-        List<Btn> out=new ArrayList<>(count);
-        Runnable[] actions={
-                this::selectAllWorkers,this::selectAllTroops,
-                ()->sendSelectedOrder(Squads.Kind.STOP),()->sendSelectedOrder(Squads.Kind.HOLD),
-                this::cycleSelectedFormation,this::cycleSelectedStance,
-                this::cycleWorkMode,this::toggleRecruit,this::toggleBuild,this::addWorkers,this::addNpcs,
-                this::selectPlayerBody,()->CommandMode.enterBodyCommand(minecraft)
+    private List<Btn> dockButtons() {
+        String[] labels = {"Рабочие", "Войска", "NPC", "Стоп", "Удержать", "Формация", "Стойка",
+                "Участки", "Найм", "Стройка", "Жители +", "NPC +", "Тело", "1-е лицо"};
+        int count = labels.length, gap = 3, buttonWidth = 26;
+        int total = count * buttonWidth + (count - 1) * gap;
+        int x = Math.max(4, (width - total) / 2), y = height - 23;
+        List<Btn> out = new ArrayList<>(count);
+        Runnable[] actions = {
+                this::selectAllWorkers, this::selectAllTroops, this::selectAllNpcs,
+                () -> sendSelectedOrder(Squads.Kind.STOP), () -> sendSelectedOrder(Squads.Kind.HOLD),
+                this::cycleSelectedFormation, this::cycleSelectedStance,
+                this::cycleWorkMode, this::toggleRecruit, this::toggleBuild,
+                this::addWorkers, this::addNpcs, this::selectPlayerBody,
+                () -> CommandMode.enterBodyCommand(minecraft)
         };
-        for(int i=0;i<count;i++){
-            boolean on=switch(i){case 0->!CommandMode.selected().isEmpty()&&selectedWorkerIds().size()==CommandMode.selected().size();
-                case 1->!CommandMode.selected().isEmpty()&&selectedTroopIds().size()==CommandMode.selected().size();
-                case 6->workMode>=0;case 7->recruitOpen;case 8->buildOpen;default->false;};
-            out.add(new Btn(compact?shortLabels[i]:full[i],x,y,buttonWidth,on,actions[i]));
-            x+=buttonWidth+gap;
+        for (int i = 0; i < count; i++) {
+            boolean on = switch (i) {
+                case 0 -> !CommandMode.selected().isEmpty()
+                        && selectedWorkerIds().size() == CommandMode.selected().size();
+                case 1 -> !CommandMode.selected().isEmpty()
+                        && selectedTroopIds().size() == CommandMode.selected().size();
+                case 2 -> !CommandMode.selected().isEmpty()
+                        && selectedNpcIds().size() == CommandMode.selected().size();
+                case 7 -> workMode >= 0;
+                case 8 -> recruitOpen;
+                case 9 -> buildOpen;
+                default -> false;
+            };
+            out.add(new Btn(labels[i], x, y, buttonWidth, on, actions[i]));
+            x += buttonWidth + gap;
         }
         return out;
     }
 
-    private List<String> selectedTroopIds(){
-        List<String> ids=new ArrayList<>();
-        for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
-            if(entity instanceof TroopEntity troop&&CommandMode.SEL.isSelected(troop.getUUID().toString()))
+    private List<String> selectedTroopIds() {
+        List<String> ids = new ArrayList<>();
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity instanceof TroopEntity troop && CommandMode.SEL.isSelected(troop.getUUID().toString()))
                 ids.add(troop.getUUID().toString());
         return ids;
     }
 
-    private void addNpcs(){
-        if(minecraft.player==null)return;
-        if(!minecraft.player.isCreative()){
-            minecraft.player.displayClientMessage(Component.literal("Произвольное создание NPC доступно в творческом режиме."),true);
+    private List<String> selectedNpcIds() {
+        List<String> ids = new ArrayList<>();
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity instanceof LivingEntity living && CommandMode.isOwnedNpcEntity(living)
+                    && CommandMode.SEL.isSelected(entity.getUUID().toString()))
+                ids.add(entity.getUUID().toString());
+        return ids;
+    }
+
+    private void selectAllNpcs() {
+        List<String> ids = new ArrayList<>();
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity instanceof LivingEntity living && CommandMode.isOwnedNpcEntity(living)
+                    && CommandMode.selectable(minecraft, living))
+                ids.add(entity.getUUID().toString());
+        CommandMode.SEL.set(ids);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                ids.isEmpty() ? "В загруженной области нет доступных NPC" : "Выбрано NPC: " + ids.size()), true);
+    }
+
+    private void addNpcs() {
+        if (minecraft.player == null) return;
+        if (!minecraft.player.isCreative()) {
+            minecraft.player.displayClientMessage(Component.literal(
+                    "Создание тестовых NPC доступно в творческом режиме; обычное население создаётся поселениями."), true);
             return;
         }
-        if(!net.minecraftforge.fml.ModList.get().isLoaded("wf_people")){
-            minecraft.player.displayClientMessage(Component.literal("Модуль wf_people не загружен."),true);
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
+            minecraft.player.displayClientMessage(Component.literal("Модуль wf_people не загружен."), true);
             return;
         }
-        minecraft.player.connection.sendCommand("wfpeople spawn \"Поселенец\" 4");
+        // Keep the request to one unquoted Brigadier token. The server defaults this
+        // authoring command to four bodies; this also remains compatible with older
+        // wf_people builds whose command accepted only a name.
+        minecraft.player.connection.sendCommand("wfpeople spawn Поселенец");
+        minecraft.player.displayClientMessage(Component.literal(
+                "Запрошено создание NPC. После появления выберите их кнопкой «NPC»."), true);
     }
     private void selectPlayerBody(){
         if(minecraft.player==null)return;
@@ -389,15 +453,69 @@ public final class CommandScreen extends Screen {
         CommandMode.send(new OrderPacket(OrderPacket.STANCE,CommandMode.selected(),0,0,0,"",false,CommandMode.stance));
     }
 
-    private void drawCommandDock(GuiGraphics g,int mouseX,int mouseY){
-        List<Btn> dock=dockButtons();
-        if(dock.isEmpty())return;
-        int left=dock.get(0).x-6,right=dock.get(dock.size()-1).x+dock.get(dock.size()-1).w+6;
-        int y=height-28;
-        g.fill(left,y,right,height-2,0xB9101721);
-        g.fill(left,y,right,y+1,0xFF536D83);
-        g.renderOutline(left,y,right-left,height-y-2,0x884B657A);
-        for(Btn button:dock)button(g,button,mouseX,mouseY);
+    private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
+        List<Btn> dock = dockButtons();
+        if (dock.isEmpty()) return;
+        int left = dock.get(0).x - 6, right = dock.get(dock.size() - 1).x + dock.get(dock.size() - 1).w + 6;
+        int y = height - 28;
+        g.fill(left, y, right, height - 2, 0xB9101721);
+        g.fill(left, y, right, y + 1, 0xFF536D83);
+        g.renderOutline(left, y, right - left, height - y - 2, 0x884B657A);
+        for (Btn button : dock) drawDockButton(g, button, mouseX, mouseY);
+    }
+
+    private void drawDockButton(GuiGraphics g, Btn button, int mouseX, int mouseY) {
+        boolean over = button.hit(mouseX, mouseY);
+        g.fill(button.x, button.y, button.x + button.w, button.y + BTN_H,
+                button.on ? 0xEE345B4C : over ? 0xEE35495B : 0xDD151D29);
+        g.fill(button.x, button.y, button.x + button.w, button.y + 1,
+                button.on ? 0xFF86D8B2 : over ? 0xFF82B9D2 : 0xFF536D83);
+        String icon = switch (button.label) {
+            case "Рабочие", "NPC", "Жители +", "NPC +" -> "people";
+            case "Войска", "Найм" -> "sword";
+            case "Стоп" -> "stop";
+            case "Удержать" -> "shield";
+            case "Формация" -> "flag";
+            case "Стойка" -> "crown";
+            case "Участки" -> "wood";
+            case "Стройка" -> "build";
+            case "Тело" -> "heart";
+            case "1-е лицо" -> "move";
+            default -> "";
+        };
+        int color = button.on ? 0xFFB7F3D4 : over ? 0xFFE8F4FF : 0xFFE6C875;
+        if (!drawRtsIcon(g, icon, button.x + 5, button.y, 16, color))
+            g.drawCenteredString(font, button.label.substring(0, 1), button.x + button.w / 2,
+                    button.y + 4, color);
+        if (over) {
+            if (!button.label.equals(hoveredTooltipKey)) {
+                hoveredTooltipKey = button.label;
+                hoveredTooltipSince = System.currentTimeMillis();
+            }
+            if (System.currentTimeMillis() - hoveredTooltipSince >= 500) {
+                String description = switch (button.label) {
+                    case "Рабочие" -> "Выбрать доступных рабочих";
+                    case "Войска" -> "Выбрать подконтрольные военные подразделения";
+                    case "NPC" -> "Выбрать принадлежащих вам NPC и одиночных нейтральных жителей";
+                    case "Стоп" -> "Остановить выделенные сущности";
+                    case "Удержать" -> "Удерживать текущую позицию";
+                    case "Формация" -> "Сменить боевую формацию";
+                    case "Стойка" -> "Сменить боевую стойку";
+                    case "Участки" -> "Назначить рабочие зоны";
+                    case "Найм" -> "Открыть набор войск";
+                    case "Стройка" -> "Открыть каталог строительства";
+                    case "Жители +" -> "Добавить четырёх жителей поселения (творческий режим)";
+                    case "NPC +" -> "Создать четыре тестовых NPC (творческий режим)";
+                    case "Тело" -> "Выбрать собственное тело как единицу RTS";
+                    case "1-е лицо" -> "Вернуться к непосредственному управлению";
+                    default -> button.label;
+                };
+                g.renderTooltip(font, Component.literal(description), mouseX, mouseY);
+            }
+        } else if (hoveredTooltipKey.equals(button.label)) {
+            hoveredTooltipKey = "";
+            hoveredTooltipSince = 0;
+        }
     }
 
     private void toggleRecruit(){
