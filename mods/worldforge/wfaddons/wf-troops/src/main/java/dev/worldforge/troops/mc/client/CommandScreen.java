@@ -1503,8 +1503,10 @@ public final class CommandScreen extends Screen {
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
                 CommandMode.clearCommandRoutes(sel);
             }
-            case GLFW.GLFW_KEY_X ->
-                    CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(), 0, 0, "", false, 0));
+            case GLFW.GLFW_KEY_X -> {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(), 0, 0, "", false, 0));
+                CommandMode.clearCommandRoutes(sel);
+            }
             case GLFW.GLFW_KEY_C -> {
                 CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, sel, 0, 0, 0, "", false, CommandMode.formation));
@@ -1521,6 +1523,7 @@ public final class CommandScreen extends Screen {
                     if(patrol!=null){
                         CommandMode.send(new OrderPacket(OrderPacket.ORDER,sel,Squads.Kind.PATROL.ordinal(),
                                 patrol.x,patrol.z,"",hasShiftDown(),0));
+                        CommandMode.recordMoveOrders(sel, patrol, hasShiftDown());
                         CommandMode.marker=patrol;
                         CommandMode.markerUntil=System.currentTimeMillis()+1500;
                     }
@@ -1633,7 +1636,7 @@ public final class CommandScreen extends Screen {
         if (mc.level == null || mc.player == null) return;
         int w = width, h = height;
         if (CommandMode.vp != null) {
-            // Visible entities are never decorated with selection rings or health bars.
+            // Only explicitly selected entities receive the RTS ground ring and name label.
             if (CommandMode.marker != null && System.currentTimeMillis() < CommandMode.markerUntil) {
                 double[] p = projectWorld( CommandMode.marker.x - CommandMode.cam.x, CommandMode.marker.y - CommandMode.cam.y, CommandMode.marker.z - CommandMode.cam.z, w, h);
                 if (p[2] > 0) { int x = (int) p[0], y = (int) p[1]; g.fill(x - 6, y - 1, x + 6, y + 1, 0xFFFFFF55); g.fill(x - 1, y - 6, x + 1, y + 6, 0xFFFFFF55); }
@@ -1726,7 +1729,7 @@ public final class CommandScreen extends Screen {
                     ? (focused ? 0xFFFFD36B : 0x887FAEDE)
                     : (focused ? 0xFF72D8FF : 0x886FC2DD);
             for (Vec3 target : route) {
-                double targetY = groundYFor(target.x, target.z);
+                double targetY = target.y;
                 double[] a = projectWorld(sx - CommandMode.cam.x, sy - CommandMode.cam.y,
                         sz - CommandMode.cam.z, w, h);
                 double[] b = projectWorld(target.x - CommandMode.cam.x, targetY - CommandMode.cam.y,

@@ -785,7 +785,6 @@ public final class PlatformShellScreen extends Screen {
             Screen view = activeView();
             if (view != null) {
                 initViewInContent(view);
-                initViewInContent(view);
                 g.pose().pushPose();
                 g.pose().translate(content.x + viewTransform.offsetX(),
                         content.y + viewTransform.offsetY(), 0.0D);
