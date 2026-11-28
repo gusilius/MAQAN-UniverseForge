@@ -17,6 +17,9 @@ import java.util.Locale;
  */
 public final class ProviderInspectorBootstrap {
     private static boolean registered;
+    private static long cachedGameTime = Long.MIN_VALUE;
+    private static long cachedSelectionRevision = Long.MIN_VALUE;
+    private static List<WorkspaceRuntime.InspectorField> cachedFields = List.of();
 
     private ProviderInspectorBootstrap() { }
 
@@ -35,6 +38,20 @@ public final class ProviderInspectorBootstrap {
     }
 
     private static List<WorkspaceRuntime.InspectorField> inspect(
+            PlatformSelectionContext.Selection selection) {
+        Minecraft minecraft = Minecraft.getInstance();
+        long gameTime = minecraft.level == null ? Long.MIN_VALUE : minecraft.level.getGameTime();
+        synchronized (ProviderInspectorBootstrap.class) {
+            if (cachedSelectionRevision == selection.revision() && cachedGameTime == gameTime)
+                return cachedFields;
+            cachedFields = inspectUncached(selection);
+            cachedSelectionRevision = selection.revision();
+            cachedGameTime = gameTime;
+            return cachedFields;
+        }
+    }
+
+    private static List<WorkspaceRuntime.InspectorField> inspectUncached(
             PlatformSelectionContext.Selection selection) {
         List<WorkspaceRuntime.InspectorField> fields = new ArrayList<>();
         add(fields, "IDENTITY", "Provider", selection.providerId());
@@ -77,9 +94,17 @@ public final class ProviderInspectorBootstrap {
         String dimension = minecraft.level.dimension().location().toString();
         if (!selection.worldId().isBlank() && !selection.worldId().equals(dimension)) return null;
 
+        // Fast path for selections that already carry the physical entity UUID.
+        try {
+            Entity direct = minecraft.level.getEntity(java.util.UUID.fromString(selection.entityId()));
+            if (direct != null) return direct;
+        } catch (IllegalArgumentException ignored) {
+            // Canonical Character IDs and provider aggregate IDs are not entity UUIDs.
+        }
+        // Character UUIDs intentionally differ from physical body UUIDs; resolve through
+        // the synchronized client-side identity fields only when the direct lookup misses.
         for (Entity entity : minecraft.level.entitiesForRendering()) {
-            if (selection.entityId().equals(entity.getUUID().toString())
-                    || selection.entityId().equals(readString(entity, "characterId"))
+            if (selection.entityId().equals(readString(entity, "characterId"))
                     || selection.entityId().equals(readString(entity, "syncedCharacterId"))) {
                 return entity;
             }
