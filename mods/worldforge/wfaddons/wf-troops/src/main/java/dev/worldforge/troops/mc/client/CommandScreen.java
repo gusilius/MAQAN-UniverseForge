@@ -998,15 +998,18 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /** Exact body rectangles from WIN in the supplied concept HTML (logical 1368x760). */
+    /** Bounds are sourced from the exact active theme manifest rectangle used to paint lp/rp. */
     private int[] conceptWindowRect(boolean left) {
-        String skin = activeSkin();
-        int[] rect = switch (skin) {
-            case "iron" -> left ? new int[]{72,158,278,498} : new int[]{1146,158,1318,494};
-            case "grim" -> left ? new int[]{96,147,300,498} : new int[]{1108,154,1296,494};
-            case "elf" -> left ? new int[]{84,158,304,505} : new int[]{1074,158,1304,520};
-            default -> left ? new int[]{72,154,314,500} : new int[]{1048,156,1310,500};
-        };
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("conceptPanelBounds", int.class, int.class, String.class)
+                    .invoke(null, width, height, left ? "left" : "right");
+            if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0)
+                return rect;
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // WorldForge remains standalone when the optional Platform is absent.
+        }
+        int[] rect = left ? new int[]{58,60,336,522} : new int[]{1028,60,1328,522};
         return new int[]{ux(rect[0]), uy(rect[1]), ux(rect[2]-rect[0]), uy(rect[3]-rect[1])};
     }
 

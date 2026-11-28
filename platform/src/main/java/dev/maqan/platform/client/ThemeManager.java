@@ -240,6 +240,23 @@ public final class ThemeManager {
         drawChromeElement(graphics, element, scale, offsetX, offsetY);
     }
 
+    /** Exact scaled bounds of the same manifest rectangle used by renderConceptPanel. */
+    public static synchronized int[] conceptPanelBounds(int width, int height, String side) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0) return new int[]{0, 0, 0, 0};
+        String element = "left".equalsIgnoreCase(side) ? "lp" : "rp";
+        int[] rect = RECTANGLES.get(element);
+        if (rect == null) return new int[]{0, 0, 0, 0};
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        int x = Math.round(offsetX + rect[0] * scale);
+        int y = Math.round(offsetY + rect[1] * scale);
+        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
+        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
+        return new int[]{x, y, w, h};
+    }
+
     private static void drawChromeElement(GuiGraphics graphics, String element,
                                           float scale, float offsetX, float offsetY) {
         int[] rect = RECTANGLES.get(element);
