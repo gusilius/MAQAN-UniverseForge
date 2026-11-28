@@ -6,6 +6,7 @@ import dev.worldforge.mod.api.SimulationLod;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterInventory;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
@@ -51,7 +52,9 @@ public class WFNpc extends PathfinderMob {
     private boolean hasPost;
     private String ownerId="";
     private BlockPos commandedBlock;
+    private final java.util.ArrayDeque<BlockPos> commandedBlocks = new java.util.ArrayDeque<>();
     private int commandedBlockMode; // 1 chop, 2 place from equipped BlockItem
+    private long lastCommandedBlockAction = Long.MIN_VALUE;
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
 
@@ -115,7 +118,7 @@ public class WFNpc extends PathfinderMob {
         int bx=(int)Math.floor(x),bz=(int)Math.floor(z);
         BlockPos sample=new BlockPos(bx,level().getMinBuildHeight()+1,bz);
         if(!level().hasChunkAt(sample))return false;
-        commandedBlock=null;commandedBlockMode=0;setTarget(null);
+        commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;setTarget(null);
         commandedMoveX=x;commandedMoveZ=z;hasCommandedMove=true;
         getNavigation().stop();
         return true;
@@ -126,7 +129,8 @@ public class WFNpc extends PathfinderMob {
             java.util.UUID id=java.util.UUID.fromString(entityUuid);
             net.minecraft.world.entity.Entity target=((ServerLevel)level()).getEntity(id);
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
-                hasCommandedMove=false;commandedBlock=null;commandedBlockMode=0;
+                if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
+                hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
             }
@@ -135,43 +139,85 @@ public class WFNpc extends PathfinderMob {
     }
     public void commandStop(){
         if(level().isClientSide)return;
-        hasCommandedMove=false;commandedBlock=null;commandedBlockMode=0;
+        hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
         setTarget(null);getNavigation().stop();
     }
     public boolean commandBlock(int x,int y,int z,int mode){
         if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
-        if(!level().hasChunkAt(target))return false;
-        commandedBlock=target;commandedBlockMode=mode;setTarget(null);
+        if(!level().hasChunkAt(target)||level().getBlockState(target).isAir())return false;
         BlockPos approach=null;double best=Double.POSITIVE_INFINITY;
-        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}){
             int ax=x+d[0],az=z+d[1];
-            if(!level().hasChunkAt(new BlockPos(ax,level().getMinBuildHeight()+1,az)))continue;
+            BlockPos sample=new BlockPos(ax,level().getMinBuildHeight()+1,az);
+            if(!level().hasChunkAt(sample))continue;
             int ay=level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,ax,az);
             BlockPos candidate=new BlockPos(ax,ay,az);
+            if(!level().getBlockState(candidate.below()).blocksMotion()
+                    ||!level().getBlockState(candidate).getCollisionShape(level(),candidate).isEmpty()
+                    ||!level().getBlockState(candidate.above()).getCollisionShape(level(),candidate.above()).isEmpty())continue;
             double distance=distanceToSqr(ax+0.5,ay,az+0.5);
             if(distance<best){best=distance;approach=candidate;}
         }
-        if(approach==null){commandStop();return false;}
+        if(approach==null)return false;
+        commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
-        hasCommandedMove=true;getNavigation().stop();
+        hasCommandedMove=true;lastCommandedBlockAction=Long.MIN_VALUE;getNavigation().stop();
         return true;
     }
+
+    /** Collect only the connected logs belonging to the clicked tree; bounded to prevent runaway scans. */
+    private static java.util.List<BlockPos> collectTreeLogs(ServerLevel level,BlockPos clicked){
+        java.util.ArrayDeque<BlockPos> open=new java.util.ArrayDeque<>();
+        java.util.HashSet<BlockPos> seen=new java.util.HashSet<>();
+        java.util.ArrayList<BlockPos> logs=new java.util.ArrayList<>();
+        if(!level.getBlockState(clicked).is(BlockTags.LOGS))return java.util.List.of(clicked);
+        open.add(clicked.immutable());seen.add(clicked.immutable());
+        while(!open.isEmpty()&&logs.size()<256){
+            BlockPos current=open.removeFirst();logs.add(current);
+            for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
+                if(dx==0&&dy==0&&dz==0)continue;
+                BlockPos next=current.offset(dx,dy,dz);
+                if(Math.abs(next.getX()-clicked.getX())>8||Math.abs(next.getZ()-clicked.getZ())>8
+                        ||Math.abs(next.getY()-clicked.getY())>24||!level.hasChunkAt(next)
+                        ||seen.contains(next)||!level.getBlockState(next).is(BlockTags.LOGS))continue;
+                seen.add(next.immutable());open.addLast(next.immutable());
+            }
+        }
+        logs.sort(java.util.Comparator.comparingInt(BlockPos::getY).reversed());
+        return java.util.List.copyOf(logs);
+    }
+
     private void tickCommandedBlock(ServerLevel level){
         if(commandedBlock==null)return;
         if(!level.hasChunkAt(commandedBlock)){commandStop();return;}
-        if(distanceToSqr(Vec3.atCenterOf(commandedBlock))>16.0)return;
-        BlockPos target=commandedBlock;int mode=commandedBlockMode;
-        commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
-        if(mode==1)level.destroyBlock(target,true,this);
-        else if(mode==2){
-            BlockPos place=target.above();
-            if(getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem block
-                    &&level.getBlockState(place).canBeReplaced()){
-                var state=block.getBlock().defaultBlockState();
-                if(state.canSurvive(level,place)&&level.setBlock(place,state,3)
-                        &&!getMainHandItem().isEmpty())getMainHandItem().shrink(1);
+        double dx=commandedMoveX-getX(),dz=commandedMoveZ-getZ();
+        if(dx*dx+dz*dz>2.25D)return; // do not interact from four blocks away
+        if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<2)return;
+        lastCommandedBlockAction=level.getGameTime();
+        if(commandedBlocks.isEmpty()){
+            if(commandedBlockMode==1)commandedBlocks.addAll(collectTreeLogs(level,commandedBlock));
+            else commandedBlocks.add(commandedBlock);
+        }
+        int budget=commandedBlockMode==1?3:1;
+        while(budget-->0&&!commandedBlocks.isEmpty()){
+            BlockPos target=commandedBlocks.removeFirst();
+            if(!level.hasChunkAt(target))continue;
+            if(commandedBlockMode==1){
+                if(!level.getBlockState(target).isAir())level.destroyBlock(target,true,this);
+            }else{
+                BlockPos place=target.above();
+                if(getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem block
+                        &&level.getBlockState(place).canBeReplaced()){
+                    var state=block.getBlock().defaultBlockState();
+                    if(state.canSurvive(level,place)&&level.setBlock(place,state,3)
+                            &&!getMainHandItem().isEmpty())getMainHandItem().shrink(1);
+                }
+                commandedBlocks.clear();
             }
+        }
+        if(commandedBlocks.isEmpty()){
+            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
         }
     }
 
