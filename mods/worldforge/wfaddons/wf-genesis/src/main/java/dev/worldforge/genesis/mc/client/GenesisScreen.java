@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  * Весь выбор хранится на сервере; окно показывает его и шлёт команды /wfgenesis.
  */
 public class GenesisScreen extends Screen {
-    private static final int W = 960, H = 540, SIDE = 134, PREV = 224;
+    private static final int W = 960, H = 540, SIDE = 124, PREV = 184;
     private static final String[] STEPS = {"Раса", "Внешность", "Происхождение", "Поселение", "Профессии", "Атрибуты", "Класс", "Навыки", "Итог"};
     private Map<String, Object> m = new LinkedHashMap<>();
     private int step, scroll, maxScroll, race0 = -1;
@@ -187,8 +187,9 @@ public class GenesisScreen extends Screen {
             default -> summaryStep(g, cx, top - scroll, cw, mx, my, top, bot);
         };
         g.disableScissor();
-        maxScroll = Math.max(0, used + scroll - (bot - top) + 6 - 0);
-        maxScroll = Math.max(0, used - (bot - top) + 6 + 0);
+        // Measure the step content once; the wider center column gives long
+        // origin/start descriptions more room before scrolling is required.
+        maxScroll = Math.max(0, used - (bot - top) + 6);
         if (scroll > maxScroll) scroll = maxScroll;
         if (maxScroll > 0) WFUi.scrollbar(g, cx + cw + 1, top, bot - top, bot - top + maxScroll, scroll);
         // предпросмотр
@@ -669,6 +670,10 @@ public class GenesisScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        double ux = toUiX(mx), uy = toUiY(my);
+        int left = SIDE + 18, right = W - PREV - 10;
+        int top = 28, bottom = H - 40;
+        if (ux < left || ux >= right || uy < top || uy >= bottom) return false;
         scroll = Math.max(0, Math.min(maxScroll, scroll - (int) (d * 22)));
         return true;
     }

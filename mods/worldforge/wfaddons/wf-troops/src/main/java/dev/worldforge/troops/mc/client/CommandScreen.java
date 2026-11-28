@@ -68,7 +68,7 @@ public final class CommandScreen extends Screen {
     private double[] projectWorld(double x, double y, double z, int ignoredWidth, int ignoredHeight) {
         int screenWidth = minecraft == null ? width : minecraft.getWindow().getGuiScaledWidth();
         int screenHeight = minecraft == null ? height : minecraft.getWindow().getGuiScaledHeight();
-        double[] point = projectWorld( x, y, z, screenWidth, screenHeight);
+        double[] point = Projection.project(CommandMode.vp, x, y, z, screenWidth, screenHeight);
         point[0] = localWorldX(point[0]);
         point[1] = localWorldY(point[1]);
         return point;

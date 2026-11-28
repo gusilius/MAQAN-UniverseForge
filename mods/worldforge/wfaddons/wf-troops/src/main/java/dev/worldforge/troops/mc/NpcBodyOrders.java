@@ -28,8 +28,11 @@ final class NpcBodyOrders {
                 || (ownerId.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
     private static boolean invoke(Entity entity,String method,Class<?>[] types,Object...args){
-        try{Method m=entity.getClass().getMethod(method,types);m.invoke(entity,args);return true;}
-        catch(ReflectiveOperationException|RuntimeException ignored){return false;}
+        try{
+            Method m=entity.getClass().getMethod(method,types);
+            Object result=m.invoke(entity,args);
+            return !(result instanceof Boolean accepted) || accepted;
+        }catch(ReflectiveOperationException|RuntimeException ignored){return false;}
     }
     static ActionResult command(ServerPlayer player,OrderPacket packet){
         List<Entity> selected=new ArrayList<>();

@@ -580,6 +580,7 @@ public final class PlatformShellScreen extends Screen {
             case "ArmyScreen", "WarScreen", "TradeScreen", "CourtScreen" -> new int[]{780, 460};
             case "RelationsScreen", "FormsScreen" -> new int[]{700, 420};
             case "QuestScreen", "OrdersScreen" -> new int[]{760, 450};
+            case "EventLogScreen" -> new int[]{560, 340};
             case "OriginsScreen", "ProgressScreen" -> new int[]{860, 500};
             case "DialogueScreen" -> new int[]{640, 360};
             default -> null;

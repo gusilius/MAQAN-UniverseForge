@@ -22,6 +22,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
@@ -34,6 +35,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Map;
+import java.util.EnumSet;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
@@ -50,6 +52,8 @@ public class WFNpc extends PathfinderMob {
     private String ownerId="";
     private BlockPos commandedBlock;
     private int commandedBlockMode; // 1 chop, 2 place from equipped BlockItem
+    private boolean hasCommandedMove;
+    private double commandedMoveX, commandedMoveZ;
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
         super(type, level);
@@ -106,32 +110,38 @@ public class WFNpc extends PathfinderMob {
     }
 
     /** Server-side RTS order: use vanilla path navigation rather than teleporting the NPC. */
-    public void commandMove(double x,double z){
-        if(level().isClientSide||!Double.isFinite(x)||!Double.isFinite(z))return;
-        commandedBlock=null;commandedBlockMode=0;setTarget(null);
+    public boolean commandMove(double x,double z){
+        if(level().isClientSide||!Double.isFinite(x)||!Double.isFinite(z))return false;
         int bx=(int)Math.floor(x),bz=(int)Math.floor(z);
-        if(!level().hasChunkAt(new BlockPos(bx,level().getMinBuildHeight()+1,bz)))return;
-        int y=level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,bx,bz);
-        getNavigation().moveTo(x,y,z,1.0);
+        BlockPos sample=new BlockPos(bx,level().getMinBuildHeight()+1,bz);
+        if(!level().hasChunkAt(sample))return false;
+        commandedBlock=null;commandedBlockMode=0;setTarget(null);
+        commandedMoveX=x;commandedMoveZ=z;hasCommandedMove=true;
+        getNavigation().stop();
+        return true;
     }
-    public void commandAttack(String entityUuid){
-        if(level().isClientSide||entityUuid==null)return;
+    public boolean commandAttack(String entityUuid){
+        if(level().isClientSide||entityUuid==null)return false;
         try{
             java.util.UUID id=java.util.UUID.fromString(entityUuid);
             net.minecraft.world.entity.Entity target=((ServerLevel)level()).getEntity(id);
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
-                commandedBlock=null;commandedBlockMode=0;setTarget(living);getNavigation().moveTo(living,1.0);
+                hasCommandedMove=false;commandedBlock=null;commandedBlockMode=0;
+                setTarget(living);getNavigation().moveTo(living,1.0);
+                return true;
             }
         }catch(RuntimeException ignored){}
+        return false;
     }
     public void commandStop(){
         if(level().isClientSide)return;
-        commandedBlock=null;commandedBlockMode=0;setTarget(null);getNavigation().stop();
+        hasCommandedMove=false;commandedBlock=null;commandedBlockMode=0;
+        setTarget(null);getNavigation().stop();
     }
-    public void commandBlock(int x,int y,int z,int mode){
-        if(level().isClientSide||mode<1||mode>2)return;
+    public boolean commandBlock(int x,int y,int z,int mode){
+        if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
-        if(!level().hasChunkAt(target))return;
+        if(!level().hasChunkAt(target))return false;
         commandedBlock=target;commandedBlockMode=mode;setTarget(null);
         BlockPos approach=null;double best=Double.POSITIVE_INFINITY;
         for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
@@ -142,15 +152,17 @@ public class WFNpc extends PathfinderMob {
             double distance=distanceToSqr(ax+0.5,ay,az+0.5);
             if(distance<best){best=distance;approach=candidate;}
         }
-        if(approach==null){commandedBlock=null;commandedBlockMode=0;return;}
-        getNavigation().moveTo(approach.getX()+0.5,approach.getY(),approach.getZ()+0.5,1.0);
+        if(approach==null){commandStop();return false;}
+        commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
+        hasCommandedMove=true;getNavigation().stop();
+        return true;
     }
     private void tickCommandedBlock(ServerLevel level){
         if(commandedBlock==null)return;
         if(!level.hasChunkAt(commandedBlock)){commandStop();return;}
         if(distanceToSqr(Vec3.atCenterOf(commandedBlock))>16.0)return;
         BlockPos target=commandedBlock;int mode=commandedBlockMode;
-        commandedBlock=null;commandedBlockMode=0;getNavigation().stop();
+        commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
         if(mode==1)level.destroyBlock(target,true,this);
         else if(mode==2){
             BlockPos place=target.above();
@@ -201,10 +213,65 @@ public class WFNpc extends PathfinderMob {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new MeleeAttackGoal(this,1.0,true));
-        this.goalSelector.addGoal(2, new LookAtPlayerGoal(this, Player.class, 8.0F));
-        this.goalSelector.addGoal(3, new PostStrollGoal(this));
-        this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
+        // Manual RTS destinations reserve MOVE so autonomous stroll cannot overwrite them.
+        this.goalSelector.addGoal(2, new ManualMoveGoal(this));
+        this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 8.0F));
+        this.goalSelector.addGoal(4, new PostStrollGoal(this));
+        this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
         this.targetSelector.addGoal(1,new HurtByTargetGoal(this));
+    }
+
+    /** Holds a player-issued path above autonomous strolling until the order is reached. */
+    private static final class ManualMoveGoal extends Goal {
+        private final WFNpc npc;
+        private int repath;
+        private int failedPaths;
+
+        ManualMoveGoal(WFNpc npc) {
+            this.npc = npc;
+            setFlags(EnumSet.of(Flag.MOVE));
+        }
+
+        @Override public boolean canUse() {
+            return npc.hasCommandedMove && npc.getTarget() == null && npc.isAlive();
+        }
+
+        @Override public boolean canContinueToUse() { return canUse(); }
+
+        @Override public void start() { repath = 0; failedPaths = 0; }
+
+        @Override public void tick() {
+            if (!(npc.level() instanceof ServerLevel level)) return;
+            int x = net.minecraft.util.Mth.floor(npc.commandedMoveX);
+            int z = net.minecraft.util.Mth.floor(npc.commandedMoveZ);
+            BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
+            if (!level.hasChunkAt(sample)) {
+                npc.hasCommandedMove = false;
+                npc.getNavigation().stop();
+                return;
+            }
+            double dx = npc.commandedMoveX - npc.getX();
+            double dz = npc.commandedMoveZ - npc.getZ();
+            if (dx * dx + dz * dz <= 2.25D) {
+                npc.hasCommandedMove = false;
+                npc.getNavigation().stop();
+                return;
+            }
+            if (--repath <= 0 || npc.getNavigation().isDone()) {
+                repath = 10;
+                int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                if (!npc.getNavigation().moveTo(npc.commandedMoveX, y, npc.commandedMoveZ, 1.0D)) {
+                    if (++failedPaths >= 3) {
+                        npc.hasCommandedMove = false;
+                        npc.getNavigation().stop();
+                    }
+                } else failedPaths = 0;
+            }
+        }
+
+        @Override public void stop() {
+            if (npc.getTarget() != null) npc.getNavigation().stop();
+        }
     }
 
     /** Гуляет недалеко от своего поста. */
