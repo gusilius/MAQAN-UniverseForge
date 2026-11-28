@@ -873,7 +873,7 @@ public final class CommandScreen extends Screen {
             if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
         if (!CommandMode.selected().isEmpty() && px >= inspectX() && px < inspectX() + inspectW()
-                && py >= inspectY() && py < inspectY() + 110) return true;
+                && py >= inspectY() && py < inspectY() + (embeddedInMaqan ? conceptWindowRect(false)[3] : 110)) return true;
         return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
     }
 
@@ -934,6 +934,11 @@ public final class CommandScreen extends Screen {
         int row=(int)((y-(inspectY()+22))/INSPECT_ROW);
         if(row<0||row>=Math.min(inspectorRowsFit(),ids.size()))return false;
         String id=ids.get(row);
+        if (minecraft.player != null && minecraft.player.getUUID().toString().equals(id)) {
+            CommandMode.SEL.set(List.of(id));
+            CommandMode.RIG.focusOn(minecraft.player.getX(), minecraft.player.getZ());
+            return true;
+        }
         for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering()){
             if(!entity.isAlive()||!entity.getUUID().toString().equals(id))continue;
             CommandMode.SEL.set(List.of(id));
@@ -994,9 +999,11 @@ public final class CommandScreen extends Screen {
 
     /** One selected body gets a real renderer-backed portrait; every vanilla/modded LivingEntity uses its registered renderer. */
     private void drawSingleUnitPortrait(GuiGraphics g, LivingEntity entity, String entityUuid) {
-        int x = inspectX(), y = inspectY(), h = 110;
+        int x = inspectX(), y = inspectY();
+        int panelHeight = embeddedInMaqan ? conceptWindowRect(false)[3] : 110;
+        int portraitHeight = 110;
         drawConceptWindow(g, "inspector");
-        g.fill(x, y, x + inspectW(), y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
+        g.fill(x, y, x + inspectW(), y + panelHeight, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(x, y, x + inspectW(), y + 1, 0xFF8A7040);
         boolean troop = entity instanceof TroopEntity;
         String role, identity = "", state = "";
@@ -1019,12 +1026,12 @@ public final class CommandScreen extends Screen {
         }
         g.drawString(font, troop ? "КОМАНДИР ОТРЯДА" : "ВЫБРАННЫЙ ПЕРСОНАЖ",
                 x + 6, y + 6, 0xFFE6C875, false);
-        g.fill(x + 4, y + 20, x + 78, y + h - 4, 0xFF202733);
-        g.renderOutline(x + 4, y + 20, 74, h - 24, 0xFF6A7482);
-        g.enableScissor(x + 5, y + 21, x + 77, y + h - 5);
+        g.fill(x + 4, y + 20, x + 78, y + portraitHeight - 4, 0xFF202733);
+        g.renderOutline(x + 4, y + 20, 74, portraitHeight - 24, 0xFF6A7482);
+        g.enableScissor(x + 5, y + 21, x + 77, y + portraitHeight - 5);
         try {
             InventoryScreen.renderEntityInInventoryFollowsMouse(g,
-                    x + 41, y + h - 5, 34,
+                    x + 41, y + portraitHeight - 5, 34,
                     (float) (mx - (x + 41)), (float) (my - (y + 55)), entity);
         } catch (RuntimeException rendererFailure) {
             g.drawCenteredString(font, "MODEL", x + 41, y + 55, 0xFF9EA4B5);
@@ -1054,6 +1061,10 @@ public final class CommandScreen extends Screen {
         if(ids.isEmpty() || buildOpen || recruitOpen || (conceptRightPanel >= 0 && conceptRightPanel != 3))return;
         if (ids.size() == 1) {
             String selectedId = ids.get(0);
+            if (minecraft.player != null && minecraft.player.getUUID().toString().equals(selectedId)) {
+                drawSingleUnitPortrait(g, minecraft.player, selectedId);
+                return;
+            }
             for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
                 if (!(entity instanceof LivingEntity living) || !entity.getUUID().toString().equals(selectedId)) continue;
                 drawSingleUnitPortrait(g, living, selectedId);
@@ -1061,7 +1072,7 @@ public final class CommandScreen extends Screen {
             }
         }
         int rows=Math.min(inspectorRowsFit(),ids.size());
-        int h=38+rows*INSPECT_ROW;
+        int h=embeddedInMaqan ? conceptWindowRect(false)[3] : 38+rows*INSPECT_ROW;
         drawConceptWindow(g, "inspector");
         g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+h,embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+1,0xFF8A7040);
@@ -1548,8 +1559,12 @@ public final class CommandScreen extends Screen {
     private void focusSelection() {
         double sx = 0, sz = 0;
         int n = 0;
+        if (minecraft.player != null && CommandMode.SEL.isSelected(minecraft.player.getUUID().toString())) {
+            sx += minecraft.player.getX(); sz += minecraft.player.getZ(); n++;
+        }
         for (net.minecraft.world.entity.Entity en : minecraft.level.entitiesForRendering()) {
-            if (en instanceof LivingEntity le && CommandMode.SEL.isSelected(le.getUUID().toString())) { sx += le.getX(); sz += le.getZ(); n++; }
+            if (en instanceof LivingEntity le && le != minecraft.player
+                    && CommandMode.SEL.isSelected(le.getUUID().toString())) { sx += le.getX(); sz += le.getZ(); n++; }
         }
         if (n > 0) CommandMode.RIG.focusOn(sx / n, sz / n);
     }
@@ -1594,23 +1609,7 @@ public final class CommandScreen extends Screen {
         if (mc.level == null || mc.player == null) return;
         int w = width, h = height;
         if (CommandMode.vp != null) {
-            for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) {
-                if (!(en instanceof LivingEntity le) || !le.isAlive() || !CommandMode.selectable(mc, le)) continue;
-                double[] p = Projection.project(CommandMode.vp, le.getX() - CommandMode.cam.x, le.getY() - CommandMode.cam.y, le.getZ() - CommandMode.cam.z, w, h);
-                if (p[2] <= 0) continue;
-                int r = (int) Math.max(4, 40 / p[2]);
-                boolean sel = CommandMode.SEL.isSelected(le.getUUID().toString());
-                int col = sel ? 0xFF66FF66 : 0x6688AA88;
-                int x = (int) p[0], y = (int) p[1];
-                g.fill(x - r, y - 1, x + r, y + 1, col);
-                g.fill(x - r, y + 1, x + r, y + 2, sel ? 0xFF225522 : 0x44224422);
-                if (sel) {
-                    double[] top = Projection.project(CommandMode.vp, le.getX() - CommandMode.cam.x, le.getY() + le.getBbHeight() + 0.2 - CommandMode.cam.y, le.getZ() - CommandMode.cam.z, w, h);
-                    int bw = Math.max(8, r * 2), hp = (int) (bw * le.getHealth() / le.getMaxHealth());
-                    g.fill((int) top[0] - bw / 2, (int) top[1] - 3, (int) top[0] + bw / 2, (int) top[1], 0xFF331111);
-                    g.fill((int) top[0] - bw / 2, (int) top[1] - 3, (int) top[0] - bw / 2 + hp, (int) top[1], 0xFFCC3333);
-                }
-            }
+            // Visible entities are never decorated with selection rings or health bars.
             if (CommandMode.marker != null && System.currentTimeMillis() < CommandMode.markerUntil) {
                 double[] p = Projection.project(CommandMode.vp, CommandMode.marker.x - CommandMode.cam.x, CommandMode.marker.y - CommandMode.cam.y, CommandMode.marker.z - CommandMode.cam.z, w, h);
                 if (p[2] > 0) { int x = (int) p[0], y = (int) p[1]; g.fill(x - 6, y - 1, x + 6, y + 1, 0xFFFFFF55); g.fill(x - 1, y - 6, x + 1, y + 6, 0xFFFFFF55); }

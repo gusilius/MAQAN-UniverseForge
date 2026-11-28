@@ -362,11 +362,21 @@ public final class CommandMode {
         List<UnitSelection.Screen> out = new ArrayList<>();
         if (vp == null) return out;
         int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
+        java.util.Set<String> added = new java.util.HashSet<>();
         for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) {
             if (!(en instanceof LivingEntity le) || !le.isAlive() || !selectable(mc, le)) continue;
             double[] p = Projection.project(vp, le.getX() - cam.x, le.getY() + le.getBbHeight() * 0.5 - cam.y, le.getZ() - cam.z, w, h);
             double scale = p[2] > 0 ? Math.max(7, 90 / p[2]) : 0;
             out.add(new UnitSelection.Screen(le.getUUID().toString(), typeOf(le), p[0], p[1], scale, p[2] > 0));
+            added.add(le.getUUID().toString());
+        }
+        if (mc.player != null && mc.player.isAlive() && added.add(mc.player.getUUID().toString())) {
+            LivingEntity player = mc.player;
+            double[] p = Projection.project(vp, player.getX() - cam.x,
+                    player.getY() + player.getBbHeight() * 0.5 - cam.y,
+                    player.getZ() - cam.z, w, h);
+            double scale = p[2] > 0 ? Math.max(9, 96 / p[2]) : 0;
+            out.add(new UnitSelection.Screen(player.getUUID().toString(), typeOf(player), p[0], p[1], scale, p[2] > 0));
         }
         return out;
     }
@@ -377,7 +387,16 @@ public final class CommandMode {
         double[] d = Projection.ray(invVp, sx, sy, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         Vec3 dir = new Vec3(d[0], d[1], d[2]);
         var hit = mc.level.clip(new ClipContext(cam, cam.add(dir.scale(250)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        return hit.getType() == HitResult.Type.MISS ? null : hit.getLocation();
+        if (hit.getType() != HitResult.Type.MISS) return hit.getLocation();
+        if (Math.abs(dir.y) < 1.0e-5) return null;
+        double t = (mc.player.getY() - cam.y) / dir.y;
+        if (!(t > 0.0 && t <= 250.0)) return null;
+        Vec3 candidate = cam.add(dir.scale(t));
+        int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
+        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
+        if (!mc.level.hasChunkAt(sample)) return null;
+        int surfaceY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+        return new Vec3(candidate.x, surfaceY, candidate.z);
     }
 
     /**
