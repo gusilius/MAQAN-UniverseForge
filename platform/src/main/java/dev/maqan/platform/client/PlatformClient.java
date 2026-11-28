@@ -54,6 +54,7 @@ public final class PlatformClient {
         @SubscribeEvent
         public static void clientTick(TickEvent.ClientTickEvent event) {
             if (event.phase != TickEvent.Phase.END) return;
+            ProviderInspectorBootstrap.ensureRegistered();
             Minecraft mc = Minecraft.getInstance();
             while (OPEN.consumeClick()) {
                 if (mc.screen instanceof PlatformShellScreen) mc.setScreen(null);
