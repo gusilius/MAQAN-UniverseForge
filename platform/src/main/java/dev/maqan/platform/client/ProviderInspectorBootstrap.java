@@ -30,8 +30,8 @@ public final class ProviderInspectorBootstrap {
         WorkspaceRuntime.registerInspector("wf_settlements", ProviderInspectorBootstrap::inspect);
         WorkspaceRuntime.registerInspector("wf_troops", ProviderInspectorBootstrap::inspect);
         WorkspaceRuntime.registerInspector("wf_realms", ProviderInspectorBootstrap::inspect);
-        // These are the provider IDs actually published by the map, army and Atlas bridges.
-        WorkspaceRuntime.registerInspector("worldforge", ProviderInspectorBootstrap::inspect);
+        // Army and Atlas publish provider-owned aggregate IDs; WorldForge registers
+        // its richer province inspector from the map module itself.
         WorkspaceRuntime.registerInspector("wf_army", ProviderInspectorBootstrap::inspect);
         WorkspaceRuntime.registerInspector("maqan_galactic_navigator", ProviderInspectorBootstrap::inspect);
         registered = true;
