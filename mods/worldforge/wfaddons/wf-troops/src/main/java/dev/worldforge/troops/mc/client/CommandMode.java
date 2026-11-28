@@ -143,7 +143,7 @@ public final class CommandMode {
 
     private static String invokeCharacterId(LivingEntity entity) {
         try {
-            Object value = entity.getClass().getMethod("characterId").invoke(entity);
+            Object value = entity.getClass().getMethod("globalCharacterId").invoke(entity);
             return value instanceof String text ? text : "";
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return "";
