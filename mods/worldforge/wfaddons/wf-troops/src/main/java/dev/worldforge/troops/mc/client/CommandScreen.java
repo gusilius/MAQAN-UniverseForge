@@ -50,6 +50,8 @@ public final class CommandScreen extends Screen {
     private static volatile Settlement incomingSettlement;
     private Settlement settlement = incomingSettlement;
     private boolean settlementOpen;
+    private int conceptLeftPanel = -1;
+    private int conceptRightPanel = -1;
     private boolean buildOpen;
     private boolean recruitOpen;
     private int recruitCount=1;
@@ -152,8 +154,8 @@ public final class CommandScreen extends Screen {
 
     private void toggleBuild() {
         buildOpen = !buildOpen;
+        if (buildOpen) { recruitOpen = false; conceptRightPanel = 3; requestBuilds(); }
         picked = null;
-        if (buildOpen) requestBuilds();
     }
     private static final String[] WORK_LABELS = {"целые деревья", "камень", "руда", "расчистка", "выравнивание", "урожай", "мёд", "лекарственные растения", "снести указанный блок"};
     private void cycleWorkMode() {
@@ -278,10 +280,9 @@ public final class CommandScreen extends Screen {
         return cachedSkin;
     }
 
-    private Btn centered(String label, int cx, int cy, int w, int h, boolean on, Runnable action) {
-        int buttonWidth = Math.max(1, ux(w)), buttonHeight = Math.max(1, uy(h));
-        return new Btn(label, ux(cx) - buttonWidth / 2,
-                uy(cy) - buttonHeight / 2, buttonWidth, buttonHeight, on, action);
+    /** Hitbox coordinates are the exact top-left x/y values used by hs() in the concept HTML. */
+    private Btn hotspot(String label, int x, int y, int w, int h, boolean on, Runnable action) {
+        return new Btn(label, ux(x), uy(y), Math.max(1, ux(w)), Math.max(1, uy(h)), on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
@@ -334,15 +335,15 @@ public final class CommandScreen extends Screen {
         };
         int topY = "elf".equals(skin) ? 17 : 22;
         String[] topNames = {"Государство","Законы","Послания","Совет","Религия","Награды","Культура","Дипломатия","Хаос"};
-        String[] topPanels = {"navigation","tools","timeline","tools","tools","timeline","inspector","tools","timeline"};
+        int[] topPanelIndex = {0,3,4,2,1,5,1,0,7};
+        String[] topPanelSide = {"L","L","R","L","R","R","L","R","R"};
         List<Btn> out = new ArrayList<>();
         for (int i = 0; i < tx.length; i++) {
             final int index = i;
-            Runnable action = switch (i) {
-                case 0 -> () -> settlementOpen = !settlementOpen;
-                default -> () -> toggleShellPanel(topPanels[index]);
-            };
-            out.add(centered(topNames[i], tx[i], topY, 42, 36, false, action));
+            Runnable action = () -> openConceptPanel(topPanelSide[index], topPanelIndex[index]);
+            boolean on = "L".equals(topPanelSide[i]) ? conceptLeftPanel == topPanelIndex[i]
+                    : conceptRightPanel == topPanelIndex[i];
+            out.add(hotspot(topNames[i], tx[i], topY, 42, 36, on, action));
         }
 
         int[] leftY = switch (skin) {
@@ -353,16 +354,10 @@ public final class CommandScreen extends Screen {
         };
         int leftX = switch (skin) { case "iron" -> 37; case "grim" -> 36; case "elf" -> 30; default -> 31; };
         String[] leftNames = {"Государство","Вассалы","Совет","Законы","Экономика","Население","Владения"};
-        String[] leftPanels = {"navigation","inspector","tools","tools","timeline","inspector","navigation"};
         for (int i = 0; i < leftY.length; i++) {
             final int index = i;
-            Runnable action = switch (i) {
-                case 0 -> () -> settlementOpen = !settlementOpen;
-                case 2 -> () -> toggleShellPanel("tools");
-                case 6 -> () -> settlementOpen = !settlementOpen;
-                default -> () -> toggleShellPanel(leftPanels[index]);
-            };
-            out.add(centered(leftNames[i], leftX, leftY[i], 40, 42, false, action));
+            out.add(hotspot(leftNames[i], leftX, leftY[i], 40, 42, conceptLeftPanel == index,
+                    () -> openConceptPanel("L", index)));
         }
 
         int[] rightY = switch (skin) {
@@ -373,11 +368,10 @@ public final class CommandScreen extends Screen {
         };
         int rightX = switch (skin) { case "grim" -> 1342; case "elf" -> 1349; default -> 1352; };
         String[] rightNames = {"Дипломатия","Религия","Фракции","Армии","Архив","Награды","Послы","События","События"};
-        String[] rightPanels = {"tools","tools","inspector","inspector","timeline","timeline","tools","timeline","timeline"};
         for (int i = 0; i < rightY.length; i++) {
             final int index = i;
-            out.add(centered(rightNames[i], rightX, rightY[i], 36, 42, false,
-                    () -> toggleShellPanel(rightPanels[index])));
+            out.add(hotspot(rightNames[i], rightX, rightY[i], 36, 42, conceptRightPanel == index,
+                    () -> openConceptPanel("R", index)));
         }
 
         int mapButtonX = switch (skin) { case "iron" -> 260; case "grim" -> 253; default -> 249; };
@@ -392,21 +386,41 @@ public final class CommandScreen extends Screen {
             final int mapAction = i;
             Runnable action = switch (i) {
                 case 0 -> () -> CommandMode.RIG.transitionTo(CameraRig.View.STRATEGIC);
-                case 1 -> () -> toggleShellPanel("navigation");
-                case 2 -> () -> toggleShellPanel("timeline");
+                case 1 -> () -> openConceptPanel("L", 0);
+                case 2 -> () -> openConceptPanel("R", 3);
                 case 3 -> () -> CommandMode.RIG.zoomBy(-1);
                 default -> () -> CommandMode.RIG.zoomBy(1);
             };
-            out.add(centered(mapNames[i], mapButtonX, mapButtonY[i], 34, 34, false, action));
+            out.add(hotspot(mapNames[i], mapButtonX, mapButtonY[i], 34, 34, false, action));
         }
 
-        out.add(centered("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
+        if (conceptLeftPanel >= 0 || settlementOpen) {
+            int[] close = switch (skin) {
+                case "iron" -> new int[]{264,141};
+                case "grim" -> new int[]{319,126};
+                case "elf" -> new int[]{299,141};
+                default -> new int[]{301,134};
+            };
+            out.add(hotspot("Закрыть левое окно", close[0], close[1], 34, 34, false,
+                    () -> { conceptLeftPanel = -1; settlementOpen = false; }));
+        }
+        if (conceptRightPanel >= 0 || buildOpen || recruitOpen || !CommandMode.selected().isEmpty()) {
+            int[] close = switch (skin) {
+                case "iron" -> new int[]{1305,139};
+                case "grim" -> new int[]{1277,132};
+                case "elf" -> new int[]{1300,141};
+                default -> new int[]{1297,136};
+            };
+            out.add(hotspot("Закрыть правое окно", close[0], close[1], 34, 34, false,
+                    () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; CommandMode.SEL.clear(); }));
+        }
+        out.add(hotspot("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
         int[] speedX = {1217,1252,1283,1316};
         int[] speedValues = {0,1,2,4};
         String[] speedNames = {"Пауза","×1","×2","×4"};
         for (int i = 0; i < speedX.length; i++) {
             final int speed = speedValues[i];
-            out.add(centered(speedNames[i], speedX[i], 21, 32, 32, false,
+            out.add(hotspot(speedNames[i], speedX[i], 21, 32, 32, false,
                     () -> toggleShellClock(speed == 0 ? "toggle" : "speed " + speed)));
         }
         return out;
@@ -421,24 +435,28 @@ public final class CommandScreen extends Screen {
         int[] formationX = {808,857,905}, formationY = {630,672,716};
         String[] formationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
         List<Btn> out = new ArrayList<>();
+        Formations.Type[] formationTypes = {Formations.Type.LOOSE, Formations.Type.BLOCK, Formations.Type.LINE,
+                Formations.Type.BLOCK, Formations.Type.WEDGE, Formations.Type.COLUMN,
+                Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
         for (int i = 0; i < 9; i++) {
             final int slot = i;
             int col = i % 3, row = i / 3;
-            out.add(centered("Строй: " + formationNames[i], formationX[col] + fx, formationY[row] + fy,
-                    44, 40, false, () -> setFormationSlot(slot)));
+            out.add(hotspot("Строй: " + formationNames[i], formationX[col] + fx, formationY[row] + fy,
+                    44, 40, formationTypes[i].ordinal() == CommandMode.formation,
+                    () -> setFormationSlot(slot)));
         }
 
         int[] commandX = {958,1016,1076}, commandY = {628,680};
         String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
         for (int i = 0; i < 6; i++) {
             final int command = i;
-            out.add(centered(commandNames[i], commandX[i % 3] + cx, commandY[i / 3] + cy,
+            out.add(hotspot(commandNames[i], commandX[i % 3] + cx, commandY[i / 3] + cy,
                     52, 46, false, () -> runCommandIcon(command)));
         }
         int[] lastX = {955,1002,1050,1098};
         for (int i = 0; i < 4; i++) {
             final int command = i + 6;
-            out.add(centered(commandNames[command], lastX[i] + cx, 726 + cy,
+            out.add(hotspot(commandNames[command], lastX[i] + cx, 726 + cy,
                     46, 40, false, () -> runCommandIcon(command)));
         }
 
@@ -452,7 +470,7 @@ public final class CommandScreen extends Screen {
         for (int i = 0; i < 10; i++) {
             final int group = i;
             int col = i % 5, row = i / 5;
-            out.add(centered("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
+            out.add(hotspot("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
                     sx + 51 * col, slotY[row], 48, 64,
                     CONTROL_GROUPS.containsKey(i), () -> handleControlGroup(group)));
         }
@@ -523,6 +541,67 @@ public final class CommandScreen extends Screen {
         CommandMode.SEL.set(valid);
         if (minecraft.player != null) minecraft.player.displayClientMessage(
                 Component.literal(valid.isEmpty() ? "Группа не назначена или юниты не загружены" : "Выбрана группа: " + valid.size()), true);
+    }
+
+    private void openConceptPanel(String side, int index) {
+        if ("L".equals(side)) {
+            conceptLeftPanel = conceptLeftPanel == index ? -1 : index;
+            settlementOpen = conceptLeftPanel == 0;
+        } else {
+            conceptRightPanel = conceptRightPanel == index ? -1 : index;
+            if (conceptRightPanel >= 0) {
+                buildOpen = false;
+                recruitOpen = false;
+            }
+        }
+    }
+
+    private void drawConceptPanelText(GuiGraphics g, boolean left, int index) {
+        String[] leftNames = {"Государство","Вассалы","Совет","Законы","Экономика","Население","Владения"};
+        String[] rightNames = {"Дипломатия","Религия","Фракции","Армии","Архив","Награды","Послы","События","События"};
+        int[] rect = conceptWindowRect(left);
+        drawConceptWindow(g, left ? "navigation" : "inspector");
+        int x=rect[0], y=rect[1], w=rect[2], h=rect[3];
+        g.fill(x,y,x+w,y+h,0xAA101820);
+        g.drawString(font, left ? leftNames[index] : rightNames[index], x+8, y+7, 0xFFE6C875, false);
+        int workers=0, troops=0, people=0;
+        if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity living && living.isAlive()) {
+                if (CommandMode.isWorkerEntity(living)) workers++;
+                else if ("wf_people:npc".equals(living.getType().builtInRegistryHolder().key().location().toString())) people++;
+            }
+            if (entity instanceof TroopEntity troop && troop.isAlive()) troops++;
+        }
+        String[] rows;
+        if (left) rows = switch(index) {
+            case 1 -> new String[]{"Население: " + workers, "Доступные жители: " + people, "Вассальные владения: —"};
+            case 2 -> new String[]{"Канцлер: не назначен", "Маршал: не назначен", "Казначей: не назначен"};
+            case 3 -> new String[]{"Рабочие зоны доступны через нижнюю консоль", "Роли и назначения задаются управлением поселения"};
+            case 4 -> settlement == null ? new String[]{"Экономические данные поселения не загружены"}
+                    : new String[]{"Ресурсов: " + settlement.defs.resourceNames.size(), "Зданий: " + settlement.buildings.size()};
+            case 5 -> new String[]{"Рабочих в области: " + workers, "NPC в области: " + people,
+                    "Жителей поселения: " + (settlement == null ? "—" : settlement.workers.size())};
+            case 6 -> new String[]{"Зданий в поселении: " + (settlement == null ? "—" : settlement.buildings.size()),
+                    "Каталог объектов — в нижней консоли"};
+            default -> new String[]{"Данные мира загружаются из симуляции"};
+        };
+        else rows = switch(index) {
+            case 0 -> new String[]{"Дипломатические отношения", "Доступны через политический слой"};
+            case 1 -> new String[]{"Религиозные организации", "Данные религий не загружены"};
+            case 2 -> new String[]{"Персонажей в области: " + people, "Рабочих: " + workers};
+            case 3 -> new String[]{"Отрядов в области: " + troops, "Выделено: " + CommandMode.selected().size(),
+                    "Найм и приказы — нижняя консоль"};
+            case 4 -> new String[]{"Хроника мира", "События появятся по мере работы симуляции"};
+            case 5 -> new String[]{"Награды и достижения", "Нет новых наград"};
+            case 6 -> new String[]{"Послы и дипломатические миссии", "Нет активных миссий"};
+            default -> new String[]{"События мира", "Нет новых уведомлений"};
+        };
+        int rowY=y+25;
+        for (String row : rows) {
+            if (rowY > y+h-12) break;
+            g.drawString(font, font.plainSubstrByWidth(row, w-16), x+8, rowY, 0xFFD7DCE8, false);
+            rowY += 14;
+        }
     }
 
     private void toggleShellPanel(String id) { invokeShell("toggleRtsOverlayPanel", new Class<?>[]{String.class}, id); }
@@ -680,6 +759,7 @@ public final class CommandScreen extends Screen {
         recruitOpen=!recruitOpen;
         if(recruitOpen){
             buildOpen=false;
+            conceptRightPanel=3;
             if(recruitOptions.isEmpty())requestBuilds();
         }
         picked=null;
@@ -694,7 +774,7 @@ public final class CommandScreen extends Screen {
     }
     private void drawRecruitPanel(GuiGraphics g,int mouseX,int mouseY){
         int x=recruitPanelX(),y=recruitPanelY(),w=panelW(),h=recruitPanelH();
-        drawConceptWindow(g, x, y, w, h, "tools");
+        drawConceptWindow(g, "tools");
         g.fill(x,y,x+w,y+h,embeddedInMaqan ? 0xB8101821 : 0xE8101721);
         g.fill(x,y,x+w,y+2,0xFFD0A65B);
         g.renderOutline(x,y,w,h,0xFF536D83);
@@ -756,16 +836,10 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private int panelW() {
-        return embeddedInMaqan ? Math.max(150, Math.min(ux(280), width - ux(72)))
-                : Math.max(1, Math.min(PANEL_W, width - 8));
-    }
-    private int panelX() { return embeddedInMaqan ? Math.max(0, width - ux(338)) : Math.max(0, width - panelW() - 4); }
-    private int panelY() { return embeddedInMaqan ? uy(62) : 26; }
-    private int panelH() {
-        int bottomReserve = embeddedInMaqan ? uy(180) : 56;
-        return Math.max(3, height - panelY() - bottomReserve);
-    }
+    private int panelW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : Math.max(1, Math.min(PANEL_W, width - 8)); }
+    private int panelX() { return embeddedInMaqan ? conceptWindowRect(false)[0] : Math.max(0, width - panelW() - 4); }
+    private int panelY() { return embeddedInMaqan ? conceptWindowRect(false)[1] : 26; }
+    private int panelH() { return embeddedInMaqan ? conceptWindowRect(false)[3] : Math.max(3, height - panelY() - 56); }
 
     private boolean inBuildPanel(double px, double py) { return buildOpen && px >= panelX() && px < panelX() + panelW() && py >= panelY() && py < panelY() + panelH(); }
 
@@ -785,9 +859,18 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan && py >= height - 28 && py < height - 2) return true;
         if (!embeddedInMaqan && onZoomSlider(px, py)) return true;
         if (settlementOpen && settlement != null) {
-            int sx = embeddedInMaqan ? ux(62) : 4, sy = embeddedInMaqan ? uy(62) : 34;
-            int sw = embeddedInMaqan ? ux(274) : 250;
-            if (px >= sx && px < sx + sw && py >= sy && py < sy + settlementSummaryHeight()) return true;
+            int[] rect = embeddedInMaqan ? conceptWindowRect(true)
+                    : new int[]{4,34,250,settlementSummaryHeight()};
+            if (px >= rect[0] && px < rect[0] + rect[2]
+                    && py >= rect[1] && py < rect[1] + rect[3]) return true;
+        }
+        if (conceptLeftPanel > 0) {
+            int[] left = conceptWindowRect(true);
+            if (px >= left[0] && px < left[0] + left[2] && py >= left[1] && py < left[1] + left[3]) return true;
+        }
+        if (conceptRightPanel >= 0 && !buildOpen && !recruitOpen) {
+            int[] right = conceptWindowRect(false);
+            if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
         if (!CommandMode.selected().isEmpty() && px >= inspectX() && px < inspectX() + inspectW()
                 && py >= inspectY() && py < inspectY() + 110) return true;
@@ -831,10 +914,10 @@ public final class CommandScreen extends Screen {
 
     // ---------- инспектор выбранных персонажей ----------
     private static final int INSPECT_ROW = 19;
-    private int settlementSummaryHeight() { return height < 250 ? 40 : 106; }
-    private int inspectX() { return embeddedInMaqan ? Math.max(ux(70), width - ux(338)) : 4; }
-    private int inspectW() { return embeddedInMaqan ? Math.max(150, ux(280)) : 250; }
-    private int inspectY() { return embeddedInMaqan ? uy(62) : settlementOpen ? 34 + settlementSummaryHeight() + 8 : 34; }
+    private int settlementSummaryHeight() { return embeddedInMaqan ? conceptWindowRect(true)[3] : height < 250 ? 40 : 106; }
+    private int inspectX() { return embeddedInMaqan ? conceptWindowRect(false)[0] : 4; }
+    private int inspectW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : 250; }
+    private int inspectY() { return embeddedInMaqan ? conceptWindowRect(false)[1] : settlementOpen ? 34 + settlementSummaryHeight() + 8 : 34; }
     private int inspectorRowsFit() {
         return Math.max(1, Math.min(8, (height - inspectY() - 42) / INSPECT_ROW));
     }
@@ -843,7 +926,7 @@ public final class CommandScreen extends Screen {
         List<String> ids=CommandMode.selected();
         if (ids.size() == 1) {
             if (x < inspectX() || x >= inspectX() + inspectW()
-                    || y < inspectY() || y >= inspectY() + 96) return false;
+                    || y < inspectY() || y >= inspectY() + 110) return false;
             focusSelection();
             return true;
         }
@@ -860,24 +943,36 @@ public final class CommandScreen extends Screen {
         return true;
     }
 
-    private void drawConceptWindow(GuiGraphics g, int x, int y, int w, int h, String panelId) {
+    private void drawConceptWindow(GuiGraphics g, String panelId) {
         if (!embeddedInMaqan) return;
         try {
             Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
             String side = "navigation".equals(panelId) ? "left" : "right";
-            themes.getMethod("renderConceptPanel", GuiGraphics.class, int.class, int.class,
-                    int.class, int.class, String.class)
-                    .invoke(null, g, x, y, w, h, side);
+            themes.getMethod("renderConceptPanel", GuiGraphics.class, int.class, int.class, String.class)
+                    .invoke(null, g, width, height, side);
         } catch (ReflectiveOperationException | LinkageError ignored) {
             // Standalone troop screens retain their local panels without MAQAN Platform.
         }
     }
 
+    /** Exact body rectangles from WIN in the supplied concept HTML (logical 1368x760). */
+    private int[] conceptWindowRect(boolean left) {
+        String skin = activeSkin();
+        int[] rect = switch (skin) {
+            case "iron" -> left ? new int[]{72,158,278,498} : new int[]{1146,158,1318,494};
+            case "grim" -> left ? new int[]{96,147,300,498} : new int[]{1108,154,1296,494};
+            case "elf" -> left ? new int[]{84,158,304,505} : new int[]{1074,158,1304,520};
+            default -> left ? new int[]{72,154,314,500} : new int[]{1048,156,1310,500};
+        };
+        return new int[]{ux(rect[0]), uy(rect[1]), ux(rect[2]-rect[0]), uy(rect[3]-rect[1])};
+    }
+
     private void drawSettlementPanel(GuiGraphics g) {
-        if (!settlementOpen || settlement == null) return;
-        int x = embeddedInMaqan ? ux(62) : 4, y = embeddedInMaqan ? uy(62) : 34;
-        int w = embeddedInMaqan ? ux(274) : 250, h = settlementSummaryHeight();
-        drawConceptWindow(g, x, y, w, h, "navigation");
+        if (!settlementOpen) return;
+        if (settlement == null) { drawConceptPanelText(g, true, 0); return; }
+        int[] leftRect = embeddedInMaqan ? conceptWindowRect(true) : new int[]{4,34,250,settlementSummaryHeight()};
+        int x = leftRect[0], y = leftRect[1], w = leftRect[2], h = leftRect[3];
+        drawConceptWindow(g, "navigation");
         g.fill(x, y, x + w, y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(x, y, x + w, y + 1, 0xFF8A7040);
         g.drawString(font, "ПОСЕЛЕНИЕ · " + settlement.name, x + 6, y + 5, 0xFFE6C875, false);
@@ -900,7 +995,7 @@ public final class CommandScreen extends Screen {
     /** One selected body gets a real renderer-backed portrait; every vanilla/modded LivingEntity uses its registered renderer. */
     private void drawSingleUnitPortrait(GuiGraphics g, LivingEntity entity, String entityUuid) {
         int x = inspectX(), y = inspectY(), h = 110;
-        drawConceptWindow(g, x, y, inspectW(), h, "inspector");
+        drawConceptWindow(g, "inspector");
         g.fill(x, y, x + inspectW(), y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(x, y, x + inspectW(), y + 1, 0xFF8A7040);
         boolean troop = entity instanceof TroopEntity;
@@ -956,7 +1051,7 @@ public final class CommandScreen extends Screen {
 
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids=CommandMode.selected();
-        if(ids.isEmpty() || buildOpen || recruitOpen)return;
+        if(ids.isEmpty() || buildOpen || recruitOpen || (conceptRightPanel >= 0 && conceptRightPanel != 3))return;
         if (ids.size() == 1) {
             String selectedId = ids.get(0);
             for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
@@ -967,7 +1062,7 @@ public final class CommandScreen extends Screen {
         }
         int rows=Math.min(inspectorRowsFit(),ids.size());
         int h=38+rows*INSPECT_ROW;
-        drawConceptWindow(g, inspectX(), inspectY(), inspectW(), h, "inspector");
+        drawConceptWindow(g, "inspector");
         g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+h,embeddedInMaqan ? 0xAA101820 : 0xD910121A);
         g.fill(inspectX(),inspectY(),inspectX()+inspectW(),inspectY()+1,0xFF8A7040);
         g.drawString(font,"ИНСПЕКТОР · "+ids.size()+" ВЫБРАНО",inspectX()+6,inspectY()+6,0xFFE6C875,false);
@@ -1535,6 +1630,11 @@ public final class CommandScreen extends Screen {
         // aggregate box while units are selected so the two panels cannot overlap.
         if (!embeddedInMaqan && CommandMode.selected().isEmpty()) drawSelection(g, h);
         if (settlementOpen) drawSettlementPanel(g);
+        if (conceptLeftPanel > 0) drawConceptPanelText(g, true, conceptLeftPanel);
+        if (conceptRightPanel >= 0 && conceptRightPanel != 3 && !buildOpen && !recruitOpen)
+            drawConceptPanelText(g, false, conceptRightPanel);
+        if (conceptRightPanel == 3 && CommandMode.selected().isEmpty() && !buildOpen && !recruitOpen)
+            drawConceptPanelText(g, false, 3);
         drawUnitInspector(g);
         if (!embeddedInMaqan) drawZoomSlider(g);
         if (!embeddedInMaqan) drawHeightWidget(g);
@@ -1678,7 +1778,7 @@ public final class CommandScreen extends Screen {
 
     private void drawBuildPanel(GuiGraphics g, int mxi, int myi) {
         int x = panelX(), y = panelY(), pw = panelW(), ph = panelH();
-        drawConceptWindow(g, x, y, pw, ph, "tools");
+        drawConceptWindow(g, "tools");
         g.fill(x, y, x + pw, y + ph, embeddedInMaqan ? 0xB8101821 : 0xDD101018);
         g.fill(x, y, x + pw, y + 1, 0xFF6A5A30);
         g.enableScissor(x + 1, y + 1, x + pw - 1, y + ph - 1);
