@@ -318,8 +318,15 @@ public final class PlatformShellScreen extends Screen {
                 if (panel.id.equals("content")) continue;
                 panel.visible = !immersiveMap && rtsOverlayPanels.contains(panel.id) && !hiddenPanels.contains(panel.id);
                 if (panel.visible && "FLOAT".equals(panel.dock)) {
-                    panel.x = Math.max(8, Math.min(panel.x, width - panel.w - 8));
-                    panel.y = Math.max(8, Math.min(panel.y, height - panel.h - 8));
+                    // Immersive RTS used to clamp only the origin. A saved panel
+                    // larger than the current viewport therefore remained clipped.
+                    int maxWidth = Math.max(1, width - 16);
+                    int maxHeight = Math.max(26, height - 16);
+                    panel.w = Math.min(Math.max(1, panel.w), maxWidth);
+                    panel.h = Math.min(Math.max(26, panel.h), maxHeight);
+                    int visibleHeight = panel.minimized ? 26 : panel.h;
+                    panel.x = Math.max(8, Math.min(panel.x, Math.max(8, width - panel.w - 8)));
+                    panel.y = Math.max(8, Math.min(panel.y, Math.max(8, height - visibleHeight - 8)));
                 }
             }
             return;
@@ -685,15 +692,15 @@ public final class PlatformShellScreen extends Screen {
         return a.x < b.x + b.w && a.x + a.w > b.x
                 && a.y < b.y + bh && a.y + ah > b.y;
     }
-    private int popupW(int preferred) { return Math.max(1,Math.min(preferred,width-16)); }
-    private int popupH(int preferred) { return Math.max(28,Math.min(preferred,height-42)); }
+    private int popupW(int preferred) { return Math.max(1, Math.min(Math.max(1, preferred), Math.max(1, width - 16))); }
+    private int popupH(int preferred) { return Math.max(1, Math.min(Math.max(1, preferred), Math.max(1, height - 42))); }
     private int popupX(int saved,int preferred,boolean right) {
         int w=popupW(preferred), fallback=right?width-w-12:(width-w)/2;
-        return Math.max(8,Math.min(saved>=0?saved:fallback,Math.max(8,width-w-8)));
+        return Math.max(0,Math.min(saved>=0?saved:fallback,Math.max(0,width-w)));
     }
     private int popupY(int saved,int preferred,int fallback) {
         int h=popupH(preferred);
-        return Math.max(34,Math.min(saved>=0?saved:fallback,Math.max(34,height-h-8)));
+        return Math.max(0,Math.min(saved>=0?saved:fallback,Math.max(0,height-h)));
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
