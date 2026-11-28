@@ -1258,23 +1258,6 @@ public final class CommandScreen extends Screen {
         return true;
     }
 
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        int group = !heightEditing && keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_9
-                ? keyCode - GLFW.GLFW_KEY_1 : !heightEditing && keyCode == GLFW.GLFW_KEY_0 ? 9 : -1;
-        if (group >= 0) {
-            handleControlGroup(group);
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            if (pendingOrderKind != null || picked != null || workMode >= 0 || buildOpen || recruitOpen) {
-                cancelPendingModes();
-                return true;
-            }
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
-    }
-
     private void focusMiniMap(double x, double y) {
         if (settlement == null) return;
         MiniMapBounds bounds = miniMapBounds();
@@ -1409,6 +1392,14 @@ public final class CommandScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (!heightEditing) {
+            int group = key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9
+                    ? key - GLFW.GLFW_KEY_1 : key == GLFW.GLFW_KEY_0 ? 9 : -1;
+            if (group >= 0) {
+                handleControlGroup(group);
+                return true;
+            }
+        }
         if (heightEditing) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) { applyHeightInput(); return true; }
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
@@ -1423,9 +1414,11 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (picked != null) picked = null;
-            else if (buildOpen) buildOpen = false;
-            else CommandMode.exit(minecraft);
+            if (pendingOrderKind != null || picked != null || workMode >= 0 || buildOpen || recruitOpen) {
+                cancelPendingModes();
+            } else {
+                CommandMode.exit(minecraft);
+            }
             return true;
         }
         if (CommandMode.TOGGLE.matches(key, scan)) { CommandMode.exit(minecraft); return true; }
