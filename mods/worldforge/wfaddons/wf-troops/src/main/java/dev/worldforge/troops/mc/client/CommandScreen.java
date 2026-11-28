@@ -912,8 +912,7 @@ public final class CommandScreen extends Screen {
             int[] right = conceptWindowRect(false);
             if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
-        if (!CommandMode.selected().isEmpty() && px >= inspectX() && px < inspectX() + inspectW()
-                && py >= inspectY() && py < inspectY() + inspectPanelHeight()) return true;
+        if (insideUnitSlotArea(px, py)) return true;
         return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
     }
 
@@ -952,30 +951,66 @@ public final class CommandScreen extends Screen {
         return Math.max(0, (panelY() + panelH() - buildListY() - 20) / ROW);
     }
 
-    // ---------- инспектор выбранных персонажей ----------
-    private static final int INSPECT_ROW = 19;
-    private int settlementSummaryHeight() { return embeddedInMaqan ? conceptWindowRect(true)[3] : height < 250 ? 40 : 106; }
-    /** Warcraft-style selection dock: lower-center, above the existing command/group controls. */
-    private int inspectW() { return Math.max(1, Math.min(720, width - 20)); }
-    private int inspectX() { return (width - inspectW()) / 2; }
-    private int inspectY() { return Math.max(6, height - 246); }
-    private int inspectPanelHeight() { return Math.max(1, Math.min(112, height - inspectY() - 6)); }
-    private int inspectorRowsFit() { return 2; }
+    // ---------- unit portraits in the original rts_console.png slots ----------
+    private static final int UNIT_SLOT_COUNT = 10;
 
-    private boolean inspectAt(double x,double y) {
+    private int[] unitSlotBounds(int index) {
+        if (index < 0 || index >= UNIT_SLOT_COUNT) return new int[]{0, 0, 0, 0};
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("rtsUnitSlotBounds", int.class, int.class, int.class)
+                    .invoke(null, width, height, index);
+            if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        double sx = width / 1368.0D, sy = height / 760.0D;
+        int col = index % 5, row = index / 5;
+        return new int[]{(int)Math.round((304 + 846 * (0.1995 + col * 0.0643)) * sx),
+                (int)Math.round((584 + 176 * (row == 0 ? 0.121 : 0.535)) * sy),
+                Math.max(1,(int)Math.round(846 * 0.062 * sx)),
+                Math.max(1,(int)Math.round(176 * 0.345 * sy))};
+    }
+
+    private int[] unitOverflowBounds(int row) {
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("rtsUnitOverflowBounds", int.class, int.class, int.class)
+                    .invoke(null, width, height, row);
+            if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        double sx = width / 1368.0D, sy = height / 760.0D;
+        return new int[]{(int)Math.round((304 + 846 * 0.525) * sx),
+                (int)Math.round((584 + 176 * (row == 0 ? 0.121 : 0.535)) * sy),
+                Math.max(1,(int)Math.round(846 * 0.035 * sx)),
+                Math.max(1,(int)Math.round(176 * 0.345 * sy))};
+    }
+
+    private int unitSlotAt(double x, double y) {
+        for (int i = 0; i < UNIT_SLOT_COUNT; i++) {
+            int[] r = unitSlotBounds(i);
+            if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return i;
+        }
+        return -1;
+    }
+
+    private boolean insideUnitSlotArea(double x, double y) {
+        if (unitSlotAt(x, y) >= 0) return true;
+        for (int row = 0; row < 2; row++) {
+            int[] r = unitOverflowBounds(row);
+            if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return true;
+        }
+        return false;
+    }
+
+    private boolean inspectAt(double x, double y) {
+        if (!insideUnitSlotArea(x, y)) return false;
+        int index = unitSlotAt(x, y);
         List<String> ids = CommandMode.selected();
-        if (ids.isEmpty() || x < inspectX() || x >= inspectX() + inspectW()
-                || y < inspectY() || y >= inspectY() + inspectPanelHeight()) return false;
-        if (ids.size() == 1) { focusSelection(); return true; }
-        int columns = Math.max(1, (inspectW() - 16) / 76);
-        int col = (int) ((x - inspectX() - 8) / 76);
-        int row = (int) ((y - inspectY() - 22) / 42);
-        int index = row * columns + col;
-        if (row < 0 || row > 1 || col < 0 || col >= columns || index >= ids.size()) return true;
-        net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
-        if (entity != null) {
-            CommandMode.SEL.set(List.of(ids.get(index)));
-            CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
+        if (index >= 0 && index < ids.size()) {
+            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
+            if (entity != null) {
+                CommandMode.SEL.set(List.of(ids.get(index)));
+                CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
+            }
         }
         return true;
     }
@@ -1049,99 +1084,40 @@ public final class CommandScreen extends Screen {
         return null;
     }
 
-    private void drawSelectionPanelFrame(GuiGraphics g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xE5101722);
-        try {
-            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
-            themes.getMethod("renderWindow", GuiGraphics.class, int.class, int.class, int.class, int.class, String.class)
-                    .invoke(null, g, x, y, w, h, "inspector");
-        } catch (ReflectiveOperationException | LinkageError ignored) {
-            g.renderOutline(x, y, w, h, 0xFF64758A);
-        }
-        g.fill(x, y, x + w, y + 2, 0xFFE6C068);
-    }
-
-    /** Single selected character: portrait and status in the lower-center Warcraft-style dock. */
-    private void drawSingleUnitPortrait(GuiGraphics g, LivingEntity entity, String entityUuid) {
-        int x = inspectX(), y = inspectY(), w = inspectW(), h = inspectPanelHeight();
-        drawSelectionPanelFrame(g, x, y, w, h);
-        boolean troop = entity instanceof TroopEntity;
-        String role, identity = "", state = "";
-        int morale = -1, xp = -1;
-        if (entity instanceof TroopEntity t) {
-            role = t.def() == null ? t.unitId() : t.def().role();
-            morale = t.moralePct(); identity = t.syncedCharacterId() == null ? "" : t.syncedCharacterId();
-            xp = t.syncedCombatXp(); state = t.squadId() == null || t.squadId().isBlank() ? "" : "Отряд " + t.squadId();
-        } else if (CommandMode.isWorkerEntity(entity)) {
-            role = CommandMode.workerString(entity, "professionId");
-            if (role.isBlank()) role = "Рабочий";
-            identity = CommandMode.workerString(entity, "characterId");
-            state = CommandMode.workerString(entity, "statusLabel");
-        } else role = entity.getType().builtInRegistryHolder().key().location().toString();
-        g.drawString(font, troop ? "ОТРЯД / ГЕРОЙ" : "ПЕРСОНАЖ", x + 8, y + 7, 0xFFE6C875, false);
-        g.fill(x + 8, y + 22, x + 82, y + h - 8, 0xFF202733);
-        g.renderOutline(x + 8, y + 22, 74, h - 30, 0xFF6A7482);
-        g.enableScissor(x + 9, y + 23, x + 81, y + h - 9);
-        try {
-            InventoryScreen.renderEntityInInventoryFollowsMouse(g, x + 45, y + h - 8, 30,
-                    (float) (mx - (x + 45)), (float) (my - (y + 58)), entity);
-        } catch (RuntimeException rendererFailure) {
-            g.drawCenteredString(font, "MODEL", x + 45, y + 52, 0xFF9EA4B5);
-        } finally { g.disableScissor(); }
-        int tx = x + 94, available = w - 106;
-        int health = entity.getMaxHealth() > 0 ? Math.round(100 * entity.getHealth() / entity.getMaxHealth()) : 0;
-        g.drawString(font, font.plainSubstrByWidth(entity.getDisplayName().getString(), available),
-                tx, y + 27, troop ? 0xFFE6C875 : 0xFFB8D8A0, false);
-        g.drawString(font, font.plainSubstrByWidth(role, available), tx, y + 42, 0xFFD7DCE8, false);
-        g.fill(tx, y + 57, tx + Math.max(1, available), y + 63, 0xFF44272B);
-        g.fill(tx, y + 57, tx + Math.max(1, available * health / 100), y + 63, 0xFF9E3D43);
-        g.drawString(font, "HP " + health + "%" + (morale >= 0 ? " · Мораль " + morale + "%" : "")
-                + (xp >= 0 ? " · XP " + xp : ""), tx, y + 69, 0xFFB5B7C2, false);
-        String extra = state.isBlank() ? identity : state;
-        if (extra.isBlank()) extra = entityUuid;
-        g.drawString(font, font.plainSubstrByWidth(extra, available), tx, y + 84, 0xFF9EA4B5, false);
-        g.drawString(font, "Клик — центрировать · Shift — группа · 1–9 — отряды", tx, y + 99, 0xFF7F8D9D, false);
-    }
-
-    /** Selected group shown as compact portraits in two rows, not as a side list. */
+    /** Render models inside the portrait wells already painted by the selected RTS skin. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen) return;
-        if (ids.size() == 1) {
-            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(0));
-            if (entity instanceof LivingEntity living) drawSingleUnitPortrait(g, living, ids.get(0));
-            return;
-        }
-        int x = inspectX(), y = inspectY(), w = inspectW(), h = inspectPanelHeight();
-        drawSelectionPanelFrame(g, x, y, w, h);
-        g.drawString(font, "ВЫДЕЛЕНО · " + ids.size(), x + 8, y + 7, 0xFFE6C875, false);
-        int columns = Math.max(1, (w - 16) / 76);
-        int shown = Math.min(ids.size(), columns * 2);
+        int shown = Math.min(ids.size(), UNIT_SLOT_COUNT);
         for (int i = 0; i < shown; i++) {
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
-            int col = i % columns, row = i / columns;
-            int cx = x + 8 + col * 76, cy = y + 22 + row * 42;
-            int cardW = Math.min(72, x + w - 4 - cx);
-            g.fill(cx, cy, cx + cardW, cy + 38, (i & 1) == 0 ? 0x88404B5C : 0x88404B42);
-            if (!(entity instanceof LivingEntity living)) {
-                g.drawString(font, "…", cx + 4, cy + 12, 0xFF9EA4B5, false);
-                continue;
-            }
+            if (!(entity instanceof LivingEntity living) || !living.isAlive()) continue;
+            int[] slot = unitSlotBounds(i);
+            int x = slot[0], y = slot[1], w = slot[2], h = slot[3];
+            int centerX = x + w / 2;
+            int portraitBottom = y + h - 10;
+            g.enableScissor(x + 3, y + 3, x + w - 3, portraitBottom);
             try {
-                g.enableScissor(cx + 2, cy + 1, cx + cardW - 2, cy + 31);
-                InventoryScreen.renderEntityInInventoryFollowsMouse(g, cx + cardW / 2, cy + 31, 14,
-                        (float) (mx - (cx + cardW / 2)), (float) (my - (cy + 16)), living);
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
+                        ids.size() == 1 ? 22 : 17,
+                        (float) (mx - centerX), (float) (my - (y + h / 2)), living);
             } catch (RuntimeException ignored) {
-                g.drawCenteredString(font, "●", cx + cardW / 2, cy + 10, 0xFFE6C875);
-            } finally { g.disableScissor(); }
-            String label = font.plainSubstrByWidth(living.getDisplayName().getString(), cardW - 6);
-            g.drawCenteredString(font, label, cx + cardW / 2, cy + 30, 0xFFE6E8EE);
-            int hp = living.getMaxHealth() > 0 ? Math.round(100 * living.getHealth() / living.getMaxHealth()) : 0;
-            g.fill(cx + 4, cy + 36, cx + cardW - 4, cy + 38, 0xFF44272B);
-            g.fill(cx + 4, cy + 36, cx + 4 + Math.max(0, (cardW - 8) * hp / 100), cy + 38, 0xFF9E3D43);
+                g.drawCenteredString(font, "●", centerX, y + h / 3, 0xFFE6C875);
+            } finally {
+                g.disableScissor();
+            }
+            String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 5));
+            g.drawCenteredString(font, name, centerX, y + h - 10, 0xFFE6E8EE);
+            int hp = living.getMaxHealth() > 0
+                    ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
+            g.fill(x + 5, y + h - 3, x + w - 5, y + h - 1, 0xFF44272B);
+            g.fill(x + 5, y + h - 3, x + 5 + Math.max(0, (w - 10) * hp / 100), y + h - 1, 0xFF9E3D43);
         }
-        if (ids.size() > shown)
-            g.drawString(font, "+" + (ids.size() - shown) + " ещё", x + w - 62, y + 7, 0xFF9EA4B5, false);
+        if (ids.size() > UNIT_SLOT_COUNT) {
+            int[] overflow = unitOverflowBounds(0);
+            g.drawCenteredString(font, "+" + (ids.size() - UNIT_SLOT_COUNT),
+                    overflow[0] + overflow[2] / 2, overflow[1] + overflow[3] / 2 - 4, 0xFFFFD36B);
+        }
     }
 
     // ---------- ввод ----------
@@ -1192,7 +1168,8 @@ public final class CommandScreen extends Screen {
                     return true;
                 }
             }
-            LivingEntity resident = CommandMode.residentAt(minecraft, worldX(x), worldY(y));
+            LivingEntity resident = CommandMode.SEL.selected().isEmpty()
+                    ? CommandMode.residentAt(minecraft, worldX(x), worldY(y)) : null;
             if (resident != null && minecraft.player != null) {
                 minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
                 return true;

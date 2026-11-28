@@ -257,6 +257,45 @@ public final class ThemeManager {
         return new int[]{x, y, w, h};
     }
 
+    /** Bounds of the ten portrait wells already painted into rts_console.png. */
+    public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0 || index < 0 || index >= 10)
+            return new int[]{0, 0, 0, 0};
+        int[] bot = RECTANGLES.get("bot");
+        if (bot == null) return new int[]{0, 0, 0, 0};
+        double[] columns = {0.1995D, 0.2638D, 0.3281D, 0.3924D, 0.4567D};
+        double rowY = index < 5 ? 0.121D : 0.535D;
+        int column = index % 5;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        double botWidth = bot[2] - bot[0], botHeight = bot[3] - bot[1];
+        int x = Math.round(offsetX + (float) (bot[0] + botWidth * columns[column]) * scale);
+        int y = Math.round(offsetY + (float) (bot[1] + botHeight * rowY) * scale);
+        int w = Math.max(1, Math.round((float) (botWidth * 0.062D * scale)));
+        int h = Math.max(1, Math.round((float) (botHeight * 0.345D * scale)));
+        return new int[]{x, y, w, h};
+    }
+
+    /** Narrow sixth wells in the same source art display the overflow count. */
+    public static synchronized int[] rtsUnitOverflowBounds(int width, int height, int row) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0 || row < 0 || row > 1)
+            return new int[]{0, 0, 0, 0};
+        int[] bot = RECTANGLES.get("bot");
+        if (bot == null) return new int[]{0, 0, 0, 0};
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        double botWidth = bot[2] - bot[0], botHeight = bot[3] - bot[1];
+        int x = Math.round(offsetX + (float) (bot[0] + botWidth * 0.525D) * scale);
+        int y = Math.round(offsetY + (float) (bot[1] + botHeight * (row == 0 ? 0.121D : 0.535D)) * scale);
+        int w = Math.max(1, Math.round((float) (botWidth * 0.035D * scale)));
+        int h = Math.max(1, Math.round((float) (botHeight * 0.345D * scale)));
+        return new int[]{x, y, w, h};
+    }
+
     private static void drawChromeElement(GuiGraphics graphics, String element,
                                           float scale, float offsetX, float offsetY) {
         int[] rect = RECTANGLES.get(element);

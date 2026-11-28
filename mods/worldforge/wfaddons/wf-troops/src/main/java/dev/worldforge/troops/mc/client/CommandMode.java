@@ -13,6 +13,8 @@ import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.CameraType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.client.gui.screens.Screen;
@@ -487,21 +489,53 @@ public final class CommandMode {
 
     /** Точка земли под пикселем (координаты экрана в масштабе интерфейса) или null. */
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
-        if (invVp == null) return null;
-        double[] d = Projection.ray(invVp, sx, sy, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
-        Vec3 dir = new Vec3(d[0], d[1], d[2]);
-        var hit = mc.level.clip(new ClipContext(cam, cam.add(dir.scale(250)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() != HitResult.Type.MISS) return hit.getLocation();
-        if (Math.abs(dir.y) < 1.0e-5) return null;
-        double t = (mc.player.getY() - cam.y) / dir.y;
-        if (!(t > 0.0 && t <= 250.0)) return null;
-        Vec3 candidate = cam.add(dir.scale(t));
+        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
+        double[] ray = Projection.ray(invVp, sx, sy,
+                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
+        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250)),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != HitResult.Type.MISS) {
+            // Target the center of the exact block column under the cursor, not a face fraction.
+            BlockPos clicked = hit.getBlockPos();
+            int surfaceY = mc.level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    clicked.getX(), clicked.getZ());
+            return new Vec3(clicked.getX() + 0.5D, surfaceY, clicked.getZ() + 0.5D);
+        }
+        if (Math.abs(direction.y) < 1.0e-5) return null;
+        double distance = (mc.player.getY() - cam.y) / direction.y;
+        if (!(distance > 0.0 && distance <= 250.0)) return null;
+        Vec3 candidate = cam.add(direction.scale(distance));
         int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
-        net.minecraft.core.BlockPos sample = new net.minecraft.core.BlockPos(
-                bx, mc.level.getMinBuildHeight() + 1, bz);
+        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
         if (!mc.level.hasChunkAt(sample)) return null;
-        int surfaceY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+        int surfaceY = mc.level.getHeight(
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
         return new Vec3(candidate.x, surfaceY, candidate.z);
+    }
+
+    /** True world-space cursor pick, with block occlusion and entity AABB intersection. */
+    private static HitResult pickAt(Minecraft mc, double sx, double sy,
+                                    java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
+        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
+        double[] ray = Projection.ray(invVp, sx, sy,
+                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
+        if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
+                || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
+        Vec3 end = cam.add(direction.scale(250.0D));
+        BlockHitResult blockHit = mc.level.clip(new ClipContext(
+                cam, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
+                ? 250.0D * 250.0D : cam.distanceToSqr(blockHit.getLocation());
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                mc.player, cam, end, new AABB(cam, end).inflate(1.0D),
+                entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
+                nearestBlockDistance);
+        if (entityHit != null && (blockHit.getType() == HitResult.Type.MISS
+                || cam.distanceToSqr(entityHit.getLocation()) < nearestBlockDistance)) return entityHit;
+        return blockHit;
     }
 
     /**
@@ -539,55 +573,37 @@ public final class CommandMode {
     }
 
     /** Exact block under the cursor; used for single-tree/single-vein orders rather than a nearby surface point. */
-    static net.minecraft.core.BlockPos blockAt(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.level == null || invVp == null) return null;
-        double[] d = Projection.ray(invVp, sx, sy, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
-        Vec3 direction = new Vec3(d[0], d[1], d[2]);
-        HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250)),
+    static BlockPos blockAt(Minecraft mc, double sx, double sy) {
+        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
+        double[] ray = Projection.ray(invVp, sx, sy,
+                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
+        HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250.0D)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
     }
 
-    /** Живой объект под курсором, по которому можно ударить (монстр или чужой солдат). */
+    /** Hostile unit under the cursor only when the camera ray hits it before terrain. */
     static LivingEntity enemyAt(Minecraft mc, double sx, double sy) {
-        int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
-        LivingEntity best = null;
-        double bd = Double.MAX_VALUE;
-        for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) {
-            if (!(en instanceof LivingEntity le) || !le.isAlive() || le == mc.player) continue;
-            boolean hostileNpc="wf_people:npc".equals(le.getType().builtInRegistryHolder().key().location().toString());
-            if (!(le instanceof Enemy) && !(le instanceof TroopEntity && !selectable(mc, le))
-                    && !(hostileNpc && !selectable(mc,le))) continue;
-            double[] p = Projection.project(vp, le.getX() - cam.x, le.getY() + le.getBbHeight() * 0.5 - cam.y, le.getZ() - cam.z, w, h);
-            if (p[2] <= 0) continue;
-            double d = Math.hypot(p[0] - sx, p[1] - sy);
-            if (d < Math.max(8, 110 / p[2]) && d < bd) { bd = d; best = le; }
-        }
-        return best;
+        HitResult hit = pickAt(mc, sx, sy, entity -> {
+            if (!(entity instanceof LivingEntity living) || living == mc.player) return false;
+            boolean hostileNpc = isOwnedNpcEntity(living) && !selectable(mc, living);
+            return living instanceof Enemy
+                    || (living instanceof TroopEntity && !selectable(mc, living))
+                    || hostileNpc;
+        });
+        return hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
     }
 
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
 
-    /** Resident under the RTS cursor; the same screen-space hitbox is used by click and box selection. */
+    /** Friendly resident under the cursor, selected by the same physical ray as block commands. */
     static LivingEntity residentAt(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.level == null || vp == null) return null;
-        int width = mc.getWindow().getGuiScaledWidth();
-        int height = mc.getWindow().getGuiScaledHeight();
-        LivingEntity best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof LivingEntity living) || !living.isAlive() || !isWorkerEntity(living)) continue;
-            double[] point = Projection.project(vp, living.getX() - cam.x,
-                    living.getY() + living.getBbHeight() * 0.5 - cam.y,
-                    living.getZ() - cam.z, width, height);
-            if (point[2] <= 0) continue;
-            double distance = Math.hypot(point[0] - sx, point[1] - sy);
-            if (distance <= Math.max(8, 90 / point[2]) && distance < bestDistance) {
-                best = living;
-                bestDistance = distance;
-            }
-        }
-        return best;
+        HitResult hit = pickAt(mc, sx, sy,
+                entity -> entity instanceof LivingEntity living && isWorkerEntity(living));
+        return hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
     }
 
 
@@ -782,12 +798,14 @@ public final class CommandMode {
         @SubscribeEvent
         public void matrices(RenderLevelStageEvent e) {
             if (!active || e.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
-            float[] p = new float[16], v = new float[16];
+            float[] p = new float[16];
             e.getProjectionMatrix().get(p);
-            e.getPoseStack().last().pose().get(v);
-            double[] pm = new double[16], vm = new double[16];
-            for (int i = 0; i < 16; i++) { pm[i] = p[i]; vm[i] = v[i]; }
-            vp = Projection.mul(pm, vm);
+            double[] pm = new double[16];
+            for (int i = 0; i < 16; i++) pm[i] = p[i];
+            // Our world points are already camera-relative. Build a rotation-only
+            // view matrix so a stage pose translation cannot be applied twice.
+            double[] view = Projection.view(e.getCamera().getYRot(), e.getCamera().getXRot());
+            vp = Projection.mul(pm, view);
             invVp = Projection.invert(vp);
             cam = e.getCamera().getPosition();
         }
