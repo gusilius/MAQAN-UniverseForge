@@ -73,8 +73,12 @@ public class WFNpc extends PathfinderMob {
 
     public int variant() { return this.entityData.get(VARIANT); }
 
-    /** Client-visible canonical Character UUID; the physical entity UUID is never used as identity. */
-    public String characterId() { return this.entityData.get(CHARACTER); }
+    /** Map-local registry key retained for wf-people internal lookups and legacy compatibility. */
+    public String characterId() { return charId; }
+    /** Stable world-wide identity used by RTS, maps, UI and cross-module integrations. */
+    public String globalCharacterId() { return this.entityData.get(CHARACTER); }
+    /** Compatibility alias for integrations that consume synchronized Character identity. */
+    public String syncedCharacterId() { return globalCharacterId(); }
     public String ownerId() { return this.entityData.get(OWNER); }
     public void setOwnerId(String owner) {
         ownerId=owner==null?"":owner;
