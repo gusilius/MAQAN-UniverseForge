@@ -21,8 +21,11 @@ final class NpcBodyOrders {
         try{return String.valueOf(entity.getClass().getMethod("ownerId").invoke(entity));}
         catch(ReflectiveOperationException|RuntimeException ignored){return "";}
     }
-    private static boolean owned(ServerPlayer player,Entity entity){
-        return isNpc(entity)&&player.getUUID().toString().equals(owner(entity));
+    private static boolean owned(ServerPlayer player, Entity entity) {
+        if (!isNpc(entity)) return false;
+        String ownerId = owner(entity);
+        return player.getUUID().toString().equals(ownerId)
+                || (ownerId.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
     private static boolean invoke(Entity entity,String method,Class<?>[] types,Object...args){
         try{Method m=entity.getClass().getMethod(method,types);m.invoke(entity,args);return true;}
