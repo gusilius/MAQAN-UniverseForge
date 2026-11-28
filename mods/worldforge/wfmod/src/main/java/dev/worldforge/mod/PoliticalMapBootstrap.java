@@ -135,9 +135,8 @@ public final class PoliticalMapBootstrap {
             row.put("color", String.format("#%06x", rgb));
             row.put("capital", capital); row.put("area_blocks", area);
             row.put("area_pct_of_land", totalLand == 0 ? 0.0 : node.landPixels * 100.0 / totalLand);
-            List<Integer> neighbors = new ArrayList<>(adjacency.getOrDefault(node.id, Set.of()));
-            neighbors.sort(Integer::compareTo);
-            row.put("children", children); row.put("neighbors", neighbors); row.put("props", props);
+            // TitleData.recompute() derives symmetric adjacency from the canonical province raster.
+            row.put("children", children); row.put("neighbors", List.of()); row.put("props", props);
             titleRows.add(row);
         }
 
