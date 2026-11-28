@@ -146,20 +146,36 @@ public class WFNpc extends PathfinderMob {
         if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
         if(!level().hasChunkAt(target)||level().getBlockState(target).isAir())return false;
-        BlockPos approach=null;double best=Double.POSITIVE_INFINITY;
-        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}){
-            int ax=x+d[0],az=z+d[1];
-            BlockPos sample=new BlockPos(ax,level().getMinBuildHeight()+1,az);
-            if(!level().hasChunkAt(sample))continue;
-            int ay=level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,ax,az);
-            BlockPos candidate=new BlockPos(ax,ay,az);
-            if(!level().getBlockState(candidate.below()).blocksMotion()
-                    ||!level().getBlockState(candidate).getCollisionShape(level(),candidate).isEmpty()
-                    ||!level().getBlockState(candidate.above()).getCollisionShape(level(),candidate.above()).isEmpty())continue;
-            double distance=distanceToSqr(ax+0.5,ay,az+0.5);
-            if(distance<best){best=distance;approach=candidate;}
+        // For a tree trunk, approach its base rather than the clicked log's height.
+        // Heightmap-based placement here used to send NPCs onto the canopy/top of tall trees.
+        int interactionBaseY = y;
+        if (mode == 1 && level().getBlockState(target).is(BlockTags.LOGS)) {
+            while (interactionBaseY > level().getMinBuildHeight()
+                    && level().getBlockState(new BlockPos(x, interactionBaseY - 1, z)).is(BlockTags.LOGS))
+                interactionBaseY--;
         }
-        if(approach==null)return false;
+        BlockPos approach = null;
+        double best = Double.POSITIVE_INFINITY;
+        for (int[] d : new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}) {
+            int ax = x + d[0], az = z + d[1];
+            if (!level().hasChunkAt(new BlockPos(ax, level().getMinBuildHeight() + 1, az))) continue;
+            // Search down from the target/base level for a real standing position.
+            for (int ay = Math.min(interactionBaseY + 1, level().getMaxBuildHeight() - 2);
+                 ay > level().getMinBuildHeight(); ay--) {
+                BlockPos candidate = new BlockPos(ax, ay, az);
+                if (!level().getBlockState(candidate.below()).isFaceSturdy(level(), candidate.below(),
+                        net.minecraft.core.Direction.UP)
+                        || !level().getBlockState(candidate).getCollisionShape(level(), candidate).isEmpty()
+                        || !level().getBlockState(candidate.above()).getCollisionShape(level(), candidate.above()).isEmpty())
+                    continue;
+                net.minecraft.world.level.pathfinder.Path path = getNavigation().createPath(candidate, 0);
+                if (path == null || !path.canReach()) continue;
+                double distance = distanceToSqr(ax + 0.5, ay, az + 0.5);
+                if (distance < best) { best = distance; approach = candidate; }
+                break;
+            }
+        }
+        if (approach == null) return false;
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
         hasCommandedMove=true;lastCommandedBlockAction=Long.MIN_VALUE;getNavigation().stop();
@@ -184,7 +200,7 @@ public class WFNpc extends PathfinderMob {
                 seen.add(next.immutable());open.addLast(next.immutable());
             }
         }
-        logs.sort(java.util.Comparator.comparingInt(BlockPos::getY).reversed());
+        logs.sort((left, right) -> Integer.compare(right.getY(), left.getY()));
         return java.util.List.copyOf(logs);
     }
 
