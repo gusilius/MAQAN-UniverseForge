@@ -912,7 +912,7 @@ public final class CommandScreen extends Screen {
             int[] right = conceptWindowRect(false);
             if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
-        if (insideUnitSlotArea(px, py)) return true;
+        if (insideUnitSlotArea(px, py) || insideRtsConsole(px, py)) return true;
         return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
     }
 
@@ -999,6 +999,19 @@ public final class CommandScreen extends Screen {
             if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return true;
         }
         return false;
+    }
+
+    /** The entire visible bottom console is UI; blank texture areas must never issue world orders. */
+    private boolean insideRtsConsole(double x, double y) {
+        if (!embeddedInMaqan) return false;
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("rtsConsoleBounds", int.class, int.class)
+                    .invoke(null, width, height);
+            if (value instanceof int[] r && r.length == 4 && r[2] > 0 && r[3] > 0)
+                return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        return y >= height - 176 && x >= 304 && x < 1150;
     }
 
     private boolean inspectAt(double x, double y) {

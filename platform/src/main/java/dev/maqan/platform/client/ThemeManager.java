@@ -257,7 +257,24 @@ public final class ThemeManager {
         return new int[]{x, y, w, h};
     }
 
-    /** Bounds of the ten portrait wells already painted into rts_console.png. */
+    /** Exact visible rectangle of the bottom RTS console plate, including its command buttons. */
+    public static synchronized int[] rtsConsoleBounds(int width, int height) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0) return new int[]{0, 0, 0, 0};
+        int[] rect = RECTANGLES.get("bot");
+        if (rect == null) return new int[]{0, 0, 0, 0};
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        int x = Math.round(offsetX + rect[0] * scale);
+        int y = Math.round(offsetY + rect[1] * scale);
+        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
+        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
+        return new int[]{x, y, w, h};
+    }
+
+    /** Bounds of the ten portrait wells already painted into rts_console.png.
+     * The slot coordinates are normalized to the actual manifest rectangle above. */
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0 || index < 0 || index >= 10)
