@@ -1277,32 +1277,44 @@ public final class CommandScreen extends Screen {
 
     private void button(GuiGraphics g, Btn b, int mxx, int myy) {
         boolean over = b.hit(mxx, myy);
-        g.fill(b.x, b.y, b.x + b.w, b.y + BTN_H, b.on ? 0xEE3A5A2A : over ? 0xEE3A3A52 : 0xDD15151F);
-        g.fill(b.x, b.y, b.x + b.w, b.y + 1, b.on ? 0xFF8AD060 : 0xFF6A5A30);
-        g.drawCenteredString(font, b.label, b.x + b.w / 2, b.y + 4, b.on ? 0xFFDDFFCC : 0xFFE6C875);
-        if(over){
-            String key=b.label;
-            if(!key.equals(hoveredTooltipKey)){hoveredTooltipKey=key;hoveredTooltipSince=System.currentTimeMillis();}
-            if(System.currentTimeMillis()-hoveredTooltipSince>=1500){
-                String description=switch(key){
-                    case "РАБ.","Рабочие"->"Выделить всех доступных рабочих поблизости";
-                    case "ВОЙ.","Войска"->"Выделить все подконтрольные военные отряды";
-                    case "СТОП","Стоп"->"Остановить выделенных и очистить очередь приказов";
-                    case "ДЕРЖ.","Удержать"->"Удерживать текущую позицию";
-                    case "ФОРМ.","Формация"->"Сменить боевую формацию выделенных отрядов";
-                    case "СТОЙ.","Стойка"->"Сменить боевую стойку и правила вступления в бой";
-                    case "ЗОНЫ","Участки"->"Назначить рабочим лес, камень, руду и другие рабочие зоны";
-                    case "НАЙМ","Найм"->"Открыть набор войск; в творческом режиме здания и ресурсы не нужны";
-                    case "СТРОЙ","Стройка"->"Открыть каталог поселения и разместить чертёж";
-                    case "ЖИТ+","Жители +"->"Добавить четырёх жителей поселения в творческом режиме";
-                    case "NPC+","NPC +"->"Создать четыре принадлежащих вам автономных NPC";
-                    case "ТЕЛО","Тело"->"Выделить собственное тело как единицу RTS";
-                    case "1P","1-е лицо"->"Вернуться к непосредственному управлению от первого лица";
-                    default->key;
-                };
-                g.renderTooltip(font,Component.literal(description),mxx,myy);
+        g.fill(b.x, b.y, b.x + b.w, b.y + BTN_H,
+                b.on ? 0xEE345B4C : over ? 0xEE35495B : 0xDD151D29);
+        g.fill(b.x, b.y, b.x + b.w, b.y + 1,
+                b.on ? 0xFF86D8B2 : over ? 0xFF82B9D2 : 0xFF536D83);
+        String icon = switch (b.label) {
+            case "×", "Выход (R)" -> "stop";
+            case "RTS" -> "sword";
+            case "ISO", "Изометрия" -> "flag";
+            case "F", "Свободная" -> "move";
+            case "TOP", "Сверху" -> "home";
+            case "POL", "Политика" -> "scroll";
+            default -> "";
+        };
+        int color = b.on ? 0xFFB7F3D4 : over ? 0xFFE8F4FF : 0xFFE6C875;
+        if (!drawRtsIcon(g, icon, b.x + (b.w - 14) / 2, b.y + 1, 14, color))
+            g.drawCenteredString(font, b.label, b.x + b.w / 2, b.y + 4, color);
+        if (over) {
+            String key = b.label;
+            if (!key.equals(hoveredTooltipKey)) {
+                hoveredTooltipKey = key;
+                hoveredTooltipSince = System.currentTimeMillis();
             }
-        }else if(hoveredTooltipKey.equals(b.label)){hoveredTooltipKey="";hoveredTooltipSince=0;}
+            if (System.currentTimeMillis() - hoveredTooltipSince >= 500) {
+                String description = switch (key) {
+                    case "×", "Выход (R)" -> "Выйти из режима RTS";
+                    case "RTS" -> "Тактическая камера RTS";
+                    case "ISO", "Изометрия" -> "Изометрическая камера";
+                    case "F", "Свободная" -> "Свободная камера";
+                    case "TOP", "Сверху" -> "Камера строго сверху";
+                    case "POL", "Политика" -> "Политическая стратегическая камера";
+                    default -> key;
+                };
+                g.renderTooltip(font, Component.literal(description), mxx, myy);
+            }
+        } else if (hoveredTooltipKey.equals(b.label)) {
+            hoveredTooltipKey = "";
+            hoveredTooltipSince = 0;
+        }
     }
 
     @Override
