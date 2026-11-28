@@ -264,7 +264,7 @@ public class WFNpc extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putString("wf_char", charId); // legacy/map-local lookup key
-        tag.putString("wf_global_char", characterId()); // canonical cross-system identity
+        tag.putString("wf_global_char", globalCharacterId()); // canonical cross-system identity
         tag.putString("wf_owner",ownerId());
         tag.putBoolean("wf_has_post", hasPost);
         tag.putInt("wf_post_x", postX);
