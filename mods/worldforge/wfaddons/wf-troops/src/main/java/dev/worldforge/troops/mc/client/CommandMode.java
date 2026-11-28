@@ -15,8 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.level.pathfinder.Node;
-import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -82,6 +80,7 @@ public final class CommandMode {
     /** Client mirror of active player-issued movement orders, keyed by canonical entity UUID. */
     private static final Map<String, java.util.ArrayDeque<Vec3>> COMMAND_ROUTES = new java.util.HashMap<>();
     private static final Map<String, Long> COMMAND_ROUTE_ISSUED = new java.util.HashMap<>();
+    private static long lastRouteEntityScanTick = Long.MIN_VALUE;
 
     static void recordMoveOrders(List<String> ids, Vec3 destination, boolean append) {
         if (ids == null || destination == null || !Double.isFinite(destination.x)
@@ -100,32 +99,12 @@ public final class CommandMode {
         }
     }
 
-    /** Ask the same client-side Minecraft navigator for a one-time path preview; fall back to a direct order line. */
+    /**
+     * Until a server route-sync packet is available, render only the issued destination
+     * as a straight order vector. A client-side navigation preview is not the path
+     * the authoritative server accepted and must not be presented as one.
+     */
     private static List<Vec3> previewNavigationPath(String id, Vec3 destination) {
-        net.minecraft.world.entity.Entity entity = entityByUuid(Minecraft.getInstance(), id);
-        if (entity instanceof Mob mob) {
-            try {
-                Path path = mob.getNavigation().createPath(
-                        BlockPos.containing(destination.x, destination.y, destination.z), 0);
-                if (path != null && path.getNodeCount() > 1) {
-                    List<Vec3> points = new ArrayList<>();
-                    int count = path.getNodeCount();
-                    int stride = Math.max(1, (count + 19) / 20);
-                    for (int i = stride; i < count - 1; i += stride) {
-                        Node node = path.getNode(i);
-                        points.add(new Vec3(node.x + 0.5D, node.y, node.z + 0.5D));
-                    }
-                    Node last = path.getNode(count - 1);
-                    Vec3 end = new Vec3(last.x + 0.5D, last.y, last.z + 0.5D);
-                    if (points.isEmpty() || points.get(points.size() - 1).distanceToSqr(end) > 0.25D)
-                        points.add(end);
-                    if (end.distanceToSqr(destination) > 1.0D) points.add(destination);
-                    return List.copyOf(points);
-                }
-            } catch (RuntimeException ignored) {
-                // Some client-side entity navigators do not expose a calculable preview path.
-            }
-        }
         return List.of(destination);
     }
 
@@ -149,6 +128,10 @@ public final class CommandMode {
     }
 
     private static void updateCommandRoutes(Minecraft mc) {
+        if (COMMAND_ROUTES.isEmpty()) return;
+        long gameTick = mc.level.getGameTime();
+        if (lastRouteEntityScanTick != Long.MIN_VALUE && gameTick - lastRouteEntityScanTick < 5L) return;
+        lastRouteEntityScanTick = gameTick;
         long now = System.currentTimeMillis();
         Map<String, net.minecraft.world.entity.Entity> entities = new java.util.HashMap<>();
         for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering())

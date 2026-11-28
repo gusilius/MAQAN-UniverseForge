@@ -50,6 +50,8 @@ public final class CommandScreen extends Screen {
     private double hostedScreenOriginX, hostedScreenOriginY;
     private double hostedScreenScale = 1.0D;
     private Map<String, net.minecraft.world.entity.Entity> visibleEntityIndex = Map.of();
+    private String visibleSelectionSignature = "";
+    private long lastVisibleIndexTick = Long.MIN_VALUE;
 
     /** Called by PlatformShellScreen whenever the embedded command viewport changes. */
     public void setHostedInputTransform(double originX, double originY, double scale) {
@@ -1081,12 +1083,35 @@ public final class CommandScreen extends Screen {
     }
 
     private void refreshVisibleEntityIndex() {
-        if (minecraft == null || minecraft.level == null) { visibleEntityIndex = Map.of(); return; }
+        if (minecraft == null || minecraft.level == null) {
+            visibleEntityIndex = Map.of();
+            visibleSelectionSignature = "";
+            lastVisibleIndexTick = Long.MIN_VALUE;
+            return;
+        }
+        List<String> selected = CommandMode.selected();
+        if (selected.isEmpty()) {
+            visibleEntityIndex = Map.of();
+            visibleSelectionSignature = "";
+            lastVisibleIndexTick = minecraft.level.getGameTime();
+            return;
+        }
+        String signature = String.join("|", selected);
+        long tick = minecraft.level.getGameTime();
+        if (signature.equals(visibleSelectionSignature)
+                && lastVisibleIndexTick != Long.MIN_VALUE && tick - lastVisibleIndexTick < 5L) return;
+        java.util.Set<String> wanted = new java.util.HashSet<>(selected);
         Map<String, net.minecraft.world.entity.Entity> index = new HashMap<>();
-        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
-            index.put(entity.getUUID().toString(), entity);
-        if (minecraft.player != null) index.put(minecraft.player.getUUID().toString(), minecraft.player);
+        if (minecraft.player != null && wanted.remove(minecraft.player.getUUID().toString()))
+            index.put(minecraft.player.getUUID().toString(), minecraft.player);
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            String id = entity.getUUID().toString();
+            if (wanted.remove(id)) index.put(id, entity);
+            if (wanted.isEmpty()) break;
+        }
         visibleEntityIndex = Map.copyOf(index);
+        visibleSelectionSignature = signature;
+        lastVisibleIndexTick = tick;
     }
 
     private net.minecraft.world.entity.Entity selectedEntity(String id) {
