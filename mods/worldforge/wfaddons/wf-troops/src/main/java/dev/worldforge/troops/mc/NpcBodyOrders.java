@@ -115,9 +115,28 @@ final class NpcBodyOrders {
                 types = new Class<?>[]{double.class, double.class};
                 args = new Object[]{packet.x(), packet.z()};
             } else if (kind == dev.worldforge.troops.Squads.Kind.FOLLOW.ordinal()) {
+                String followTarget = packet.target();
+                if (followTarget == null || followTarget.isBlank()) followTarget = player.getUUID().toString();
+                else {
+                    try {
+                        UUID targetId = UUID.fromString(followTarget);
+                        Entity targetEntity = player.serverLevel().getEntity(targetId);
+                        if (!(targetEntity instanceof net.minecraft.world.entity.LivingEntity living)
+                                || !living.isAlive() || targetEntity == entity
+                                || (isNpc(targetEntity) && !owned(player, targetEntity))) {
+                            rejected++;
+                            if (diagnostics.size() < 5) diagnostics.add(raw + ": цель следования недоступна или не принадлежит игроку");
+                            continue;
+                        }
+                    } catch (RuntimeException ex) {
+                        rejected++;
+                        if (diagnostics.size() < 5) diagnostics.add(raw + ": неверный UUID цели следования");
+                        continue;
+                    }
+                }
                 method = "commandFollow";
                 types = new Class<?>[]{String.class};
-                args = new Object[]{player.getUUID().toString()};
+                args = new Object[]{followTarget};
             } else if (kind == dev.worldforge.troops.Squads.Kind.GUARD.ordinal()) {
                 method = "commandGuard";
                 types = new Class<?>[0];
