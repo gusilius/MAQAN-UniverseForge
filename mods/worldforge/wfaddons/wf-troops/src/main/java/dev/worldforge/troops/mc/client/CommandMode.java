@@ -501,8 +501,9 @@ public final class CommandMode {
         return out;
     }
 
-    /** Covers the 256-block camera height plus a useful horizontal horizon without huge entity queries. */
-    private static final double WORLD_PICK_RANGE = 512.0D;
+    /** Per-camera strategic reach shared by terrain and entity targeting. */
+    static double pickRange() { return RIG.view.pickRange; }
+    static double orderRange() { return RIG.view.orderRange; }
 
     /** Точка земли под пикселем (координаты экрана в масштабе интерфейса) или null. */
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
@@ -511,7 +512,7 @@ public final class CommandMode {
                 mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(WORLD_PICK_RANGE)),
+        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(orderRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) {
             // Target the center of the exact block column under the cursor, not a face fraction.
@@ -616,7 +617,7 @@ public final class CommandMode {
         Vec3 origin = new Vec3(desired[0], desired[1], desired[2]);
         if (Math.abs(direction.y) > 1.0e-5) {
             double distance = (anchor.y - origin.y) / direction.y;
-            if (distance > 0.0 && distance < 512.0) {
+            if (distance > 0.0 && distance < orderRange()) {
                 Vec3 after = origin.add(direction.scale(distance));
                 RIG.focusOn(RIG.fx + anchor.x - after.x, RIG.fz + anchor.z - after.z);
             }
