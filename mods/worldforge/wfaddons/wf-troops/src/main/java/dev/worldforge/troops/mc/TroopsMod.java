@@ -1920,7 +1920,9 @@ public class TroopsMod {
                         default -> -1;
                     };
                     if (workerAction >= 0) {
-                        OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(), "", o.queue(), 0);
+                        String workerTarget = mixed.workers() == MixedOrders.WorkerAction.FOLLOW ? o.target() : "";
+                        OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(),
+                                workerTarget, o.queue(), 0);
                         workerResult = WorkerControl.command(p, workerOrder);
                         p.displayClientMessage(Component.literal(workerResult.message), true);
                     }
