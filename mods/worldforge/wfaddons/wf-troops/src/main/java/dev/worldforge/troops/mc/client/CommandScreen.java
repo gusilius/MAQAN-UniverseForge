@@ -2226,6 +2226,11 @@ public final class CommandScreen extends Screen {
     }
 
     private double groundYFor(double x, double z) {
+        return minecraft.level.getHeight(
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                (int) Math.floor(x), (int) Math.floor(z)) + 0.1D;
+    }
+
     private TreeBounds treeBounds(BlockPos clicked) {
         if (minecraft == null || minecraft.level == null) return null;
         BlockState hit = minecraft.level.getBlockState(clicked);
@@ -2455,9 +2460,6 @@ public final class CommandScreen extends Screen {
             String label=font.plainSubstrByWidth(WORK_LABELS[i],62);
             g.drawString(font,label,bx+24,by+7,active?0xFF111318:0xFFEADCB8,false);
         }
-    }
-
-        return minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z)) + 0.1;
     }
 
     private void outline(GuiGraphics g, int cx, int cz, int sx, int sz, double y, int color, int w, int h) {
