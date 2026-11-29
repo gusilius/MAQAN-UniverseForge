@@ -359,8 +359,24 @@ public final class CommandMode {
 
     static void send(OrderPacket p) {
         if (p == null) return;
-        TroopsMod.LOGGER.info("RTS client dispatch: request={}, action={}, kind={}, units={}, target=({}, {})",
-                p.requestId(), p.action(), p.kind(), p.ids().size(), p.x(), p.z());
+        Minecraft mc = Minecraft.getInstance();
+        int count = p.ids() == null ? 0 : (int) p.ids().stream()
+                .filter(id -> id != null && !id.isBlank()).distinct().count();
+        // BUILD_LIST is a read-only catalogue query and intentionally has no unit IDs.
+        // Every state-changing order must identify at least one selected entity.
+        if (count == 0 && p.action() != OrderPacket.BUILD_LIST) {
+            TroopsMod.LOGGER.warn("RTS client dispatch skipped: request={}, action={}, reason=empty-selection",
+                    p.requestId(), p.action());
+            if (mc.player != null)
+                mc.player.displayClientMessage(Component.literal("Приказ не отправлен: нет выбранных подразделений"), true);
+            return;
+        }
+        if (p.action() == OrderPacket.BUILD_LIST) {
+            TroopsMod.LOGGER.debug("RTS client query: request={}, action=BUILD_LIST", p.requestId());
+        } else {
+            TroopsMod.LOGGER.info("RTS client dispatch: request={}, action={}, kind={}, units={}, target=({}, {})",
+                    p.requestId(), p.action(), p.kind(), count, p.x(), p.z());
+        }
         TroopsMod.NET.sendToServer(p);
     }
     static void suppressRadialUntilRelease() { radialSuppressed = true; }
