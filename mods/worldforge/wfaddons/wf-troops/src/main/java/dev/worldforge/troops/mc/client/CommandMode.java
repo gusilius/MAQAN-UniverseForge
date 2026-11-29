@@ -501,8 +501,8 @@ public final class CommandMode {
         return out;
     }
 
-    /** Maximum world-picking range. Camera height is configurable up to 256 blocks. */
-    private static final double WORLD_PICK_RANGE = 2048.0D;
+    /** Covers the 256-block camera height plus a useful horizontal horizon without huge entity queries. */
+    private static final double WORLD_PICK_RANGE = 512.0D;
 
     /** Точка земли под пикселем (координаты экрана в масштабе интерфейса) или null. */
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
