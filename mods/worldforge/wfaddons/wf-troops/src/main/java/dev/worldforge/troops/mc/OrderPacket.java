@@ -86,7 +86,14 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     public static void handle(OrderPacket p, Supplier<NetworkEvent.Context> ctx) {
         NetworkEvent.Context c = ctx.get();
         ServerPlayer sp = c.getSender();
-        if (sp != null && p != null && p.valid()) c.enqueueWork(() -> TroopsMod.handleOrder(sp, p));
+        if (sp != null && p != null && p.valid()) {
+            c.enqueueWork(() -> TroopsMod.handleOrder(sp, p));
+        } else if (sp != null) {
+            TroopsMod.LOGGER.warn("Rejected invalid RTS order packet from {} (packetPresent={})",
+                    sp.getGameProfile().getName(), p != null);
+            c.enqueueWork(() -> sp.displayClientMessage(
+                    net.minecraft.network.chat.Component.literal("Приказ отклонён: пакет команды некорректен"), true));
+        }
         c.setPacketHandled(true);
     }
 }
