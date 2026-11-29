@@ -293,8 +293,13 @@ public final class CommandScreen extends Screen {
         boolean hit(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
     }
 
-    private int ux(double value) { return (int) Math.round(value * width / 1368.0); }
-    private int uy(double value) { return (int) Math.round(value * height / 760.0); }
+    /** One uniform transform shared by the authored skin, hitboxes and fallback panels. */
+    private double uiScale() { return Math.max(0.01D, Math.min(width / 1368.0D, height / 760.0D)); }
+    private int uiOffsetX() { return (int) Math.round((width - 1368.0D * uiScale()) * 0.5D); }
+    private int uiOffsetY() { return (int) Math.round((height - 760.0D * uiScale()) * 0.5D); }
+    private int ux(double value) { return uiOffsetX() + (int) Math.round(value * uiScale()); }
+    private int uy(double value) { return uiOffsetY() + (int) Math.round(value * uiScale()); }
+    private int us(double value) { return Math.max(0, (int) Math.round(value * uiScale())); }
 
     private static volatile String cachedSkin = "royal";
     private static volatile long skinCacheUntil;
@@ -320,8 +325,9 @@ public final class CommandScreen extends Screen {
         int right = Math.max(left, Math.min(1368, x + w));
         int bottom = Math.max(top, Math.min(760, y + h));
         int visibleW = right - left, visibleH = bottom - top;
-        return new Btn(label, ux(left), uy(top),
-                Math.max(0, ux(visibleW)), Math.max(0, uy(visibleH)), on, action);
+        // Authored icon coordinates are centers, not top-left corners.
+        return new Btn(label, ux(x) - us(w) / 2, uy(y) - us(h) / 2,
+                us(w), us(h), on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
@@ -356,7 +362,7 @@ public final class CommandScreen extends Screen {
 
     /** Persistent camera controls: return to the player's body, stay in RTS, or fully leave command mode. */
     private List<Btn> buttons() {
-        int x = ux(962), y = uy(8), w = Math.max(1, ux(42)), h = Math.max(1, uy(30));
+        int x = ux(1010), y = uy(80), w = Math.max(1, us(42)), h = Math.max(1, us(30));
         return List.of(
                 new Btn("Тело", x, y, w, h, false, () -> CommandMode.enterBodyCommand(minecraft)),
                 new Btn("RTS", x + w, y, w, h, true, () -> { }),
@@ -973,12 +979,10 @@ public final class CommandScreen extends Screen {
                     .invoke(null, width, height, index);
             if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
         } catch (ReflectiveOperationException | LinkageError ignored) { }
-        double sx = width / 1368.0D, sy = height / 760.0D;
         int col = index % 5, row = index / 5;
-        return new int[]{(int)Math.round((304 + 846 * (0.1995 + col * 0.0643)) * sx),
-                (int)Math.round((584 + 176 * (row == 0 ? 0.121 : 0.535)) * sy),
-                Math.max(1,(int)Math.round(846 * 0.062 * sx)),
-                Math.max(1,(int)Math.round(176 * 0.345 * sy))};
+        return new int[]{ux(304 + 846 * (0.1995 + col * 0.0643)),
+                uy(584 + 176 * (row == 0 ? 0.121 : 0.535)),
+                Math.max(1, us(846 * 0.062)), Math.max(1, us(176 * 0.345))};
     }
 
     private int[] unitOverflowBounds(int row) {
@@ -988,11 +992,9 @@ public final class CommandScreen extends Screen {
                     .invoke(null, width, height, row);
             if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
         } catch (ReflectiveOperationException | LinkageError ignored) { }
-        double sx = width / 1368.0D, sy = height / 760.0D;
-        return new int[]{(int)Math.round((304 + 846 * 0.525) * sx),
-                (int)Math.round((584 + 176 * (row == 0 ? 0.121 : 0.535)) * sy),
-                Math.max(1,(int)Math.round(846 * 0.035 * sx)),
-                Math.max(1,(int)Math.round(176 * 0.345 * sy))};
+        return new int[]{ux(304 + 846 * 0.525),
+                uy(584 + 176 * (row == 0 ? 0.121 : 0.535)),
+                Math.max(1, us(846 * 0.035)), Math.max(1, us(176 * 0.345))};
     }
 
     private int unitSlotAt(double x, double y) {
