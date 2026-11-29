@@ -1972,10 +1972,13 @@ public class TroopsMod {
                     return ActionResult.ok(workerResult != null && !workerResult.ok
                             ? message + "; приказ рабочим не выполнен: " + workerResult.message : message);
                 }
-                return playerBodyResult!=null&&playerBodyResult.ok?playerBodyResult:
-                        (workerResult != null && workerResult.ok ? workerResult
-                        : ActionResult.fail(workerResult == null
-                                ? "Не найдено принадлежащих игроку подразделений для приказа" : workerResult.message));
+                if (playerBodyResult != null && playerBodyResult.ok) return playerBodyResult;
+                if (npcResult != null && npcResult.ok) return npcResult;
+                if (workerResult != null && workerResult.ok) return workerResult;
+                String failure = npcResult != null ? npcResult.message
+                        : workerResult != null ? workerResult.message
+                        : "Не найдено принадлежащих игроку подразделений для приказа";
+                return ActionResult.fail(failure);
             }
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
                 Set<Squads.Squad> hit = new LinkedHashSet<>();
