@@ -107,7 +107,14 @@ final class PlayerBodyOrders {
         double step=Math.min(SPEED,horizontal),dy=Math.max(-0.12,Math.min(0.12,next.getY()-player.getY()));
         Vec3 motion=new Vec3(nx/horizontal*step,dy,nz/horizontal*step);
         player.setYRot((float)Math.toDegrees(Math.atan2(-motion.x,motion.z)));
-        player.move(MoverType.SELF,motion);player.hurtMarked=true;
+        player.move(MoverType.SELF,motion);
+        // Server-side movement of ServerPlayer is not automatically reflected by the
+        // owning client's local player simulation. Send an authoritative position update
+        // after collision resolution so vanilla client movement packets cannot leave the
+        // rendered body behind the server-side commanded body.
+        player.connection.teleport(player.getX(), player.getY(), player.getZ(),
+                player.getYRot(), player.getXRot());
+        player.hurtMarked=true;
     }
 
     /** Walkable adjacent tile; never route into the target's occupied block/entity cell. */
