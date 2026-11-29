@@ -616,8 +616,9 @@ public final class CommandScreen extends Screen {
         int[] rect = conceptWindowRect(left);
         drawConceptWindow(g, left ? "navigation" : "inspector");
         int x=rect[0], y=rect[1], w=rect[2], h=rect[3];
-        g.fill(x,y,x+w,y+h,0xAA101820);
-        g.drawString(font, left ? leftNames[index] : rightNames[index], x+8, y+7, 0xFFE6C875, false);
+        // Blank frame artwork already supplies the panel surface; never paint an
+        // opaque rectangle over its border, header, close control or corner details.
+        g.drawString(font, left ? leftNames[index] : rightNames[index], x+30, y+7, 0xFFE6C875, false);
         int workers=0, troops=0, people=0;
         if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && living.isAlive()) {
@@ -830,10 +831,11 @@ public final class CommandScreen extends Screen {
     private void drawRecruitPanel(GuiGraphics g,int mouseX,int mouseY){
         int x=recruitPanelX(),y=recruitPanelY(),w=panelW(),h=recruitPanelH();
         drawConceptWindow(g, "tools");
-        g.fill(x,y,x+w,y+h,embeddedInMaqan ? 0xB8101821 : 0xE8101721);
-        g.fill(x,y,x+w,y+2,0xFFD0A65B);
-        g.renderOutline(x,y,w,h,0xFF536D83);
-        g.drawString(font,"ВОЕННЫЙ НАБОР",x+8,y+7,0xFFFFD88B,false);
+        if (!embeddedInMaqan) {
+            g.fill(x,y,x+w,y+h,0xE8101721);
+            g.renderOutline(x,y,w,h,0xFF536D83);
+        }
+        g.drawString(font,"ВОЕННЫЙ НАБОР",x+30,y+7,0xFFFFD88B,false);
         g.drawString(font,"−",x+w-70,y+7,0xFFE6D7B8,false);
         g.drawString(font,String.valueOf(recruitCount),x+w-50,y+7,0xFFFFFFFF,false);
         g.drawString(font,"+",x+w-25,y+7,0xFFE6D7B8,false);
@@ -1077,9 +1079,11 @@ public final class CommandScreen extends Screen {
         int[] leftRect = embeddedInMaqan ? conceptWindowRect(true) : new int[]{4,34,250,settlementSummaryHeight()};
         int x = leftRect[0], y = leftRect[1], w = leftRect[2], h = leftRect[3];
         drawConceptWindow(g, "navigation");
-        g.fill(x, y, x + w, y + h, embeddedInMaqan ? 0xAA101820 : 0xD910121A);
-        g.fill(x, y, x + w, y + 1, 0xFF8A7040);
-        g.drawString(font, "ПОСЕЛЕНИЕ · " + settlement.name, x + 6, y + 5, 0xFFE6C875, false);
+        if (!embeddedInMaqan) {
+            g.fill(x, y, x + w, y + h, 0xD910121A);
+            g.fill(x, y, x + w, y + 1, 0xFF8A7040);
+        }
+        g.drawString(font, "ПОСЕЛЕНИЕ · " + settlement.name, x + 30, y + 7, 0xFFE6C875, false);
         String pop = "Жители " + settlement.workers.size() + " / жильё " + settlement.housing()
                 + " · настроение " + settlement.approval() + " · здания " + settlement.buildings.size();
         g.drawString(font, font.plainSubstrByWidth(pop, w - 12), x + 6, y + 17, 0xFFD7DCE8, false);
@@ -1984,9 +1988,11 @@ public final class CommandScreen extends Screen {
     private void drawBuildPanel(GuiGraphics g, int mxi, int myi) {
         int x = panelX(), y = panelY(), pw = panelW(), ph = panelH();
         drawConceptWindow(g, "tools");
-        g.fill(x, y, x + pw, y + ph, embeddedInMaqan ? 0xB8101821 : 0xDD101018);
-        g.fill(x, y, x + pw, y + 1, 0xFF6A5A30);
-        g.enableScissor(x + 1, y + 1, x + pw - 1, y + ph - 1);
+        if (!embeddedInMaqan) {
+            g.fill(x, y, x + pw, y + ph, 0xDD101018);
+            g.fill(x, y, x + pw, y + 1, 0xFF6A5A30);
+        }
+        g.enableScissor(x + 8, y + 26, x + pw - 8, y + ph - 8);
         g.drawString(font, buildError.isEmpty() ? "Стройка: " + (colName.isEmpty() ? "…" : colName) : buildError, x + 6, y + 5, buildError.isEmpty() ? 0xFFE6C875 : 0xFFFF8888, false);
         if (!buildError.isEmpty()) { g.disableScissor(); return; }
         StringBuilder st = new StringBuilder();
