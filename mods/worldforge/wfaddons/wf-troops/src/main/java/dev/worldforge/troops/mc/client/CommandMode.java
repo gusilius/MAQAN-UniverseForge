@@ -969,13 +969,13 @@ public final class CommandMode {
             // it from yaw/pitch created a second, subtly divergent camera transform;
             // cursor picking and projected selection markers must use the renderer's
             // own left/up/look vectors, not an approximation.
-            Vec3 cameraLeft = e.getCamera().getLeftVector();
-            Vec3 cameraUp = e.getCamera().getUpVector();
-            Vec3 cameraLook = e.getCamera().getLookVector();
+            org.joml.Vector3f cameraLeft = e.getCamera().getLeftVector();
+            org.joml.Vector3f cameraUp = e.getCamera().getUpVector();
+            org.joml.Vector3f cameraLook = e.getCamera().getLookVector();
             double[] view = Projection.viewFromCameraAxes(
-                    cameraLeft.x, cameraLeft.y, cameraLeft.z,
-                    cameraUp.x, cameraUp.y, cameraUp.z,
-                    cameraLook.x, cameraLook.y, cameraLook.z);
+                    cameraLeft.x(), cameraLeft.y(), cameraLeft.z(),
+                    cameraUp.x(), cameraUp.y(), cameraUp.z(),
+                    cameraLook.x(), cameraLook.y(), cameraLook.z());
             if (view == null) {
                 vp = null;
                 invVp = null;
