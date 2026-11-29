@@ -40,7 +40,12 @@ final class NpcBodyOrders {
 
     private static boolean owned(ServerPlayer player, Entity entity) {
         if (!isNpc(entity) || entity.level() != player.serverLevel()) return false;
-        String authority = controller(entity);
+        // Permanent ownership always wins over a nearby-player materialization lease.
+        // NpcSpawner may assign controllerId to ambient generated people; that must never
+        // transfer a deliberately player-created NPC to whoever happens to be nearby.
+        String permanentOwner = owner(entity);
+        String authority = permanentOwner == null || permanentOwner.isBlank()
+                ? controller(entity) : permanentOwner;
         return player.getUUID().toString().equals(authority)
                 || (authority.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
