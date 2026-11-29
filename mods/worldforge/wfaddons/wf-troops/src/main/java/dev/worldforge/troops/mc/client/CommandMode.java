@@ -619,13 +619,19 @@ public final class CommandMode {
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 end = cam.add(direction.scale(pickRange()));
+        Vec3 origin = cam;
+        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)
+                || (origin.equals(Vec3.ZERO) && (mc.player.getX() != 0.0D || mc.player.getZ() != 0.0D))) {
+            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+            origin = new Vec3(camera[0], camera[1], camera[2]);
+        }
+        Vec3 end = origin.add(direction.scale(pickRange()));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
-                cam, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+                origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         // Entity and block picking share the same camera-origin range. The old
         // 250-block fallback silently made distant units unclickable.
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
-                ? pickRange() * pickRange() : cam.distanceToSqr(blockHit.getLocation());
+                ? pickRange() * pickRange() : origin.distanceToSqr(blockHit.getLocation());
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
                 mc.player, cam, end, new AABB(cam, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
@@ -636,7 +642,7 @@ public final class CommandMode {
         // to click. Test its projected world AABB explicitly, respecting terrain occlusion.
         EntityHitResult selfHit = null;
         if (filter.test(mc.player) && mc.player.isPickable()) {
-            java.util.Optional<Vec3> selfIntersection = mc.player.getBoundingBox().inflate(0.08D).clip(cam, end);
+            java.util.Optional<Vec3> selfIntersection = mc.player.getBoundingBox().inflate(0.08D).clip(origin, end);
             if (selfIntersection.isPresent()
                     && (blockHit.getType() == HitResult.Type.MISS
                     || cam.distanceToSqr(selfIntersection.get()) < nearestBlockDistance)) {
@@ -644,9 +650,9 @@ public final class CommandMode {
             }
         }
         double entityDistance = entityHit == null ? Double.POSITIVE_INFINITY
-                : cam.distanceToSqr(entityHit.getLocation());
+                : origin.distanceToSqr(entityHit.getLocation());
         double selfDistance = selfHit == null ? Double.POSITIVE_INFINITY
-                : cam.distanceToSqr(selfHit.getLocation());
+                : origin.distanceToSqr(selfHit.getLocation());
         if (selfDistance < entityDistance) return selfHit;
         if (entityHit != null && entityDistance < nearestBlockDistance) return entityHit;
         if (selfHit != null) return selfHit;
