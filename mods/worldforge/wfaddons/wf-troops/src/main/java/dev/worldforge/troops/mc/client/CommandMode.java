@@ -733,19 +733,30 @@ public final class CommandMode {
     }
 
     /** Leave the RTS camera and return control to the player's body without discarding the current selection. */
-    static void enterBodyCommand(Minecraft mc){
-        if(!active||mc==null||mc.player==null)return;
+    static void enterBodyCommand(Minecraft mc) {
+        if (!active || mc == null || mc.player == null) return;
         persistCamera(mc);
-        lastView=RIG.view;
-        active=false;
-        hostedCommandView=null;
-        camEntity=null;
+        lastView = RIG.view;
+        active = false; // Set first: removing the hosted view calls removed() synchronously.
+        CommandScreen hosted = hostedCommandView;
+        boolean inShell = isHostedCommandViewActive(mc);
+        hostedCommandView = null;
+        camEntity = null;
         mc.setCameraEntity(mc.player);
         mc.options.setCameraType(prevCamera);
-        firstPersonCommand=true;
-        mc.setScreen(null);
+        firstPersonCommand = true;
+        if (inShell && hosted != null) {
+            try {
+                Class<?> shell = Class.forName("dev.maqan.platform.client.PlatformShellScreen");
+                shell.getMethod("closeEmbeddedProviderView", Screen.class).invoke(null, hosted);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // Keep the MAQAN shell alive if its optional host bridge is unavailable.
+            }
+        } else if (mc.screen instanceof CommandScreen) {
+            mc.setScreen(null);
+        }
         mc.player.displayClientMessage(Component.literal(
-                "Управление персонажем: WASD/мышь · ЛКМ выбрать · Shift+ЛКМ добавить · ПКМ приказ · Alt — круг команд · R вернуться в RTS"),false);
+                "Управление персонажем: WASD/мышь · ЛКМ выбрать · Shift+ЛКМ добавить · ПКМ приказ · Alt — круг команд · R вернуться в RTS"), false);
     }
 
     static void exit(Minecraft mc) {
