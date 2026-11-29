@@ -68,7 +68,11 @@ public class WFNpc extends PathfinderMob {
     public static AttributeSupplier.Builder attributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.25);
+                .add(Attributes.MOVEMENT_SPEED, 0.25)
+                // MeleeAttackGoal -> Mob.doHurtTarget reads ATTACK_DAMAGE; without it an RTS attack order throws.
+                .add(Attributes.ATTACK_DAMAGE, 2.0)
+                // Default 16 blocks cut RTS paths to far destinations; the goal re-paths in segments anyway.
+                .add(Attributes.FOLLOW_RANGE, 64.0);
     }
 
     @Override
