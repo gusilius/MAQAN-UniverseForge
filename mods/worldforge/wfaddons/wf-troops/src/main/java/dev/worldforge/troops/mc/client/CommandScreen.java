@@ -108,6 +108,9 @@ public final class CommandScreen extends Screen {
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
     private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
+    private String treePreviewKey = "";
+    private long treePreviewRefresh = Long.MIN_VALUE;
+    private List<TreeBounds> treePreviewBounds = List.of();
     private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
 
     private Squads.Kind pendingOrderKind;
@@ -2298,6 +2301,44 @@ public final class CommandScreen extends Screen {
         return cachedTreeBounds;
     }
 
+    /** Bounded, throttled scan of the selected forestry rectangle; outlines whole trees, not just trunks. */
+    private void drawTreesInWorkArea(GuiGraphics g, Vec3 a, Vec3 b, int w, int h) {
+        if (workMode != 0 || minecraft == null || minecraft.level == null) return;
+        int minX=(int)Math.floor(Math.min(a.x,b.x)), maxX=(int)Math.floor(Math.max(a.x,b.x));
+        int minZ=(int)Math.floor(Math.min(a.z,b.z)), maxZ=(int)Math.floor(Math.max(a.z,b.z));
+        String key=minX+":"+maxX+":"+minZ+":"+maxZ;
+        long now=minecraft.level.getGameTime();
+        if (!key.equals(treePreviewKey) || now-treePreviewRefresh>=10L) {
+            treePreviewKey=key;
+            treePreviewRefresh=now;
+            java.util.LinkedHashMap<String,TreeBounds> found=new java.util.LinkedHashMap<>();
+            long columns=(long)(maxX-minX+1)*(long)(maxZ-minZ+1);
+            int stride=Math.max(1,(int)Math.ceil(Math.sqrt(columns/1024.0D)));
+            int examined=0;
+            outer:
+            for(int x=minX;x<=maxX;x+=stride) for(int z=minZ;z<=maxZ;z+=stride) {
+                if(++examined>1100) break outer;
+                BlockPos sample=new BlockPos(x,minecraft.level.getMinBuildHeight()+1,z);
+                if(!minecraft.level.hasChunkAt(sample)) continue;
+                int top=minecraft.level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z)-1;
+                for(int y=top;y>=Math.max(minecraft.level.getMinBuildHeight(),top-32);y--) {
+                    BlockPos hit=new BlockPos(x,y,z);
+                    if(!minecraft.level.getBlockState(hit).is(BlockTags.LOGS)) continue;
+                    TreeBounds tree=treeBounds(hit);
+                    if(tree!=null) {
+                        String treeKey=tree.minX()+":"+tree.minY()+":"+tree.minZ();
+                        found.putIfAbsent(treeKey,tree);
+                    }
+                    break;
+                }
+                if(found.size()>=48) break;
+            }
+            treePreviewBounds=List.copyOf(found.values());
+        }
+        for(TreeBounds tree:treePreviewBounds) drawTreeBounds(g,tree,w,h);
+    }
+
     private void drawWorkSelectionPreview(GuiGraphics g, int w, int h) {
         if (workMode < 0 || minecraft == null || minecraft.level == null) return;
         if (workAreaDrag) {
@@ -2314,6 +2355,7 @@ public final class CommandScreen extends Screen {
                 double y=Math.floor((a.y+b.y)*0.5D)+0.18D;
                 int color=workMode==8?0xFFFF6655:workMode==0?0xFF70DFA0:0xFFFFD36B;
                 outline(g,cx,cz,sx,sz,y,color,w,h);
+                if(workMode==0) drawTreesInWorkArea(g,a,b,w,h);
                 // Internal cross-lines make a large area read as a selected work grid.
                 for(int gx=12;gx<sx;gx+=12) {
                     double wx=cx-halfX+gx;
