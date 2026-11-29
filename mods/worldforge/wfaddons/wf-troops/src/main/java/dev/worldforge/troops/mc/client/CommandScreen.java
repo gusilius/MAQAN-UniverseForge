@@ -272,9 +272,11 @@ public final class CommandScreen extends Screen {
                         Component.literal("Не удалось определить границы дерева под курсором"), true);
                 return;
             }
-            a = new Vec3(tree.minX(), tree.minY(), tree.minZ());
-            b = new Vec3(tree.maxX() + 1.0D, tree.minY(), tree.maxZ() + 1.0D);
-            radius = Math.max(tree.maxX() - tree.minX() + 1, tree.maxZ() - tree.minZ() + 1) / 2;
+            // Work-area endpoints are block centers, not outer voxel corners:
+            // this keeps halfX/halfZ exact for odd/even tree widths on the server.
+            a = new Vec3(tree.minX() + 0.5D, tree.minY() + 0.5D, tree.minZ() + 0.5D);
+            b = new Vec3(tree.maxX() + 0.5D, tree.minY() + 0.5D, tree.maxZ() + 0.5D);
+            radius = Math.max(tree.maxX() - tree.minX(), tree.maxZ() - tree.minZ()) / 2;
         } else {
             // The work zone is a single exact block column and exact Y level.
             Vec3 exactCenter = new Vec3(hit.getX() + 0.5D, hit.getY() + 0.5D, hit.getZ() + 0.5D);
