@@ -496,6 +496,9 @@ public final class CommandMode {
         return out;
     }
 
+    /** Maximum world-picking range. Camera height is configurable up to 256 blocks. */
+    private static final double WORLD_PICK_RANGE = 2048.0D;
+
     /** Точка земли под пикселем (координаты экрана в масштабе интерфейса) или null. */
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
@@ -503,7 +506,7 @@ public final class CommandMode {
                 mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250)),
+        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(WORLD_PICK_RANGE)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) {
             // Target the center of the exact block column under the cursor, not a face fraction.
@@ -515,7 +518,7 @@ public final class CommandMode {
         }
         if (Math.abs(direction.y) < 1.0e-5) return null;
         double distance = (mc.player.getY() - cam.y) / direction.y;
-        if (!(distance > 0.0 && distance <= 250.0)) return null;
+        if (!(distance > 0.0 && distance <= WORLD_PICK_RANGE)) return null;
         Vec3 candidate = cam.add(direction.scale(distance));
         int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
         BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
@@ -534,7 +537,7 @@ public final class CommandMode {
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 end = cam.add(direction.scale(250.0D));
+        Vec3 end = cam.add(direction.scale(WORLD_PICK_RANGE));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 cam, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
