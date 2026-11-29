@@ -241,6 +241,97 @@ public final class CommandScreen extends Screen {
         return ids;
     }
 
+
+    /** Maps the exact block under the rendered camera cursor to a worker task. */
+    private int contextualWorkMode(BlockPos pos) {
+        if (pos == null || minecraft == null || minecraft.level == null) return -1;
+        BlockState state = minecraft.level.getBlockState(pos);
+        if (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)) return 0; // axe
+        if (state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES)
+                || state.is(BlockTags.COPPER_ORES) || state.is(BlockTags.GOLD_ORES)
+                || state.is(BlockTags.REDSTONE_ORES) || state.is(BlockTags.LAPIS_ORES)
+                || state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.EMERALD_ORES)) return 2; // pickaxe / ore
+        if (state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.STONE_ORE_REPLACEABLES)) return 1;
+        if (state.is(BlockTags.CROPS) || state.is(BlockTags.BEEHIVES) || state.is(BlockTags.BEE_GROWABLES)) return 5;
+        if (state.is(BlockTags.FLOWERS) || state.is(BlockTags.SMALL_FLOWERS)) return 7;
+        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.SAPLINGS)) return 3;
+        return -1;
+    }
+
+    private void sendContextualWork(BlockPos hit, int mode) {
+        List<String> workers = selectedWorkerIds();
+        if (workers.isEmpty() || hit == null || mode < 0) return;
+        Vec3 a, b;
+        int radius = 0;
+        if (mode == 0) {
+            TreeBounds tree = treeBounds(hit);
+            if (tree == null) {
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Не удалось определить границы дерева под курсором"), true);
+                return;
+            }
+            a = new Vec3(tree.minX(), tree.minY(), tree.minZ());
+            b = new Vec3(tree.maxX() + 1.0D, tree.minY(), tree.maxZ() + 1.0D);
+            radius = Math.max(tree.maxX() - tree.minX() + 1, tree.maxZ() - tree.minZ() + 1) / 2;
+        } else {
+            // The work zone is a single exact block column and exact Y level.
+            a = new Vec3(hit.getX(), hit.getY(), hit.getZ());
+            b = new Vec3(hit.getX() + 1.0D, hit.getY(), hit.getZ() + 1.0D);
+        }
+        int previous = workMode;
+        workMode = mode;
+        sendWorkArea(a, b, radius);
+        workMode = previous;
+        if (minecraft.player != null) minecraft.player.displayClientMessage(
+                Component.literal("Контекстный приказ: " + WORK_LABELS[mode] + " · блок "
+                        + hit.getX() + " " + hit.getY() + " " + hit.getZ()), true);
+    }
+
+    /** Draw a small in-world box around the exact voxel hit by the cursor ray. */
+    private void drawExactBlockTarget(GuiGraphics g, BlockPos pos, int color, int w, int h) {
+        if (pos == null || CommandMode.vp == null) return;
+        double x=pos.getX(), y=pos.getY(), z=pos.getZ();
+        double[][] c={
+                {x,y,z},{x+1,y,z},{x+1,y,z+1},{x,y,z+1},
+                {x,y+1,z},{x+1,y+1,z},{x+1,y+1,z+1},{x,y+1,z+1}
+        };
+        double[][] p=new double[8][];
+        for(int i=0;i<8;i++) p[i]=projectWorld(c[i][0]-CommandMode.cam.x,
+                c[i][1]-CommandMode.cam.y,c[i][2]-CommandMode.cam.z,w,h);
+        int[][] edges={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        for(int[] e:edges) if(p[e[0]][2]>0&&p[e[1]][2]>0)
+            line(g,p[e[0]][0],p[e[0]][1],p[e[1]][0],p[e[1]][1],color);
+    }
+
+    /** Minecraft-font-independent tool glyphs, rendered as simple vector strokes. */
+    private void drawToolCursor(GuiGraphics g, int x, int y, int mode) {
+        if (mode < 0) return;
+        int color = mode == 0 ? 0xFF78E0A0 : mode == 8 ? 0xFFFF7068 : 0xFFFFD36B;
+        int bx=Math.min(width-118,x+14), by=Math.min(height-30,y+12);
+        g.fill(bx-4,by-4,bx+112,by+18,0xD910141D);
+        g.renderOutline(bx-4,by-4,116,22,color);
+        if(mode==0) { // axe: haft + blade
+            line(g,bx+3,by+13,bx+12,by+2,0xFFEADCB8);
+            g.fill(bx+7,by-1,bx+14,by+5,color);
+            g.fill(bx+5,by-1,bx+10,by+2,0xFFFFFFFF);
+        } else if(mode==1 || mode==2) { // pickaxe
+            line(g,bx+4,by+13,bx+12,by+3,0xFFEADCB8);
+            line(g,bx+1,by+4,bx+15,by+2,color);
+            line(g,bx+1,by+4,bx+4,by+8,color);
+        } else if(mode==8) { // demolition hammer
+            line(g,bx+4,by+13,bx+11,by+5,0xFFEADCB8);
+            g.fill(bx+7,by-1,bx+16,by+5,color);
+        } else { // general tool
+            line(g,bx+3,by+13,bx+13,by+3,color);
+            g.fill(bx+10,by,bx+16,by+5,color);
+        }
+        String label = mode==0 ? "Рубка дерева" : mode==1 ? "Добыча камня"
+                : mode==2 ? "Добыча руды" : mode==3 ? "Расчистка"
+                : mode==5 ? "Сбор урожая" : mode==7 ? "Сбор растений"
+                : mode==8 ? "Снос блока" : WORK_LABELS[mode];
+        g.drawString(font,label,bx+20,by+3,color,false);
+    }
+
     private void sendWorkArea(Vec3 a, Vec3 b, int radius) {
         List<String> workers = selectedWorkerIds();
         if (workers.isEmpty()) {
@@ -1322,6 +1413,14 @@ public final class CommandScreen extends Screen {
             }
             TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
+            BlockPos exactBlock = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
+            List<String> contextWorkers = selectedWorkerIds();
+            int contextMode = contextualWorkMode(exactBlock);
+            if (!contextWorkers.isEmpty() && contextMode >= 0 && !ctrl && pendingOrderKind == null) {
+                sendContextualWork(exactBlock, contextMode);
+                pendingOrderKind = null;
+                return true;
+            }
             LivingEntity foe = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
             Vec3 g = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (foe != null) {
@@ -1844,6 +1943,16 @@ public final class CommandScreen extends Screen {
             drawTaken(g, w, h);
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
+            if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
+                BlockPos cursorBlock = CommandMode.blockAt(mc,worldX(mxi),worldY(myi));
+                if (cursorBlock != null) {
+                    int mode = contextualWorkMode(cursorBlock);
+                    if (mode >= 0) {
+                        drawExactBlockTarget(g,cursorBlock,mode==0?0xFF78E0A0:0xFFFFD36B,w,h);
+                        drawToolCursor(g,mxi,myi,mode);
+                    }
+                }
+            }
             drawCommandTrajectories(g, w, h);
             drawConstructionGhosts(g, w, h, mxi, myi);
         }
