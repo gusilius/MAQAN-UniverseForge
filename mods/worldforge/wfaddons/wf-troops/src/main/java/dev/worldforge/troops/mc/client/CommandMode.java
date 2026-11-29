@@ -527,25 +527,16 @@ public final class CommandMode {
      * and the last exact Minecraft projection matrix.
      */
     private static double[] cursorRay(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.getWindow() == null) return null;
+        if (mc == null || mc.getWindow() == null || invVp == null) return null;
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
 
-        // Never prefer invVp here: it is captured after rendering and can be one
-        // frame behind a camera pan/rotation when the click event arrives. Keep the
-        // exact Minecraft projection, but pair it with the current camera-rig rotation.
-        if (projection == null || projection.length != 16) {
-            if (invVp == null) return null;
-            double[] fallback = Projection.ray(invVp, sx, sy, width, height);
-            return fallback != null && fallback.length >= 3 && Double.isFinite(fallback[0])
-                    && Double.isFinite(fallback[1]) && Double.isFinite(fallback[2]) ? fallback : null;
-        }
-        // Projection.view matches Minecraft's handed basis: yaw 0 looks +Z,
-        // screen-right is -X, and screen-up is right × forward.
-        double[] inverse = Projection.invert(Projection.mul(projection, Projection.view(RIG.yaw, RIG.pitch)));
-        if (inverse == null) return null;
-        double[] ray = Projection.ray(inverse, sx, sy, width, height);
+        // The image on screen was rendered with this exact inverse view-projection.
+        // Do not combine the current CameraRig angles with a projection captured on a
+        // previous render tick: during camera movement/interpolation that creates a
+        // different ray from the pixel the user actually clicked.
+        double[] ray = Projection.ray(invVp, sx, sy, width, height);
         if (ray == null || ray.length < 3 || !Double.isFinite(ray[0])
                 || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         return ray;
@@ -553,19 +544,13 @@ public final class CommandMode {
 
     private static Vec3 cameraOrigin(Minecraft mc) {
         if (mc == null || mc.player == null) return Vec3.ZERO;
-        // The rig is authoritative while detached RTS mode is active. Do not use
-        // the cached render camera position here: mouse input can run between frames
-        // after the rig moved but before the next camera render updated that cache.
-        if (active && camEntity != null) {
-            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            return new Vec3(camera[0], camera[1], camera[2]);
-        }
-        Vec3 origin = cam;
-        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
-            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            return new Vec3(camera[0], camera[1], camera[2]);
-        }
-        return origin;
+        // Pair the ray with the origin from the same RenderLevelStageEvent. The
+        // displayed frame and its cursor ray must describe one identical camera pose.
+        if (active && camEntity != null && Double.isFinite(cam.x)
+                && Double.isFinite(cam.y) && Double.isFinite(cam.z)
+                && invVp != null) return cam;
+        double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+        return new Vec3(camera[0], camera[1], camera[2]);
     }
 
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
@@ -580,9 +565,10 @@ public final class CommandMode {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) {
             BlockPos clicked = hit.getBlockPos();
-            int surfaceY = mc.level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    clicked.getX(), clicked.getZ());
+            // Preserve the actual block intersected by the cursor. A column heightmap
+            // can jump to a different Y layer (trees, overhangs, caves and cliffs), making
+            // a top-down click issue an order on a block the cursor never touched.
+            double surfaceY = hit.getLocation().y;
             return new Vec3(clicked.getX() + 0.5D, surfaceY, clicked.getZ() + 0.5D);
         }
         if (direction.y >= -1.0e-5D) return null;
