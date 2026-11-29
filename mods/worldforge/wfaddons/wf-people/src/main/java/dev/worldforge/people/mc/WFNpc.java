@@ -60,6 +60,8 @@ public class WFNpc extends PathfinderMob {
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
+    /** A player order permanently releases this body from its original post leash. */
+    private boolean playerCommandOverridesPost;
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
         super(type, level);
@@ -128,6 +130,7 @@ public class WFNpc extends PathfinderMob {
                 || !(level() instanceof ServerLevel serverLevel)) return false;
         commandedFinalX = x;
         commandedFinalZ = z;
+        playerCommandOverridesPost = true;
         if (!setNextCommandWaypoint(serverLevel)) {
             hasCommandedMove = false;
             getNavigation().stop();
@@ -208,7 +211,8 @@ public class WFNpc extends PathfinderMob {
             net.minecraft.world.entity.Entity target=((ServerLevel)level()).getEntity(id);
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
-                hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;commandedBlockFailed=false;
+                hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
+                playerCommandOverridesPost = true;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
             }
@@ -218,6 +222,7 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
+        playerCommandOverridesPost = true;
         setTarget(null);getNavigation().stop();
     }
 
@@ -514,7 +519,8 @@ public class WFNpc extends PathfinderMob {
         @Override
         protected Vec3 getPosition() {
             Vec3 v = DefaultRandomPos.getPos(this.mob, 6, 3);
-            if (!npc.hasPost) return v;
+            if (!npc.hasPost || npc.playerCommandOverridesPost || npc.hasCommandedMove
+                    || npc.getTarget() != null || npc.commandedBlock != null) return v;
             double dx = npc.getX() - npc.postX, dz = npc.getZ() - npc.postZ;
             if (dx * dx + dz * dz > LEASH * LEASH) return new Vec3(npc.postX + 0.5, npc.getY(), npc.postZ + 0.5);
             if (v == null) return null;
@@ -541,6 +547,9 @@ public class WFNpc extends PathfinderMob {
         tickCommandedBlock(sl);
         if (this.tickCount % 100 != 7) return;
         if (!SimulationLod.shouldRetainPeople(sl.dimension().location().toString(), getX(), getZ())) {
+            // Do not despawn a body while it is still executing a player order.
+            // Once the order is complete, normal distance-based materialization resumes.
+            if (hasCommandedMove || getTarget() != null || commandedBlock != null) return;
             discard();
             return;
         }
@@ -563,6 +572,7 @@ public class WFNpc extends PathfinderMob {
         tag.putString("wf_owner",ownerId());
         tag.putString("wf_controller",controllerId());
         tag.putBoolean("wf_has_post", hasPost);
+        tag.putBoolean("wf_post_override", playerCommandOverridesPost);
         tag.putInt("wf_post_x", postX);
         tag.putInt("wf_post_z", postZ);
         tag.putInt("wf_variant", variant());
@@ -580,6 +590,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.set(OWNER,ownerId);
         this.entityData.set(CONTROLLER, tag.getString("wf_controller"));
         hasPost = tag.getBoolean("wf_has_post");
+        playerCommandOverridesPost = tag.getBoolean("wf_post_override");
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
         this.entityData.set(VARIANT, tag.getInt("wf_variant"));
