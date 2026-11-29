@@ -126,7 +126,7 @@ public class WFNpc extends PathfinderMob {
         int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
         BlockPos sample = new BlockPos(bx, level().getMinBuildHeight() + 1, bz);
         if (!level().hasChunkAt(sample)) return false;
-        int targetY = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+        int targetY = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
         BlockPos destination = new BlockPos(bx, targetY, bz);
         net.minecraft.world.level.pathfinder.Path path = getNavigation().createPath(destination, 0);
         if (path == null || !path.canReach()) return false;
