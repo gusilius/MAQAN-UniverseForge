@@ -689,12 +689,16 @@ public final class CommandMode {
 
     /** Exact block under the cursor; used for single-tree/single-vein orders rather than a nearby surface point. */
     static BlockPos blockAt(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
-        double[] ray = Projection.ray(invVp, sx, sy,
-                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
-        if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
+        if (mc == null || mc.level == null || mc.player == null) return null;
+        double[] ray = cursorRay(mc, sx, sy);
+        if (ray == null) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(orderRange())),
+        Vec3 origin = cam;
+        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
+            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+            origin = new Vec3(camera[0], camera[1], camera[2]);
+        }
+        HitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
     }
