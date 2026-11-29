@@ -72,7 +72,7 @@ public final class CommandMode {
     private static boolean radialSuppressed;
     static final UnitSelection SEL = new UnitSelection();
     static final CameraRig RIG = new CameraRig();
-    static double[] vp, invVp;
+    static double[] vp, invVp, projection;
     static Vec3 cam = Vec3.ZERO;
     static int formation, stance = 1;
     static Vec3 marker;
@@ -525,43 +525,25 @@ public final class CommandMode {
      * Cursor ray in world space. Prefer the exact inverse view-projection captured
      * from the rendered camera. If it is unavailable during screen transitions,
      * reconstruct the ray from the active RTS camera basis rather than dropping input.
-     */
-    private static double[] cursorRay(Minecraft mc, double sx, double sy) {
+private static double[] cursorRay(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.getWindow() == null) return null;
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
 
-        // Build the ray from the active RTS rig, not the last RenderLevelStageEvent matrix.
-        // The render matrix is captured after world rendering and can belong to the previous
-        // frame (or to the shell's intermediate viewport). Mouse input can arrive between
-        // those events, producing a valid-looking but spatially incorrect ray. The camera rig
-        // is the source of truth for both the rendered marker and cursor picking.
-        double nx = sx / width * 2.0D - 1.0D;
-        double ny = 1.0D - sy / height * 2.0D;
-        double fovDegrees = Math.max(30.0D, Math.min(110.0D, mc.options.fov().get()));
-        double tangent = Math.tan(Math.toRadians(fovDegrees) * 0.5D);
-        double aspect = width / (double) height;
-        double yaw = Math.toRadians(RIG.yaw);
-        double pitch = Math.toRadians(RIG.pitch);
-
-        // Minecraft yaw 0 faces +Z; positive pitch looks down.
-        Vec3 forward = new Vec3(-Math.sin(yaw) * Math.cos(pitch),
-                -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-        // Camera-space right must follow the rendered screen's positive X axis.
-        // At yaw=0 Minecraft looks toward +Z, so screen-right is +X (not -X).
-        // Build up from forward × right to keep the basis orthogonal and correctly handed.
-        Vec3 right = new Vec3(Math.cos(yaw), 0.0D, Math.sin(yaw));
-        Vec3 up = forward.cross(right);
-        Vec3 direction = forward.add(right.scale(nx * tangent * aspect))
-                .add(up.scale(ny * tangent)).normalize();
-        if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
-                || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        return new double[]{direction.x, direction.y, direction.z};
+        // Use Minecraft's exact projection (including effective FOV/aspect), but rebuild
+        // the view rotation from the live rig. This prevents the camera cursor from using
+        // a guessed FOV or stale orientation between render and input events.
+        if (projection == null || projection.length != 16) return null;
+        double[] inverse = Projection.invert(Projection.mul(projection, Projection.view(RIG.yaw, RIG.pitch)));
+        if (inverse == null) return null;
+        double[] ray = Projection.ray(inverse, sx, sy, width, height);
+        if (ray == null || ray.length < 3 || !Double.isFinite(ray[0])
+                || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
+        return ray;
     }
 
-    /** Resolve a camera cursor into a world destination; preserve X/Z even outside client-loaded chunks. */
-    /** Resolve one authoritative origin for all camera-based world picking. */
+    ing. */
     private static Vec3 cameraOrigin(Minecraft mc) {
         if (mc == null || mc.player == null) return Vec3.ZERO;
         // The rig is authoritative while detached RTS mode is active. Do not use
@@ -829,6 +811,7 @@ public final class CommandMode {
         // Never let a new RTS session reuse the previous world's last rendered ray.
         vp = null;
         invVp = null;
+        projection = null;
         if(!preserveSelection){
             SEL.clear();
             prevCamera = mc.options.getCameraType();
@@ -978,6 +961,7 @@ public final class CommandMode {
             e.getProjectionMatrix().get(p);
             double[] pm = new double[16];
             for (int i = 0; i < 16; i++) pm[i] = p[i];
+            projection = pm.clone();
             // Our world points are already camera-relative. Build a rotation-only
             // view matrix so a stage pose translation cannot be applied twice.
             double[] view = Projection.view(e.getCamera().getYRot(), e.getCamera().getXRot());
