@@ -534,8 +534,13 @@ public final class CommandScreen extends Screen {
         Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.BLOCK, Formations.Type.LINE,
                 Formations.Type.BLOCK, Formations.Type.WEDGE, Formations.Type.COLUMN,
                 Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
+        List<String> troops = selectedTroopIds();
+        if (troops.isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Построение доступно только для военных отрядов"), true);
+            return;
+        }
         CommandMode.formation = mapping[Math.max(0, Math.min(mapping.length - 1, slot))].ordinal();
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, CommandMode.selected(), 0, 0, 0, "", false, CommandMode.formation));
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, troops, 0, 0, 0, "", false, CommandMode.formation));
     }
 
     private void runCommandIcon(int command) {
@@ -794,15 +799,23 @@ public final class CommandScreen extends Screen {
     }
 
     private void cycleSelectedFormation(){
-        if(CommandMode.selected().isEmpty())return;
+        List<String> troops = selectedTroopIds();
+        if(troops.isEmpty()) {
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Построение доступно только для военных отрядов"),true);
+            return;
+        }
         CommandMode.formation=(CommandMode.formation+1)%Formations.Type.values().length;
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION,CommandMode.selected(),0,0,0,"",false,CommandMode.formation));
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION,troops,0,0,0,"",false,CommandMode.formation));
     }
 
     private void cycleSelectedStance(){
-        if(CommandMode.selected().isEmpty())return;
+        List<String> troops = selectedTroopIds();
+        if(troops.isEmpty()) {
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Стойка доступна только для военных отрядов"),true);
+            return;
+        }
         CommandMode.stance=(CommandMode.stance+1)%Squads.Stance.values().length;
-        CommandMode.send(new OrderPacket(OrderPacket.STANCE,CommandMode.selected(),0,0,0,"",false,CommandMode.stance));
+        CommandMode.send(new OrderPacket(OrderPacket.STANCE,troops,0,0,0,"",false,CommandMode.stance));
     }
 
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
