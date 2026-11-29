@@ -1810,6 +1810,15 @@ public class TroopsMod {
 
     // ---- приказы от клиента ----
     static void handleOrder(ServerPlayer p, OrderPacket o) {
+        // BUILD_LIST is the one intentional empty-ID request. All mutations need
+        // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
+        // with an order that should have moved units.
+        if (o.action() != OrderPacket.BUILD_LIST && (o.ids() == null || o.ids().isEmpty())) {
+            LOGGER.warn("RTS order rejected before execution: player={}, request={}, action={}, reason=empty-selection",
+                    p.getGameProfile().getName(), o.requestId(), o.action());
+            p.displayClientMessage(Component.literal("Приказ отклонён: сервер получил пустой список подразделений"), true);
+            return;
+        }
         // BUILD_LIST is a read-only UI query and intentionally does not create a mutation receipt.
         if (o.action() == OrderPacket.BUILD_LIST) {
             handleOrderDirect(p, o);
