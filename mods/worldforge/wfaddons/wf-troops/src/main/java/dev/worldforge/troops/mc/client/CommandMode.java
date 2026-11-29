@@ -972,8 +972,12 @@ public final class CommandMode {
             org.joml.Vector3f cameraLeft = e.getCamera().getLeftVector();
             org.joml.Vector3f cameraUp = e.getCamera().getUpVector();
             org.joml.Vector3f cameraLook = e.getCamera().getLookVector();
+            // Minecraft exposes the camera's LEFT axis, while clip-space +X
+            // points RIGHT. Feeding LEFT directly mirrors the world-space cursor ray
+            // horizontally: the visible reticle stays under the mouse but picks targets
+            // on the opposite side. Negate it to build the conventional view matrix.
             double[] view = Projection.viewFromCameraAxes(
-                    cameraLeft.x(), cameraLeft.y(), cameraLeft.z(),
+                    -cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z(),
                     cameraUp.x(), cameraUp.y(), cameraUp.z(),
                     cameraLook.x(), cameraLook.y(), cameraLook.z());
             if (view == null) {
