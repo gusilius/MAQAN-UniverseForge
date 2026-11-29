@@ -1994,14 +1994,59 @@ public class TroopsMod {
                     Squads.Squad squad = SQUADS.squadOf(id);
                     if (squad != null && squad.owner.equals(owner)) hit.add(squad);
                 }
-                for (Squads.Squad squad : hit) {
-                    if (o.action() == OrderPacket.FORMATION)
-                        squad.formation = Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
-                    else squad.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
-                }
                 if (hit.isEmpty()) return ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
+                double facing = Double.NaN;
+                if (o.action() == OrderPacket.FORMATION && o.queue()) {
+                    try { facing = Double.parseDouble(o.target()); }
+                    catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
+                    if (!Double.isFinite(facing) || !Double.isFinite(o.x()) || !Double.isFinite(o.z()))
+                        return ActionResult.fail("Координаты построения некорректны");
+                }
+                // Validate every physical destination before changing any unit, so a
+                // partially loaded formation cannot leave half the squad behind.
+                Map<TroopEntity, double[]> formationDestinations = new LinkedHashMap<>();
+                if (o.action() == OrderPacket.FORMATION && o.queue()) {
+                    for (Squads.Squad squad : hit) {
+                        List<String> members = squad.members.stream()
+                                .filter(id -> troopIds(o).contains(id) && LIVE.containsKey(id)).toList();
+                        if (members.isEmpty()) continue;
+                        List<Formations.Slot> slots = Formations.slots(
+                                Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
+                                members.size(), 1.6D);
+                        List<double[]> positions = Formations.place(slots, o.x(), o.z(), facing);
+                        for (int i = 0; i < members.size(); i++) {
+                            TroopEntity troop = LIVE.get(members.get(i));
+                            double tx = positions.get(i)[0], tz = positions.get(i)[1];
+                            int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
+                            BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                            if (!p.serverLevel().hasChunkAt(sample))
+                                return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
+                            int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                            formationDestinations.put(troop, new double[]{tx, ty, tz});
+                        }
+                    }
+                    if (formationDestinations.isEmpty())
+                        return ActionResult.fail("Не найдены загруженные бойцы для построения");
+                }
+                for (Squads.Squad squad : hit) {
+                    if (o.action() == OrderPacket.FORMATION) {
+                        squad.formation = Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
+                        if (o.queue()) { squad.cx = o.x(); squad.cz = o.z(); squad.yaw = facing; }
+                    } else squad.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
+                }
+                for (Map.Entry<TroopEntity, double[]> entry : formationDestinations.entrySet()) {
+                    TroopEntity troop = entry.getKey();
+                    double[] destination = entry.getValue();
+                    troop.destX = destination[0];
+                    troop.destZ = destination[2];
+                    troop.destYaw = facing;
+                    troop.hasDest = true;
+                    troop.getNavigation().stop();
+                }
                 Squads.Squad first = hit.iterator().next();
-                String message = o.action() == OrderPacket.FORMATION ? "Строй: " + first.formation.title : "Поза: " + first.stance.title;
+                String message = o.action() == OrderPacket.FORMATION
+                        ? "Строй: " + first.formation.title + (o.queue() ? " · направление задано" : "")
+                        : "Поза: " + first.stance.title;
                 p.displayClientMessage(Component.literal(message), true);
                 return ActionResult.ok(message + " · отрядов: " + hit.size());
             }
