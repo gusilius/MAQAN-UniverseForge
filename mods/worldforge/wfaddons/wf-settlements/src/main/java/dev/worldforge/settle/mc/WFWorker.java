@@ -423,6 +423,7 @@ public class WFWorker extends PathfinderMob {
                             case "harvest" -> "собирает урожай";
                             case "honey" -> "собирает мёд";
                             case "herbs" -> "собирает лекарственные растения";
+                            case "demolish" -> "сносит блоки в выделенной области";
                             default -> "работает на участке";
                         });
                         if (++swing >= 8) { swing = 0; w.swing(InteractionHand.MAIN_HAND); }
@@ -699,6 +700,9 @@ public class WFWorker extends PathfinderMob {
                         && state.getValue(net.minecraft.world.level.block.BeehiveBlock.HONEY_LEVEL) >= 5;
                 case "herbs" -> state.is(BlockTags.FLOWERS) || state.is(Blocks.BROWN_MUSHROOM)
                         || state.is(Blocks.RED_MUSHROOM) || state.is(Blocks.CRIMSON_FUNGUS) || state.is(Blocks.WARPED_FUNGUS);
+                // Demolition is an explicit player-assigned task. findWorkTarget additionally
+                // excludes block entities and blocks with negative destroy speed.
+                case "demolish" -> !state.isAir() && !state.getFluidState().isSource();
                 default -> false;
             };
         }
@@ -715,7 +719,9 @@ public class WFWorker extends PathfinderMob {
             if (!isWorkTarget(state, order.mode)) return false;
             if (!ResidentEquipment.readyForWork(worker, order.mode)) return false;
             if (worker.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 9.0) return false;
-            if ("clear".equals(order.mode)) {
+            if ("clear".equals(order.mode) || "demolish".equals(order.mode)) {
+                // Never dismantle inventories, machines or protected block entities.
+                if (level.getBlockEntity(pos) != null || state.getDestroySpeed(level, pos) < 0.0F) return false;
                 return level.destroyBlock(pos, false, worker);
             }
             if ("wood".equals(order.mode)) return fellWholeTree(worker, colony, level, pos);
