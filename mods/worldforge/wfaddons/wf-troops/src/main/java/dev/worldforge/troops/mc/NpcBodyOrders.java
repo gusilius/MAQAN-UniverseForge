@@ -58,6 +58,22 @@ final class NpcBodyOrders {
                 || (authority.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
 
+    private static boolean mayFollowTarget(ServerPlayer player, Entity target) {
+        if (target == player) return true;
+        if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                || !living.isAlive() || target.level() != player.serverLevel()) return false;
+        if (isNpc(target)) return owned(player, target);
+        if (target instanceof TroopEntity troop) return player.getUUID().toString().equals(troop.ownerId());
+        // Settlement worker entities expose their settlement ownership through ownerId
+        // when the optional settlement addon is present.
+        try {
+            String ownerId = String.valueOf(target.getClass().getMethod("ownerId").invoke(target));
+            return player.getUUID().toString().equals(ownerId);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
     /** Returns a diagnostic reason instead of silently swallowing missing or rejected command APIs. */
     private static String invoke(Entity entity, String method, Class<?>[] types, Object... args) {
         try {
@@ -121,9 +137,7 @@ final class NpcBodyOrders {
                     try {
                         UUID targetId = UUID.fromString(followTarget);
                         Entity targetEntity = player.serverLevel().getEntity(targetId);
-                        if (!(targetEntity instanceof net.minecraft.world.entity.LivingEntity living)
-                                || !living.isAlive() || targetEntity == entity
-                                || (isNpc(targetEntity) && !owned(player, targetEntity))) {
+                        if (targetEntity == entity || !mayFollowTarget(player, targetEntity)) {
                             rejected++;
                             if (diagnostics.size() < 5) diagnostics.add(raw + ": цель следования недоступна или не принадлежит игроку");
                             continue;
