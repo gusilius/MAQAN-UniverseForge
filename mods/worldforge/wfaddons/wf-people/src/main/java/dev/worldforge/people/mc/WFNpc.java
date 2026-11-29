@@ -62,6 +62,11 @@ public class WFNpc extends PathfinderMob {
     private double commandedFinalX, commandedFinalZ;
     /** A player order permanently releases this body from its original post leash. */
     private boolean playerCommandOverridesPost;
+    private boolean attackMoveOrder;
+    private boolean patrolOrder;
+    private boolean patrolReturning;
+    private boolean holdPosition;
+    private double patrolOriginX, patrolOriginZ, patrolDestinationX, patrolDestinationZ;
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
         super(type, level);
@@ -130,6 +135,10 @@ public class WFNpc extends PathfinderMob {
                 || !(level() instanceof ServerLevel serverLevel)) return false;
         commandedFinalX = x;
         commandedFinalZ = z;
+        attackMoveOrder = false;
+        patrolOrder = false;
+        patrolReturning = false;
+        holdPosition = false;
         playerCommandOverridesPost = true;
         if (!setNextCommandWaypoint(serverLevel)) {
             hasCommandedMove = false;
@@ -212,6 +221,7 @@ public class WFNpc extends PathfinderMob {
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
                 hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
+                attackMoveOrder=false;patrolOrder=false;holdPosition=false;
                 playerCommandOverridesPost = true;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
@@ -222,8 +232,37 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
+        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;
         playerCommandOverridesPost = true;
         setTarget(null);getNavigation().stop();
+    }
+
+    /** RTS attack-move: advance to the destination while engaging hostile mobs encountered en route. */
+    public boolean commandAttackMove(double x, double z) {
+        if (!commandMove(x, z)) return false;
+        attackMoveOrder = true;
+        return true;
+    }
+
+    /** RTS patrol: continuously travel between the current position and the selected endpoint. */
+    public boolean commandPatrol(double x, double z) {
+        double startX = getX(), startZ = getZ();
+        if (!commandMove(x, z)) return false;
+        patrolOriginX = startX; patrolOriginZ = startZ;
+        patrolDestinationX = x; patrolDestinationZ = z;
+        patrolReturning = false;
+        patrolOrder = true;
+        return true;
+    }
+
+    /** Hold the current ground; autonomous strolling is suppressed until another order arrives. */
+    public void commandHold() {
+        commandStop();
+        holdPosition = true;
+        hasPost = true;
+        postX = net.minecraft.util.Mth.floor(getX());
+        postZ = net.minecraft.util.Mth.floor(getZ());
+        playerCommandOverridesPost = true;
     }
 
     /** Deliver execution outcomes to the player who currently controls this physical NPC. */
@@ -403,11 +442,11 @@ public class WFNpc extends PathfinderMob {
         }
 
         @Override public boolean canUse() {
-            return !npc.hasCommandedMove && super.canUse();
+            return (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canUse();
         }
 
         @Override public boolean canContinueToUse() {
-            return !npc.hasCommandedMove && super.canContinueToUse();
+            return (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canContinueToUse();
         }
     }
 
@@ -469,7 +508,21 @@ public class WFNpc extends PathfinderMob {
                 double remainingX = npc.commandedFinalX - npc.getX();
                 double remainingZ = npc.commandedFinalZ - npc.getZ();
                 if (remainingX * remainingX + remainingZ * remainingZ <= 2.25D) {
+                    if (npc.patrolOrder) {
+                        npc.patrolReturning = !npc.patrolReturning;
+                        npc.commandedFinalX = npc.patrolReturning ? npc.patrolOriginX : npc.patrolDestinationX;
+                        npc.commandedFinalZ = npc.patrolReturning ? npc.patrolOriginZ : npc.patrolDestinationZ;
+                        if (!npc.setNextCommandWaypoint(level)) {
+                            npc.patrolOrder = false;
+                            npc.hasCommandedMove = false;
+                            npc.notifyController("патруль остановлен: обратный маршрут недоступен");
+                        }
+                        npc.getNavigation().stop();
+                        repath = 0;
+                        return;
+                    }
                     npc.hasCommandedMove = false;
+                    npc.attackMoveOrder = false;
                     npc.getNavigation().stop();
                     npc.notifyController("точка назначения достигнута");
                     return;
@@ -519,6 +572,7 @@ public class WFNpc extends PathfinderMob {
         @Override
         protected Vec3 getPosition() {
             Vec3 v = DefaultRandomPos.getPos(this.mob, 6, 3);
+            if (npc.holdPosition) return null;
             if (!npc.hasPost || npc.playerCommandOverridesPost || npc.hasCommandedMove
                     || npc.getTarget() != null || npc.commandedBlock != null) return v;
             double dx = npc.getX() - npc.postX, dz = npc.getZ() - npc.postZ;
@@ -544,6 +598,18 @@ public class WFNpc extends PathfinderMob {
     protected void customServerAiStep() {
         super.customServerAiStep();
         if (!(this.level() instanceof ServerLevel sl)) return;
+        if (attackMoveOrder && hasCommandedMove && getTarget() == null && tickCount % 10 == 0) {
+            net.minecraft.world.entity.LivingEntity nearest = null;
+            double best = 8.0D * 8.0D;
+            for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
+                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(8.0D))) {
+                if (candidate == this || !candidate.isAlive()
+                        || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
+                double distance = distanceToSqr(candidate);
+                if (distance < best) { best = distance; nearest = candidate; }
+            }
+            if (nearest != null) setTarget(nearest);
+        }
         tickCommandedBlock(sl);
         if (this.tickCount % 100 != 7) return;
         if (!SimulationLod.shouldRetainPeople(sl.dimension().location().toString(), getX(), getZ())) {
@@ -573,6 +639,14 @@ public class WFNpc extends PathfinderMob {
         tag.putString("wf_controller",controllerId());
         tag.putBoolean("wf_has_post", hasPost);
         tag.putBoolean("wf_post_override", playerCommandOverridesPost);
+        tag.putBoolean("wf_attack_move", attackMoveOrder);
+        tag.putBoolean("wf_patrol", patrolOrder);
+        tag.putBoolean("wf_patrol_returning", patrolReturning);
+        tag.putBoolean("wf_hold", holdPosition);
+        tag.putDouble("wf_patrol_ox", patrolOriginX);
+        tag.putDouble("wf_patrol_oz", patrolOriginZ);
+        tag.putDouble("wf_patrol_dx", patrolDestinationX);
+        tag.putDouble("wf_patrol_dz", patrolDestinationZ);
         tag.putInt("wf_post_x", postX);
         tag.putInt("wf_post_z", postZ);
         tag.putInt("wf_variant", variant());
@@ -591,6 +665,14 @@ public class WFNpc extends PathfinderMob {
         this.entityData.set(CONTROLLER, tag.getString("wf_controller"));
         hasPost = tag.getBoolean("wf_has_post");
         playerCommandOverridesPost = tag.getBoolean("wf_post_override");
+        attackMoveOrder = tag.getBoolean("wf_attack_move");
+        patrolOrder = tag.getBoolean("wf_patrol");
+        patrolReturning = tag.getBoolean("wf_patrol_returning");
+        holdPosition = tag.getBoolean("wf_hold");
+        patrolOriginX = tag.getDouble("wf_patrol_ox");
+        patrolOriginZ = tag.getDouble("wf_patrol_oz");
+        patrolDestinationX = tag.getDouble("wf_patrol_dx");
+        patrolDestinationZ = tag.getDouble("wf_patrol_dz");
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
         this.entityData.set(VARIANT, tag.getInt("wf_variant"));
