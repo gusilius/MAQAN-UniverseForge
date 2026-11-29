@@ -1273,6 +1273,8 @@ public final class CommandScreen extends Screen {
                     minecraft.player.displayClientMessage(Component.literal("Приказ не отправлен: сначала выделите своё подразделение (ЛКМ или рамкой)"), true);
                 return true;
             }
+            TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
+                    CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
             LivingEntity foe = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
             Vec3 g = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (foe != null) {
@@ -1294,9 +1296,13 @@ public final class CommandScreen extends Screen {
                 CommandMode.marker = g;
                 CommandMode.markerUntil = System.currentTimeMillis() + 1500;
             } else if (minecraft.player != null) {
+                TroopsMod.LOGGER.warn("RTS right-click produced no target: view={}, camera={}, inverseMatrix={}, selected={}",
+                        CommandMode.RIG.view, CommandMode.cam, CommandMode.invVp != null,
+                        CommandMode.selected().size());
                 minecraft.player.displayClientMessage(Component.literal(
-                        CommandMode.invVp == null ? "Приказ не отправлен: камера ещё не подготовила матрицу наведения"
-                                : "Приказ не отправлен: под курсором нет доступной точки или цели"), true);
+                        CommandMode.invVp == null
+                                ? "Приказ не отправлен: матрица камеры отсутствует; проверьте лог RTS cursor"
+                                : "Приказ не отправлен: луч камеры не пересёк цель"), true);
             }
             pendingOrderKind = null;
             return true;
