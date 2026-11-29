@@ -6,18 +6,34 @@ package dev.worldforge.troops;
  */
 public final class CameraRig {
     public enum View {
-        FREE("Total War", 28, 28),
-        TACTICS("Изометрия", 55, 24),
-        SKY("RTS", 68, 34),
-        TOP_DOWN("Сверху", 88, 36),
-        STRATEGIC("Стратегия", 74, 48);
+        // Every camera keeps a genuinely strategic command horizon. The differences
+        // reflect how much terrain and how many units are normally visible from each view.
+        FREE("Total War", 28, 28, 768, 768, 192, true),
+        TACTICS("Изометрия", 55, 24, 640, 640, 160, false),
+        SKY("RTS", 68, 34, 512, 640, 144, false),
+        TOP_DOWN("Сверху", 88, 36, 896, 896, 192, false),
+        STRATEGIC("Стратегия", 74, 48, 1024, 1024, 224, false);
 
         public final String title;
         public final double pitch, zoom;
-        View(String title, double pitch, double zoom) {
+        /** Maximum camera-origin ray distance for world picking, in blocks. */
+        public final double pickRange;
+        /** Maximum cursor-ray distance for issuing world orders, in blocks. */
+        public final double orderRange;
+        /** Camera leash from the player; does not force-load distant chunks. */
+        public final double cameraLeash;
+        /** Total-War view supports a right-button drag to set formation facing. */
+        public final boolean formationDrag;
+
+        View(String title, double pitch, double zoom, double pickRange,
+             double orderRange, double cameraLeash, boolean formationDrag) {
             this.title = title;
             this.pitch = pitch;
             this.zoom = zoom;
+            this.pickRange = pickRange;
+            this.orderRange = orderRange;
+            this.cameraLeash = cameraLeash;
+            this.formationDrag = formationDrag;
         }
     }
 
@@ -138,11 +154,14 @@ public final class CameraRig {
         if (Double.isFinite(x) && Double.isFinite(z)) { fx = x; fz = z; }
     }
 
+    public double effectiveLeash() { return Math.max(leash, view.cameraLeash); }
+
     public void clamp(double px, double pz) {
+        double limit = effectiveLeash();
         double d = Math.hypot(fx - px, fz - pz);
-        if (Double.isFinite(d) && d > leash && d > 1e-9) {
-            fx = px + (fx - px) / d * leash;
-            fz = pz + (fz - pz) / d * leash;
+        if (Double.isFinite(d) && d > limit && d > 1e-9) {
+            fx = px + (fx - px) / d * limit;
+            fz = pz + (fz - pz) / d * limit;
         }
     }
 
