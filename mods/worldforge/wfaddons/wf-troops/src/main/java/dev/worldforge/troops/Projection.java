@@ -74,6 +74,30 @@ public final class Projection {
         return m;
     }
 
+    /**
+     * Матрица вида из базиса РЕАЛЬНОЙ отрисованной камеры.
+     * cameraLeft is the camera-space X axis used by Minecraft, cameraUp is Y,
+     * and cameraLook is the forward direction. This avoids reconstructing a
+     * second camera orientation from yaw/pitch during cursor picking.
+     */
+    public static double[] viewFromCameraAxes(double leftX, double leftY, double leftZ,
+                                               double upX, double upY, double upZ,
+                                               double lookX, double lookY, double lookZ) {
+        double lengthLeft = Math.sqrt(leftX * leftX + leftY * leftY + leftZ * leftZ);
+        double lengthUp = Math.sqrt(upX * upX + upY * upY + upZ * upZ);
+        double lengthLook = Math.sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ);
+        if (!Double.isFinite(lengthLeft) || !Double.isFinite(lengthUp) || !Double.isFinite(lengthLook)
+                || lengthLeft < 1.0e-9D || lengthUp < 1.0e-9D || lengthLook < 1.0e-9D)
+            return null;
+        leftX /= lengthLeft; leftY /= lengthLeft; leftZ /= lengthLeft;
+        upX /= lengthUp; upY /= lengthUp; upZ /= lengthUp;
+        lookX /= lengthLook; lookY /= lengthLook; lookZ /= lengthLook;
+        return new double[]{leftX, upX, -lookX, 0,
+                leftY, upY, -lookY, 0,
+                leftZ, upZ, -lookZ, 0,
+                0, 0, 0, 1};
+    }
+
     /** Матрица вида: камера в начале координат; yaw/pitch как в Майнкрафте (yaw 0 - на юг +Z, pitch>0 - вниз). */
     public static double[] view(double yawDeg, double pitchDeg) {
         double y = Math.toRadians(yawDeg), p = Math.toRadians(pitchDeg);
