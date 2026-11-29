@@ -168,6 +168,7 @@ final class NpcSpawner {
         // Migrate already-materialized legacy NPC bodies that predate controller leases.
         // This grants command authority only; it never changes Character ownership.
         String controllerId = player.getUUID().toString();
+        int near = 0;
         for (WFNpc body : bodies.values()) {
             if (body.controllerId().isBlank() && body.ownerId().isBlank())
                 body.setControllerId(controllerId);
