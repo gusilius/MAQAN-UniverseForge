@@ -2085,7 +2085,7 @@ public final class CommandScreen extends Screen {
      */
     private void drawWorldCursorReticle(GuiGraphics g, int mouseX, int mouseY) {
         if (!CommandMode.active || overPanel(mouseX, mouseY) || minecraft == null
-                || minecraft.level == null || CommandMode.vp == null) return;
+                || minecraft.level == null) return;
         int x = mouseX, y = mouseY;
         int color = 0xFFF4D58A;
         g.fill(x - 8, y, x - 3, y + 1, color);
