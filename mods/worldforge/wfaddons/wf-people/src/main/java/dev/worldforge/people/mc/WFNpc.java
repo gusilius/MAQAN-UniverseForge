@@ -152,43 +152,54 @@ public class WFNpc extends PathfinderMob {
         double dx = commandedFinalX - getX(), dz = commandedFinalZ - getZ();
         double remaining = Math.hypot(dx, dz);
         if (!Double.isFinite(remaining) || remaining < 0.05D) return false;
-        double segment = Math.min(24.0D, remaining);
-        int bx = net.minecraft.util.Mth.floor(getX() + dx / remaining * segment);
-        int bz = net.minecraft.util.Mth.floor(getZ() + dz / remaining * segment);
-        BlockPos destination = null;
-        int bestCost = Integer.MAX_VALUE;
-        // A clicked column may be a tree, wall or roof. Find a real standing tile
-        // near the next waypoint, with headroom and a path reachable from this NPC.
-        for (int radius = 0; radius <= 3; radius++) {
-            for (int ox = -radius; ox <= radius; ox++) for (int oz = -radius; oz <= radius; oz++) {
-                if (Math.max(Math.abs(ox), Math.abs(oz)) != radius) continue;
-                int tx = bx + ox, tz = bz + oz;
-                BlockPos sample = new BlockPos(tx, level.getMinBuildHeight() + 1, tz);
-                if (!level.hasChunkAt(sample)) continue;
-                int ty = level.getHeight(
-                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
-                BlockPos feet = new BlockPos(tx, ty, tz);
-                BlockPos floor = feet.below();
-                if (ty <= level.getMinBuildHeight() || ty >= level.getMaxBuildHeight() - 2
-                        || !level.getBlockState(floor).isFaceSturdy(level, floor, net.minecraft.core.Direction.UP)
-                        || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-                        || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
-                    continue;
-                net.minecraft.world.level.pathfinder.Path candidate = getNavigation().createPath(feet, 0);
-                if (candidate == null || !candidate.canReach()) continue;
-                int cost = candidate.getNodeCount() * 16 + ox * ox + oz * oz;
-                if (cost < bestCost) {
-                    bestCost = cost;
-                    destination = feet;
+        // Try progressively shorter legs. This handles obstacles and pathfinder
+        // horizon differences without rejecting the whole strategic destination.
+        double[] segments = {Math.min(24.0D, remaining), Math.min(16.0D, remaining),
+                Math.min(8.0D, remaining), Math.min(4.0D, remaining)};
+        int previousX = Integer.MIN_VALUE, previousZ = Integer.MIN_VALUE;
+        for (double segment : segments) {
+            int bx = net.minecraft.util.Mth.floor(getX() + dx / remaining * segment);
+            int bz = net.minecraft.util.Mth.floor(getZ() + dz / remaining * segment);
+            if (bx == previousX && bz == previousZ) continue;
+            previousX = bx;
+            previousZ = bz;
+            BlockPos destination = null;
+            int bestCost = Integer.MAX_VALUE;
+            // A clicked column may be a tree, wall or roof. Find a real standing tile
+            // near the next waypoint, with headroom and a path reachable from this NPC.
+            for (int radius = 0; radius <= 3; radius++) {
+                for (int ox = -radius; ox <= radius; ox++) for (int oz = -radius; oz <= radius; oz++) {
+                    if (Math.max(Math.abs(ox), Math.abs(oz)) != radius) continue;
+                    int tx = bx + ox, tz = bz + oz;
+                    BlockPos sample = new BlockPos(tx, level.getMinBuildHeight() + 1, tz);
+                    if (!level.hasChunkAt(sample)) continue;
+                    int ty = level.getHeight(
+                            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
+                    BlockPos feet = new BlockPos(tx, ty, tz);
+                    BlockPos floor = feet.below();
+                    if (ty <= level.getMinBuildHeight() || ty >= level.getMaxBuildHeight() - 2
+                            || !level.getBlockState(floor).isFaceSturdy(level, floor, net.minecraft.core.Direction.UP)
+                            || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                            || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                        continue;
+                    net.minecraft.world.level.pathfinder.Path candidate = getNavigation().createPath(feet, 0);
+                    if (candidate == null || !candidate.canReach()) continue;
+                    int cost = candidate.getNodeCount() * 16 + ox * ox + oz * oz;
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        destination = feet;
+                    }
                 }
+                if (destination != null) break;
             }
-            if (destination != null) break;
+            if (destination != null) {
+                commandedMoveX = destination.getX() + 0.5D;
+                commandedMoveZ = destination.getZ() + 0.5D;
+                getNavigation().stop();
+                return true;
+            }
         }
-        if (destination == null) return false;
-        commandedMoveX = destination.getX() + 0.5D;
-        commandedMoveZ = destination.getZ() + 0.5D;
-        getNavigation().stop();
-        return true;
+        return false;
     }
     public boolean commandAttack(String entityUuid){
         if(level().isClientSide||entityUuid==null)return false;
