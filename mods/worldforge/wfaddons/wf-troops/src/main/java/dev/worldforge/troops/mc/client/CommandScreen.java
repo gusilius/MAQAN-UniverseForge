@@ -1647,7 +1647,7 @@ public final class CommandScreen extends Screen {
             if (settlement == null && minecraft.player != null) minecraft.player.connection.sendCommand("wfsettle view hud");
             return true;
         }
-        if (key == GLFW.GLFW_KEY_Y) { cycleWorkMode(); return true; }
+        if (key == GLFW.GLFW_KEY_Y) { toggleWorkPalette(); return true; }
         if (key == GLFW.GLFW_KEY_O) {
             workOverlay = (workOverlay + 1) % 3;
             if (!CommandMode.SEL.selected().isEmpty()) {
@@ -2150,7 +2150,7 @@ public final class CommandScreen extends Screen {
         }
         double[] label=projectWorld((t.minX()+t.maxX()+1)*0.5-CommandMode.cam.x,
                 top-CommandMode.cam.y,(t.minZ()+t.maxZ()+1)*0.5-CommandMode.cam.z,w,h);
-        if(label[2]>0)g.drawString(font,"Дерево целиком · "+(t.maxY()-t.minY()+1)+" блоков",
+        if(label[2]>0)g.drawString(font,"Дерево целиком · высота "+(t.maxY()-t.minY()+1),
                 (int)label[0]+4,(int)label[1]-10,color,true);
     }
 
