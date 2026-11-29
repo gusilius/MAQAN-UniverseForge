@@ -568,15 +568,35 @@ public final class CommandMode {
 
     /** Hostile unit under the cursor only when the camera ray hits it before terrain. */
     static LivingEntity enemyAt(Minecraft mc, double sx, double sy) {
-        HitResult hit = pickAt(mc, sx, sy, entity -> {
-            if (!(entity instanceof LivingEntity living) || living == mc.player) return false;
-            boolean hostileNpc = isOwnedNpcEntity(living) && !selectable(mc, living);
-            return living instanceof Enemy
-                    || (living instanceof TroopEntity && !selectable(mc, living))
-                    || hostileNpc;
-        });
+        // A player may explicitly order an attack against any non-owned living mob,
+        // not only entities implementing Enemy (which excluded passive/neutral mobs).
+        HitResult hit = pickAt(mc, sx, sy, entity ->
+                entity instanceof LivingEntity living
+                        && living != mc.player
+                        && !(living instanceof net.minecraft.world.entity.player.Player)
+                        && !selectable(mc, living));
         return hit instanceof EntityHitResult entityHit
                 && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+    }
+
+    /** Select only the controllable entity physically intersected by the active camera ray. */
+    static boolean selectAt(Minecraft mc, double sx, double sy, boolean shift) {
+        HitResult hit = pickAt(mc, sx, sy, entity ->
+                entity instanceof LivingEntity living && selectable(mc, living));
+        String id = hit instanceof EntityHitResult entityHit
+                ? entityHit.getEntity().getUUID().toString() : null;
+        if (id == null) {
+            if (!shift) SEL.clear();
+            return false;
+        }
+        if (shift) {
+            List<String> next = new ArrayList<>(SEL.selected());
+            if (!next.remove(id) && next.size() < 200) next.add(id);
+            SEL.set(next);
+        } else {
+            SEL.set(List.of(id));
+        }
+        return true;
     }
 
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
