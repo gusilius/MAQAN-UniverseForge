@@ -159,6 +159,22 @@ public class WFNpc extends PathfinderMob {
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
         setTarget(null);getNavigation().stop();
     }
+
+    /** Deliver execution outcomes to the player who currently controls this physical NPC. */
+    private void notifyController(String message) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)) return;
+        String authority = controllerId();
+        if (authority == null || authority.isBlank()) authority = ownerId();
+        if (authority == null || authority.isBlank()) return;
+        try {
+            java.util.UUID id = java.util.UUID.fromString(authority);
+            ServerPlayer controller = serverLevel.getServer().getPlayerList().getPlayer(id);
+            if (controller != null)
+                controller.displayClientMessage(Component.literal(getName().getString() + ": " + message), true);
+        } catch (IllegalArgumentException ignored) {
+            // Legacy or malformed ownership must not interrupt entity ticking.
+        }
+    }
     public boolean commandBlock(int x,int y,int z,int mode){
         if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
@@ -223,7 +239,7 @@ public class WFNpc extends PathfinderMob {
 
     private void tickCommandedBlock(ServerLevel level){
         if(commandedBlock==null)return;
-        if(!level.hasChunkAt(commandedBlock)){commandStop();return;}
+        if(!level.hasChunkAt(commandedBlock)){notifyController("приказ отменён: целевой блок выгружен");commandStop();return;}
         double dx=commandedMoveX-getX(),dz=commandedMoveZ-getZ();
         if(dx*dx+dz*dz>2.25D)return; // do not interact from four blocks away
         if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<2)return;
@@ -251,6 +267,7 @@ public class WFNpc extends PathfinderMob {
         }
         if(commandedBlocks.isEmpty()){
             commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
+            notifyController("приказ на работу с блоком выполнен");
         }
     }
 
@@ -363,6 +380,7 @@ public class WFNpc extends PathfinderMob {
             if (!level.hasChunkAt(sample)) {
                 npc.hasCommandedMove = false;
                 npc.getNavigation().stop();
+                npc.notifyController("приказ отменён: целевой чанк недоступен");
                 return;
             }
             double dx = npc.commandedMoveX - npc.getX();
@@ -370,6 +388,7 @@ public class WFNpc extends PathfinderMob {
             if (dx * dx + dz * dz <= 2.25D) {
                 npc.hasCommandedMove = false;
                 npc.getNavigation().stop();
+                npc.notifyController("точка назначения достигнута");
                 return;
             }
             if (--repath <= 0 || npc.getNavigation().isDone()) {
@@ -379,6 +398,7 @@ public class WFNpc extends PathfinderMob {
                     if (++failedPaths >= 3) {
                         npc.hasCommandedMove = false;
                         npc.getNavigation().stop();
+                        npc.notifyController("не удалось построить маршрут; проверьте препятствия и доступность точки");
                     }
                 } else failedPaths = 0;
             }
