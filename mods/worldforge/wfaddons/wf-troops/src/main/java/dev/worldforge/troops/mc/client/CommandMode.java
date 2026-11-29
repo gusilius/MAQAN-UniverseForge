@@ -357,7 +357,12 @@ public final class CommandMode {
         }
     }
 
-    static void send(OrderPacket p) { TroopsMod.NET.sendToServer(p); }
+    static void send(OrderPacket p) {
+        if (p == null) return;
+        TroopsMod.LOGGER.info("RTS client dispatch: request={}, action={}, kind={}, units={}, target=({}, {})",
+                p.requestId(), p.action(), p.kind(), p.ids().size(), p.x(), p.z());
+        TroopsMod.NET.sendToServer(p);
+    }
     static void suppressRadialUntilRelease() { radialSuppressed = true; }
 
     private static boolean down(long window, int key) { return InputConstants.isKeyDown(window, key); }
