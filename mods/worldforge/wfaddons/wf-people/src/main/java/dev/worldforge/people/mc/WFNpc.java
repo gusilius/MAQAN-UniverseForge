@@ -417,6 +417,10 @@ public class WFNpc extends PathfinderMob {
             BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
             if (!level.hasChunkAt(sample)) {
                 npc.hasCommandedMove = false;
+                npc.commandedBlock = null;
+                npc.commandedBlocks.clear();
+                npc.commandedBlockMode = 0;
+                npc.commandedBlockFailed = false;
                 npc.getNavigation().stop();
                 npc.notifyController("приказ отменён: целевой чанк недоступен");
                 return;
@@ -435,6 +439,10 @@ public class WFNpc extends PathfinderMob {
                 if (!npc.getNavigation().moveTo(npc.commandedMoveX, y, npc.commandedMoveZ, 1.0D)) {
                     if (++failedPaths >= 3) {
                         npc.hasCommandedMove = false;
+                        npc.commandedBlock = null;
+                        npc.commandedBlocks.clear();
+                        npc.commandedBlockMode = 0;
+                        npc.commandedBlockFailed = false;
                         npc.getNavigation().stop();
                         npc.notifyController("не удалось построить маршрут; проверьте препятствия и доступность точки");
                     }
