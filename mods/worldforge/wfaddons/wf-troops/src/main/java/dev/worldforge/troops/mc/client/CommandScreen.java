@@ -2304,12 +2304,33 @@ public final class CommandScreen extends Screen {
             Vec3 a=CommandMode.groundAt(minecraft,worldX(dragX),worldY(dragY));
             Vec3 b=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
             if(a!=null&&b!=null) {
-                int cx=(int)Math.floor((a.x+b.x)*0.5), cz=(int)Math.floor((a.z+b.z)*0.5);
-                int sx=Math.max(1,(int)Math.ceil(Math.abs(b.x-a.x))+1);
-                int sz=Math.max(1,(int)Math.ceil(Math.abs(b.z-a.z))+1);
-                double y=Math.max(a.y,b.y)+0.18;
+                // Mirror the exact center/half-extents sent to WorkerControl and stored
+                // in Colony.WorkOrder. The preview must not promise a smaller or larger
+                // footprint than the server will actually scan.
+                int cx=(int)Math.floor((a.x+b.x)*0.5D), cz=(int)Math.floor((a.z+b.z)*0.5D);
+                int halfX=Math.min(64,(int)Math.ceil(Math.abs(b.x-a.x)*0.5D));
+                int halfZ=Math.min(64,(int)Math.ceil(Math.abs(b.z-a.z)*0.5D));
+                int sx=halfX*2+1, sz=halfZ*2+1;
+                double y=Math.floor((a.y+b.y)*0.5D)+0.18D;
                 int color=workMode==8?0xFFFF6655:workMode==0?0xFF70DFA0:0xFFFFD36B;
                 outline(g,cx,cz,sx,sz,y,color,w,h);
+                // Internal cross-lines make a large area read as a selected work grid.
+                for(int gx=12;gx<sx;gx+=12) {
+                    double wx=cx-halfX+gx;
+                    double[][] edge={{wx-CommandMode.cam.x,y-CommandMode.cam.y,cz-halfZ-CommandMode.cam.z},
+                            {wx-CommandMode.cam.x,y-CommandMode.cam.y,cz+halfZ+1.0D-CommandMode.cam.z}};
+                    double[] p0=projectWorld(edge[0][0],edge[0][1],edge[0][2],w,h);
+                    double[] p1=projectWorld(edge[1][0],edge[1][1],edge[1][2],w,h);
+                    if(p0[2]>0&&p1[2]>0)line(g,p0[0],p0[1],p1[0],p1[1],0x5578DCA8);
+                }
+                for(int gz=12;gz<sz;gz+=12) {
+                    double wz=cz-halfZ+gz;
+                    double[][] edge={{cx-halfX-CommandMode.cam.x,y-CommandMode.cam.y,wz-CommandMode.cam.z},
+                            {cx+halfX+1.0D-CommandMode.cam.x,y-CommandMode.cam.y,wz-CommandMode.cam.z}};
+                    double[] p0=projectWorld(edge[0][0],edge[0][1],edge[0][2],w,h);
+                    double[] p1=projectWorld(edge[1][0],edge[1][1],edge[1][2],w,h);
+                    if(p0[2]>0&&p1[2]>0)line(g,p0[0],p0[1],p1[0],p1[1],0x5578DCA8);
+                }
                 double[] center=projectWorld(cx-CommandMode.cam.x,y-CommandMode.cam.y,cz-CommandMode.cam.z,w,h);
                 if(center[2]>0)g.drawString(font,WORK_LABELS[workMode]+" · "+sx+"×"+sz,
                         (int)center[0]+6,(int)center[1]-12,color,true);
