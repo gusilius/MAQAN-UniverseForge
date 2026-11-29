@@ -1825,6 +1825,8 @@ public class TroopsMod {
             return;
         }
         String actor = p.getUUID().toString();
+        LOGGER.info("RTS order received: player={}, request={}, action={}, kind={}, units={}, target=({}, {})",
+                p.getGameProfile().getName(), o.requestId(), o.action(), o.kind(), o.ids().size(), o.x(), o.z());
         long minute = dev.worldforge.mod.api.WorldForgeApi.clock().worldMinute();
         String requestId = "troop:" + java.util.UUID.nameUUIDFromBytes(
                 (actor + ":" + o.requestId()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1849,7 +1851,13 @@ public class TroopsMod {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Военный приказ завершился исключением; дальнейшие приказы заблокированы до сверки: " + ex.getMessage());
                         }
-                        if (!result.ok) return result;
+                        if (!result.ok) {
+                            LOGGER.warn("RTS order rejected during execution: player={}, request={}, message={}",
+                                    p.getGameProfile().getName(), o.requestId(), result.message);
+                            return result;
+                        }
+                        LOGGER.info("RTS order applied to runtime state: player={}, request={}, message={}",
+                                p.getGameProfile().getName(), o.requestId(), result.message);
                         if (!saveDurably()) {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Приказ применён в памяти, но военные снимки не сохранены; дальнейшие приказы заблокированы до сверки");
