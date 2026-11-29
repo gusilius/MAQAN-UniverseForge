@@ -105,6 +105,7 @@ public final class CommandScreen extends Screen {
     private int workOverlay = 2;    private boolean workPaletteOpen;
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
+    private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
     private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
 
     private Squads.Kind pendingOrderKind;
@@ -252,9 +253,10 @@ public final class CommandScreen extends Screen {
                 || state.is(BlockTags.REDSTONE_ORES) || state.is(BlockTags.LAPIS_ORES)
                 || state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.EMERALD_ORES)) return 2; // pickaxe / ore
         if (state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.STONE_ORE_REPLACEABLES)) return 1;
-        if (state.is(BlockTags.CROPS) || state.is(BlockTags.BEEHIVES) || state.is(BlockTags.BEE_GROWABLES)) return 5;
+        if (state.is(BlockTags.BEEHIVES)) return 6;
+        if (state.is(BlockTags.CROPS) || state.is(BlockTags.BEE_GROWABLES)) return 5;
         if (state.is(BlockTags.FLOWERS) || state.is(BlockTags.SMALL_FLOWERS)) return 7;
-        if (state.is(BlockTags.LEAVES) || state.is(BlockTags.SAPLINGS)) return 3;
+        if (state.is(BlockTags.SAPLINGS)) return 3;
         return -1;
     }
 
@@ -275,8 +277,9 @@ public final class CommandScreen extends Screen {
             radius = Math.max(tree.maxX() - tree.minX() + 1, tree.maxZ() - tree.minZ() + 1) / 2;
         } else {
             // The work zone is a single exact block column and exact Y level.
-            a = new Vec3(hit.getX(), hit.getY(), hit.getZ());
-            b = new Vec3(hit.getX() + 1.0D, hit.getY(), hit.getZ() + 1.0D);
+            Vec3 exactCenter = new Vec3(hit.getX() + 0.5D, hit.getY() + 0.5D, hit.getZ() + 0.5D);
+            a = exactCenter;
+            b = exactCenter;
         }
         int previous = workMode;
         workMode = mode;
@@ -1415,7 +1418,7 @@ public final class CommandScreen extends Screen {
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
             BlockPos exactBlock = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
             List<String> contextWorkers = selectedWorkerIds();
-            int contextMode = contextualWorkMode(exactBlock);
+            int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
             if (!contextWorkers.isEmpty() && contextMode >= 0 && !ctrl && pendingOrderKind == null) {
                 sendContextualWork(exactBlock, contextMode);
                 pendingOrderKind = null;
@@ -2159,6 +2162,12 @@ public final class CommandScreen extends Screen {
         if (clicked.equals(cachedTreeOrigin)) return cachedTreeBounds;
 
         BlockPos seed = clicked.immutable();
+        TreeBounds known = treeBoundsCache.get(clicked.asLong());
+        if (known != null) {
+            cachedTreeOrigin = clicked.immutable();
+            cachedTreeBounds = known;
+            return known;
+        }
         if (hit.is(BlockTags.LEAVES)) {
             double best = Double.MAX_VALUE;
             BlockPos nearest = null;
@@ -2171,6 +2180,13 @@ public final class CommandScreen extends Screen {
                 }
             if (nearest == null) { cachedTreeOrigin = clicked.immutable(); cachedTreeBounds = null; return null; }
             seed = nearest;
+        }
+        TreeBounds byTrunk = treeBoundsCache.get(seed.asLong());
+        if (byTrunk != null) {
+            treeBoundsCache.put(clicked.asLong(), byTrunk);
+            cachedTreeOrigin = clicked.immutable();
+            cachedTreeBounds = byTrunk;
+            return byTrunk;
         }
 
         java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
@@ -2205,6 +2221,12 @@ public final class CommandScreen extends Screen {
             }
         cachedTreeOrigin=clicked.immutable();
         cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ);
+        treeBoundsCache.put(seed.asLong(), cachedTreeBounds);
+        treeBoundsCache.put(clicked.asLong(), cachedTreeBounds);
+        while (treeBoundsCache.size() > 128) {
+            Long eldest = treeBoundsCache.keySet().iterator().next();
+            treeBoundsCache.remove(eldest);
+        }
         return cachedTreeBounds;
     }
 
