@@ -75,7 +75,11 @@ final class PlayerBodyOrders {
                 return;
             }
             BlockPos approach=approach(player,level,target.getX(),target.getZ());
-            if(approach==null){player.setDeltaMovement(Vec3.ZERO);return;}
+            if(approach==null){
+                player.setDeltaMovement(Vec3.ZERO);ORDERS.remove(player.getUUID());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ атаки отменён: нет доступного пути к цели"), true);
+                return;
+            }
             moveToward(player,level,order,approach.getX()+0.5,approach.getZ()+0.5,0.9);return;
         }
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
@@ -89,15 +93,29 @@ final class PlayerBodyOrders {
             if(level.getGameTime()-order.lastActionTick<8)return;
             order.lastActionTick=level.getGameTime();
             if(order.kind==Kind.CHOP){
-                if(level.destroyBlock(target,true,player)){player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);ORDERS.remove(player.getUUID());}
-                else ORDERS.remove(player.getUUID());
+                if(level.destroyBlock(target,true,player)){
+                    player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);ORDERS.remove(player.getUUID());
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("Указанный блок добыт"), true);
+                } else {
+                    ORDERS.remove(player.getUUID());
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("Не удалось добыть указанный блок"), true);
+                }
             }else{
                 BlockPos place=target.above();ItemStack held=player.getMainHandItem();
-                if(!(held.getItem() instanceof BlockItem blockItem)||!level.getBlockState(place).canBeReplaced()){ORDERS.remove(player.getUUID());return;}
+                if(!(held.getItem() instanceof BlockItem blockItem)||!level.getBlockState(place).canBeReplaced()){
+                    ORDERS.remove(player.getUUID());
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("Строительство отменено: нужен подходящий блок в основной руке и свободное место"), true);
+                    return;
+                }
                 BlockState state=blockItem.getBlock().defaultBlockState();
-                if(!state.canSurvive(level,place)||!level.setBlock(place,state,3)){ORDERS.remove(player.getUUID());return;}
+                if(!state.canSurvive(level,place)||!level.setBlock(place,state,3)){
+                    ORDERS.remove(player.getUUID());
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("Блок нельзя разместить в выбранной позиции"), true);
+                    return;
+                }
                 if(!player.isCreative())held.shrink(1);
                 player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);ORDERS.remove(player.getUUID());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal("Блок построен в выбранной позиции"), true);
             }
             return;
         }
