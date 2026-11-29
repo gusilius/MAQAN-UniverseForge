@@ -2060,7 +2060,10 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
-        drawCommandDock(g,mxi,myi);        drawWorkPalette(g);
+        drawCommandDock(g,mxi,myi);
+        drawWorkPalette(g);
+        drawWorldCursorReticle(g, mxi, myi);
+
 
         if (workMode >= 0 || picked != null) {
             String hint = workMode >= 0
@@ -2072,6 +2075,28 @@ public final class CommandScreen extends Screen {
             g.renderOutline(hintX, hintY, hintWidth, uy(20), 0x99E6C068);
             g.drawCenteredString(font, font.plainSubstrByWidth(hint, hintWidth - 12),
                     width / 2, hintY + uy(6), 0xFFEADCB8);
+        }
+    }
+
+    /**
+     * Always draw a screen-space reticle at the actual mouse coordinate. World
+     * target outlines are additional feedback; they must never be the only visible
+     * indication of where the pointer is aiming (especially when the ray misses).
+     */
+    private void drawWorldCursorReticle(GuiGraphics g, int mouseX, int mouseY) {
+        if (!CommandMode.active || overPanel(mouseX, mouseY) || minecraft == null
+                || minecraft.level == null || CommandMode.vp == null) return;
+        int x = mouseX, y = mouseY;
+        int color = 0xFFF4D58A;
+        g.fill(x - 8, y, x - 3, y + 1, color);
+        g.fill(x + 3, y, x + 8, y + 1, color);
+        g.fill(x, y - 8, x + 1, y - 3, color);
+        g.fill(x, y + 3, x + 1, y + 8, color);
+        g.fill(x - 1, y - 1, x + 2, y + 2, 0xCC101820);
+        BlockPos block = CommandMode.blockAt(minecraft, worldX(mouseX), worldY(mouseY));
+        if (block != null) {
+            String target = block.getX() + " " + block.getY() + " " + block.getZ();
+            g.drawString(font, target, x + 11, y + 7, 0xFFF4D58A, true);
         }
     }
 
