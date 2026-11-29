@@ -197,14 +197,13 @@ final class PlayerBodyOrders {
 
     private static List<BlockPos> findPath(ServerPlayer player,ServerLevel level,int goalX,int goalZ){
         int sx=(int)Math.floor(player.getX()),sz=(int)Math.floor(player.getZ());
-        // Bound each A* search to a local waypoint. Long strategic moves become
-        // a sequence of short authoritative segments instead of failing the
-        // 2,600-node safety budget for destinations far across the map.
+        // Keep each server A* request comfortably inside the navigation horizon.
+        // Distant player-body orders advance through these 16-block waypoints.
         int dx = goalX - sx, dz = goalZ - sz;
         int span = Math.max(Math.abs(dx), Math.abs(dz));
-        if (span > 32) {
-            goalX = sx + (int)Math.round(dx * (32.0D / span));
-            goalZ = sz + (int)Math.round(dz * (32.0D / span));
+        if (span > 16) {
+            goalX = sx + (int)Math.round(dx * (16.0D / span));
+            goalZ = sz + (int)Math.round(dz * (16.0D / span));
         }
         BlockPos start=surface(player,level,sx,sz),goal=surface(player,level,goalX,goalZ);
         if(start==null||goal==null)return List.of();
