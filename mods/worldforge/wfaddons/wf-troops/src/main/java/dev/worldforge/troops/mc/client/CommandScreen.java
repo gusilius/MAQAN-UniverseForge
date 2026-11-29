@@ -11,6 +11,7 @@ import dev.worldforge.troops.Projection;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
+import dev.worldforge.troops.mc.TroopsMod;
 import dev.worldforge.troops.mc.TroopEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
