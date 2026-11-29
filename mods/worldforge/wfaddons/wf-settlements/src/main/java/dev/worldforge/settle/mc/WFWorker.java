@@ -592,7 +592,9 @@ public class WFWorker extends PathfinderMob {
             int yCenter = order.level >= worker.level().getMinBuildHeight() && order.level < worker.level().getMaxBuildHeight()
                     ? order.level : worker.getBlockY();
             boolean exactBlock = halfX == 0 && halfZ == 0;
-            int yRange = exactBlock ? 0 : "ore".equals(order.mode) ? 32 : "stone".equals(order.mode) ? 20 : 10;
+            int yRange = exactBlock ? 0
+                    : ("ore".equals(order.mode) || "wood".equals(order.mode) || "demolish".equals(order.mode)) ? 32
+                    : "stone".equals(order.mode) ? 20 : 10;
             int fromY = exactBlock ? yCenter : Math.max(worker.level().getMinBuildHeight(), yCenter - yRange);
             int toY = exactBlock ? yCenter : Math.min(worker.level().getMaxBuildHeight() - 1, yCenter + yRange);
             java.util.Arrays.fill(nearestWorkDistances, Double.POSITIVE_INFINITY);
@@ -702,7 +704,7 @@ public class WFWorker extends PathfinderMob {
                         || state.is(Blocks.RED_MUSHROOM) || state.is(Blocks.CRIMSON_FUNGUS) || state.is(Blocks.WARPED_FUNGUS);
                 // Demolition is an explicit player-assigned task. findWorkTarget additionally
                 // excludes block entities and blocks with negative destroy speed.
-                case "demolish" -> !state.isAir() && !state.getFluidState().isSource();
+                case "demolish" -> !state.isAir() && state.getFluidState().isEmpty();
                 default -> false;
             };
         }
