@@ -15,7 +15,10 @@ import dev.worldforge.troops.mc.TroopsMod;
 import dev.worldforge.troops.mc.TroopEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.BuiltInRegistries;import net.minecraft.tags.BlockTags;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.gui.screens.Screen;
@@ -99,7 +102,11 @@ public final class CommandScreen extends Screen {
     private boolean formationDrag;
     private Vec3 formationDragStart, formationDragEnd;
     private int workMode = -1;
-    private int workOverlay = 2;
+    private int workOverlay = 2;    private boolean workPaletteOpen;
+    private BlockPos cachedTreeOrigin;
+    private TreeBounds cachedTreeBounds;
+    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
+
     private Squads.Kind pendingOrderKind;
     private static final Map<Integer, List<String>> CONTROL_GROUPS = new HashMap<>();
     private final List<BuildGhost.Def> defs = new ArrayList<>();
@@ -195,6 +202,29 @@ public final class CommandScreen extends Screen {
         picked = null;
     }
     private static final String[] WORK_LABELS = {"целые деревья", "камень", "руда", "расчистка", "выравнивание", "урожай", "мёд", "лекарственные растения", "снести указанный блок"};
+    private void toggleWorkPalette() {
+        workPaletteOpen = !workPaletteOpen;
+        if (workPaletteOpen) { buildOpen = false; recruitOpen = false; }
+        else if (workMode >= 0) workMode = -1;
+    }
+
+    private int workPaletteX() { return Math.max(8, width / 2 - 144); }
+    private int workPaletteY() { return Math.max(36, height - 196); }
+    private boolean insideWorkPalette(double x, double y) {
+        return workPaletteOpen && x >= workPaletteX() && x < workPaletteX() + 288
+                && y >= workPaletteY() && y < workPaletteY() + 116;
+    }
+    private void chooseWorkMode(int mode) {
+        workMode = mode >= 0 && mode < WORK_LABELS.length ? mode : -1;
+        workPaletteOpen = false;
+        workAreaDrag = false;
+        cachedTreeOrigin = null;
+        cachedTreeBounds = null;
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                workMode < 0 ? "Выбор рабочих участков выключен"
+                        : "Рабочая задача: " + WORK_LABELS[workMode] + " · протяните область ЛКМ или нажмите по дереву"), true);
+    }
+
     private void cycleWorkMode() {
         workMode = (workMode + 1) % (WORK_LABELS.length + 1);
         if (workMode == WORK_LABELS.length) workMode = -1;
@@ -553,7 +583,7 @@ public final class CommandScreen extends Screen {
             case 4 -> cancelPendingModes();
             case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
             case 6 -> toggleBuild();
-            case 7 -> cycleSelectedStance();
+            case 7 -> toggleWorkPalette();
             case 8 -> armOrder(Squads.Kind.PATROL);
             case 9 -> sendSelectedOrder(Squads.Kind.FOLLOW);
             default -> { }
@@ -927,7 +957,8 @@ public final class CommandScreen extends Screen {
         return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+136 && y >= miniMapY() && y < miniMapY()+94;
     }
 
-    boolean overPanel(double px, double py) {
+    boolean overPanel(double px, double py) {        if (insideWorkPalette(px, py)) return true;
+
         for (Btn button : buttons()) if (button.hit(px, py)) return true;
         for (Btn button : chromeButtons()) if (button.hit(px, py)) return true;
         for (Btn button : dockButtons()) if (button.hit(px, py)) return true;
@@ -1194,6 +1225,21 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         mx = x; my = y;
+        if (workPaletteOpen) {
+            if (button == 0) {
+                if (insideWorkPalette(x, y)) {
+                    int col = Math.max(0, Math.min(2, (int) ((x - workPaletteX() - 8) / 90)));
+                    int row = Math.max(0, Math.min(2, (int) ((y - workPaletteY() - 30) / 26)));
+                    int mode = row * 3 + col;
+                    if (x >= workPaletteX() + 8 && y >= workPaletteY() + 30 && mode < WORK_LABELS.length)
+                        chooseWorkMode(mode);
+                    else if (y < workPaletteY() + 28) workPaletteOpen = false;
+                } else workPaletteOpen = false;
+                return true;
+            }
+            if (button == 1 || button == 2) return true;
+        }
+
         boolean shift = hasShiftDown(), ctrl = hasControlDown();
         if (!embeddedInMaqan && clickHeightWidget(x, y)) return true;
 
@@ -1364,8 +1410,18 @@ public final class CommandScreen extends Screen {
                 workAreaDrag = false;
                 boolean areaSelection = UnitSelection.isBox(dragX, dragY, x, y);
                 if (!areaSelection) {
-                    net.minecraft.core.BlockPos block = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
+                    BlockPos block = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
                     if (block != null) {
+                        if (workMode == 0) {
+                            TreeBounds tree = treeBounds(block);
+                            if (tree != null) {
+                                Vec3 a = new Vec3(tree.minX(), tree.minY(), tree.minZ());
+                                Vec3 b = new Vec3(tree.maxX() + 1.0D, tree.maxY() + 1.0D, tree.maxZ() + 1.0D);
+                                sendWorkArea(a, b, Math.max(tree.maxX() - tree.minX() + 1,
+                                        tree.maxZ() - tree.minZ() + 1) / 2);
+                                return true;
+                            }
+                        }
                         Vec3 exact = new Vec3(block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
                         sendWorkArea(exact, exact, 0);
                         return true;
@@ -1821,7 +1877,8 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
-        drawCommandDock(g,mxi,myi);
+        drawCommandDock(g,mxi,myi);        drawWorkPalette(g);
+
         if (workMode >= 0 || picked != null) {
             String hint = workMode >= 0
                     ? "Участок: " + WORK_LABELS[workMode] + " · выделите область ЛКМ"
@@ -1956,6 +2013,8 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawWorkAreas(GuiGraphics g, int w, int h) {
+        drawWorkSelectionPreview(g, w, h);
+
         if (CommandMode.vp == null || minecraft.level == null) return;
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living) || !CommandMode.SEL.isSelected(entity.getUUID().toString())
@@ -1984,6 +2043,133 @@ public final class CommandScreen extends Screen {
     }
 
     private double groundYFor(double x, double z) {
+    private TreeBounds treeBounds(BlockPos clicked) {
+        if (minecraft == null || minecraft.level == null) return null;
+        BlockState hit = minecraft.level.getBlockState(clicked);
+        if (!hit.is(BlockTags.LOGS) && !hit.is(BlockTags.LEAVES)) return null;
+        if (clicked.equals(cachedTreeOrigin)) return cachedTreeBounds;
+
+        BlockPos seed = clicked.immutable();
+        if (hit.is(BlockTags.LEAVES)) {
+            double best = Double.MAX_VALUE;
+            BlockPos nearest = null;
+            for (int dy = -2; dy <= 8; dy++) for (int dx = -4; dx <= 4; dx++)
+                for (int dz = -4; dz <= 4; dz++) {
+                    BlockPos p = clicked.offset(dx, dy, dz);
+                    if (!minecraft.level.hasChunkAt(p) || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
+                    double d = dx * dx + dy * dy + dz * dz;
+                    if (d < best) { best = d; nearest = p.immutable(); }
+                }
+            if (nearest == null) { cachedTreeOrigin = clicked.immutable(); cachedTreeBounds = null; return null; }
+            seed = nearest;
+        }
+
+        java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+        java.util.HashSet<Long> seen = new java.util.HashSet<>();
+        queue.add(seed);
+        int minX=seed.getX(), maxX=minX, minY=seed.getY(), maxY=minY, minZ=seed.getZ(), maxZ=minZ;
+        int visited=0;
+        while (!queue.isEmpty() && visited < 192) {
+            BlockPos p = queue.removeFirst();
+            long key = p.asLong();
+            if (!seen.add(key)) continue;
+            if (Math.abs(p.getX()-seed.getX())>5 || Math.abs(p.getZ()-seed.getZ())>5
+                    || Math.abs(p.getY()-seed.getY())>24 || !minecraft.level.hasChunkAt(p)
+                    || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
+            visited++;
+            minX=Math.min(minX,p.getX()); maxX=Math.max(maxX,p.getX());
+            minY=Math.min(minY,p.getY()); maxY=Math.max(maxY,p.getY());
+            minZ=Math.min(minZ,p.getZ()); maxZ=Math.max(maxZ,p.getZ());
+            for (int dx=-1;dx<=1;dx++) for(int dy=-1;dy<=1;dy++) for(int dz=-1;dz<=1;dz++)
+                if(dx!=0||dy!=0||dz!=0) queue.addLast(p.offset(dx,dy,dz).immutable());
+        }
+        if (visited == 0) return null;
+
+        // Expand the trunk bounds to include the connected canopy/leaves around its crown.
+        int leafMinX=minX, leafMaxX=maxX, leafMinZ=minZ, leafMaxZ=maxZ, leafMaxY=maxY;
+        for (int y=Math.max(minecraft.level.getMinBuildHeight(),maxY-2); y<=maxY+9; y++)
+            for(int x=minX-5;x<=maxX+5;x++) for(int z=minZ-5;z<=maxZ+5;z++) {
+                BlockPos p=new BlockPos(x,y,z);
+                if (!minecraft.level.hasChunkAt(p) || !minecraft.level.getBlockState(p).is(BlockTags.LEAVES)) continue;
+                leafMinX=Math.min(leafMinX,x); leafMaxX=Math.max(leafMaxX,x);
+                leafMinZ=Math.min(leafMinZ,z); leafMaxZ=Math.max(leafMaxZ,z); leafMaxY=Math.max(leafMaxY,y);
+            }
+        cachedTreeOrigin=clicked.immutable();
+        cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ);
+        return cachedTreeBounds;
+    }
+
+    private void drawWorkSelectionPreview(GuiGraphics g, int w, int h) {
+        if (workMode < 0 || minecraft == null || minecraft.level == null) return;
+        if (workAreaDrag) {
+            Vec3 a=CommandMode.groundAt(minecraft,worldX(dragX),worldY(dragY));
+            Vec3 b=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
+            if(a!=null&&b!=null) {
+                int cx=(int)Math.floor((a.x+b.x)*0.5), cz=(int)Math.floor((a.z+b.z)*0.5);
+                int sx=Math.max(1,(int)Math.ceil(Math.abs(b.x-a.x))+1);
+                int sz=Math.max(1,(int)Math.ceil(Math.abs(b.z-a.z))+1);
+                double y=Math.max(a.y,b.y)+0.18;
+                int color=workMode==8?0xFFFF6655:workMode==0?0xFF70DFA0:0xFFFFD36B;
+                outline(g,cx,cz,sx,sz,y,color,w,h);
+                double[] center=projectWorld(cx-CommandMode.cam.x,y-CommandMode.cam.y,cz-CommandMode.cam.z,w,h);
+                if(center[2]>0)g.drawString(font,WORK_LABELS[workMode]+" · "+sx+"×"+sz,
+                        (int)center[0]+6,(int)center[1]-12,color,true);
+            }
+        } else if (workMode==0) {
+            BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
+            if(hit!=null) {
+                TreeBounds tree=treeBounds(hit);
+                if(tree!=null) drawTreeBounds(g,tree,w,h);
+            }
+        } else if (workMode==8) {
+            BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
+            if(hit!=null) {
+                double y=hit.getY()+0.04;
+                outline(g,hit.getX(),hit.getZ(),1,1,y,0xFFFF6655,w,h);
+            }
+        }
+    }
+
+    private void drawTreeBounds(GuiGraphics g, TreeBounds t, int w, int h) {
+        int color=0xFF70DFA0;
+        double base=t.minY()+0.05, top=t.maxY()+0.15;
+        double[][] corners={{t.minX(),t.minZ()},{t.maxX()+1.0,t.minZ()},
+                {t.maxX()+1.0,t.maxZ()+1.0},{t.minX(),t.maxZ()+1.0}};
+        double[][] low=new double[4][], high=new double[4][];
+        for(int i=0;i<4;i++){
+            low[i]=projectWorld(corners[i][0]-CommandMode.cam.x,base-CommandMode.cam.y,
+                    corners[i][1]-CommandMode.cam.z,w,h);
+            high[i]=projectWorld(corners[i][0]-CommandMode.cam.x,top-CommandMode.cam.y,
+                    corners[i][1]-CommandMode.cam.z,w,h);
+        }
+        for(int i=0;i<4;i++){
+            int j=(i+1)%4;
+            if(low[i][2]>0&&low[j][2]>0)line(g,low[i][0],low[i][1],low[j][0],low[j][1],color);
+            if(high[i][2]>0&&high[j][2]>0)line(g,high[i][0],high[i][1],high[j][0],high[j][1],color);
+            if(low[i][2]>0&&high[i][2]>0)line(g,low[i][0],low[i][1],high[i][0],high[i][1],color);
+        }
+        double[] label=projectWorld((t.minX()+t.maxX()+1)*0.5-CommandMode.cam.x,
+                top-CommandMode.cam.y,(t.minZ()+t.maxZ()+1)*0.5-CommandMode.cam.z,w,h);
+        if(label[2]>0)g.drawString(font,"Дерево целиком · "+(t.maxY()-t.minY()+1)+" блоков",
+                (int)label[0]+4,(int)label[1]-10,color,true);
+    }
+
+    private void drawWorkPalette(GuiGraphics g) {
+        if(!workPaletteOpen)return;
+        int x=workPaletteX(),y=workPaletteY();
+        g.fill(x,y,x+288,y+116,0xF00A0D14);
+        g.renderOutline(x,y,288,116,0xFFE6C068);
+        g.drawString(font,"Рабочие задачи",x+9,y+8,0xFFFFD36B,false);
+        for(int i=0;i<WORK_LABELS.length;i++){
+            int bx=x+8+(i%3)*90,by=y+30+(i/3)*26;
+            boolean active=workMode==i;
+            g.fill(bx,by,bx+84,by+22,active?0xFFE6C068:0xFF202938);
+            g.renderOutline(bx,by,84,22,active?0xFFFFE6A0:0xFF68758A);
+            String label=font.plainSubstrByWidth(WORK_LABELS[i],78);
+            g.drawCenteredString(font,label,bx+42,by+7,active?0xFF111318:0xFFEADCB8);
+        }
+    }
+
         return minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z)) + 0.1;
     }
 
