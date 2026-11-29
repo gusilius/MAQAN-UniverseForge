@@ -408,8 +408,12 @@ public final class CommandMode {
     static boolean isOwnedNpcEntity(LivingEntity e){
         return e!=null&&"wf_people:npc".equals(e.getType().builtInRegistryHolder().key().location().toString());
     }
-    private static String npcOwnerId(LivingEntity entity){
+    private static String npcControllerId(LivingEntity entity){
         if(!isOwnedNpcEntity(entity))return "";
+        try{
+            String controller=String.valueOf(entity.getClass().getMethod("controllerId").invoke(entity));
+            if(!controller.isBlank())return controller;
+        }catch(ReflectiveOperationException|RuntimeException ignored){}
         try{return String.valueOf(entity.getClass().getMethod("ownerId").invoke(entity));}
         catch(ReflectiveOperationException|RuntimeException ignored){return "";}
     }
@@ -441,8 +445,8 @@ public final class CommandMode {
             return owner.equals(workerOwner)||mc.hasSingleplayerServer();
         }
         if (isOwnedNpcEntity(e)) {
-            String npcOwner = npcOwnerId(e);
-            return owner.equals(npcOwner) || (mc.hasSingleplayerServer() && npcOwner.isBlank());
+            String authority = npcControllerId(e);
+            return owner.equals(authority) || (mc.hasSingleplayerServer() && authority.isBlank());
         }
         return false;
     }
@@ -516,8 +520,26 @@ public final class CommandMode {
                 mc.player, cam, end, new AABB(cam, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
                 nearestBlockDistance);
-        if (entityHit != null && (blockHit.getType() == HitResult.Type.MISS
-                || cam.distanceToSqr(entityHit.getLocation()) < nearestBlockDistance)) return entityHit;
+
+        // ProjectileUtil deliberately ignores the local player. In detached RTS camera mode
+        // that makes the player's own body visible/selectable in the box list but impossible
+        // to click. Test its projected world AABB explicitly, respecting terrain occlusion.
+        EntityHitResult selfHit = null;
+        if (filter.test(mc.player) && mc.player.isPickable()) {
+            java.util.Optional<Vec3> selfIntersection = mc.player.getBoundingBox().inflate(0.08D).clip(cam, end);
+            if (selfIntersection.isPresent()
+                    && (blockHit.getType() == HitResult.Type.MISS
+                    || cam.distanceToSqr(selfIntersection.get()) < nearestBlockDistance)) {
+                selfHit = new EntityHitResult(mc.player, selfIntersection.get());
+            }
+        }
+        double entityDistance = entityHit == null ? Double.POSITIVE_INFINITY
+                : cam.distanceToSqr(entityHit.getLocation());
+        double selfDistance = selfHit == null ? Double.POSITIVE_INFINITY
+                : cam.distanceToSqr(selfHit.getLocation());
+        if (selfDistance < entityDistance) return selfHit;
+        if (entityHit != null && entityDistance < nearestBlockDistance) return entityHit;
+        if (selfHit != null) return selfHit;
         return blockHit;
     }
 
