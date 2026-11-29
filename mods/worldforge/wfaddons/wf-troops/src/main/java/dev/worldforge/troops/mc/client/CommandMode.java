@@ -522,19 +522,24 @@ public final class CommandMode {
     static double orderRange() { return RIG.view.orderRange; }
 
     /**
-     * Cursor ray in world space. Prefer the exact inverse view-projection captured
-     * from the rendered camera. If it is unavailable during screen transitions,
-     * reconstruct the ray from the active RTS camera basis rather than dropping input.
-private static double[] cursorRay(Minecraft mc, double sx, double sy) {
+     * Cursor ray in world space. Prefer the exact inverse view-projection captured for
+     * the rendered camera. During screen transitions, rebuild from the current RTS rig
+     * and the last exact Minecraft projection matrix.
+     */
+    private static double[] cursorRay(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.getWindow() == null) return null;
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
 
-        // Use Minecraft's exact projection (including effective FOV/aspect), but rebuild
-        // the view rotation from the live rig. This prevents the camera cursor from using
-        // a guessed FOV or stale orientation between render and input events.
+        if (invVp != null) {
+            double[] ray = Projection.ray(invVp, sx, sy, width, height);
+            if (ray != null && ray.length >= 3 && Double.isFinite(ray[0])
+                    && Double.isFinite(ray[1]) && Double.isFinite(ray[2])) return ray;
+        }
         if (projection == null || projection.length != 16) return null;
+        // Projection.view matches Minecraft's handed basis: yaw 0 looks +Z,
+        // screen-right is -X, and screen-up is right × forward.
         double[] inverse = Projection.invert(Projection.mul(projection, Projection.view(RIG.yaw, RIG.pitch)));
         if (inverse == null) return null;
         double[] ray = Projection.ray(inverse, sx, sy, width, height);
@@ -543,7 +548,6 @@ private static double[] cursorRay(Minecraft mc, double sx, double sy) {
         return ray;
     }
 
-    ing. */
     private static Vec3 cameraOrigin(Minecraft mc) {
         if (mc == null || mc.player == null) return Vec3.ZERO;
         // The rig is authoritative while detached RTS mode is active. Do not use
