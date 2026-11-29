@@ -457,7 +457,9 @@ public final class PlatformShellScreen extends Screen {
                 prefs.putBoolean(key + "visible", panel.visible || viewportSuppressedPanels.contains(panel.id));
                 prefs.putBoolean(key + "minimized", panel.minimized);
                 prefs.putBoolean(key + "pinned", panel.pinned);
-                prefs.put(key + "dock", panel.dock);
+                // RTS temporarily floats visible overlays; persist their real
+                // workspace dock so switching modes or restarting never rewrites layout.
+                prefs.put(key + "dock", rtsOriginalDocks.getOrDefault(panel.id, panel.dock));
             }
             prefs.flush();
             if (profileStore != null && workspaceRoot != null) profileStore.save(activeWorkspaceName, workspaceRoot);
@@ -616,7 +618,7 @@ public final class PlatformShellScreen extends Screen {
             case "QuestScreen", "OrdersScreen", "CharacterScreen" -> new int[]{760, 450};
             case "EventLogScreen" -> new int[]{560, 340};
             case "OriginsScreen", "ProgressScreen" -> new int[]{860, 500};
-            case "DialogueScreen" -> new int[]{640, 360};
+            case "DialogueScreen", "ResidentDialogueScreen", "MarkerCreateScreen" -> new int[]{640, 360};
             case "LedgerScreen" -> new int[]{900, 440};
             case "VisualCatalogScreen" -> new int[]{650, 500};
             case "RadialCommandScreen" -> new int[]{420, 360};
