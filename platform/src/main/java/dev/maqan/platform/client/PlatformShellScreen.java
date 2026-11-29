@@ -269,6 +269,11 @@ public final class PlatformShellScreen extends Screen {
     }
 
     private boolean compactViewport() { return width < 900 || height < 520; }
+    private boolean commandProviderViewActive() {
+        Screen view = activeView();
+        return commandCameraActive() && view != null
+                && view.getClass().getName().equals("dev.worldforge.troops.mc.client.CommandScreen");
+    }
     private boolean immersiveRts() { return profile == Profile.RTS && commandCameraActive(); }
     /** Maps own the whole game viewport: sidebars and workspace chrome must not shrink or cover cartography. */
     private boolean immersiveMapWorkspace() {
@@ -1599,9 +1604,16 @@ public final class PlatformShellScreen extends Screen {
     @Override public boolean mouseClicked(double mx,double my,int button) {
         if (button != 0 && (settingsVisible || workspaceManagerVisible || notificationCenterVisible
                 || searchVisible || contextMenuVisible)) return true;
-        if (button == 1 && immersiveRts()) {
-            // In command mode RMB is a native move/attack order, not a shell context menu.
-            return forwardViewMouseClicked(mx, my, button);
+        if (button == 1 && (immersiveRts() || commandProviderViewActive())) {
+            // CommandScreen owns RMB whenever it is the active hosted provider.
+            // Do not let profile/layout state turn a world order into the shell context menu.
+            boolean forwarded = forwardViewMouseClicked(mx, my, button);
+            if (!forwarded) {
+                LOGGER.warn("RTS right-click was inside the shell but the hosted command view did not capture it (profile={}, cameraActive={}, content={})",
+                        profile, commandCameraActive(), contentPanel() != null);
+                return true;
+            }
+            return true;
         }
         if (button == 1) {
             Panel content = panels.get("content");
