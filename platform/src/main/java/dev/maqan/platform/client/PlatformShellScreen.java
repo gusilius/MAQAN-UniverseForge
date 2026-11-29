@@ -62,6 +62,8 @@ public final class PlatformShellScreen extends Screen {
     private final java.util.Set<String> hiddenPanels = new java.util.LinkedHashSet<>();
     /** RTS panels are opt-in overlays; the battlefield is unobstructed by default. */
     private final java.util.Set<String> rtsOverlayPanels = new java.util.LinkedHashSet<>();
+    /** Dock placement is temporarily converted to floating only while RTS owns the viewport. */
+    private final Map<String, String> rtsOriginalDocks = new LinkedHashMap<>();
     // Panels hidden only because the current viewport cannot fit them without overlap.
     private final java.util.Set<String> viewportSuppressedPanels = new java.util.LinkedHashSet<>();
     private Profile profile = Profile.COSMOS;
@@ -316,6 +318,13 @@ public final class PlatformShellScreen extends Screen {
 
     private void layoutWorkspace() {
         if (workspaceRoot == null || panels.isEmpty()) return;
+        if (!immersiveRts() && !rtsOriginalDocks.isEmpty()) {
+            rtsOriginalDocks.forEach((id, dock) -> {
+                Panel panel = panels.get(id);
+                if (panel != null) panel.dock = dock;
+            });
+            rtsOriginalDocks.clear();
+        }
         boolean immersiveMap=immersiveMapWorkspace();
         WorkspaceDockTree.Rect bounds = immersiveRts() || immersiveMap
                 ? new WorkspaceDockTree.Rect(0, 0, Math.max(1, width), Math.max(1, height))
@@ -339,6 +348,7 @@ public final class PlatformShellScreen extends Screen {
                     // Every RTS overlay is a floating, independently movable window.
                     // Docked rectangles from the non-RTS workspace are not valid once
                     // the battlefield expands behind them to the full viewport.
+                    rtsOriginalDocks.putIfAbsent(panel.id, panel.dock);
                     panel.dock = "FLOAT";
                     int margin = 8;
                     int maxWidth = Math.max(1, width - margin * 2);
