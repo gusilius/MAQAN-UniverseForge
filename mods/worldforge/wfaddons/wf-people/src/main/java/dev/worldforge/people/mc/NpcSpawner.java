@@ -165,9 +165,14 @@ final class NpcSpawner {
 
         List<Target> list = new ArrayList<>(targets.values());
         list.sort(Comparator.comparingDouble(Target::dist2));
-        int near = 0;
-        for (WFNpc body : bodies.values())
+        // Migrate already-materialized legacy NPC bodies that predate controller leases.
+        // This grants command authority only; it never changes Character ownership.
+        String controllerId = player.getUUID().toString();
+        for (WFNpc body : bodies.values()) {
+            if (body.controllerId().isBlank() && body.ownerId().isBlank())
+                body.setControllerId(controllerId);
             if (sq(body.getX() - px, body.getZ() - pz) <= FAR * FAR) near++;
+        }
         for (Target target : list) {
             if (near >= PER_PLAYER) break;
             if (bodies.containsKey(target.characterId())) continue;
