@@ -335,18 +335,31 @@ public final class PlatformShellScreen extends Screen {
             for (Panel panel : panels.values()) {
                 if (panel.id.equals("content")) continue;
                 panel.visible = !immersiveMap && rtsOverlayPanels.contains(panel.id) && !hiddenPanels.contains(panel.id);
-                if (panel.visible && "FLOAT".equals(panel.dock)) {
-                    // Immersive RTS used to clamp only the origin. A saved panel
-                    // larger than the current viewport therefore remained clipped.
-                    int maxWidth = Math.max(1, width - 16);
-                    int maxHeight = Math.max(26, height - 16);
-                    panel.w = Math.min(Math.max(1, panel.w), maxWidth);
-                    panel.h = Math.min(Math.max(26, panel.h), maxHeight);
+                if (panel.visible && immersiveRts()) {
+                    // Every RTS overlay is a floating, independently movable window.
+                    // Docked rectangles from the non-RTS workspace are not valid once
+                    // the battlefield expands behind them to the full viewport.
+                    panel.dock = "FLOAT";
+                    int margin = 8;
+                    int maxWidth = Math.max(1, width - margin * 2);
+                    int maxHeight = Math.max(26, height - margin * 2);
+                    panel.w = Math.min(Math.max(140, panel.w), maxWidth);
+                    panel.h = Math.min(Math.max(54, panel.h), maxHeight);
                     int visibleHeight = panel.minimized ? 26 : panel.h;
-                    panel.x = Math.max(8, Math.min(panel.x, Math.max(8, width - panel.w - 8)));
-                    panel.y = Math.max(8, Math.min(panel.y, Math.max(8, height - visibleHeight - 8)));
+                    panel.x = Math.max(margin, Math.min(panel.x, Math.max(margin, width - panel.w - margin)));
+                    panel.y = Math.max(margin, Math.min(panel.y, Math.max(margin, height - visibleHeight - margin)));
+                } else if (panel.visible && "FLOAT".equals(panel.dock)) {
+                    int margin = 8;
+                    int maxWidth = Math.max(1, width - margin * 2);
+                    int maxHeight = Math.max(26, height - margin * 2);
+                    panel.w = Math.min(Math.max(140, panel.w), maxWidth);
+                    panel.h = Math.min(Math.max(54, panel.h), maxHeight);
+                    int visibleHeight = panel.minimized ? 26 : panel.h;
+                    panel.x = Math.max(margin, Math.min(panel.x, Math.max(margin, width - panel.w - margin)));
+                    panel.y = Math.max(margin, Math.min(panel.y, Math.max(margin, height - visibleHeight - margin)));
                 }
             }
+            if (immersiveRts()) clampPanels();
             return;
         }
         for (Map.Entry<String, WorkspaceDockTree.Rect> entry : layout.entrySet()) {
@@ -586,13 +599,17 @@ public final class PlatformShellScreen extends Screen {
         // (Atlas, map, Genesis, Character, etc.) continue to receive the real viewport.
         return switch (view.getClass().getSimpleName()) {
             case "CommandScreen" -> new int[]{1368, 760};
-            case "SettleScreen", "ShopScreen", "TreasuryScreen" -> new int[]{640, 400};
+            case "SettleScreen", "ShopScreen" -> new int[]{640, 400};
+            case "TreasuryScreen" -> new int[]{780, 450};
             case "ArmyScreen", "WarScreen", "TradeScreen", "CourtScreen" -> new int[]{780, 460};
             case "RelationsScreen", "FormsScreen" -> new int[]{700, 420};
-            case "QuestScreen", "OrdersScreen" -> new int[]{760, 450};
+            case "QuestScreen", "OrdersScreen", "CharacterScreen" -> new int[]{760, 450};
             case "EventLogScreen" -> new int[]{560, 340};
             case "OriginsScreen", "ProgressScreen" -> new int[]{860, 500};
             case "DialogueScreen" -> new int[]{640, 360};
+            case "LedgerScreen" -> new int[]{900, 440};
+            case "VisualCatalogScreen" -> new int[]{650, 500};
+            case "RadialCommandScreen" -> new int[]{420, 360};
             default -> null;
         };
     }
@@ -699,14 +716,17 @@ public final class PlatformShellScreen extends Screen {
         List<Panel> floating = new ArrayList<>();
         for (Panel p : panels.values()) {
             if (!"FLOAT".equals(p.dock) || !p.visible) continue;
-            int mw = Math.max(1, width - 56), mh = Math.max(26, height - 44);
+            int margin = immersiveRts() ? 8 : 44;
+            int topMargin = immersiveRts() ? 8 : 35;
+            int mw = Math.max(1, width - margin - (immersiveRts() ? margin : 12));
+            int mh = Math.max(26, height - topMargin - (immersiveRts() ? margin : 12));
             p.w = Math.max(Math.min(140, mw), Math.min(p.w, mw));
             p.h = Math.max(Math.min(54, mh), Math.min(p.h, mh));
             int visibleHeight = p.minimized ? 26 : p.h;
-            int maxX = Math.max(44, width - p.w - 4);
-            int maxY = Math.max(35, height - visibleHeight - 4);
-            p.x = Math.max(44, Math.min(p.x, maxX));
-            p.y = Math.max(35, Math.min(p.y, maxY));
+            int maxX = Math.max(margin, width - p.w - (immersiveRts() ? margin : 4));
+            int maxY = Math.max(topMargin, height - visibleHeight - (immersiveRts() ? margin : 4));
+            p.x = Math.max(margin, Math.min(p.x, maxX));
+            p.y = Math.max(topMargin, Math.min(p.y, maxY));
             floating.add(p);
         }
 
