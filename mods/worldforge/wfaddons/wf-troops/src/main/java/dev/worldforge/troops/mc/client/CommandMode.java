@@ -554,6 +554,18 @@ public final class CommandMode {
     }
 
     /** Resolve a camera cursor into a world destination; preserve X/Z even outside client-loaded chunks. */
+    /** Resolve one authoritative origin for all camera-based world picking. */
+    private static Vec3 cameraOrigin(Minecraft mc) {
+        Vec3 origin = cam;
+        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)
+                || (origin.equals(Vec3.ZERO) && mc != null && mc.player != null
+                && (mc.player.getX() != 0.0D || mc.player.getY() != 0.0D || mc.player.getZ() != 0.0D))) {
+            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+            origin = new Vec3(camera[0], camera[1], camera[2]);
+        }
+        return origin;
+    }
+
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.level == null || mc.player == null) return null;
         double[] ray = cursorRay(mc, sx, sy);
@@ -561,11 +573,7 @@ public final class CommandMode {
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 origin = cam;
-        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
-            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            origin = new Vec3(camera[0], camera[1], camera[2]);
-        }
+        Vec3 origin = cameraOrigin(mc);
         BlockHitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) {
@@ -619,12 +627,7 @@ public final class CommandMode {
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 origin = cam;
-        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)
-                || (origin.equals(Vec3.ZERO) && (mc.player.getX() != 0.0D || mc.player.getZ() != 0.0D))) {
-            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            origin = new Vec3(camera[0], camera[1], camera[2]);
-        }
+        Vec3 origin = cameraOrigin(mc);
         Vec3 end = origin.add(direction.scale(pickRange()));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
@@ -633,7 +636,7 @@ public final class CommandMode {
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
                 ? pickRange() * pickRange() : origin.distanceToSqr(blockHit.getLocation());
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
-                mc.player, cam, end, new AABB(cam, end).inflate(1.0D),
+                mc.player, origin, end, new AABB(origin, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
                 nearestBlockDistance);
 
@@ -645,7 +648,7 @@ public final class CommandMode {
             java.util.Optional<Vec3> selfIntersection = mc.player.getBoundingBox().inflate(0.08D).clip(origin, end);
             if (selfIntersection.isPresent()
                     && (blockHit.getType() == HitResult.Type.MISS
-                    || cam.distanceToSqr(selfIntersection.get()) < nearestBlockDistance)) {
+                    || origin.distanceToSqr(selfIntersection.get()) < nearestBlockDistance)) {
                 selfHit = new EntityHitResult(mc.player, selfIntersection.get());
             }
         }
@@ -699,11 +702,7 @@ public final class CommandMode {
         double[] ray = cursorRay(mc, sx, sy);
         if (ray == null) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        Vec3 origin = cam;
-        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
-            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            origin = new Vec3(camera[0], camera[1], camera[2]);
-        }
+        Vec3 origin = cameraOrigin(mc);
         HitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
