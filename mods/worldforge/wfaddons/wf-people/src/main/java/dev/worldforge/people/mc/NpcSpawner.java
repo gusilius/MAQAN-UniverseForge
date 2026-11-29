@@ -165,6 +165,7 @@ final class NpcSpawner {
 
         List<Target> list = new ArrayList<>(targets.values());
         list.sort(Comparator.comparingDouble(Target::dist2));
+        int near = 0;
         // Migrate already-materialized legacy NPC bodies that predate controller leases.
         // This grants command authority only; it never changes Character ownership.
         String controllerId = player.getUUID().toString();
