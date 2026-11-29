@@ -94,6 +94,9 @@ public final class CommandScreen extends Screen {
                                  String building,Map<String,Integer> supply,String description) {}
     private final List<RecruitOption> recruitOptions=new ArrayList<>();
     private boolean workAreaDrag;
+    /** Total-War right-drag: ground anchor to facing vector for physical unit formation. */
+    private boolean formationDrag;
+    private Vec3 formationDragStart, formationDragEnd;
     private int workMode = -1;
     private int workOverlay = 2;
     private Squads.Kind pendingOrderKind;
@@ -1210,6 +1213,20 @@ public final class CommandScreen extends Screen {
         }
         if (button == 1) {
             if (picked != null) { picked = null; pendingOrderKind = null; return true; }
+            // Total War mode: press at the formation center, drag to define its
+            // facing, release to issue one server-authoritative formation order.
+            if (CommandMode.RIG.view.formationDrag && !overPanel(x, y)
+                    && !CommandMode.selected().isEmpty()) {
+                List<String> troops = selectedTroopIds();
+                Vec3 anchor = troops.isEmpty() ? null
+                        : CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+                if (anchor != null) {
+                    formationDrag = true;
+                    formationDragStart = anchor;
+                    formationDragEnd = anchor;
+                    return true;
+                }
+            }
             if (overPanel(x, y)) return true;
             if(ctrl&&minecraft.player!=null&&!CommandMode.SEL.selected().isEmpty()){
                 net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(x),worldY(y));
@@ -1296,6 +1313,25 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
+        if (button == 1 && formationDrag) {
+            formationDrag = false;
+            Vec3 end = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
+            if (formationDragStart != null && end != null) {
+                double dx = end.x - formationDragStart.x, dz = end.z - formationDragStart.z;
+                double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
+                        : dev.worldforge.troops.Formations.yawTo(
+                                formationDragStart.x, formationDragStart.z, end.x, end.z);
+                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedTroopIds(),
+                        0, formationDragStart.x, formationDragStart.z,
+                        Double.toString(yaw), true, CommandMode.formation));
+                minecraft.player.displayClientMessage(Component.literal(
+                        "Построение задано · направление " + Math.round(yaw) + "°"), true);
+            }
+            formationDragStart = null;
+            formationDragEnd = null;
+            return true;
+        }
         if (button == 2) midDrag = false;
         if (button == 0) zoomDragging = false;
         if (button == 0 && dragging) {
@@ -1424,6 +1460,11 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         mx = x; my = y;
+        if (button == 1 && formationDrag) {
+            formationDragEnd = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            if (formationDragEnd == null) formationDragEnd = formationDragStart;
+            return true;
+        }
         if (button == 2 && !midDrag) return false;
         if (button == 2 && midDrag) {
             if (hasShiftDown()) {
@@ -1707,6 +1748,16 @@ public final class CommandScreen extends Screen {
             drawSelectedUnitMarkers(g, w, h);
             drawCommandTrajectories(g, w, h);
             drawConstructionGhosts(g, w, h, mxi, myi);
+        }
+        if (formationDrag && formationDragStart != null && formationDragEnd != null) {
+            double[] a = projectWorld(formationDragStart.x - CommandMode.cam.x,
+                    formationDragStart.y - CommandMode.cam.y, formationDragStart.z - CommandMode.cam.z, w, h);
+            double[] b = projectWorld(formationDragEnd.x - CommandMode.cam.x,
+                    formationDragEnd.y - CommandMode.cam.y, formationDragEnd.z - CommandMode.cam.z, w, h);
+            if (a[2] > 0 && b[2] > 0) {
+                line(g, a[0], a[1], b[0], b[1], 0xFFFFD36B);
+                g.fill((int)b[0]-3, (int)b[1]-3, (int)b[0]+4, (int)b[1]+4, 0xFFFFD36B);
+            }
         }
         if (dragging) {
             int x1 = (int) Math.min(dragX, mx), x2 = (int) Math.max(dragX, mx), y1 = (int) Math.min(dragY, my), y2 = (int) Math.max(dragY, my);
