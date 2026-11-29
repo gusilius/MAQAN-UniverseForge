@@ -516,10 +516,25 @@ public final class CommandMode {
                     clicked.getX(), clicked.getZ());
             return new Vec3(clicked.getX() + 0.5D, surfaceY, clicked.getZ() + 0.5D);
         }
-        if (Math.abs(direction.y) < 1.0e-5) return null;
+        if (direction.y >= -1.0e-5) return null;
+        // Intersect the ray with the actual heightmap, not the player's Y plane.
+        // Iterate because changing terrain elevation changes the ray's X/Z.
         double distance = (mc.player.getY() - cam.y) / direction.y;
         if (!(distance > 0.0 && distance <= WORLD_PICK_RANGE)) return null;
         Vec3 candidate = cam.add(direction.scale(distance));
+        for (int i = 0; i < 6; i++) {
+            int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
+            BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
+            if (!mc.level.hasChunkAt(sample)) return null;
+            int surfaceY = mc.level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            distance = (surfaceY - cam.y) / direction.y;
+            if (!(distance > 0.0 && distance <= WORLD_PICK_RANGE)) return null;
+            Vec3 next = cam.add(direction.scale(distance));
+            if (Math.abs(next.x - candidate.x) < 0.05D && Math.abs(next.z - candidate.z) < 0.05D)
+                return new Vec3(next.x, surfaceY, next.z);
+            candidate = next;
+        }
         int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
         BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
         if (!mc.level.hasChunkAt(sample)) return null;
@@ -540,8 +555,10 @@ public final class CommandMode {
         Vec3 end = cam.add(direction.scale(WORLD_PICK_RANGE));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 cam, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        // Entity and block picking share the same camera-origin range. The old
+        // 250-block fallback silently made distant units unclickable.
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
-                ? 250.0D * 250.0D : cam.distanceToSqr(blockHit.getLocation());
+                ? WORLD_PICK_RANGE * WORLD_PICK_RANGE : cam.distanceToSqr(blockHit.getLocation());
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
                 mc.player, cam, end, new AABB(cam, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
