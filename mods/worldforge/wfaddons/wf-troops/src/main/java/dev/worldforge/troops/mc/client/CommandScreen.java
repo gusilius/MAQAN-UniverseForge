@@ -39,6 +39,9 @@ public final class CommandScreen extends Screen {
     private static final int BTN_W = 70, BTN_H = 16, PANEL_W = 184, ROW = 12;
 
     private boolean dragging, midDrag, zoomDragging;
+    // Commit selection on mouse-down so hosted screens remain usable if the shell
+    // loses the matching release event. A real drag may still replace it on release.
+    private boolean selectionAppliedOnPress;
     private boolean heightEditing;
     private String heightInput = "";
     private boolean embeddedInMaqan;
@@ -1185,6 +1188,17 @@ public final class CommandScreen extends Screen {
             if (picked != null) { place(shift); return true; }
             if (workMode >= 0) { workAreaDrag = true; dragging = true; dragX = x; dragY = y; return true; }
             dragging = true; dragX = x; dragY = y;
+            selectionAppliedOnPress = false;
+            // Do the world-space pick immediately. Selection previously depended only
+            // on mouseReleased, which is fragile when this screen is hosted in the shell.
+            if (minecraft != null && minecraft.level != null && minecraft.player != null) {
+                boolean selected = CommandMode.selectAt(minecraft, worldX(x), worldY(y), shift);
+                selectionAppliedOnPress = true;
+                minecraft.player.displayClientMessage(Component.literal(selected
+                        ? "Выбрано подразделений: " + CommandMode.selected().size()
+                        : (shift ? "Подразделение под курсором не найдено" : "Выделение снято · наведите курсор на своё подразделение")),
+                        true);
+            }
             return true;
         }
         if (button == 2) {
@@ -1218,7 +1232,11 @@ public final class CommandScreen extends Screen {
                 minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
                 return true;
             }
-            if (CommandMode.SEL.selected().isEmpty()) return true;
+            if (CommandMode.SEL.selected().isEmpty()) {
+                if (minecraft.player != null)
+                    minecraft.player.displayClientMessage(Component.literal("Приказ не отправлен: сначала выделите своё подразделение (ЛКМ или рамкой)"), true);
+                return true;
+            }
             LivingEntity foe = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
             Vec3 g = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (foe != null) {
@@ -1239,6 +1257,10 @@ public final class CommandScreen extends Screen {
                     CommandMode.recordMoveOrders(CommandMode.selected(), g, shift);
                 CommandMode.marker = g;
                 CommandMode.markerUntil = System.currentTimeMillis() + 1500;
+            } else if (minecraft.player != null) {
+                minecraft.player.displayClientMessage(Component.literal(
+                        CommandMode.invVp == null ? "Приказ не отправлен: камера ещё не подготовила матрицу наведения"
+                                : "Приказ не отправлен: под курсором нет доступной точки или цели"), true);
             }
             pendingOrderKind = null;
             return true;
@@ -1302,10 +1324,11 @@ public final class CommandScreen extends Screen {
             if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
                 CommandMode.SEL.box(all, wx1, wy1, wx2, wy2, shift);
-            } else {
-                // A click is a 3D ray hit, never "nearest projected unit marker".
+            } else if (!selectionAppliedOnPress) {
+                // Fallback for synthetic/hosted input paths that deliver release without press.
                 CommandMode.selectAt(minecraft, wx2, wy2, shift);
             }
+            selectionAppliedOnPress = false;
         }
         return true;
     }
