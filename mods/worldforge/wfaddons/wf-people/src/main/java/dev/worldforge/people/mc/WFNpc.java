@@ -340,7 +340,7 @@ public class WFNpc extends PathfinderMob {
             }
         }
         if (approach == null) return false;
-        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;followPlayerId="";holdPosition=false;
+        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;followPlayerId="";holdPosition=false;guardOrder=false;
         playerCommandOverridesPost=true;
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
