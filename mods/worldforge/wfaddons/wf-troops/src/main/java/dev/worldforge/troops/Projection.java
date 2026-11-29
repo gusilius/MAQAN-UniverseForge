@@ -37,15 +37,24 @@ public final class Projection {
 
     /** Луч из камеры через пиксель: {dx,dy,dz} (направление, нормированное) в системе "относительно камеры". */
     public static double[] ray(double[] invVp, double sx, double sy, int w, int h) {
+        double invalid = Double.NaN;
+        if (invVp == null || invVp.length != 16 || w <= 0 || h <= 0
+                || !Double.isFinite(sx) || !Double.isFinite(sy))
+            return new double[]{invalid, invalid, invalid};
         double nx = sx / w * 2 - 1, ny = 1 - sy / h * 2;
         double[] far = unproject(invVp, nx, ny, 1), near = unproject(invVp, nx, ny, -1);
-        double dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        return new double[]{dx / l, dy / l, dz / l};
+        double dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2];
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (!Double.isFinite(length) || length < 1.0e-12D)
+            return new double[]{invalid, invalid, invalid};
+        return new double[]{dx / length, dy / length, dz / length};
     }
 
     private static double[] unproject(double[] inv, double x, double y, double z) {
         double ox = inv[0] * x + inv[4] * y + inv[8] * z + inv[12], oy = inv[1] * x + inv[5] * y + inv[9] * z + inv[13],
                 oz = inv[2] * x + inv[6] * y + inv[10] * z + inv[14], ow = inv[3] * x + inv[7] * y + inv[11] * z + inv[15];
+        if (!Double.isFinite(ow) || Math.abs(ow) < 1.0e-12D)
+            return new double[]{Double.NaN, Double.NaN, Double.NaN};
         return new double[]{ox / ow, oy / ow, oz / ow};
     }
 
