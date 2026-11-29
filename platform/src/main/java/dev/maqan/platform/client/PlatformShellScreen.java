@@ -271,7 +271,10 @@ public final class PlatformShellScreen extends Screen {
     private boolean compactViewport() { return width < 900 || height < 520; }
     private boolean commandProviderViewActive() {
         Screen view = activeView();
-        return commandCameraActive() && view != null
+        // Input ownership follows the active provider screen, not the camera flag.
+        // Camera activation can lag a frame during transitions; that must never
+        // route an RTS right-click into the workspace context menu.
+        return view != null
                 && view.getClass().getName().equals("dev.worldforge.troops.mc.client.CommandScreen");
     }
     private boolean immersiveRts() { return profile == Profile.RTS && commandCameraActive(); }
@@ -1602,19 +1605,18 @@ public final class PlatformShellScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(double mx,double my,int button) {
-        if (button != 0 && (settingsVisible || workspaceManagerVisible || notificationCenterVisible
-                || searchVisible || contextMenuVisible)) return true;
-        if (button == 1 && (immersiveRts() || commandProviderViewActive())) {
-            // CommandScreen owns RMB whenever it is the active hosted provider.
-            // Do not let profile/layout state turn a world order into the shell context menu.
+        // The active RTS provider owns right-click before overlays and shell context
+        // menus get a chance to consume it. This is deliberately independent of the
+        // camera transition flag and preserves the command click during mode changes.
+        if (button == 1 && commandProviderViewActive()) {
             boolean forwarded = forwardViewMouseClicked(mx, my, button);
-            if (!forwarded) {
-                LOGGER.warn("RTS right-click was inside the shell but the hosted command view did not capture it (profile={}, cameraActive={}, content={})",
+            if (!forwarded)
+                LOGGER.warn("RTS provider did not receive right-click (profile={}, cameraActive={}, content={})",
                         profile, commandCameraActive(), contentPanel() != null);
-                return true;
-            }
             return true;
         }
+        if (button != 0 && (settingsVisible || workspaceManagerVisible || notificationCenterVisible
+                || searchVisible || contextMenuVisible)) return true;
         if (button == 1) {
             Panel content = panels.get("content");
             if (content == null || !content.visible
