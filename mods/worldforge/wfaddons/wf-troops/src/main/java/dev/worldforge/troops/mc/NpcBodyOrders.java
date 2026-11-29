@@ -93,16 +93,34 @@ final class NpcBodyOrders {
             String method;
             Class<?>[] types;
             Object[] args;
-            if (packet.kind() == dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()) {
+            int kind = packet.kind();
+            if (kind == dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()) {
                 method = "commandAttack";
                 types = new Class<?>[]{String.class};
                 args = new Object[]{packet.target()};
-            } else if (packet.kind() == dev.worldforge.troops.Squads.Kind.STOP.ordinal()
-                    || packet.kind() == dev.worldforge.troops.Squads.Kind.HOLD.ordinal()) {
+            } else if (kind == dev.worldforge.troops.Squads.Kind.ATTACK_MOVE.ordinal()) {
+                method = "commandAttackMove";
+                types = new Class<?>[]{double.class, double.class};
+                args = new Object[]{packet.x(), packet.z()};
+            } else if (kind == dev.worldforge.troops.Squads.Kind.PATROL.ordinal()) {
+                method = "commandPatrol";
+                types = new Class<?>[]{double.class, double.class};
+                args = new Object[]{packet.x(), packet.z()};
+            } else if (kind == dev.worldforge.troops.Squads.Kind.FOLLOW.ordinal()) {
+                method = "commandFollow";
+                types = new Class<?>[]{String.class};
+                args = new Object[]{player.getUUID().toString()};
+            } else if (kind == dev.worldforge.troops.Squads.Kind.HOLD.ordinal()
+                    || kind == dev.worldforge.troops.Squads.Kind.GUARD.ordinal()) {
+                method = "commandHold";
+                types = new Class<?>[0];
+                args = new Object[0];
+            } else if (kind == dev.worldforge.troops.Squads.Kind.STOP.ordinal()) {
                 method = "commandStop";
                 types = new Class<?>[0];
                 args = new Object[0];
             } else {
+                // MOVE and RETREAT both use the explicit world point supplied by the player.
                 method = "commandMove";
                 types = new Class<?>[]{double.class, double.class};
                 args = new Object[]{packet.x(), packet.z()};
