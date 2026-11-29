@@ -696,6 +696,14 @@ public final class CommandMode {
         return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
     }
 
+    /** Friendly/owned living unit under the exact RTS camera ray, with terrain occlusion. */
+    static LivingEntity friendlyAt(Minecraft mc, double sx, double sy) {
+        HitResult hit = pickAt(mc, sx, sy,
+                entity -> entity instanceof LivingEntity living && selectable(mc, living));
+        return hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+    }
+
     /** Hostile unit under the cursor only when the camera ray hits it before terrain. */
     static LivingEntity enemyAt(Minecraft mc, double sx, double sy) {
         // A player may explicitly order an attack against any non-owned living mob,
