@@ -613,9 +613,9 @@ public final class CommandMode {
     /** True world-space cursor pick, with block occlusion and entity AABB intersection. */
     private static HitResult pickAt(Minecraft mc, double sx, double sy,
                                     java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
-        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
-        double[] ray = Projection.ray(invVp, sx, sy,
-                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        if (mc == null || mc.level == null || mc.player == null) return null;
+        double[] ray = cursorRay(mc, sx, sy);
+        if (ray == null) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
