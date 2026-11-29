@@ -878,6 +878,11 @@ public final class CommandScreen extends Screen {
         }
     }
 
+    /** Standalone settlement summary stays inside the current game viewport. */
+    private int settlementSummaryHeight() {
+        return Math.max(72, Math.min(220, height - 42));
+    }
+
     private int panelW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : Math.max(1, Math.min(PANEL_W, width - 8)); }
     private int panelX() { return embeddedInMaqan ? conceptWindowRect(false)[0] : Math.max(0, width - panelW() - 4); }
     private int panelY() { return embeddedInMaqan ? conceptWindowRect(false)[1] : 26; }
