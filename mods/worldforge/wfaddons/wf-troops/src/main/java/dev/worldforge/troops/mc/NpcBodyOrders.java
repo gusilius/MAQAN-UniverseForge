@@ -48,7 +48,7 @@ final class NpcBodyOrders {
     }
 
     static ActionResult command(ServerPlayer player, OrderPacket packet) {
-        int accepted = 0, rejected = 0, notFound = 0, notOwned = 0;
+        int accepted = 0, rejected = 0, notFound = 0, notOwned = 0, npcCandidates = 0;
         List<String> diagnostics = new ArrayList<>();
         for (String raw : packet.ids()) {
             Entity entity;
@@ -62,9 +62,15 @@ final class NpcBodyOrders {
                 if (diagnostics.size() < 5) diagnostics.add(raw + ": сущность не найдена в текущем измерении");
                 continue;
             }
-            if (!isNpc(entity) || !owned(player, entity)) {
+            if (!isNpc(entity)) {
+                // Mixed ORDER packets also contain workers and troop entities.
+                // Leave those IDs to their own adapters instead of rejecting the whole mixed order.
+                continue;
+            }
+            npcCandidates++;
+            if (!owned(player, entity)) {
                 notOwned++;
-                if (diagnostics.size() < 5) diagnostics.add(raw + ": это не принадлежащий игроку NPC");
+                if (diagnostics.size() < 5) diagnostics.add(raw + ": NPC не принадлежит игроку");
                 continue;
             }
 
@@ -93,7 +99,8 @@ final class NpcBodyOrders {
             }
         }
 
-        if (accepted == 0 && rejected == 0 && notOwned == 0 && notFound == 0) return null;
+        // No wf_people NPC was present in this selection: another adapter owns this order.
+        if (npcCandidates == 0) return null;
         String summary = "NPC: принято " + accepted + ", отклонено " + rejected
                 + ", не принадлежат игроку " + notOwned + ", не найдены " + notFound;
         if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
