@@ -259,15 +259,17 @@ public class WFNpc extends PathfinderMob {
         return true;
     }
 
-    /** Follow the issuing player as that player's position changes. */
-    public boolean commandFollow(String playerUuid) {
-        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel) || playerUuid == null) return false;
+    /** Follow the selected living unit (player, owned NPC, troop or worker) as it moves. */
+    public boolean commandFollow(String targetUuid) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel)
+                || targetUuid == null || targetUuid.isBlank()) return false;
         try {
-            java.util.UUID id = java.util.UUID.fromString(playerUuid);
-            ServerPlayer player = serverLevel.getServer().getPlayerList().getPlayer(id);
-            if (player == null || player.serverLevel() != serverLevel) return false;
-            if (!commandMove(player.getX(), player.getZ())) return false;
-            followPlayerId = playerUuid;
+            java.util.UUID id = java.util.UUID.fromString(targetUuid);
+            net.minecraft.world.entity.Entity target = serverLevel.getEntity(id);
+            if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                    || !living.isAlive() || living == this || living.level() != serverLevel) return false;
+            if (!commandMove(living.getX(), living.getZ())) return false;
+            followPlayerId = targetUuid;
             return true;
         } catch (IllegalArgumentException ignored) {
             return false;
@@ -628,15 +630,16 @@ public class WFNpc extends PathfinderMob {
         if (!(this.level() instanceof ServerLevel sl)) return;
         if (!followPlayerId.isBlank() && tickCount % 20 == 0) {
             try {
-                ServerPlayer followed = sl.getServer().getPlayerList().getPlayer(java.util.UUID.fromString(followPlayerId));
-                if (followed == null || followed.serverLevel() != sl) {
+                net.minecraft.world.entity.Entity followed = sl.getEntity(java.util.UUID.fromString(followPlayerId));
+                if (!(followed instanceof net.minecraft.world.entity.LivingEntity living)
+                        || !living.isAlive() || followed == this || followed.level() != sl) {
                     followPlayerId = "";
                     hasCommandedMove = false;
                     getNavigation().stop();
-                    notifyController("следование прекращено: игрок недоступен в этом измерении");
-                } else if (distanceToSqr(followed) > 16.0D) {
+                    notifyController("следование прекращено: выбранная цель недоступна в этом измерении");
+                } else if (distanceToSqr(living) > 16.0D) {
                     String followedId = followPlayerId;
-                    if (commandMove(followed.getX(), followed.getZ())) followPlayerId = followedId;
+                    if (commandMove(living.getX(), living.getZ())) followPlayerId = followedId;
                 } else {
                     hasCommandedMove = false;
                     getNavigation().stop();
