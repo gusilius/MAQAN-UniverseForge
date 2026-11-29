@@ -98,6 +98,37 @@ final class WorkerControl {
         return ActionResult.ok(message);
     }
 
+    /** Only follow the player or a living unit controlled by that player. */
+    private static boolean mayFollowTarget(ServerPlayer player, Entity target) {
+        if (target == player) return true;
+        if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                || !living.isAlive() || target.level() != player.serverLevel()) return false;
+        if (target instanceof TroopEntity troop) return player.getUUID().toString().equals(troop.ownerId());
+        if (target instanceof WFWorker worker) {
+            Colony colony = SettleMod.colony(worker.colonyId);
+            return mayControl(player, colony);
+        }
+        String type = target.getType().builtInRegistryHolder().key().location().toString();
+        if (!"wf_people:npc".equals(type)) return false;
+        String owner = "", controller = "";
+        try { owner = String.valueOf(target.getClass().getMethod("ownerId").invoke(target)); }
+        catch (ReflectiveOperationException | RuntimeException ignored) { }
+        try { controller = String.valueOf(target.getClass().getMethod("controllerId").invoke(target)); }
+        catch (ReflectiveOperationException | RuntimeException ignored) { }
+        String authority = controller;
+        try {
+            if (owner != null && !owner.isBlank()) {
+                UUID.fromString(owner);
+                authority = owner;
+            }
+        } catch (IllegalArgumentException legacyCharacterId) {
+            // Generated NPCs may carry a character key as owner and a scoped player lease.
+        }
+        return player.getUUID().toString().equals(authority)
+                || (authority == null || authority.isBlank()) && player.getServer() != null
+                    && player.getServer().isSingleplayer();
+    }
+
     static ActionResult command(ServerPlayer p, OrderPacket o) {
         ServerLevel lv = p.serverLevel();
         int done = 0;
@@ -124,15 +155,27 @@ final class WorkerControl {
                 continue;
             }
             if (o.action() == OrderPacket.WORK_FOLLOW) {
+                String followId = o.target() == null || o.target().isBlank()
+                        ? p.getUUID().toString() : o.target();
+                Entity followTarget;
+                try { followTarget = lv.getEntity(UUID.fromString(followId)); }
+                catch (IllegalArgumentException ex) { followTarget = null; }
+                if (followTarget == null || !mayFollowTarget(p, followTarget)) {
+                    denied = true;
+                    where = "цель следования не найдена или не принадлежит игроку";
+                    continue;
+                }
                 c.workOrders.remove(w.workerId);
                 resident.manualFollow = true;
-                resident.manualFollowOwner = p.getUUID().toString();
+                // Kept in the existing persisted field; it now stores the actual
+                // follow-target UUID (player, owned NPC, troop or owned worker).
+                resident.manualFollowOwner = followTarget.getUUID().toString();
                 resident.manualOrder = false;
                 resident.building = 0;
                 resident.orderQueue.clear();
-                resident.status = "следует за правителем";
+                resident.status = followTarget == p ? "следует за правителем" : "следует за союзником";
                 done++;
-                where = "следовать за игроком";
+                where = followTarget == p ? "следовать за игроком" : "следовать за союзником";
                 continue;
             }
             if (o.action() == OrderPacket.WORK_STOP || o.action() == OrderPacket.WORK_HOLD) {
