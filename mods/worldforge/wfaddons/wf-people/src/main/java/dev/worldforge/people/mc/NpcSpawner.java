@@ -170,8 +170,22 @@ final class NpcSpawner {
         // This grants command authority only; it never changes Character ownership.
         String controllerId = player.getUUID().toString();
         for (WFNpc body : bodies.values()) {
-            if (body.controllerId().isBlank() && body.ownerId().isBlank())
-                body.setControllerId(controllerId);
+            if (body.controllerId().isBlank()) {
+                // Legacy saves used ownerId for several unrelated identity meanings.
+                // Only preserve it as command authority when it is explicitly another
+                // player's UUID; a Character/local identity is not a player controller.
+                String legacyOwner = body.ownerId();
+                boolean anotherPlayerOwnsControl = false;
+                if (legacyOwner != null && !legacyOwner.isBlank()) {
+                    try {
+                        anotherPlayerOwnsControl = !java.util.UUID.fromString(legacyOwner).equals(player.getUUID());
+                    } catch (IllegalArgumentException legacyCharacterId) {
+                        // Old Character IDs were never command leases; migrate to this
+                        // nearby player without changing legal Character ownership.
+                    }
+                }
+                if (!anotherPlayerOwnsControl) body.setControllerId(controllerId);
+            }
             if (sq(body.getX() - px, body.getZ() - pz) <= FAR * FAR) near++;
         }
         for (Target target : list) {
