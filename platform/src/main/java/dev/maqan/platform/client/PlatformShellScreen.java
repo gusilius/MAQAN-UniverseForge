@@ -1687,6 +1687,20 @@ public final class PlatformShellScreen extends Screen {
                     : Math.abs(my - splitter.position()) <= 4 && mx >= splitter.start() && mx <= splitter.end();
             if (hit) { resizingSplitterPath = splitter.path(); return true; }
         }
+        // The camera selector is rendered by the shell even during immersive RTS.
+        // Handle it before the non-immersive topbar gate; otherwise clicks are forwarded
+        // into the world view and the five visible camera buttons can never be selected.
+        if (commandCameraActive() && width >= 480
+                && my >= uy(5) && my < uy(30)) {
+            int cameraX = cameraControlX();
+            if (mx >= cameraX && mx < cameraX + ux(170)) {
+                int index = (int) ((mx - cameraX) / Math.max(1, ux(34)));
+                if (index >= 0 && index < 5 && mx < cameraX + index * ux(34) + ux(30)) {
+                    setCommandCameraView(new String[]{"SKY", "TACTICS", "FREE", "TOP_DOWN", "STRATEGIC"}[index]);
+                    return true;
+                }
+            }
+        }
         if (!immersiveRts() && my < uy(34)) {
             if (mx >= width - ux(88) && mx < width - ux(64)) {
                 boolean open = !workspaceManagerVisible;
@@ -1719,16 +1733,6 @@ public final class PlatformShellScreen extends Screen {
                     }
                 }
                 if (mx >= clockX && mx < controlsX) return true;
-            }
-            if (commandCameraActive() && width >= 480) {
-                int cameraX = cameraControlX();
-                if (my >= uy(5) && my < uy(30) && mx >= cameraX && mx < cameraX + ux(170)) {
-                    int index = (int) ((mx - cameraX) / Math.max(1, ux(34)));
-                    if (index >= 0 && index < 5 && mx < cameraX + index * ux(34) + ux(30)) {
-                        setCommandCameraView(new String[]{"SKY", "TACTICS", "FREE", "TOP_DOWN", "STRATEGIC"}[index]);
-                        return true;
-                    }
-                }
             }
             int x=profileStartX(),buttonWidth=profileButtonWidth(),step=profileButtonStep();
             for(Profile p:Profile.values()) {
