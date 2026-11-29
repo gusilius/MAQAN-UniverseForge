@@ -1575,12 +1575,9 @@ public final class CommandScreen extends Screen {
                     BlockPos block = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
                     if (block != null) {
                         if (workMode == 0) {
-                            TreeBounds tree = treeBounds(block);
-                            if (tree != null) {
-                                Vec3 a = new Vec3(tree.minX(), tree.minY(), tree.minZ());
-                                Vec3 b = new Vec3(tree.maxX() + 1.0D, tree.maxY() + 1.0D, tree.maxZ() + 1.0D);
-                                sendWorkArea(a, b, Math.max(tree.maxX() - tree.minX() + 1,
-                                        tree.maxZ() - tree.minZ() + 1) / 2);
+                            // Reuse the exact camera-hit/tree-bounds path used by contextual RMB.
+                            if (treeBounds(block) != null) {
+                                sendContextualWork(block, 0);
                                 return true;
                             }
                         }
@@ -2356,6 +2353,29 @@ public final class CommandScreen extends Screen {
                 (int)label[0]+4,(int)label[1]-10,color,true);
     }
 
+    private void drawWorkToolGlyph(GuiGraphics g, int x, int y, int mode, int color) {
+        if (mode == 0) {
+            line(g,x+2,y+13,x+12,y+2,0xFFEADCB8);
+            line(g,x+8,y+1,x+15,y+1,color);
+            line(g,x+15,y+1,x+13,y+7,color);
+        } else if (mode == 1 || mode == 2) {
+            line(g,x+3,y+13,x+12,y+3,0xFFEADCB8);
+            line(g,x+1,y+4,x+15,y+2,color);
+            line(g,x+1,y+4,x+4,y+8,color);
+        } else if (mode == 8) {
+            line(g,x+4,y+13,x+11,y+5,0xFFEADCB8);
+            g.fill(x+7,y+1,x+16,y+6,color);
+        } else if (mode == 3 || mode == 4) {
+            line(g,x+4,y+13,x+12,y+3,0xFFEADCB8);
+            line(g,x+8,y+4,x+15,y+5,color);
+            line(g,x+8,y+4,x+5,y+8,color);
+        } else {
+            g.renderOutline(x+2,y+5,12,8,color);
+            line(g,x+2,y+5,x+6,y+1,color);
+            line(g,x+6,y+1,x+14,y+5,color);
+        }
+    }
+
     private void drawWorkPalette(GuiGraphics g) {
         if(!workPaletteOpen)return;
         int x=workPaletteX(),y=workPaletteY();
@@ -2367,8 +2387,10 @@ public final class CommandScreen extends Screen {
             boolean active=workMode==i;
             g.fill(bx,by,bx+84,by+22,active?0xFFE6C068:0xFF202938);
             g.renderOutline(bx,by,84,22,active?0xFFFFE6A0:0xFF68758A);
-            String label=font.plainSubstrByWidth(WORK_LABELS[i],78);
-            g.drawCenteredString(font,label,bx+42,by+7,active?0xFF111318:0xFFEADCB8);
+            int glyphColor=active?0xFF111318:(i==0?0xFF78E0A0:i==8?0xFFFF7068:0xFFFFD36B);
+            drawWorkToolGlyph(g,bx+5,by+4,i,glyphColor);
+            String label=font.plainSubstrByWidth(WORK_LABELS[i],62);
+            g.drawString(font,label,bx+24,by+7,active?0xFF111318:0xFFEADCB8,false);
         }
     }
 
