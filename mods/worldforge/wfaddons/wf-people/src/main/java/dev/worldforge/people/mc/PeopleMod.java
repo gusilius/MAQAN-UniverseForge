@@ -1789,6 +1789,7 @@ public class PeopleMod {
         return "";
     }
 
+    @SubscribeEvent
     public void onCommands(RegisterCommandsEvent e) {
         PeopleCommands.register(e.getDispatcher());
     }
