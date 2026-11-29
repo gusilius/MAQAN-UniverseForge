@@ -44,6 +44,22 @@ class ProjectionTest {
     }
 
     @Test
+    void invalidOrSingularCameraMatricesProduceAnInvalidRayInsteadOfNaNPropagation() {
+        double[] missing = Projection.ray(null, 10, 10, 100, 100);
+        assertTrue(Double.isNaN(missing[0]));
+        assertTrue(Double.isNaN(missing[1]));
+        assertTrue(Double.isNaN(missing[2]));
+
+        double[] singular = Projection.ray(new double[16], 50, 50, 100, 100);
+        assertTrue(Double.isNaN(singular[0]));
+        assertTrue(Double.isNaN(singular[1]));
+        assertTrue(Double.isNaN(singular[2]));
+
+        double[] invalidViewport = Projection.ray(new double[16], 50, 50, 0, 100);
+        assertTrue(Double.isNaN(invalidViewport[0]));
+    }
+
+    @Test
     void projectionAndPickingShareTheSameViewportCoordinates() {
         double[] vp = viewProjection(37.0D, 24.0D);
         double[] inverse = Projection.invert(vp);
