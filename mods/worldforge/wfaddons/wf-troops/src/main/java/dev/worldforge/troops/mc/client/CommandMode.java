@@ -610,7 +610,7 @@ public final class CommandMode {
                 mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250.0D)),
+        HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(WORLD_PICK_RANGE)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
     }
