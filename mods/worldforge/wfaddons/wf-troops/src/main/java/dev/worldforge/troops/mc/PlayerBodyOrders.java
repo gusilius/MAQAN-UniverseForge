@@ -6,6 +6,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -169,8 +171,15 @@ final class PlayerBodyOrders {
         // owning client's local player simulation. Send an authoritative position update
         // after collision resolution so vanilla client movement packets cannot leave the
         // rendered body behind the server-side commanded body.
-        player.connection.teleport(player.getX(), player.getY(), player.getZ(),
-                player.getYRot(), player.getXRot());
+        // Do not call ServerGamePacketListenerImpl.teleport every tick: it creates
+        // a new pending teleport acknowledgement each time. At normal tick rates the
+        // client cannot acknowledge the previous ID before it is replaced, so its
+        // movement packets are rejected and the body appears to stop after a few blocks.
+        // This is a position correction only; it deliberately does not arm the
+        // server's pending-teleport gate. The server remains authoritative for movement.
+        player.connection.send(new ClientboundPlayerPositionPacket(
+                player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot(),
+                java.util.Set.<RelativeMovement>of(), 0, false));
         player.hurtMarked=true;
     }
 
