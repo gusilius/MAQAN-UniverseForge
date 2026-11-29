@@ -66,6 +66,7 @@ public class WFNpc extends PathfinderMob {
     private boolean patrolOrder;
     private boolean patrolReturning;
     private boolean holdPosition;
+    private String followPlayerId = "";
     private double patrolOriginX, patrolOriginZ, patrolDestinationX, patrolDestinationZ;
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
@@ -139,6 +140,7 @@ public class WFNpc extends PathfinderMob {
         patrolOrder = false;
         patrolReturning = false;
         holdPosition = false;
+        followPlayerId = "";
         playerCommandOverridesPost = true;
         if (!setNextCommandWaypoint(serverLevel)) {
             hasCommandedMove = false;
@@ -221,7 +223,7 @@ public class WFNpc extends PathfinderMob {
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
                 hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
-                attackMoveOrder=false;patrolOrder=false;holdPosition=false;
+                attackMoveOrder=false;patrolOrder=false;holdPosition=false;followPlayerId="";
                 playerCommandOverridesPost = true;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
@@ -232,7 +234,7 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
-        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;
+        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;followPlayerId="";
         playerCommandOverridesPost = true;
         setTarget(null);getNavigation().stop();
     }
@@ -253,6 +255,21 @@ public class WFNpc extends PathfinderMob {
         patrolReturning = false;
         patrolOrder = true;
         return true;
+    }
+
+    /** Follow the issuing player as that player's position changes. */
+    public boolean commandFollow(String playerUuid) {
+        if (level().isClientSide || !(level() instanceof ServerLevel serverLevel) || playerUuid == null) return false;
+        try {
+            java.util.UUID id = java.util.UUID.fromString(playerUuid);
+            ServerPlayer player = serverLevel.getServer().getPlayerList().getPlayer(id);
+            if (player == null || player.serverLevel() != serverLevel) return false;
+            if (!commandMove(player.getX(), player.getZ())) return false;
+            followPlayerId = playerUuid;
+            return true;
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     /** Hold the current ground; autonomous strolling is suppressed until another order arrives. */
@@ -598,6 +615,23 @@ public class WFNpc extends PathfinderMob {
     protected void customServerAiStep() {
         super.customServerAiStep();
         if (!(this.level() instanceof ServerLevel sl)) return;
+        if (!followPlayerId.isBlank() && tickCount % 20 == 0) {
+            try {
+                ServerPlayer followed = sl.getServer().getPlayerList().getPlayer(java.util.UUID.fromString(followPlayerId));
+                if (followed == null || followed.serverLevel() != sl) {
+                    followPlayerId = "";
+                    hasCommandedMove = false;
+                    getNavigation().stop();
+                    notifyController("следование прекращено: игрок недоступен в этом измерении");
+                } else if (distanceToSqr(followed) > 16.0D) {
+                    String followedId = followPlayerId;
+                    if (commandMove(followed.getX(), followed.getZ())) followPlayerId = followedId;
+                } else {
+                    hasCommandedMove = false;
+                    getNavigation().stop();
+                }
+            } catch (IllegalArgumentException ignored) { followPlayerId = ""; }
+        }
         if (attackMoveOrder && hasCommandedMove && getTarget() == null && tickCount % 10 == 0) {
             net.minecraft.world.entity.LivingEntity nearest = null;
             double best = 8.0D * 8.0D;
@@ -643,6 +677,7 @@ public class WFNpc extends PathfinderMob {
         tag.putBoolean("wf_patrol", patrolOrder);
         tag.putBoolean("wf_patrol_returning", patrolReturning);
         tag.putBoolean("wf_hold", holdPosition);
+        tag.putString("wf_follow_player", followPlayerId);
         tag.putDouble("wf_patrol_ox", patrolOriginX);
         tag.putDouble("wf_patrol_oz", patrolOriginZ);
         tag.putDouble("wf_patrol_dx", patrolDestinationX);
@@ -669,6 +704,7 @@ public class WFNpc extends PathfinderMob {
         patrolOrder = tag.getBoolean("wf_patrol");
         patrolReturning = tag.getBoolean("wf_patrol_returning");
         holdPosition = tag.getBoolean("wf_hold");
+        followPlayerId = tag.getString("wf_follow_player");
         patrolOriginX = tag.getDouble("wf_patrol_ox");
         patrolOriginZ = tag.getDouble("wf_patrol_oz");
         patrolDestinationX = tag.getDouble("wf_patrol_dx");
