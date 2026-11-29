@@ -532,12 +532,15 @@ public final class CommandMode {
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
 
-        if (invVp != null) {
-            double[] ray = Projection.ray(invVp, sx, sy, width, height);
-            if (ray != null && ray.length >= 3 && Double.isFinite(ray[0])
-                    && Double.isFinite(ray[1]) && Double.isFinite(ray[2])) return ray;
+        // Never prefer invVp here: it is captured after rendering and can be one
+        // frame behind a camera pan/rotation when the click event arrives. Keep the
+        // exact Minecraft projection, but pair it with the current camera-rig rotation.
+        if (projection == null || projection.length != 16) {
+            if (invVp == null) return null;
+            double[] fallback = Projection.ray(invVp, sx, sy, width, height);
+            return fallback != null && fallback.length >= 3 && Double.isFinite(fallback[0])
+                    && Double.isFinite(fallback[1]) && Double.isFinite(fallback[2]) ? fallback : null;
         }
-        if (projection == null || projection.length != 16) return null;
         // Projection.view matches Minecraft's handed basis: yaw 0 looks +Z,
         // screen-right is -X, and screen-up is right × forward.
         double[] inverse = Projection.invert(Projection.mul(projection, Projection.view(RIG.yaw, RIG.pitch)));
