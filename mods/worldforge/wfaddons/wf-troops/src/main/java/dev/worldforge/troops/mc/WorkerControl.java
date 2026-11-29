@@ -49,7 +49,7 @@ final class WorkerControl {
         try { if (params.length > 3) halfZ = Math.max(0, Math.min(64, Integer.parseInt(params[3]))); }
         catch (NumberFormatException ignored) {}
         String mode = modes[o.kind()];
-        if ("demolish".equals(mode) && o.arg() != 0) return ActionResult.fail("Точечный снос принимает только один явно указанный блок");
+        // Demolition accepts both a single exact block (zero extent) and a selected rectangle.
         for (String id : o.ids()) {
             Entity entity;
             try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
