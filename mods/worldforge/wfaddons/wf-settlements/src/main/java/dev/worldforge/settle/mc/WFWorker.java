@@ -285,18 +285,19 @@ public class WFWorker extends PathfinderMob {
                     }
                 }
             } else if (wk.manualFollow) {
-                net.minecraft.server.MinecraftServer server = w.getServer();
-                net.minecraft.server.level.ServerPlayer owner = null;
-                if (server != null && wk.manualFollowOwner != null && !wk.manualFollowOwner.isBlank()) {
-                    try { owner = server.getPlayerList().getPlayer(UUID.fromString(wk.manualFollowOwner)); }
-                    catch (IllegalArgumentException ignored) { /* follow target is invalid */ }
+                net.minecraft.world.entity.Entity followTarget = null;
+                if (w.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                        && wk.manualFollowOwner != null && !wk.manualFollowOwner.isBlank()) {
+                    try { followTarget = serverLevel.getEntity(UUID.fromString(wk.manualFollowOwner)); }
+                    catch (IllegalArgumentException ignored) { /* persisted follow target is invalid */ }
                 }
-                if (owner == null || owner.serverLevel() != w.level()) {
+                if (!(followTarget instanceof net.minecraft.world.entity.LivingEntity living)
+                        || !living.isAlive() || followTarget.level() != w.level()) {
                     w.getNavigation().stop();
                     w.setTarget(null);
                     return;
                 }
-                target = owner.blockPosition();
+                target = followTarget.blockPosition();
             } else if (wk.manualOrder) {
                 int tx = c.cx + (int) Math.floor(wk.orderX);
                 int tz = c.cz + (int) Math.floor(wk.orderZ);
