@@ -1421,7 +1421,7 @@ public final class CommandScreen extends Screen {
             BlockPos exactBlock = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
             List<String> contextWorkers = selectedWorkerIds();
             int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
-            if (!contextWorkers.isEmpty() && contextMode >= 0 && !ctrl && pendingOrderKind == null) {
+            if (!contextWorkers.isEmpty() && contextMode >= 0 && workMode < 0 && !ctrl && pendingOrderKind == null) {
                 sendContextualWork(exactBlock, contextMode);
                 pendingOrderKind = null;
                 return true;
@@ -2256,10 +2256,10 @@ public final class CommandScreen extends Screen {
             }
         } else if (workMode==8) {
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
-            if(hit!=null) {
-                double y=hit.getY()+0.04;
-                outline(g,hit.getX(),hit.getZ(),1,1,y,0xFFFF6655,w,h);
-            }
+            if(hit!=null) drawExactBlockTarget(g,hit,0xFFFF6655,w,h);
+        } else if (workMode > 0) {
+            BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
+            if(hit!=null) drawExactBlockTarget(g,hit,0xFFFFD36B,w,h);
         }
     }
 
