@@ -1290,13 +1290,16 @@ public final class CommandScreen extends Screen {
                 }
                 return true;
             }
-            List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
             boolean shift = hasShiftDown();
             double wx1 = worldX(dragX), wy1 = worldY(dragY);
             double wx2 = worldX(x), wy2 = worldY(y);
-            if (UnitSelection.isBox(wx1, wy1, wx2, wy2))
+            if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
+                List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
                 CommandMode.SEL.box(all, wx1, wy1, wx2, wy2, shift);
-            else CommandMode.SEL.click(all, wx2, wy2, shift, System.currentTimeMillis());
+            } else {
+                // A click is a 3D ray hit, never "nearest projected unit marker".
+                CommandMode.selectAt(minecraft, wx2, wy2, shift);
+            }
         }
         return true;
     }
