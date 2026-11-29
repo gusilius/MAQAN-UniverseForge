@@ -1848,20 +1848,38 @@ public final class CommandScreen extends Screen {
             double[] center = projectWorld(living.getX() - CommandMode.cam.x, y - CommandMode.cam.y,
                     living.getZ() - CommandMode.cam.z, w, h);
             if (center[2] <= 0) continue;
-            int color = entity instanceof TroopEntity ? 0xFFFFD36B : 0xFF69D7FF;
-            double px = Double.NaN, py = Double.NaN;
-            for (int i = 0; i <= 16; i++) {
-                double angle = Math.PI * 2.0D * i / 16.0D;
-                double[] point = projectWorld(living.getX() + Math.cos(angle) * radius - CommandMode.cam.x,
-                        y - CommandMode.cam.y,
-                        living.getZ() + Math.sin(angle) * radius - CommandMode.cam.z, w, h);
-                if (point[2] <= 0) { px = Double.NaN; py = Double.NaN; continue; }
-                if (i > 0 && Double.isFinite(px) && Double.isFinite(py))
-                    line(g, px, py, point[0], point[1], color);
-                px = point[0]; py = point[1];
+            int color = entity instanceof TroopEntity ? 0xFFFFD36B
+                    : CommandMode.isWorkerEntity(living) ? 0xFF8BE28B : 0xFF69D7FF;
+            // Two clean ground rings with four cardinal ticks: visible from RTS height
+            // without a full-body glow that obscures the actual Minecraft model.
+            for (int ring = 0; ring < 2; ring++) {
+                double ringRadius = radius * (ring == 0 ? 1.0D : 1.42D);
+                int ringColor = ring == 0 ? color : ((color & 0x00FFFFFF) | 0x88000000);
+                double px = Double.NaN, py = Double.NaN;
+                for (int i = 0; i <= 32; i++) {
+                    double angle = Math.PI * 2.0D * i / 32.0D;
+                    double[] point = projectWorld(living.getX() + Math.cos(angle) * ringRadius - CommandMode.cam.x,
+                            y - CommandMode.cam.y,
+                            living.getZ() + Math.sin(angle) * ringRadius - CommandMode.cam.z, w, h);
+                    if (point[2] <= 0) { px = Double.NaN; py = Double.NaN; continue; }
+                    if (i > 0 && Double.isFinite(px) && Double.isFinite(py))
+                        line(g, px, py, point[0], point[1], ringColor);
+                    px = point[0]; py = point[1];
+                }
             }
-            g.drawCenteredString(font, font.plainSubstrByWidth(living.getDisplayName().getString(), 96),
-                    (int) center[0], (int) center[1] - 16, color);
+            for (int tick = 0; tick < 4; tick++) {
+                double angle = tick * Math.PI * 0.5D;
+                double[] a = projectWorld(living.getX() + Math.cos(angle) * radius * 1.12D - CommandMode.cam.x,
+                        y - CommandMode.cam.y, living.getZ() + Math.sin(angle) * radius * 1.12D - CommandMode.cam.z, w, h);
+                double[] b = projectWorld(living.getX() + Math.cos(angle) * radius * 1.42D - CommandMode.cam.x,
+                        y - CommandMode.cam.y, living.getZ() + Math.sin(angle) * radius * 1.42D - CommandMode.cam.z, w, h);
+                if (a[2] > 0 && b[2] > 0) line(g, a[0], a[1], b[0], b[1], color);
+            }
+            String label = living.getDisplayName().getString();
+            g.drawCenteredString(font, font.plainSubstrByWidth(label, 112),
+                    (int) center[0], (int) center[1] - 18, 0xFF101820);
+            g.drawCenteredString(font, font.plainSubstrByWidth(label, 112),
+                    (int) center[0], (int) center[1] - 19, color);
             drawn++;
         }
     }
@@ -1888,6 +1906,8 @@ public final class CommandScreen extends Screen {
                 double[] b = projectWorld(target.x - CommandMode.cam.x, targetY - CommandMode.cam.y,
                         target.z - CommandMode.cam.z, w, h);
                 if (a[2] > 0 && b[2] > 0) {
+                    // Dark underlay keeps route legible over grass, snow, roofs and water.
+                    line(g, a[0], a[1], b[0], b[1], 0xCC101820);
                     line(g, a[0], a[1], b[0], b[1], color);
                     double dx = b[0] - a[0], dy = b[1] - a[1], length = Math.max(1.0D, Math.hypot(dx, dy));
                     double ux = dx / length, uy = dy / length;
