@@ -44,8 +44,16 @@ final class NpcBodyOrders {
         // NpcSpawner may assign controllerId to ambient generated people; that must never
         // transfer a deliberately player-created NPC to whoever happens to be nearby.
         String permanentOwner = owner(entity);
-        String authority = permanentOwner == null || permanentOwner.isBlank()
-                ? controller(entity) : permanentOwner;
+        String authority = controller(entity);
+        if (permanentOwner != null && !permanentOwner.isBlank()) {
+            try {
+                // Older saves sometimes stored a Character/local ID in wf_owner.
+                // Only a syntactically valid player UUID is permanent ownership.
+                authority = UUID.fromString(permanentOwner).toString();
+            } catch (IllegalArgumentException legacyCharacterIdentity) {
+                // Preserve the old scoped controller lease for legacy generated NPCs.
+            }
+        }
         return player.getUUID().toString().equals(authority)
                 || (authority.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
