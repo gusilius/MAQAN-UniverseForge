@@ -1337,12 +1337,24 @@ public class PeopleMod {
         identityPartitionsReady = false;
         saveAll(e.getServer());
         closeCharacterWals();
+        // Do not replace static Character registries during ServerStopping. Entity removal
+        // and other addon shutdown hooks may still be closing scoped leases at this point.
+        // saveAll() above has already committed the durable state; the next server start
+        // performs the generation reset after the previous world's entities are gone.
+        for (Map.Entry<MapData, CharacterRegistry> entry : REGS.entrySet()) {
+            int active = entry.getValue().activeAccessLeaseCount();
+            if (active != 0)
+                LOGGER.warn("wf_people: shutdown retained {} scoped Character leases for map '{}'; registry replacement deferred",
+                        active, entry.getKey().name);
+        }
+        int worldLeases = WORLD_REGISTRY.activeAccessLeaseCount();
+        int playerLeases = PLAYER_REGISTRY.activeAccessLeaseCount();
+        if (worldLeases != 0 || playerLeases != 0)
+            LOGGER.warn("wf_people: shutdown retained scoped leases: world={} player={}; no in-memory registry replacement attempted",
+                    worldLeases, playerLeases);
         REGS.clear();
         DIMENSION_REGISTRIES.clear();
         PLAYER_CHARACTERS.clear();
-        WORLD_REGISTRY.fromJson("{\"format\":\"wf-people/3\",\"schema_version\":3,\"next\":1,\"characters\":[]}");
-        PLAYER_REGISTRY.fromJson("{\"format\":\"wf-people/3\",\"schema_version\":3,\"next\":1,\"characters\":[]}");
-        playerRegistryAvailable = true;
         AUTHORITY.clear();
         FLAGS.clear();
     }
