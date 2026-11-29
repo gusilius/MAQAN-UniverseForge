@@ -118,8 +118,11 @@ final class NpcBodyOrders {
                 method = "commandFollow";
                 types = new Class<?>[]{String.class};
                 args = new Object[]{player.getUUID().toString()};
-            } else if (kind == dev.worldforge.troops.Squads.Kind.HOLD.ordinal()
-                    || kind == dev.worldforge.troops.Squads.Kind.GUARD.ordinal()) {
+            } else if (kind == dev.worldforge.troops.Squads.Kind.GUARD.ordinal()) {
+                method = "commandGuard";
+                types = new Class<?>[0];
+                args = new Object[0];
+            } else if (kind == dev.worldforge.troops.Squads.Kind.HOLD.ordinal()) {
                 method = "commandHold";
                 types = new Class<?>[0];
                 args = new Object[0];
