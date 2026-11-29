@@ -44,6 +44,7 @@ import net.minecraft.world.phys.Vec3;
 public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<Integer> VARIANT = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> CONTROLLER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final double LEASH = 12.0;
 
@@ -75,6 +76,7 @@ public class WFNpc extends PathfinderMob {
         super.defineSynchedData();
         this.entityData.define(VARIANT, 0);
         this.entityData.define(OWNER, "");
+        this.entityData.define(CONTROLLER, "");
         this.entityData.define(CHARACTER, "");
     }
 
@@ -90,6 +92,11 @@ public class WFNpc extends PathfinderMob {
     public void setOwnerId(String owner) {
         ownerId=owner==null?"":owner;
         this.entityData.set(OWNER,ownerId);
+    }
+    /** Command authority is deliberately separate from legal Character ownership. */
+    public String controllerId() { return this.entityData.get(CONTROLLER); }
+    public void setControllerId(String controller) {
+        this.entityData.set(CONTROLLER, controller == null ? "" : controller);
     }
 
     public void setPost(int x, int z) {
@@ -395,6 +402,7 @@ public class WFNpc extends PathfinderMob {
         tag.putString("wf_char", charId); // legacy/map-local lookup key
         tag.putString("wf_global_char", globalCharacterId()); // canonical cross-system identity
         tag.putString("wf_owner",ownerId());
+        tag.putString("wf_controller",controllerId());
         tag.putBoolean("wf_has_post", hasPost);
         tag.putInt("wf_post_x", postX);
         tag.putInt("wf_post_z", postZ);
@@ -411,6 +419,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.set(CHARACTER, globalCharacterId);
         ownerId=tag.getString("wf_owner");
         this.entityData.set(OWNER,ownerId);
+        this.entityData.set(CONTROLLER, tag.getString("wf_controller"));
         hasPost = tag.getBoolean("wf_has_post");
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
