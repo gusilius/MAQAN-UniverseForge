@@ -173,7 +173,7 @@ final class NpcSpawner {
             if (bodies.containsKey(target.characterId())) continue;
             try (CharacterAccessService.Lease lease = registry.access().acquire(target.characterId())) {
                 if (lease == null || !lease.get().alive) continue;
-                WFNpc npc = spawn(level, target, lease.get());
+                WFNpc npc = spawn(level, target, lease.get(), player);
                 if (npc != null) {
                     bodies.put(target.characterId(), npc);
                     near++;
@@ -220,7 +220,7 @@ final class NpcSpawner {
         return best;
     }
 
-    private static WFNpc spawn(ServerLevel level, Target t, Character character) {
+    private static WFNpc spawn(ServerLevel level, Target t, Character character, ServerPlayer controller) {
         Random rnd = new Random(character.id.hashCode() * 31L + t.spawnRoleId().hashCode());
         double ang = rnd.nextDouble() * Math.PI * 2;
         double rad = t.role().noble ? 2 + rnd.nextDouble() * 5 : 4 + rnd.nextDouble() * 16;
@@ -234,6 +234,8 @@ final class NpcSpawner {
         if (npc == null) return null;
         npc.moveTo(x + 0.5, y, z + 0.5, rnd.nextFloat() * 360F, 0F);
         npc.bind(character);
+        // This is a control lease, not ownership: generated Characters keep their own legal identity.
+        npc.setControllerId(controller == null ? "" : controller.getUUID().toString());
         npc.setPost(x, z);
         if (!level.addFreshEntity(npc)) {
             npc.discard();
