@@ -501,6 +501,7 @@ public final class CommandMode {
         if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
         double[] ray = Projection.ray(invVp, sx, sy,
                 mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
@@ -604,6 +605,7 @@ public final class CommandMode {
         if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
         double[] ray = Projection.ray(invVp, sx, sy,
                 mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         HitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(250.0D)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
@@ -715,6 +717,9 @@ public final class CommandMode {
         boolean preserveSelection=firstPersonCommand;
         firstPersonCommand=false;
         active = true;
+        // Never let a new RTS session reuse the previous world's last rendered ray.
+        vp = null;
+        invVp = null;
         if(!preserveSelection){
             SEL.clear();
             prevCamera = mc.options.getCameraType();
@@ -762,6 +767,8 @@ public final class CommandMode {
     static void exit(Minecraft mc) {
         if (!active) return;
         active = false; // Set first: removing the hosted view calls removed() synchronously.
+        vp = null;
+        invVp = null;
         persistCamera(mc);
         lastView = RIG.view;
         SEL.clear();
@@ -789,6 +796,8 @@ public final class CommandMode {
         if (view == null || hostedCommandView != view || !active) return;
         Minecraft mc = Minecraft.getInstance();
         active = false;
+        vp = null;
+        invVp = null;
         persistCamera(mc);
         cameraPositionInitialized = false;
         lastView = RIG.view;
