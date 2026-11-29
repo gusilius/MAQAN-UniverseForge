@@ -521,47 +521,92 @@ public final class CommandMode {
     static double pickRange() { return RIG.view.pickRange; }
     static double orderRange() { return RIG.view.orderRange; }
 
-    /** Точка земли под пикселем (координаты экрана в масштабе интерфейса) или null. */
+    /**
+     * Cursor ray in world space. Prefer the exact inverse view-projection captured
+     * from the rendered camera. If it is unavailable during screen transitions,
+     * reconstruct the ray from the active RTS camera basis rather than dropping input.
+     */
+    private static double[] cursorRay(Minecraft mc, double sx, double sy) {
+        if (mc == null || mc.getWindow() == null) return null;
+        int width = mc.getWindow().getGuiScaledWidth();
+        int height = mc.getWindow().getGuiScaledHeight();
+        if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
+        if (invVp != null) {
+            double[] ray = Projection.ray(invVp, sx, sy, width, height);
+            if (ray != null && ray.length >= 3 && Double.isFinite(ray[0])
+                    && Double.isFinite(ray[1]) && Double.isFinite(ray[2])
+                    && ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2] > 1.0e-10D)
+                return ray;
+        }
+        double nx = sx / width * 2.0D - 1.0D;
+        double ny = 1.0D - sy / height * 2.0D;
+        double fov = Math.toRadians(Math.max(30.0D, Math.min(110.0D, mc.options.fov().get())));
+        double tangent = Math.tan(fov * 0.5D);
+        double aspect = width / (double) height;
+        double yaw = Math.toRadians(RIG.yaw), pitch = Math.toRadians(RIG.pitch);
+        Vec3 forward = new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch),
+                Math.cos(yaw) * Math.cos(pitch));
+        Vec3 right = new Vec3(-Math.cos(yaw), 0.0D, -Math.sin(yaw));
+        Vec3 up = right.cross(forward);
+        Vec3 direction = forward.add(right.scale(nx * tangent * aspect))
+                .add(up.scale(ny * tangent)).normalize();
+        return new double[]{direction.x, direction.y, direction.z};
+    }
+
+    /** Resolve a camera cursor into a world destination; preserve X/Z even outside client-loaded chunks. */
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.level == null || mc.player == null || invVp == null) return null;
-        double[] ray = Projection.ray(invVp, sx, sy,
-                mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
-        if (!Double.isFinite(ray[0]) || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
+        if (mc == null || mc.level == null || mc.player == null) return null;
+        double[] ray = cursorRay(mc, sx, sy);
+        if (ray == null) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        BlockHitResult hit = mc.level.clip(new ClipContext(cam, cam.add(direction.scale(orderRange())),
+        if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
+                || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
+        Vec3 origin = cam;
+        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
+            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+            origin = new Vec3(camera[0], camera[1], camera[2]);
+        }
+        BlockHitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) {
-            // Target the center of the exact block column under the cursor, not a face fraction.
             BlockPos clicked = hit.getBlockPos();
             int surfaceY = mc.level.getHeight(
                     net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     clicked.getX(), clicked.getZ());
             return new Vec3(clicked.getX() + 0.5D, surfaceY, clicked.getZ() + 0.5D);
         }
-        if (direction.y >= -1.0e-5) return null;
-        // Intersect the ray with the actual heightmap, not the player's Y plane.
-        // Iterate because changing terrain elevation changes the ray's X/Z.
-        double distance = (mc.player.getY() - cam.y) / direction.y;
-        if (!(distance > 0.0 && distance <= orderRange())) return null;
-        Vec3 candidate = cam.add(direction.scale(distance));
-        for (int i = 0; i < 6; i++) {
-            int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
-            BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
-            if (!mc.level.hasChunkAt(sample)) return null;
+        if (direction.y >= -1.0e-5D) return null;
+        // The client may not have a heightmap for the camera's distant target. Do not
+        // swallow the order: send a world X/Z projection and let the server validate
+        // the actual terrain and navigation against authoritative loaded chunks.
+        double distance = (mc.player.getY() - origin.y) / direction.y;
+        if (!(distance > 0.0D && distance <= orderRange())) return null;
+        Vec3 candidate = origin.add(direction.scale(distance));
+        int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
+        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
+        if (!mc.level.hasChunkAt(sample)) {
+            TroopsMod.LOGGER.debug("RTS cursor terrain unresolved client-side; forwarding x={} z={} range={}",
+                    candidate.x, candidate.z, orderRange());
+            return new Vec3(candidate.x, mc.player.getY(), candidate.z);
+        }
+        for (int i = 0; i < 8; i++) {
+            int tx = net.minecraft.util.Mth.floor(candidate.x), tz = net.minecraft.util.Mth.floor(candidate.z);
+            BlockPos probe = new BlockPos(tx, mc.level.getMinBuildHeight() + 1, tz);
+            if (!mc.level.hasChunkAt(probe)) return new Vec3(candidate.x, mc.player.getY(), candidate.z);
             int surfaceY = mc.level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-            distance = (surfaceY - cam.y) / direction.y;
-            if (!(distance > 0.0 && distance <= orderRange())) return null;
-            Vec3 next = cam.add(direction.scale(distance));
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
+            distance = (surfaceY - origin.y) / direction.y;
+            if (!(distance > 0.0D && distance <= orderRange())) return null;
+            Vec3 next = origin.add(direction.scale(distance));
             if (Math.abs(next.x - candidate.x) < 0.05D && Math.abs(next.z - candidate.z) < 0.05D)
                 return new Vec3(next.x, surfaceY, next.z);
             candidate = next;
         }
-        int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
-        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
-        if (!mc.level.hasChunkAt(sample)) return null;
+        int tx = net.minecraft.util.Mth.floor(candidate.x), tz = net.minecraft.util.Mth.floor(candidate.z);
+        BlockPos probe = new BlockPos(tx, mc.level.getMinBuildHeight() + 1, tz);
+        if (!mc.level.hasChunkAt(probe)) return new Vec3(candidate.x, mc.player.getY(), candidate.z);
         int surfaceY = mc.level.getHeight(
-                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
         return new Vec3(candidate.x, surfaceY, candidate.z);
     }
 
