@@ -27,11 +27,22 @@ final class NpcBodyOrders {
         }
     }
 
+    private static String controller(Entity entity) {
+        if (!isNpc(entity)) return "";
+        try {
+            String value = String.valueOf(entity.getClass().getMethod("controllerId").invoke(entity));
+            if (!value.isBlank()) return value;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Older saved/loaded NPC classes fall back to their owner identity.
+        }
+        return owner(entity);
+    }
+
     private static boolean owned(ServerPlayer player, Entity entity) {
         if (!isNpc(entity) || entity.level() != player.serverLevel()) return false;
-        String ownerId = owner(entity);
-        return player.getUUID().toString().equals(ownerId)
-                || (ownerId.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
+        String authority = controller(entity);
+        return player.getUUID().toString().equals(authority)
+                || (authority.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
 
     /** Returns a diagnostic reason instead of silently swallowing missing or rejected command APIs. */
