@@ -45,7 +45,7 @@ class CameraRigTest {
                 CameraRig.View.TACTICS, 500, -500, 180, 55, 24, 64)));
 
         rig.clamp(0, 0);
-        assertEquals(64.0, Math.hypot(rig.fx, rig.fz), 1.0e-9);
+        assertEquals(CameraRig.View.TACTICS.cameraLeash, Math.hypot(rig.fx, rig.fz), 1.0e-9);
         assertEquals(0.0, CameraRig.keepAboveTerrain(10, 12) - 14.25, 1.0e-9);
     }
 
