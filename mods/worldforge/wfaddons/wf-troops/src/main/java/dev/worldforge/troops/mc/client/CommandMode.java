@@ -105,6 +105,28 @@ public final class CommandMode {
      * the authoritative server accepted and must not be presented as one.
      */
     private static List<Vec3> previewNavigationPath(String id, Vec3 destination) {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.world.entity.Entity entity = entityByUuid(mc, id);
+        // Mob navigation can be previewed against the currently loaded client world.
+        // It is explicitly a preview: only a server route acknowledgement can make it authoritative.
+        if (entity instanceof Mob mob && mob.isAlive() && mob.level() == mc.level) {
+            try {
+                net.minecraft.world.level.pathfinder.Path path = mob.getNavigation().createPath(
+                        BlockPos.containing(destination.x, destination.y, destination.z), 0);
+                if (path != null && path.getNodeCount() > 0) {
+                    List<Vec3> points = new ArrayList<>();
+                    for (int i = 0; i < path.getNodeCount() && points.size() < 32; i++) {
+                        net.minecraft.world.level.pathfinder.Node node = path.getNode(i);
+                        points.add(new Vec3(node.x + 0.5D, node.y, node.z + 0.5D));
+                    }
+                    if (points.isEmpty() || points.get(points.size() - 1).distanceToSqr(destination) > 1.0D)
+                        points.add(destination);
+                    return List.copyOf(points);
+                }
+            } catch (RuntimeException ignored) {
+                // Missing client-side navigation data falls back to the issued destination vector.
+            }
+        }
         return List.of(destination);
     }
 
