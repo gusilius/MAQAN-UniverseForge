@@ -25,6 +25,7 @@ final class PlayerBodyOrders {
     private static final class Order {
         final Kind kind; final double x,z; final UUID target; final BlockPos block;
         List<BlockPos> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
+        int failedPathAttempts;
         Order(Kind kind,double x,double z,UUID target,BlockPos block){this.kind=kind;this.x=x;this.z=z;this.target=target;this.block=block;}
     }
     private record Node(BlockPos pos,double g,double f) {}
@@ -52,7 +53,9 @@ final class PlayerBodyOrders {
             }catch(NumberFormatException ex){return ActionResult.fail("Неверные координаты блока");}
         }
         ORDERS.put(player.getUUID(),order);
-        return ActionResult.ok(switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";});
+        String accepted = switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";};
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(accepted), true);
+        return ActionResult.ok(accepted);
     }
 
     static void tick(ServerPlayer player){
@@ -61,7 +64,11 @@ final class PlayerBodyOrders {
         ServerLevel level=player.serverLevel();
         if(order.kind==Kind.ATTACK){
             Entity entity=level.getEntity(order.target);
-            if(!(entity instanceof LivingEntity target)||!target.isAlive()||target==player||target instanceof net.minecraft.world.entity.player.Player){ORDERS.remove(player.getUUID());return;}
+            if(!(entity instanceof LivingEntity target)||!target.isAlive()||target==player||target instanceof net.minecraft.world.entity.player.Player){
+                ORDERS.remove(player.getUUID());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ атаки отменён: цель больше недоступна"), true);
+                return;
+            }
             if(player.distanceTo(target)<=3.0){
                 player.setDeltaMovement(Vec3.ZERO);
                 if(level.getGameTime()-order.lastActionTick>=12){player.attack(target);order.lastActionTick=level.getGameTime();}
@@ -73,7 +80,11 @@ final class PlayerBodyOrders {
         }
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
         BlockPos target=order.block;
-        if(target==null||!level.hasChunkAt(target)){ORDERS.remove(player.getUUID());return;}
+        if(target==null||!level.hasChunkAt(target)){
+            ORDERS.remove(player.getUUID());
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: целевой блок или чанк недоступен"), true);
+            return;
+        }
         if(player.distanceToSqr(Vec3.atCenterOf(target))<=16.0){
             if(level.getGameTime()-order.lastActionTick<8)return;
             order.lastActionTick=level.getGameTime();
@@ -91,16 +102,44 @@ final class PlayerBodyOrders {
             return;
         }
         BlockPos approach=approach(player,level,target.getX(),target.getZ());
-        if(approach==null){player.setDeltaMovement(Vec3.ZERO);return;}
+        if(approach==null){
+            player.setDeltaMovement(Vec3.ZERO);ORDERS.remove(player.getUUID());
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: нет доступного подхода к цели"), true);
+            return;
+        }
         moveToward(player,level,order,approach.getX()+0.5,approach.getZ()+0.5,0.9);
     }
 
     private static void moveToward(ServerPlayer player,ServerLevel level,Order order,double tx,double tz,double stopDistance){
         double dx=tx-player.getX(),dz=tz-player.getZ(),distance=Math.hypot(dx,dz);
-        if(distance<=stopDistance){player.setDeltaMovement(Vec3.ZERO);if(order.kind==Kind.MOVE)ORDERS.remove(player.getUUID());return;}
+        if(distance<=stopDistance){
+            player.setDeltaMovement(Vec3.ZERO);
+            if(order.kind==Kind.MOVE){
+                ORDERS.remove(player.getUUID());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal("Точка назначения достигнута"), true);
+            }
+            return;
+        }
         long tick=level.getGameTime();
-        if(order.path.isEmpty()||tick-order.lastPathTick>=30){order.path=findPath(player,level,(int)Math.floor(tx),(int)Math.floor(tz));order.lastPathTick=tick;}
-        if(order.path.size()<2){player.setDeltaMovement(Vec3.ZERO);return;}
+        if(order.path.isEmpty() || tick-order.lastPathTick>=30){
+            if(order.path.isEmpty() && tick-order.lastPathTick<5){player.setDeltaMovement(Vec3.ZERO);return;}
+            order.path=findPath(player,level,(int)Math.floor(tx),(int)Math.floor(tz));
+            order.lastPathTick=tick;
+            if(order.path.size()<2){
+                if(++order.failedPathAttempts>=3){
+                    ORDERS.remove(player.getUUID());
+                    player.setDeltaMovement(Vec3.ZERO);
+                    player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: не удалось найти путь к точке (препятствие, высота или выгруженный чанк)"), true);
+                }
+                return;
+            }
+            order.failedPathAttempts=0;
+        }
+        if(order.path.size()<2){
+            order.path=List.of();
+            player.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
         BlockPos next=order.path.get(1);
         double nx=next.getX()+0.5-player.getX(),nz=next.getZ()+0.5-player.getZ(),horizontal=Math.hypot(nx,nz);
         if(horizontal<0.24){order.path=List.copyOf(order.path.subList(1,order.path.size()));return;}
@@ -131,6 +170,15 @@ final class PlayerBodyOrders {
 
     private static List<BlockPos> findPath(ServerPlayer player,ServerLevel level,int goalX,int goalZ){
         int sx=(int)Math.floor(player.getX()),sz=(int)Math.floor(player.getZ());
+        // Bound each A* search to a local waypoint. Long strategic moves become
+        // a sequence of short authoritative segments instead of failing the
+        // 2,600-node safety budget for destinations far across the map.
+        int dx = goalX - sx, dz = goalZ - sz;
+        int span = Math.max(Math.abs(dx), Math.abs(dz));
+        if (span > 32) {
+            goalX = sx + (int)Math.round(dx * (32.0D / span));
+            goalZ = sz + (int)Math.round(dz * (32.0D / span));
+        }
         BlockPos start=surface(player,level,sx,sz),goal=surface(player,level,goalX,goalZ);
         if(start==null||goal==null)return List.of();
         if(sx==goalX&&sz==goalZ)return List.of(start,goal);
