@@ -37,6 +37,17 @@ final class PeopleCommands {
                                         .executes(c -> spawnOwned(c.getSource(),
                                                 StringArgumentType.getString(c, "name"),
                                                 IntegerArgumentType.getInteger(c, "count"))))))
+                .then(Commands.literal("create")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("profession", StringArgumentType.word())
+                                        .executes(c -> spawnOwned(c.getSource(),
+                                                StringArgumentType.getString(c, "name"), 1,
+                                                StringArgumentType.getString(c, "profession")))
+                                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
+                                                .executes(c -> spawnOwned(c.getSource(),
+                                                        StringArgumentType.getString(c, "name"),
+                                                        IntegerArgumentType.getInteger(c, "count"),
+                                                        StringArgumentType.getString(c, "profession")))))))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
                 .then(Commands.literal("who").requires(s -> s.hasPermission(2)).executes(c -> who(c.getSource())))
@@ -49,6 +60,11 @@ final class PeopleCommands {
      * registry/WAL and body binding path is used as for generated people.
      */
     private static int spawnOwned(CommandSourceStack source,String requestedName,int count) throws CommandSyntaxException {
+        return spawnOwned(source, requestedName, count, "none");
+    }
+
+    /** Creates a canonical wf_people Character with the requested mod-defined profession and permanent player ownership. */
+    private static int spawnOwned(CommandSourceStack source,String requestedName,int count,String requestedProfession) throws CommandSyntaxException {
         ServerPlayer player=source.getPlayerOrException();
         if(!player.isCreative()){
             source.sendFailure(Component.literal("Создание произвольных NPC доступно в творческом режиме."));
@@ -68,6 +84,12 @@ final class PeopleCommands {
         List<WFNpc> prepared=new ArrayList<>(count);
         List<Character> characters=new ArrayList<>(count);
         String owner=player.getUUID().toString();
+        String profession = requestedProfession == null ? "none" : requestedProfession.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!profession.equals("none") && PeopleMod.PROFESSIONS.get(profession) == null) {
+            source.sendFailure(Component.literal("Неизвестная профессия wf_people: " + profession
+                    + ". Проверьте определения профессий из датапаков."));
+            return 0;
+        }
         for(int i=0;i<count;i++){
             int ring=i/12;
             double angle=(i%12)*Math.PI/6.0+ring*0.37;
@@ -89,6 +111,18 @@ final class PeopleCommands {
             Character character=registry.create(name,"","","m",PeopleMod.YEAR);
             character.props.put("npc.owner_uuid",owner);
             character.props.put("npc.origin","creative_spawn");
+            // A player-created command unit is an adult, canonical wf_people person.
+            // Its skills/profession are stored on Character, not on a vanilla mob.
+            character.birthYear = PeopleMod.YEAR - 25;
+            character.props.put("population.command", "follow_command");
+            if (!profession.equals("none")) {
+                var definition = PeopleMod.PROFESSIONS.get(profession);
+                for (var requirement : definition.requiredSkills.entrySet())
+                    dev.worldforge.people.PopulationSimulation.setSkillRank(character,
+                            requirement.getKey(), requirement.getValue());
+                dev.worldforge.people.PopulationSimulation.assignProfession(
+                        character, PeopleMod.PROFESSIONS, profession, PeopleMod.YEAR);
+            }
             CharacterRegistry.recordCharacterMutation(character);
             WFNpc body=PeopleMod.NPC.get().create(level);
             if(body==null){
@@ -101,6 +135,7 @@ final class PeopleCommands {
             body.moveTo(x+0.5,y,z+0.5,player.getYRot(),0);
             body.bind(character);
             body.setOwnerId(owner);
+            body.setControllerId(owner);
             body.setPost(x,z);
             if(!registry.bindEntity(character.id,"npc",body.getUUID().toString())){
                 body.discard();
