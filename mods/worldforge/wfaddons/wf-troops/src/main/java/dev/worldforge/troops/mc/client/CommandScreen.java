@@ -351,12 +351,13 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /** The only visible mode switch in the supplied concept: MAP <-> RTS. */
+    /** Persistent camera controls: return to the player's body, stay in RTS, or fully leave command mode. */
     private List<Btn> buttons() {
         int x = ux(962), y = uy(8), w = Math.max(1, ux(42)), h = Math.max(1, uy(30));
         return List.of(
-                new Btn("Карта", x, y, w, h, false, () -> CommandMode.exit(minecraft)),
-                new Btn("RTS", x + w, y, w, h, true, () -> { })
+                new Btn("Тело", x, y, w, h, false, () -> CommandMode.enterBodyCommand(minecraft)),
+                new Btn("RTS", x + w, y, w, h, true, () -> { }),
+                new Btn("Выход", x + w * 2, y, w, h, false, () -> CommandMode.exit(minecraft))
         );
     }
 
@@ -664,7 +665,7 @@ public final class CommandScreen extends Screen {
     private void drawModeControl(GuiGraphics g, int mouseX, int mouseY) {
         List<Btn> mode = buttons();
         if (mode.isEmpty()) return;
-        int x = mode.get(0).x, y = mode.get(0).y, w = mode.get(0).w * 2, h = mode.get(0).h;
+        int x = mode.get(0).x, y = mode.get(0).y, w = mode.get(0).w * mode.size(), h = mode.get(0).h;
         g.fill(x, y, x + w, y + h, 0xEE0A0D14);
         g.renderOutline(x, y, w, h, 0xFFE6C068);
         for (Btn b : mode) button(g, b, mouseX, mouseY);
