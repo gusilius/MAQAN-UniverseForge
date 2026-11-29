@@ -553,7 +553,10 @@ public final class CommandMode {
         return new Vec3(camera[0], camera[1], camera[2]);
     }
 
-    static Vec3 groundAt(Minecraft mc, double sx, double sy) {
+    /** One canonical screen-pixel -> rendered-camera ray -> terrain hit pipeline. */
+    private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end, BlockHitResult blockHit) {}
+
+    private static CursorPick cursorPick(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.level == null || mc.player == null) return null;
         double[] ray = cursorRay(mc, sx, sy);
         if (ray == null) return null;
@@ -561,8 +564,18 @@ public final class CommandMode {
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
         Vec3 origin = cameraOrigin(mc);
-        BlockHitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        Vec3 end = origin.add(direction.scale(orderRange()));
+        BlockHitResult blockHit = mc.level.clip(new ClipContext(
+                origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        return new CursorPick(origin, direction, end, blockHit);
+    }
+
+    static Vec3 groundAt(Minecraft mc, double sx, double sy) {
+        CursorPick cursor = cursorPick(mc, sx, sy);
+        if (cursor == null) return null;
+        Vec3 direction = cursor.direction();
+        Vec3 origin = cursor.origin();
+        BlockHitResult hit = cursor.blockHit();
         if (hit.getType() != HitResult.Type.MISS) {
             BlockPos clicked = hit.getBlockPos();
             // Preserve the actual block intersected by the cursor. A column heightmap
@@ -610,19 +623,13 @@ public final class CommandMode {
     private static HitResult pickAt(Minecraft mc, double sx, double sy,
                                     java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
         if (mc == null || mc.level == null || mc.player == null) return null;
-        double[] ray = cursorRay(mc, sx, sy);
-        if (ray == null) return null;
-        Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
-                || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 origin = cameraOrigin(mc);
-        // A command target must use the same strategic reach as blockAt()/groundAt().
-        // Mixing pickRange with orderRange made entities disappear while blocks at
-        // the same cursor pixel were still reachable (or vice versa).
+        CursorPick cursor = cursorPick(mc, sx, sy);
+        if (cursor == null) return null;
+        Vec3 origin = cursor.origin();
+        Vec3 end = cursor.end();
+        // Entity and block targets share the exact same camera ray and terrain occlusion.
         double reach = orderRange();
-        Vec3 end = origin.add(direction.scale(reach));
-        BlockHitResult blockHit = mc.level.clip(new ClipContext(
-                origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        BlockHitResult blockHit = cursor.blockHit();
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
                 ? reach * reach : origin.distanceToSqr(blockHit.getLocation());
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
@@ -689,13 +696,10 @@ public final class CommandMode {
     /** Exact block under the cursor; used for single-tree/single-vein orders rather than a nearby surface point. */
     static BlockPos blockAt(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.level == null || mc.player == null) return null;
-        double[] ray = cursorRay(mc, sx, sy);
-        if (ray == null) return null;
-        Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
-        Vec3 origin = cameraOrigin(mc);
-        HitResult hit = mc.level.clip(new ClipContext(origin, origin.add(direction.scale(orderRange())),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        return hit instanceof BlockHitResult block ? block.getBlockPos() : null;
+        CursorPick cursor = cursorPick(mc, sx, sy);
+        if (cursor == null) return null;
+        return cursor.blockHit() instanceof BlockHitResult block
+                && block.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
     }
 
     /** Friendly/owned living unit under the exact RTS camera ray, with terrain occlusion. */
