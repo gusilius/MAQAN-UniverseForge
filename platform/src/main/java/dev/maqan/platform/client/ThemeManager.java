@@ -233,11 +233,22 @@ public final class ThemeManager {
     public static synchronized void renderConceptPanel(GuiGraphics graphics, int width, int height, String side) {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return;
-        String element = "left".equalsIgnoreCase(side) ? "lp" : "rp";
+        // Live RTS panels must use the blank frame assets. The old lp/rp
+        // textures contain a complete sample kingdom/diplomacy screen, so their
+        // baked labels and values bled through the actual interactive controls.
+        String rectangleKey = "left".equalsIgnoreCase(side) ? "lp" : "rp";
+        String textureKey = "left".equalsIgnoreCase(side) ? "lw" : "rw";
+        int[] rect = RECTANGLES.get(rectangleKey);
+        Texture texture = TEXTURES.get(textureKey);
+        if (rect == null || texture == null) return;
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        drawChromeElement(graphics, element, scale, offsetX, offsetY);
+        int x = Math.round(offsetX + rect[0] * scale);
+        int y = Math.round(offsetY + rect[1] * scale);
+        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
+        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
+        drawScaled(graphics, texture, x, y, w, h);
     }
 
     /** Exact scaled bounds of the same manifest rectangle used by renderConceptPanel. */
