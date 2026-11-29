@@ -531,25 +531,29 @@ public final class CommandMode {
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
-        if (invVp != null) {
-            double[] ray = Projection.ray(invVp, sx, sy, width, height);
-            if (ray != null && ray.length >= 3 && Double.isFinite(ray[0])
-                    && Double.isFinite(ray[1]) && Double.isFinite(ray[2])
-                    && ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2] > 1.0e-10D)
-                return ray;
-        }
+
+        // Build the ray from the active RTS rig, not the last RenderLevelStageEvent matrix.
+        // The render matrix is captured after world rendering and can belong to the previous
+        // frame (or to the shell's intermediate viewport). Mouse input can arrive between
+        // those events, producing a valid-looking but spatially incorrect ray. The camera rig
+        // is the source of truth for both the rendered marker and cursor picking.
         double nx = sx / width * 2.0D - 1.0D;
         double ny = 1.0D - sy / height * 2.0D;
-        double fov = Math.toRadians(Math.max(30.0D, Math.min(110.0D, mc.options.fov().get())));
-        double tangent = Math.tan(fov * 0.5D);
+        double fovDegrees = Math.max(30.0D, Math.min(110.0D, mc.options.fov().get()));
+        double tangent = Math.tan(Math.toRadians(fovDegrees) * 0.5D);
         double aspect = width / (double) height;
-        double yaw = Math.toRadians(RIG.yaw), pitch = Math.toRadians(RIG.pitch);
-        Vec3 forward = new Vec3(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch),
-                Math.cos(yaw) * Math.cos(pitch));
+        double yaw = Math.toRadians(RIG.yaw);
+        double pitch = Math.toRadians(RIG.pitch);
+
+        // Minecraft yaw 0 faces +Z; positive pitch looks down.
+        Vec3 forward = new Vec3(-Math.sin(yaw) * Math.cos(pitch),
+                -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
         Vec3 right = new Vec3(-Math.cos(yaw), 0.0D, -Math.sin(yaw));
         Vec3 up = right.cross(forward);
         Vec3 direction = forward.add(right.scale(nx * tangent * aspect))
                 .add(up.scale(ny * tangent)).normalize();
+        if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
+                || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
         return new double[]{direction.x, direction.y, direction.z};
     }
 
