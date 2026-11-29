@@ -44,6 +44,22 @@ class ProjectionTest {
     }
 
     @Test
+    void rendererCameraAxesProduceTheExpectedCursorRay() {
+        // At yaw 0 Minecraft's camera-left axis is -X, up is +Y and look is +Z.
+        double[] view = Projection.viewFromCameraAxes(
+                -1, 0, 0, 0, 1, 0, 0, 0, 1);
+        assertNotNull(view);
+        double[] inverse = Projection.invert(Projection.mul(
+                Projection.perspective(70.0D, 16.0D / 9.0D, 0.05D, 1000.0D), view));
+        double[] center = Projection.ray(inverse, 960, 540, 1920, 1080);
+        assertEquals(0.0D, center[0], 1.0e-6D);
+        assertEquals(0.0D, center[1], 1.0e-6D);
+        assertEquals(1.0D, center[2], 1.0e-6D);
+        double[] right = Projection.ray(inverse, 1440, 540, 1920, 1080);
+        assertTrue(right[0] < 0.0D, "screen-right must follow the renderer camera's left axis");
+    }
+
+    @Test
     void invalidOrSingularCameraMatricesProduceAnInvalidRayInsteadOfNaNPropagation() {
         double[] missing = Projection.ray(null, 10, 10, 100, 100);
         assertTrue(Double.isNaN(missing[0]));
