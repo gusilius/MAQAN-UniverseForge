@@ -128,7 +128,11 @@ public class WFNpc extends PathfinderMob {
                 || !(level() instanceof ServerLevel serverLevel)) return false;
         commandedFinalX = x;
         commandedFinalZ = z;
-        if (!setNextCommandWaypoint(serverLevel)) return false;
+        if (!setNextCommandWaypoint(serverLevel)) {
+            hasCommandedMove = false;
+            getNavigation().stop();
+            return false;
+        }
         commandedBlock = null;
         commandedBlocks.clear();
         commandedBlockMode = 0;
@@ -147,12 +151,7 @@ public class WFNpc extends PathfinderMob {
     private boolean setNextCommandWaypoint(ServerLevel level) {
         double dx = commandedFinalX - getX(), dz = commandedFinalZ - getZ();
         double remaining = Math.hypot(dx, dz);
-        if (!Double.isFinite(remaining)) return false;
-        if (remaining <= 1.5D) {
-            commandedMoveX = commandedFinalX;
-            commandedMoveZ = commandedFinalZ;
-            return true;
-        }
+        if (!Double.isFinite(remaining) || remaining < 0.05D) return false;
         double segment = Math.min(24.0D, remaining);
         int bx = net.minecraft.util.Mth.floor(getX() + dx / remaining * segment);
         int bz = net.minecraft.util.Mth.floor(getZ() + dz / remaining * segment);
@@ -262,6 +261,7 @@ public class WFNpc extends PathfinderMob {
         if (approach == null) return false;
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
+        commandedFinalX=commandedMoveX;commandedFinalZ=commandedMoveZ;
         hasCommandedMove=true;lastCommandedBlockAction=Long.MIN_VALUE;getNavigation().stop();
         return true;
     }
