@@ -2006,27 +2006,24 @@ public class TroopsMod {
                 // partially loaded formation cannot leave half the squad behind.
                 Map<TroopEntity, double[]> formationDestinations = new LinkedHashMap<>();
                 if (o.action() == OrderPacket.FORMATION && o.queue()) {
-                    for (Squads.Squad squad : hit) {
-                        List<String> members = squad.members.stream()
-                                .filter(id -> troopIds(o).contains(id) && LIVE.containsKey(id)).toList();
-                        if (members.isEmpty()) continue;
-                        List<Formations.Slot> slots = Formations.slots(
-                                Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
-                                members.size(), 1.6D);
-                        List<double[]> positions = Formations.place(slots, o.x(), o.z(), facing);
-                        for (int i = 0; i < members.size(); i++) {
-                            TroopEntity troop = LIVE.get(members.get(i));
-                            double tx = positions.get(i)[0], tz = positions.get(i)[1];
-                            int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
-                            BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                            if (!p.serverLevel().hasChunkAt(sample))
-                                return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
-                            int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                            formationDestinations.put(troop, new double[]{tx, ty, tz});
-                        }
+                    // A drag across several selected squads creates one coherent
+                    // battle line, not several formations stacked on the same center.
+                    List<String> members = troopIds(o).stream().filter(LIVE::containsKey).distinct().toList();
+                    if (members.isEmpty()) return ActionResult.fail("Не найдены загруженные бойцы для построения");
+                    List<Formations.Slot> slots = Formations.slots(
+                            Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
+                            members.size(), 1.6D);
+                    List<double[]> positions = Formations.place(slots, o.x(), o.z(), facing);
+                    for (int i = 0; i < members.size(); i++) {
+                        TroopEntity troop = LIVE.get(members.get(i));
+                        double tx = positions.get(i)[0], tz = positions.get(i)[1];
+                        int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
+                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                        if (!p.serverLevel().hasChunkAt(sample))
+                            return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
+                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                        formationDestinations.put(troop, new double[]{tx, ty, tz});
                     }
-                    if (formationDestinations.isEmpty())
-                        return ActionResult.fail("Не найдены загруженные бойцы для построения");
                 }
                 for (Squads.Squad squad : hit) {
                     if (o.action() == OrderPacket.FORMATION) {
