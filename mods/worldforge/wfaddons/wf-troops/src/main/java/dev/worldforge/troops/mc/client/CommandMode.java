@@ -548,8 +548,11 @@ public final class CommandMode {
         // Minecraft yaw 0 faces +Z; positive pitch looks down.
         Vec3 forward = new Vec3(-Math.sin(yaw) * Math.cos(pitch),
                 -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-        Vec3 right = new Vec3(-Math.cos(yaw), 0.0D, -Math.sin(yaw));
-        Vec3 up = right.cross(forward);
+        // Camera-space right must follow the rendered screen's positive X axis.
+        // At yaw=0 Minecraft looks toward +Z, so screen-right is +X (not -X).
+        // Build up from forward × right to keep the basis orthogonal and correctly handed.
+        Vec3 right = new Vec3(Math.cos(yaw), 0.0D, Math.sin(yaw));
+        Vec3 up = forward.cross(right);
         Vec3 direction = forward.add(right.scale(nx * tangent * aspect))
                 .add(up.scale(ny * tangent)).normalize();
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
@@ -560,12 +563,18 @@ public final class CommandMode {
     /** Resolve a camera cursor into a world destination; preserve X/Z even outside client-loaded chunks. */
     /** Resolve one authoritative origin for all camera-based world picking. */
     private static Vec3 cameraOrigin(Minecraft mc) {
-        Vec3 origin = cam;
-        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)
-                || (origin.equals(Vec3.ZERO) && mc != null && mc.player != null
-                && (mc.player.getX() != 0.0D || mc.player.getY() != 0.0D || mc.player.getZ() != 0.0D))) {
+        if (mc == null || mc.player == null) return Vec3.ZERO;
+        // The rig is authoritative while detached RTS mode is active. Do not use
+        // the cached render camera position here: mouse input can run between frames
+        // after the rig moved but before the next camera render updated that cache.
+        if (active && camEntity != null) {
             double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-            origin = new Vec3(camera[0], camera[1], camera[2]);
+            return new Vec3(camera[0], camera[1], camera[2]);
+        }
+        Vec3 origin = cam;
+        if (!Double.isFinite(origin.x) || !Double.isFinite(origin.y) || !Double.isFinite(origin.z)) {
+            double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
+            return new Vec3(camera[0], camera[1], camera[2]);
         }
         return origin;
     }
