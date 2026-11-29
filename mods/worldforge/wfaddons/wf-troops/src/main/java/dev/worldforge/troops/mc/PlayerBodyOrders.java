@@ -179,7 +179,7 @@ final class PlayerBodyOrders {
         // server's pending-teleport gate. The server remains authoritative for movement.
         player.connection.send(new ClientboundPlayerPositionPacket(
                 player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot(),
-                java.util.Set.<RelativeMovement>of(), 0, false));
+                java.util.Set.<RelativeMovement>of(), 0));
         player.hurtMarked=true;
     }
 
