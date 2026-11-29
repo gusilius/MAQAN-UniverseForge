@@ -119,14 +119,24 @@ public class WFNpc extends PathfinderMob {
         syncEquipment(c);
     }
 
-    /** Server-side RTS order: use vanilla path navigation rather than teleporting the NPC. */
-    public boolean commandMove(double x,double z){
-        if(level().isClientSide||!Double.isFinite(x)||!Double.isFinite(z))return false;
-        int bx=(int)Math.floor(x),bz=(int)Math.floor(z);
-        BlockPos sample=new BlockPos(bx,level().getMinBuildHeight()+1,bz);
-        if(!level().hasChunkAt(sample))return false;
-        commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;setTarget(null);
-        commandedMoveX=x;commandedMoveZ=z;hasCommandedMove=true;
+    /** Server-side RTS order: validate a reachable server path before acknowledging the command. */
+    public boolean commandMove(double x, double z) {
+        if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
+                || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
+        int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
+        BlockPos sample = new BlockPos(bx, level().getMinBuildHeight() + 1, bz);
+        if (!level().hasChunkAt(sample)) return false;
+        int targetY = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+        BlockPos destination = new BlockPos(bx, targetY, bz);
+        net.minecraft.world.level.pathfinder.Path path = getNavigation().createPath(destination, 0);
+        if (path == null || !path.canReach()) return false;
+        commandedBlock = null;
+        commandedBlocks.clear();
+        commandedBlockMode = 0;
+        setTarget(null);
+        commandedMoveX = x;
+        commandedMoveZ = z;
+        hasCommandedMove = true;
         getNavigation().stop();
         return true;
     }
@@ -281,13 +291,49 @@ public class WFNpc extends PathfinderMob {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new MeleeAttackGoal(this,1.0,true));
-        // Manual RTS destinations reserve MOVE so autonomous stroll cannot overwrite them.
+        // A player-issued move/work order takes precedence over autonomous combat.
+        this.goalSelector.addGoal(1, new CommandAwareMeleeAttackGoal(this));
         this.goalSelector.addGoal(2, new ManualMoveGoal(this));
         this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(4, new PostStrollGoal(this));
         this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
-        this.targetSelector.addGoal(1,new HurtByTargetGoal(this));
+        this.targetSelector.addGoal(1, new CommandAwareHurtByTargetGoal(this));
+    }
+
+    /** Prevents an autonomous melee goal from replacing a player-issued movement/work order. */
+    private static final class CommandAwareMeleeAttackGoal extends MeleeAttackGoal {
+        private final WFNpc npc;
+
+        CommandAwareMeleeAttackGoal(WFNpc npc) {
+            super(npc, 1.0D, true);
+            this.npc = npc;
+        }
+
+        @Override public boolean canUse() {
+            return !npc.hasCommandedMove && super.canUse();
+        }
+
+        @Override public boolean canContinueToUse() {
+            return !npc.hasCommandedMove && super.canContinueToUse();
+        }
+    }
+
+    /** Damage retaliation must not steal MOVE from an explicit RTS order. */
+    private static final class CommandAwareHurtByTargetGoal extends HurtByTargetGoal {
+        private final WFNpc npc;
+
+        CommandAwareHurtByTargetGoal(WFNpc npc) {
+            super(npc);
+            this.npc = npc;
+        }
+
+        @Override public boolean canUse() {
+            return !npc.hasCommandedMove && super.canUse();
+        }
+
+        @Override public boolean canContinueToUse() {
+            return !npc.hasCommandedMove && super.canContinueToUse();
+        }
     }
 
     /** Holds a player-issued path above autonomous strolling until the order is reached. */
