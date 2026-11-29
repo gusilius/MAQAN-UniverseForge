@@ -55,6 +55,7 @@ public class WFNpc extends PathfinderMob {
     private BlockPos commandedBlock;
     private final java.util.ArrayDeque<BlockPos> commandedBlocks = new java.util.ArrayDeque<>();
     private int commandedBlockMode; // 1 chop, 2 place from equipped BlockItem
+    private boolean commandedBlockFailed;
     private long lastCommandedBlockAction = Long.MIN_VALUE;
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
@@ -160,6 +161,7 @@ public class WFNpc extends PathfinderMob {
         commandedBlock = null;
         commandedBlocks.clear();
         commandedBlockMode = 0;
+        commandedBlockFailed = false;
         setTarget(null);
         commandedMoveX = destination.getX() + 0.5D;
         commandedMoveZ = destination.getZ() + 0.5D;
@@ -174,7 +176,7 @@ public class WFNpc extends PathfinderMob {
             net.minecraft.world.entity.Entity target=((ServerLevel)level()).getEntity(id);
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
-                hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
+                hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;commandedBlockFailed=false;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
             }
@@ -236,7 +238,7 @@ public class WFNpc extends PathfinderMob {
             }
         }
         if (approach == null) return false;
-        commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;setTarget(null);
+        commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
         hasCommandedMove=true;lastCommandedBlockAction=Long.MIN_VALUE;getNavigation().stop();
         return true;
@@ -278,23 +280,32 @@ public class WFNpc extends PathfinderMob {
         int budget=commandedBlockMode==1?3:1;
         while(budget-->0&&!commandedBlocks.isEmpty()){
             BlockPos target=commandedBlocks.removeFirst();
-            if(!level.hasChunkAt(target))continue;
+            if(!level.hasChunkAt(target)){commandedBlockFailed=true;continue;}
             if(commandedBlockMode==1){
-                if(!level.getBlockState(target).isAir())level.destroyBlock(target,true,this);
+                if(!level.getBlockState(target).isAir()
+                        && !level.destroyBlock(target,true,this)) commandedBlockFailed=true;
             }else{
                 BlockPos place=target.above();
+                boolean placed=false;
                 if(getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem block
                         &&level.getBlockState(place).canBeReplaced()){
                     var state=block.getBlock().defaultBlockState();
                     if(state.canSurvive(level,place)&&level.setBlock(place,state,3)
-                            &&!getMainHandItem().isEmpty())getMainHandItem().shrink(1);
+                            &&!getMainHandItem().isEmpty()){
+                        getMainHandItem().shrink(1);
+                        placed=true;
+                    }
                 }
+                if(!placed)commandedBlockFailed=true;
                 commandedBlocks.clear();
             }
         }
         if(commandedBlocks.isEmpty()){
             commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
-            notifyController("приказ на работу с блоком выполнен");
+            notifyController(commandedBlockFailed
+                    ? "приказ на работу с блоком не выполнен: блок недоступен или действие невозможно"
+                    : "приказ на работу с блоком выполнен");
+            commandedBlockFailed=false;
         }
     }
 
