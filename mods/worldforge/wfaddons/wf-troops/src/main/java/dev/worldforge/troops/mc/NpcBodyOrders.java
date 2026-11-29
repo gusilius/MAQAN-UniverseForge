@@ -115,6 +115,9 @@ final class NpcBodyOrders {
         String summary = "NPC: принято " + accepted + ", отклонено " + rejected
                 + ", не принадлежат игроку " + notOwned + ", не найдены " + notFound;
         if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
+        // A packet receipt is not proof that every selected NPC accepted the order.
+        // Report the authoritative server-side adapter counts to the player.
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(summary), true);
         return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
     }
 
