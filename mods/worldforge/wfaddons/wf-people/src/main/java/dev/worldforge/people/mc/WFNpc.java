@@ -66,6 +66,7 @@ public class WFNpc extends PathfinderMob {
     private boolean patrolOrder;
     private boolean patrolReturning;
     private boolean holdPosition;
+    private boolean guardOrder;
     private String followPlayerId = "";
     private double patrolOriginX, patrolOriginZ, patrolDestinationX, patrolDestinationZ;
 
@@ -140,6 +141,7 @@ public class WFNpc extends PathfinderMob {
         patrolOrder = false;
         patrolReturning = false;
         holdPosition = false;
+        guardOrder = false;
         followPlayerId = "";
         playerCommandOverridesPost = true;
         if (!setNextCommandWaypoint(serverLevel)) {
@@ -223,7 +225,7 @@ public class WFNpc extends PathfinderMob {
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
                 hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
-                attackMoveOrder=false;patrolOrder=false;holdPosition=false;followPlayerId="";
+                attackMoveOrder=false;patrolOrder=false;holdPosition=false;guardOrder=false;followPlayerId="";
                 playerCommandOverridesPost = true;
                 setTarget(living);getNavigation().moveTo(living,1.0);
                 return true;
@@ -234,7 +236,7 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
-        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;followPlayerId="";
+        attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;guardOrder=false;followPlayerId="";
         playerCommandOverridesPost = true;
         setTarget(null);getNavigation().stop();
     }
@@ -272,9 +274,16 @@ public class WFNpc extends PathfinderMob {
         }
     }
 
+    /** Hold ground and actively engage hostile mobs entering the local guard radius. */
+    public void commandGuard() {
+        commandHold();
+        guardOrder = true;
+    }
+
     /** Hold the current ground; autonomous strolling is suppressed until another order arrives. */
     public void commandHold() {
         commandStop();
+        guardOrder = false;
         holdPosition = true;
         hasPost = true;
         postX = net.minecraft.util.Mth.floor(getX());
@@ -634,6 +643,18 @@ public class WFNpc extends PathfinderMob {
                 }
             } catch (IllegalArgumentException ignored) { followPlayerId = ""; }
         }
+        if (guardOrder && getTarget() == null && tickCount % 20 == 0) {
+            net.minecraft.world.entity.LivingEntity nearest = null;
+            double best = 10.0D * 10.0D;
+            for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
+                    net.minecraft.world.entity.LivingEntity.class, getBoundingBox().inflate(10.0D))) {
+                if (candidate == this || !candidate.isAlive()
+                        || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
+                double distance = distanceToSqr(candidate);
+                if (distance < best) { best = distance; nearest = candidate; }
+            }
+            if (nearest != null) setTarget(nearest);
+        }
         if (attackMoveOrder && hasCommandedMove && getTarget() == null && tickCount % 10 == 0) {
             net.minecraft.world.entity.LivingEntity nearest = null;
             double best = 8.0D * 8.0D;
@@ -679,6 +700,7 @@ public class WFNpc extends PathfinderMob {
         tag.putBoolean("wf_patrol", patrolOrder);
         tag.putBoolean("wf_patrol_returning", patrolReturning);
         tag.putBoolean("wf_hold", holdPosition);
+        tag.putBoolean("wf_guard", guardOrder);
         tag.putString("wf_follow_player", followPlayerId);
         tag.putDouble("wf_patrol_ox", patrolOriginX);
         tag.putDouble("wf_patrol_oz", patrolOriginZ);
@@ -706,6 +728,7 @@ public class WFNpc extends PathfinderMob {
         patrolOrder = tag.getBoolean("wf_patrol");
         patrolReturning = tag.getBoolean("wf_patrol_returning");
         holdPosition = tag.getBoolean("wf_hold");
+        guardOrder = tag.getBoolean("wf_guard");
         followPlayerId = tag.getString("wf_follow_player");
         patrolOriginX = tag.getDouble("wf_patrol_ox");
         patrolOriginZ = tag.getDouble("wf_patrol_oz");
