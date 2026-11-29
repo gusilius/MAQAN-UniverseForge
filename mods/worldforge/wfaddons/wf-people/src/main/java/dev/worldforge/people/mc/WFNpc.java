@@ -59,6 +59,7 @@ public class WFNpc extends PathfinderMob {
     private long lastCommandedBlockAction = Long.MIN_VALUE;
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
+    private double commandedFinalX, commandedFinalZ;
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
         super(type, level);
@@ -123,49 +124,70 @@ public class WFNpc extends PathfinderMob {
     /** Server-side RTS order: validate a reachable server path before acknowledging the command. */
     public boolean commandMove(double x, double z) {
         if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
-                || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
-        int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
-        BlockPos destination = null;
-        net.minecraft.world.level.pathfinder.Path bestPath = null;
-        int bestCost = Integer.MAX_VALUE;
-        // A clicked column may contain a tree trunk, wall, or tall structure.
-        // Do not route an NPC to the heightmap's roof: find the nearest real
-        // standing tile with headroom and a server-reachable navigation path.
-        for (int radius = 0; radius <= 3; radius++) {
-            for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
-                if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
-                int tx = bx + dx, tz = bz + dz;
-                BlockPos sample = new BlockPos(tx, level().getMinBuildHeight() + 1, tz);
-                if (!level().hasChunkAt(sample)) continue;
-                int ty = level().getHeight(
-                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
-                BlockPos feet = new BlockPos(tx, ty, tz);
-                BlockPos floor = feet.below();
-                if (ty <= level().getMinBuildHeight() || ty >= level().getMaxBuildHeight() - 2
-                        || !level().getBlockState(floor).isFaceSturdy(level(), floor, net.minecraft.core.Direction.UP)
-                        || !level().getBlockState(feet).getCollisionShape(level(), feet).isEmpty()
-                        || !level().getBlockState(feet.above()).getCollisionShape(level(), feet.above()).isEmpty())
-                    continue;
-                net.minecraft.world.level.pathfinder.Path candidate = getNavigation().createPath(feet, 0);
-                if (candidate == null || !candidate.canReach()) continue;
-                int cost = candidate.getNodeCount() * 16 + dx * dx + dz * dz;
-                if (cost < bestCost) {
-                    bestCost = cost;
-                    destination = feet;
-                    bestPath = candidate;
-                }
-            }
-            if (destination != null) break;
-        }
-        if (destination == null || bestPath == null) return false;
+                || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000
+                || !(level() instanceof ServerLevel serverLevel)) return false;
+        commandedFinalX = x;
+        commandedFinalZ = z;
+        if (!setNextCommandWaypoint(serverLevel)) return false;
         commandedBlock = null;
         commandedBlocks.clear();
         commandedBlockMode = 0;
         commandedBlockFailed = false;
         setTarget(null);
+        hasCommandedMove = true;
+        getNavigation().stop();
+        return true;
+    }
+
+    /**
+     * Navigation's pathfinder has a finite local search radius. Treat the requested
+     * world coordinate as the strategic destination and advance through short,
+     * server-reachable waypoints instead of rejecting every distant RTS order.
+     */
+    private boolean setNextCommandWaypoint(ServerLevel level) {
+        double dx = commandedFinalX - getX(), dz = commandedFinalZ - getZ();
+        double remaining = Math.hypot(dx, dz);
+        if (!Double.isFinite(remaining)) return false;
+        if (remaining <= 1.5D) {
+            commandedMoveX = commandedFinalX;
+            commandedMoveZ = commandedFinalZ;
+            return true;
+        }
+        double segment = Math.min(24.0D, remaining);
+        int bx = net.minecraft.util.Mth.floor(getX() + dx / remaining * segment);
+        int bz = net.minecraft.util.Mth.floor(getZ() + dz / remaining * segment);
+        BlockPos destination = null;
+        int bestCost = Integer.MAX_VALUE;
+        // A clicked column may be a tree, wall or roof. Find a real standing tile
+        // near the next waypoint, with headroom and a path reachable from this NPC.
+        for (int radius = 0; radius <= 3; radius++) {
+            for (int ox = -radius; ox <= radius; ox++) for (int oz = -radius; oz <= radius; oz++) {
+                if (Math.max(Math.abs(ox), Math.abs(oz)) != radius) continue;
+                int tx = bx + ox, tz = bz + oz;
+                BlockPos sample = new BlockPos(tx, level.getMinBuildHeight() + 1, tz);
+                if (!level.hasChunkAt(sample)) continue;
+                int ty = level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
+                BlockPos feet = new BlockPos(tx, ty, tz);
+                BlockPos floor = feet.below();
+                if (ty <= level.getMinBuildHeight() || ty >= level.getMaxBuildHeight() - 2
+                        || !level.getBlockState(floor).isFaceSturdy(level, floor, net.minecraft.core.Direction.UP)
+                        || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                        || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                    continue;
+                net.minecraft.world.level.pathfinder.Path candidate = getNavigation().createPath(feet, 0);
+                if (candidate == null || !candidate.canReach()) continue;
+                int cost = candidate.getNodeCount() * 16 + ox * ox + oz * oz;
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    destination = feet;
+                }
+            }
+            if (destination != null) break;
+        }
+        if (destination == null) return false;
         commandedMoveX = destination.getX() + 0.5D;
         commandedMoveZ = destination.getZ() + 0.5D;
-        hasCommandedMove = true;
         getNavigation().stop();
         return true;
     }
@@ -428,9 +450,23 @@ public class WFNpc extends PathfinderMob {
             double dx = npc.commandedMoveX - npc.getX();
             double dz = npc.commandedMoveZ - npc.getZ();
             if (dx * dx + dz * dz <= 2.25D) {
-                npc.hasCommandedMove = false;
+                double remainingX = npc.commandedFinalX - npc.getX();
+                double remainingZ = npc.commandedFinalZ - npc.getZ();
+                if (remainingX * remainingX + remainingZ * remainingZ <= 2.25D) {
+                    npc.hasCommandedMove = false;
+                    npc.getNavigation().stop();
+                    npc.notifyController("точка назначения достигнута");
+                    return;
+                }
+                if (!npc.setNextCommandWaypoint(level)) {
+                    npc.hasCommandedMove = false;
+                    npc.getNavigation().stop();
+                    npc.notifyController("маршрут остановлен: следующий участок недоступен или чанк не загружен");
+                    return;
+                }
                 npc.getNavigation().stop();
-                npc.notifyController("точка назначения достигнута");
+                repath = 0;
+                failedPaths = 0;
                 return;
             }
             if (--repath <= 0 || npc.getNavigation().isDone()) {
