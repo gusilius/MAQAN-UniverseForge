@@ -308,6 +308,42 @@ public final class CommandScreen extends Screen {
             line(g,p[e[0]][0],p[e[0]][1],p[e[1]][0],p[e[1]][1],color);
     }
 
+
+    /** Soft projected wireframe for the entity physically under the RTS cursor. */
+    private void drawEntityTarget(GuiGraphics g, LivingEntity entity, int color, int w, int h) {
+        if (entity == null || !entity.isAlive()) return;
+        AABB box = entity.getBoundingBox().inflate(0.035D);
+        double[][] corners = {
+                {box.minX,box.minY,box.minZ},{box.maxX,box.minY,box.minZ},
+                {box.maxX,box.minY,box.maxZ},{box.minX,box.minY,box.maxZ},
+                {box.minX,box.maxY,box.minZ},{box.maxX,box.maxY,box.minZ},
+                {box.maxX,box.maxY,box.maxZ},{box.minX,box.maxY,box.maxZ}
+        };
+        double[][] projected=new double[8][];
+        for(int i=0;i<8;i++) projected[i]=projectWorld(corners[i][0]-CommandMode.cam.x,
+                corners[i][1]-CommandMode.cam.y,corners[i][2]-CommandMode.cam.z,w,h);
+        int[][] edges={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        for(int[] edge:edges) if(projected[edge[0]][2]>0&&projected[edge[1]][2]>0)
+            line(g,projected[edge[0]][0],projected[edge[0]][1],
+                    projected[edge[1]][0],projected[edge[1]][1],color);
+    }
+
+    private void drawTargetCursor(GuiGraphics g, int x, int y, String label, boolean sword, int color) {
+        int bx=Math.max(4,Math.min(width-126,x+14)), by=Math.max(4,Math.min(height-26,y+12));
+        g.fill(bx-4,by-4,bx+120,by+18,0xB910141D);
+        g.renderOutline(bx-4,by-4,124,22,color);
+        if(sword) {
+            line(g,bx+3,by+13,bx+13,by+3,0xFFE9E4D4);
+            line(g,bx+9,by+2,bx+16,by+9,color);
+            line(g,bx+7,by+7,bx+12,by+12,color);
+            g.fill(bx+1,by+12,bx+6,by+16,0xFFE9E4D4);
+        } else {
+            g.fill(bx+2,by+2,bx+14,by+14,0x5575D69A);
+            g.renderOutline(bx+2,by+2,12,12,color);
+        }
+        g.drawString(font,label,bx+21,by+3,color,false);
+    }
+
     /** Minecraft-font-independent tool glyphs, rendered as simple vector strokes. */
     private void drawToolCursor(GuiGraphics g, int x, int y, int mode) {
         if (mode < 0) return;
@@ -1418,6 +1454,26 @@ public final class CommandScreen extends Screen {
             }
             TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
+            LivingEntity friendlyTarget = CommandMode.friendlyAt(minecraft, worldX(x), worldY(y));
+            LivingEntity hostileTarget = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
+            if (friendlyTarget != null && !CommandMode.selected().isEmpty()
+                    && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())) {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
+                        Squads.Kind.FOLLOW.ordinal(), friendlyTarget.getX(), friendlyTarget.getZ(),
+                        friendlyTarget.getUUID().toString(), shift, 0));
+                CommandMode.recordMoveOrders(CommandMode.selected(), friendlyTarget.position(), shift);
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Приказ: следовать за выбранным союзником"), true);
+                return true;
+            }
+            if (hostileTarget != null && !CommandMode.selected().isEmpty()) {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
+                        Squads.Kind.ATTACK.ordinal(), 0, 0, hostileTarget.getUUID().toString(), shift, 0));
+                CommandMode.recordMoveOrders(CommandMode.selected(), hostileTarget.position(), shift);
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Приказ: атаковать выбранную цель"), true);
+                return true;
+            }
             BlockPos exactBlock = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
             List<String> contextWorkers = selectedWorkerIds();
             int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
@@ -1949,12 +2005,23 @@ public final class CommandScreen extends Screen {
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
-                BlockPos cursorBlock = CommandMode.blockAt(mc,worldX(mxi),worldY(myi));
-                if (cursorBlock != null) {
-                    int mode = contextualWorkMode(cursorBlock);
-                    if (mode >= 0) {
-                        drawExactBlockTarget(g,cursorBlock,mode==0?0xFF78E0A0:0xFFFFD36B,w,h);
-                        drawToolCursor(g,mxi,myi,mode);
+                LivingEntity friendly = CommandMode.friendlyAt(mc,worldX(mxi),worldY(myi));
+                LivingEntity hostile = friendly == null
+                        ? CommandMode.enemyAt(mc,worldX(mxi),worldY(myi)) : null;
+                if (friendly != null && !CommandMode.selected().contains(friendly.getUUID().toString())) {
+                    drawEntityTarget(g,friendly,0x6678E6A3,w,h);
+                    drawTargetCursor(g,mxi,myi,"Следовать за союзником",false,0xFF78E6A3);
+                } else if (hostile != null) {
+                    drawEntityTarget(g,hostile,0x66E7A06D,w,h);
+                    drawTargetCursor(g,mxi,myi,"Атаковать цель",true,0xFFE7A06D);
+                } else {
+                    BlockPos cursorBlock = CommandMode.blockAt(mc,worldX(mxi),worldY(myi));
+                    if (cursorBlock != null) {
+                        int mode = contextualWorkMode(cursorBlock);
+                        // Every hit block gets a subtle voxel outline; task-specific
+                        // tool glyphs appear only when the block has a known action.
+                        drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
+                        if (mode >= 0) drawToolCursor(g,mxi,myi,mode);
                     }
                 }
             }
