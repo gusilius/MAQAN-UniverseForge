@@ -616,13 +616,15 @@ public final class CommandMode {
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
         Vec3 origin = cameraOrigin(mc);
-        Vec3 end = origin.add(direction.scale(pickRange()));
+        // A command target must use the same strategic reach as blockAt()/groundAt().
+        // Mixing pickRange with orderRange made entities disappear while blocks at
+        // the same cursor pixel were still reachable (or vice versa).
+        double reach = orderRange();
+        Vec3 end = origin.add(direction.scale(reach));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        // Entity and block picking share the same camera-origin range. The old
-        // 250-block fallback silently made distant units unclickable.
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
-                ? pickRange() * pickRange() : origin.distanceToSqr(blockHit.getLocation());
+                ? reach * reach : origin.distanceToSqr(blockHit.getLocation());
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
                 mc.player, origin, end, new AABB(origin, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
