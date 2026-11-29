@@ -162,6 +162,7 @@ final class NpcBodyOrders {
         String summary = "Рабочие NPC: принято " + accepted + ", отклонено " + rejected
                 + ", не принадлежат игроку " + notOwned + ", не найдены " + notFound;
         if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(summary), true);
         return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
     }
 }
