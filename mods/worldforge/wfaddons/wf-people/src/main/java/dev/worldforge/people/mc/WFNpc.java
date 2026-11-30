@@ -260,6 +260,7 @@ public class WFNpc extends PathfinderMob {
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
                 hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
+                queuedMoveOrders.clear();
                 attackMoveOrder=false;patrolOrder=false;holdPosition=false;guardOrder=false;followPlayerId="";
                 playerCommandOverridesPost = true;
                 setTarget(living);getNavigation().moveTo(living,1.0);
@@ -378,6 +379,7 @@ public class WFNpc extends PathfinderMob {
             }
         }
         if (approach == null) return false;
+        queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;followPlayerId="";holdPosition=false;guardOrder=false;
         playerCommandOverridesPost=true;
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
