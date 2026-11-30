@@ -61,6 +61,7 @@ public class WFNpc extends PathfinderMob {
     private long lastCommandedBlockAction = Long.MIN_VALUE;
     private BlockPos commandedProgressBlock;
     private int commandedBlockProgress;
+    private double commandedWorkSkillMultiplier = 1.0D;
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
@@ -415,6 +416,7 @@ public class WFNpc extends PathfinderMob {
         playerCommandOverridesPost=true;
         clearCommandedBlockProgress();
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
+        commandedWorkSkillMultiplier = mode == 1 ? commandedWorkSkill() : 1.0D;
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
         commandedFinalX=commandedMoveX;commandedFinalZ=commandedMoveZ;
         hasCommandedMove=true;lastCommandedBlockAction=Long.MIN_VALUE;getNavigation().stop();
@@ -448,6 +450,7 @@ public class WFNpc extends PathfinderMob {
             server.destroyBlockProgress(getId(), commandedProgressBlock, -1);
         commandedProgressBlock = null;
         commandedBlockProgress = 0;
+        commandedWorkSkillMultiplier = 1.0D;
     }
 
     /** Skill and role affect work speed, but never bypass the visible per-block work cycle. */
@@ -516,7 +519,7 @@ public class WFNpc extends PathfinderMob {
             double toolSpeed=Math.max(0.5D,getMainHandItem().getDestroySpeed(state));
             if(!getMainHandItem().isCorrectToolForDrops(state))toolSpeed*=0.35D;
             int requiredTicks=Math.max(18,Math.min(240,
-                    (int)Math.ceil(Math.max(0.1F,hardness)*45.0D/(toolSpeed*commandedWorkSkill()))));
+                    (int)Math.ceil(Math.max(0.1F,hardness)*45.0D/(toolSpeed*commandedWorkSkillMultiplier))));
             commandedBlockProgress++;
             level.destroyBlockProgress(getId(),target,Math.min(9,commandedBlockProgress*10/requiredTicks));
             if(commandedBlockProgress<requiredTicks)return;
