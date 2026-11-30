@@ -531,7 +531,7 @@ public final class CommandMode {
     /** Ray information from the exact camera pose that rendered the current frame. */
     private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end,
                               BlockHitResult blockHit, Vec3 surfacePoint) {}
-    record CursorDebug(Vec3 camera, Vec3 direction, HitResult target,
+    record CursorDebug(Vec3 camera, Vec3 direction, Vec3 rayEnd, HitResult target,
                        Vec3 point, double range) {}
 
     private static double[] cursorRay(Minecraft mc, double sx, double sy) {
@@ -657,7 +657,7 @@ public final class CommandMode {
         Vec3 point = target instanceof EntityHitResult entityHit ? entityHit.getLocation()
                 : target instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK
                 ? blockHit.getLocation() : cursor.surfacePoint();
-        return new CursorDebug(cursor.origin(), cursor.direction(), target, point, cursorRange(mc));
+        return new CursorDebug(cursor.origin(), cursor.direction(), cursor.end(), target, point, cursorRange(mc));
     }
 
     /** Friendly/owned living unit under the exact camera ray, with terrain occlusion. */
@@ -1027,7 +1027,8 @@ public final class CommandMode {
         String camera = debug == null ? "CAM: нет данных" : "CAM "
                 + fmt(debug.camera().x) + " " + fmt(debug.camera().y) + " " + fmt(debug.camera().z)
                 + " · DIR " + fmt(debug.direction().x) + " " + fmt(debug.direction().y)
-                + " " + fmt(debug.direction().z);
+                + " " + fmt(debug.direction().z) + " · END "
+                + fmt(debug.rayEnd().x) + " " + fmt(debug.rayEnd().y) + " " + fmt(debug.rayEnd().z);
         int width = Math.max(mc.font.width(target), mc.font.width(camera));
         g.fill(x - 4, y - 3, Math.min(w - 3, x + width + 4), y + 21, 0xCC101820);
         g.drawString(mc.font, target, x, y, color, false);
