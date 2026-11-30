@@ -911,8 +911,8 @@ public class WFWorker extends PathfinderMob {
             Worker resident = colony.s.worker(worker.workerId);
             double professionSpeed = (resident == null ? 1.0D
                     : Math.max(0.65D, resident.productivity("lumberjack"))) * worker.fellingSkillMultiplier;
-            int requiredTicks = Math.max(12, Math.min(160,
-                    (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * professionSpeed))));
+            int requiredTicks = Math.max(18, Math.min(240,
+                    (int) Math.ceil(Math.max(0.1F, hardness) * 45.0D / (toolSpeed * professionSpeed))));
             worker.fellingProgress++;
             int crack = Math.min(9, worker.fellingProgress * 10 / requiredTicks);
             level.destroyBlockProgress(worker.getId(), log, crack);
