@@ -2,7 +2,10 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Worker;
+import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterAccessService;
+import dev.worldforge.people.CharacterDevelopment;
+import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.mc.PeopleMod;
 import net.minecraft.core.BlockPos;
@@ -61,12 +64,14 @@ public class WFWorker extends PathfinderMob {
     private BlockPos fellingSeed;
     private final ArrayDeque<BlockPos> fellingLogs = new ArrayDeque<>();
     private int fellingProgress;
+    private double fellingSkillMultiplier = 1.0D;
     private void clearFelling() {
         if (level() instanceof net.minecraft.server.level.ServerLevel server && fellingSeed != null)
             server.destroyBlockProgress(getId(), fellingLogs.peekFirst() == null ? fellingSeed : fellingLogs.peekFirst(), -1);
         fellingSeed = null;
         fellingLogs.clear();
         fellingProgress = 0;
+        fellingSkillMultiplier = 1.0D;
     }
 
     public boolean retainCanonicalCharacter() {
@@ -811,6 +816,33 @@ public class WFWorker extends PathfinderMob {
          * Stateful forestry: identify one connected tree once, then work one log at a time.
          * Leaves are left to Minecraft's normal decay logic; they are never bulk-deleted.
          */
+        private static double characterForestryBonus(WFWorker worker) {
+            String globalId = worker.characterId();
+            if (globalId == null || globalId.isBlank()) return 1.0D;
+            try {
+                CharacterRegistry registry = PeopleMod.authority().registryForGlobal(globalId);
+                if (registry == null) return 1.0D;
+                try (CharacterAccessService.Lease lease = registry.access().acquirePresenceGlobal(globalId)) {
+                    if (lease == null) return 1.0D;
+                    Character character = lease.get();
+                    double bonus = 1.0D + Math.min(0.5D,
+                            Math.max(0, CharacterDevelopment.level(character) - 1) * 0.01D);
+                    String characterClass = CharacterDevelopment.characterClass(character).toLowerCase(java.util.Locale.ROOT);
+                    if (characterClass.contains("lumber") || characterClass.contains("woodcut")
+                            || characterClass.contains("forester") || characterClass.contains("ranger")) bonus *= 1.15D;
+                    bonus += Math.min(0.30D, Math.max(0, CharacterStats.skillRank(character, "survival")) * 0.02D);
+                    for (Character.Post post : character.posts)
+                        if ("lumberjack".equalsIgnoreCase(post.role) || "woodcutter".equalsIgnoreCase(post.role)
+                                || "forester".equalsIgnoreCase(post.role)) bonus *= 1.10D;
+                    if (character.traits.contains("diligent") || character.traits.contains("industrious")) bonus *= 1.05D;
+                    if (character.traits.contains("lazy")) bonus *= 0.85D;
+                    return Math.max(0.65D, Math.min(2.0D, bonus));
+                }
+            } catch (RuntimeException ignored) {
+                return 1.0D;
+            }
+        }
+
         private static boolean fellWholeTree(WFWorker worker, Colony colony,
                                              net.minecraft.server.level.ServerLevel level, BlockPos selected) {
             if (worker.fellingLogs.isEmpty()) {
@@ -850,6 +882,7 @@ public class WFWorker extends PathfinderMob {
                 worker.fellingSeed = selected.immutable();
                 worker.fellingLogs.addAll(ordered);
                 worker.fellingProgress = 0;
+                worker.fellingSkillMultiplier = characterForestryBonus(worker);
             }
 
             BlockPos log = worker.fellingLogs.peekFirst();
@@ -876,8 +909,8 @@ public class WFWorker extends PathfinderMob {
             double toolSpeed = Math.max(0.5D, tool.getDestroySpeed(state));
             if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
             Worker resident = colony.s.worker(worker.workerId);
-            double professionSpeed = resident == null ? 1.0D
-                    : Math.max(0.65D, resident.productivity("lumberjack"));
+            double professionSpeed = (resident == null ? 1.0D
+                    : Math.max(0.65D, resident.productivity("lumberjack"))) * worker.fellingSkillMultiplier;
             int requiredTicks = Math.max(12, Math.min(160,
                     (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * professionSpeed))));
             worker.fellingProgress++;
