@@ -272,6 +272,8 @@ public class WFWorker extends PathfinderMob {
                 if ("wood".equals(area.mode) && !w.fellingLogs.isEmpty()) {
                     resourceTarget = w.fellingLogs.peekFirst();
                     cachedWorkTarget = resourceTarget.immutable();
+                } else if (!"wood".equals(area.mode) && !w.fellingLogs.isEmpty()) {
+                    w.clearFelling();
                 }
             } else if (!w.fellingLogs.isEmpty()) {
                 w.clearFelling();
@@ -688,9 +690,12 @@ public class WFWorker extends PathfinderMob {
             ArrayDeque<BlockPos> queue = new ArrayDeque<>();
             queue.add(selected.immutable());
             BlockPos best = selected;
-            while (!queue.isEmpty()) {
+            while (!queue.isEmpty() && seen.size() < 256) {
                 BlockPos current = queue.removeFirst();
-                if (!seen.add(current) || !worker.level().hasChunkAt(current)
+                if (Math.abs(current.getX() - selected.getX()) > 8
+                        || Math.abs(current.getZ() - selected.getZ()) > 8
+                        || Math.abs(current.getY() - selected.getY()) > 24
+                        || !seen.add(current) || !worker.level().hasChunkAt(current)
                         || !worker.level().getBlockState(current).is(BlockTags.LOGS)) continue;
                 if (current.getY() < best.getY()
                         || (current.getY() == best.getY()
