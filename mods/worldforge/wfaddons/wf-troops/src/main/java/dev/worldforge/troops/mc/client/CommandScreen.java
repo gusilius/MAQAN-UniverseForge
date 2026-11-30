@@ -2142,13 +2142,18 @@ public final class CommandScreen extends Screen {
         String cameraText = debug == null ? "CAM: нет данных" : "CAM "
                 + coord(debug.camera()) + " · DIR " + coord(debug.direction())
                 + " · END " + coord(debug.rayEnd()) + " · " + (int) debug.range() + "м";
-        int tw = Math.max(font.width(targetText), font.width(cameraText));
+        String viewportText = debug == null ? "MOUSE: нет данных" : "MOUSE "
+                + String.format(java.util.Locale.ROOT, "%.1f %.1f", debug.screenX(), debug.screenY())
+                + " / VIEW " + debug.viewportWidth() + "x" + debug.viewportHeight()
+                + " · SURFACE " + debug.surfaceSource();
+        int tw = Math.max(font.width(targetText), Math.max(font.width(cameraText), font.width(viewportText)));
         int tx = Math.max(4, Math.min(width - tw - 8, x + 12));
-        int ty = Math.max(4, Math.min(height - 25, y + 10));
-        g.fill(tx - 3, ty - 3, tx + tw + 4, ty + 20, 0xD910141D);
-        g.renderOutline(tx - 3, ty - 3, tw + 7, 23, 0x886F8198);
+        int ty = Math.max(4, Math.min(height - 35, y + 10));
+        g.fill(tx - 3, ty - 3, tx + tw + 4, ty + 30, 0xD910141D);
+        g.renderOutline(tx - 3, ty - 3, tw + 7, 33, 0x886F8198);
         g.drawString(font, targetText, tx, ty, targetColor, false);
         g.drawString(font, cameraText, tx, ty + 10, 0xFFB8C4D4, false);
+        g.drawString(font, viewportText, tx, ty + 20, 0xFF9EADBF, false);
 
         // A small projected world marker reveals where the ray actually intersects,
         // independent of the screen-space cursor glyph.
