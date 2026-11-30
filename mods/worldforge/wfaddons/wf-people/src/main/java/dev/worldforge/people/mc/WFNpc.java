@@ -167,7 +167,7 @@ public class WFNpc extends PathfinderMob {
     public boolean commandQueueMove(double x, double z) {
         if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
                 || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
-        if (!hasCommandedMove && commandedBlock == null) return commandMove(x, z);
+        if (!hasCommandedMove || commandedBlock != null) return commandMove(x, z);
         if (queuedMoveOrders.size() >= 32) return false;
         queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
         return true;
