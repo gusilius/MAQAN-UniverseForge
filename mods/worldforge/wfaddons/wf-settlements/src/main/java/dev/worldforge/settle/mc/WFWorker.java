@@ -874,18 +874,25 @@ public class WFWorker extends PathfinderMob {
                 if (logs.isEmpty()) return false;
                 int freeCapacity = (int) Math.max(0, Math.floor(
                         colony.s.capacity("wood") - colony.s.amount("wood")));
-                if (freeCapacity < logs.size()) {
+                if (freeCapacity <= 0) {
                     Worker resident = colony.s.worker(worker.workerId);
                     if (resident != null) colony.s.updateWorker(resident, current ->
-                            current.status = "нужно место на складе для всего дерева (" + logs.size() + " древесины)");
+                            current.status = "склад древесины заполнен");
                     return false;
                 }
-                // Work from the trunk base upward, so the tree visibly disappears over time.
+                // Work from the trunk base upward. If storage is nearly full, fell only
+                // the amount that fits; the remaining logs stay valid targets for the next pass.
                 List<BlockPos> ordered = new ArrayList<>(logs);
                 ordered.sort(java.util.Comparator.comparingInt(BlockPos::getY)
                         .thenComparingInt(p -> p.distManhattan(selected)));
+                int batchSize = Math.min(freeCapacity, ordered.size());
+                if (batchSize < ordered.size()) {
+                    Worker resident = colony.s.worker(worker.workerId);
+                    if (resident != null) colony.s.updateWorker(resident, current ->
+                            current.status = "вырубает дерево частями: место на складе ограничено");
+                }
                 worker.fellingSeed = selected.immutable();
-                worker.fellingLogs.addAll(ordered);
+                worker.fellingLogs.addAll(ordered.subList(0, batchSize));
                 worker.fellingProgress = 0;
                 worker.fellingSkillMultiplier = characterForestryBonus(worker);
             }
