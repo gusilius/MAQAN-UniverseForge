@@ -282,16 +282,18 @@ public final class CommandScreen extends Screen {
         int radius = 0;
         if (mode == 0) {
             TreeBounds tree = treeBounds(hit);
-            if (tree == null) {
+            BlockPos trunk = nearestTreeLog(hit);
+            if (tree == null || trunk == null) {
                 if (minecraft.player != null) minecraft.player.displayClientMessage(
-                        Component.literal("Не удалось определить границы дерева под курсором"), true);
+                        Component.literal("Не удалось определить ствол дерева под курсором"), true);
                 return;
             }
-            // Work-area endpoints are block centers, not outer voxel corners:
-            // this keeps halfX/halfZ exact for odd/even tree widths on the server.
-            a = new Vec3(tree.minX() + 0.5D, tree.minY() + 0.5D, tree.minZ() + 0.5D);
-            b = new Vec3(tree.maxX() + 0.5D, tree.minY() + 0.5D, tree.maxZ() + 0.5D);
-            radius = Math.max(tree.maxX() - tree.minX(), tree.maxZ() - tree.minZ()) / 2;
+            // A single-tree click sends the exact trunk block, not the canopy bounding box.
+            // The server expands this seed to the connected log component, so a nearby
+            // tree cannot be accidentally included just because its crown overlaps.
+            a = new Vec3(trunk.getX() + 0.5D, trunk.getY() + 0.5D, trunk.getZ() + 0.5D);
+            b = a;
+            radius = 0;
         } else {
             // The work zone is a single exact block column and exact Y level.
             Vec3 exactCenter = new Vec3(hit.getX() + 0.5D, hit.getY() + 0.5D, hit.getZ() + 0.5D);
@@ -2357,6 +2359,25 @@ public final class CommandScreen extends Screen {
         return minecraft.level.getHeight(
                 net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 (int) Math.floor(x), (int) Math.floor(z)) + 0.1D;
+    }
+
+    /** Resolve a clicked leaf to the closest log in its connected tree component. */
+    private BlockPos nearestTreeLog(BlockPos clicked) {
+        if (minecraft == null || minecraft.level == null || clicked == null) return null;
+        BlockState state = minecraft.level.getBlockState(clicked);
+        if (state.is(BlockTags.LOGS)) return clicked.immutable();
+        if (!state.is(BlockTags.LEAVES)) return null;
+        BlockPos nearest = null;
+        double best = Double.MAX_VALUE;
+        for (int dy = -4; dy <= 10; dy++) for (int dx = -8; dx <= 8; dx++)
+            for (int dz = -8; dz <= 8; dz++) {
+                BlockPos candidate = clicked.offset(dx, dy, dz);
+                if (!minecraft.level.hasChunkAt(candidate)
+                        || !minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                double distance = dx * dx + dy * dy + dz * dz;
+                if (distance < best) { best = distance; nearest = candidate.immutable(); }
+            }
+        return nearest;
     }
 
     private TreeBounds treeBounds(BlockPos clicked) {
