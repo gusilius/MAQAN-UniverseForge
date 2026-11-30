@@ -8,6 +8,7 @@ import dev.worldforge.people.CharacterInventory;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -60,6 +61,8 @@ public class WFNpc extends PathfinderMob {
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
+    /** Server-authoritative Shift-queued destinations; bounded and persisted with the NPC. */
+    private final java.util.ArrayDeque<Vec3> queuedMoveOrders = new java.util.ArrayDeque<>();
     /** A player order permanently releases this body from its original post leash. */
     private boolean playerCommandOverridesPost;
     private boolean attackMoveOrder;
@@ -135,6 +138,7 @@ public class WFNpc extends PathfinderMob {
         if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
                 || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000
                 || !(level() instanceof ServerLevel serverLevel)) return false;
+        queuedMoveOrders.clear();
         commandedFinalX = x;
         commandedFinalZ = z;
         attackMoveOrder = false;
@@ -154,6 +158,37 @@ public class WFNpc extends PathfinderMob {
         commandedBlockMode = 0;
         commandedBlockFailed = false;
         setTarget(null);
+        hasCommandedMove = true;
+        getNavigation().stop();
+        return true;
+    }
+
+    /** Append a waypoint without replacing the active order (Shift + right-click). */
+    public boolean commandQueueMove(double x, double z) {
+        if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
+                || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
+        if (!hasCommandedMove && commandedBlock == null) return commandMove(x, z);
+        if (queuedMoveOrders.size() >= 32) return false;
+        queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
+        return true;
+    }
+
+    /** Starts the next queued destination after the current one is reached. */
+    private boolean advanceQueuedMove(ServerLevel level) {
+        Vec3 next = queuedMoveOrders.pollFirst();
+        if (next == null) return false;
+        commandedFinalX = next.x;
+        commandedFinalZ = next.z;
+        attackMoveOrder = false;
+        patrolOrder = false;
+        patrolReturning = false;
+        if (!setNextCommandWaypoint(level)) {
+            queuedMoveOrders.clear();
+            hasCommandedMove = false;
+            getNavigation().stop();
+            notifyController("очередь остановлена: следующая точка недоступна");
+            return false;
+        }
         hasCommandedMove = true;
         getNavigation().stop();
         return true;
@@ -236,6 +271,7 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
+        queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;guardOrder=false;followPlayerId="";
         playerCommandOverridesPost = true;
         setTarget(null);getNavigation().stop();
@@ -378,13 +414,13 @@ public class WFNpc extends PathfinderMob {
         if(!level.hasChunkAt(commandedBlock)){notifyController("приказ отменён: целевой блок выгружен");commandStop();return;}
         double dx=commandedMoveX-getX(),dz=commandedMoveZ-getZ();
         if(dx*dx+dz*dz>2.25D)return; // do not interact from four blocks away
-        if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<2)return;
+        if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<8)return;
         lastCommandedBlockAction=level.getGameTime();
         if(commandedBlocks.isEmpty()){
             if(commandedBlockMode==1)commandedBlocks.addAll(collectTreeLogs(level,commandedBlock));
             else commandedBlocks.add(commandedBlock);
         }
-        int budget=commandedBlockMode==1?3:1;
+        int budget=1;
         while(budget-->0&&!commandedBlocks.isEmpty()){
             BlockPos target=commandedBlocks.removeFirst();
             if(!level.hasChunkAt(target)){commandedBlockFailed=true;continue;}
@@ -551,10 +587,15 @@ public class WFNpc extends PathfinderMob {
                         repath = 0;
                         return;
                     }
+                    if (npc.advanceQueuedMove(level)) {
+                        repath = 0;
+                        failedPaths = 0;
+                        return;
+                    }
                     npc.hasCommandedMove = false;
                     npc.attackMoveOrder = false;
                     npc.getNavigation().stop();
-                    npc.notifyController("точка назначения достигнута");
+                    npc.notifyController("маршрут завершён");
                     return;
                 }
                 if (!npc.setNextCommandWaypoint(level)) {
@@ -711,6 +752,14 @@ public class WFNpc extends PathfinderMob {
         tag.putDouble("wf_patrol_dz", patrolDestinationZ);
         tag.putInt("wf_post_x", postX);
         tag.putInt("wf_post_z", postZ);
+        ListTag queued = new ListTag();
+        for (Vec3 point : queuedMoveOrders) {
+            CompoundTag entry = new CompoundTag();
+            entry.putDouble("x", point.x);
+            entry.putDouble("z", point.z);
+            queued.add(entry);
+        }
+        tag.put("wf_move_queue", queued);
         tag.putInt("wf_variant", variant());
     }
 
@@ -739,6 +788,15 @@ public class WFNpc extends PathfinderMob {
         patrolDestinationZ = tag.getDouble("wf_patrol_dz");
         postX = tag.getInt("wf_post_x");
         postZ = tag.getInt("wf_post_z");
+        queuedMoveOrders.clear();
+        ListTag queued = tag.getList("wf_move_queue", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < queued.size() && i < 32; i++) {
+            CompoundTag entry = queued.getCompound(i);
+            double x = entry.getDouble("x"), z = entry.getDouble("z");
+            if (Double.isFinite(x) && Double.isFinite(z)
+                    && Math.abs(x) <= 30_000_000 && Math.abs(z) <= 30_000_000)
+                queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
+        }
         this.entityData.set(VARIANT, tag.getInt("wf_variant"));
     }
 }
