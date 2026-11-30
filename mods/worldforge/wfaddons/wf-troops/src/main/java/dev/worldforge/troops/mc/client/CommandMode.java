@@ -75,7 +75,7 @@ public final class CommandMode {
     static double[] vp, invVp, invProjection, projection;
     static Vec3 cam = Vec3.ZERO;
     // Camera basis captured from the same rendered frame as the projection matrix.
-    private static Vec3 cameraRightBasis = Vec3.ZERO, cameraUpBasis = Vec3.ZERO, cameraLookBasis = Vec3.ZERO;
+    private static Vec3 cameraRightBasis = Vec3.ZERO, cameraUpBasis = Vec3.ZERO, cameraForwardBasis = Vec3.ZERO;
     /** True only after a render-stage event captured the camera used for the displayed frame. */
     private static boolean renderedCameraValid;
     static int formation, stance = 1;
@@ -551,9 +551,18 @@ public final class CommandMode {
         double[] local = Projection.ray(invProjection, sx, sy, width, height);
         if (local == null || local.length < 3 || !Double.isFinite(local[0])
                 || !Double.isFinite(local[1]) || !Double.isFinite(local[2])) return null;
+
+        // Perspective unprojection can return either depth ordering depending on the
+        // active renderer projection (normal-Z or reversed-Z). The camera-forward
+        // half-space is always local -Z, so normalize that convention before rotating.
+        if (local[2] > 0.0D) {
+            local[0] = -local[0];
+            local[1] = -local[1];
+            local[2] = -local[2];
+        }
         Vec3 world = cameraRightBasis.scale(local[0])
                 .add(cameraUpBasis.scale(local[1]))
-                .add(cameraLookBasis.scale(-local[2]));
+                .add(cameraForwardBasis.scale(-local[2]));
         if (!Double.isFinite(world.x) || !Double.isFinite(world.y)
                 || !Double.isFinite(world.z) || world.lengthSqr() < 1.0e-10D) return null;
         Vec3 normalized = world.normalize();
@@ -1038,40 +1047,46 @@ public final class CommandMode {
             double[] pm = new double[16];
             for (int i = 0; i < 16; i++) pm[i] = p[i];
             projection = pm.clone();
-            // Use the exact basis of the camera that rendered this frame. Rebuilding
-            // it from yaw/pitch created a second, subtly divergent camera transform;
-            // cursor picking and projected selection markers must use the renderer's
-            // own left/up/look vectors, not an approximation.
-            org.joml.Vector3f cameraLeft = e.getCamera().getLeftVector();
-            org.joml.Vector3f cameraUp = e.getCamera().getUpVector();
-            org.joml.Vector3f cameraLook = e.getCamera().getLookVector();
-            // Minecraft exposes the camera's LEFT axis, while clip-space +X
-            // points RIGHT. Feeding LEFT directly mirrors the world-space cursor ray
-            // horizontally: the visible reticle stays under the mouse but picks targets
-            // on the opposite side. Negate it to build the conventional view matrix.
+            // Capture the actual rendered camera orientation. Camera#getLookVector()
+            // is the camera's local +Z axis (the view matrix's backward axis) on
+            // Minecraft's camera quaternion; the entity view vector is the authoritative
+            // forward direction. Align the rendered axis to it instead of assuming sign.
+            org.joml.Vector3f renderedUp = e.getCamera().getUpVector();
+            org.joml.Vector3f renderedLook = e.getCamera().getLookVector();
+            Vec3 upAxis = new Vec3(renderedUp.x(), renderedUp.y(), renderedUp.z()).normalize();
+            Vec3 lookAxis = new Vec3(renderedLook.x(), renderedLook.y(), renderedLook.z()).normalize();
+            Minecraft mc = Minecraft.getInstance();
+            net.minecraft.world.entity.Entity cameraEntity = mc.getCameraEntity();
+            Vec3 entityForward = cameraEntity == null ? Vec3.ZERO : cameraEntity.getViewVector(1.0F).normalize();
+            if (entityForward.lengthSqr() > 0.99D && lookAxis.dot(entityForward) < 0.0D)
+                lookAxis = lookAxis.scale(-1.0D);
+            // Keep the renderer's up direction, but orthogonalize the basis so that
+            // projection, hover, selection and orders share one right-handed frame.
+            Vec3 rightAxis = upAxis.cross(lookAxis).normalize();
+            upAxis = lookAxis.cross(rightAxis).normalize();
             double[] view = Projection.viewFromCameraAxes(
-                    -cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z(),
-                    cameraUp.x(), cameraUp.y(), cameraUp.z(),
-                    cameraLook.x(), cameraLook.y(), cameraLook.z());
-            if (view == null) {
+                    rightAxis.x, rightAxis.y, rightAxis.z,
+                    upAxis.x, upAxis.y, upAxis.z,
+                    lookAxis.x, lookAxis.y, lookAxis.z);
+            if (view == null || rightAxis.lengthSqr() < 0.99D || upAxis.lengthSqr() < 0.99D
+                    || lookAxis.lengthSqr() < 0.99D) {
                 vp = null;
                 invVp = null;
                 invProjection = null;
                 renderedCameraValid = false;
-                invProjection = null;
                 return;
             }
             vp = Projection.mul(pm, view);
             invVp = Projection.invert(vp);
             invProjection = Projection.invert(pm);
-            cameraRightBasis = new Vec3(-cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z()).normalize();
-            cameraUpBasis = new Vec3(cameraUp.x(), cameraUp.y(), cameraUp.z()).normalize();
-            cameraLookBasis = new Vec3(cameraLook.x(), cameraLook.y(), cameraLook.z()).normalize();
+            cameraRightBasis = rightAxis;
+            cameraUpBasis = upAxis;
+            cameraForwardBasis = lookAxis;
             cam = e.getCamera().getPosition();
             renderedCameraValid = invVp != null && invProjection != null && cam != null
                     && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z)
                     && cameraRightBasis.lengthSqr() > 0.99D && cameraUpBasis.lengthSqr() > 0.99D
-                    && cameraLookBasis.lengthSqr() > 0.99D;
+                    && cameraForwardBasis.lengthSqr() > 0.99D;
         }
 
         @SubscribeEvent
