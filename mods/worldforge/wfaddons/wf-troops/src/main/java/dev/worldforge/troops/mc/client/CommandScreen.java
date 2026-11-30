@@ -1398,7 +1398,10 @@ public final class CommandScreen extends Screen {
             // Do the world-space pick immediately. Selection previously depended only
             // on mouseReleased, which is fragile when this screen is hosted in the shell.
             if (minecraft != null && minecraft.level != null && minecraft.player != null) {
-                boolean selected = CommandMode.selectAt(minecraft, worldX(x), worldY(y), shift);
+                CommandMode.CursorDebug clickPick =
+                        CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+                boolean selected = CommandMode.selectTarget(minecraft,
+                        clickPick == null ? null : clickPick.target(), shift);
                 selectionAppliedOnPress = true;
                 minecraft.player.displayClientMessage(Component.literal(selected
                         ? "Выбрано подразделений: " + CommandMode.selected().size()
@@ -1461,8 +1464,10 @@ public final class CommandScreen extends Screen {
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
             // Resolve the cursor target once. The same hit is then used to classify
             // friendly/enemy/block targets and to issue this click's order.
+            CommandMode.CursorDebug clickPick =
+                    CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
             net.minecraft.world.phys.HitResult cursorHit =
-                    CommandMode.targetAt(minecraft, worldX(x), worldY(y));
+                    clickPick == null ? null : clickPick.target();
             LivingEntity cursorEntity = cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
                     && entityHit.getEntity() instanceof LivingEntity living ? living : null;
             LivingEntity friendlyTarget = cursorEntity != null
@@ -1499,7 +1504,7 @@ public final class CommandScreen extends Screen {
             }
             LivingEntity foe = hostileTarget;
             Vec3 g = foe == null && exactBlock == null
-                    ? CommandMode.groundAt(minecraft, worldX(x), worldY(y))
+                    ? (clickPick == null ? null : clickPick.point())
                     : (exactBlock != null ? new Vec3(exactBlock.getX() + 0.5D,
                             exactBlock.getY() + 0.5D, exactBlock.getZ() + 0.5D) : null);
             if (foe != null) {
