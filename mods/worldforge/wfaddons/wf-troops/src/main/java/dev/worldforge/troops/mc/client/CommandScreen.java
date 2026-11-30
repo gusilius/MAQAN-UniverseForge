@@ -2343,8 +2343,8 @@ public final class CommandScreen extends Screen {
         if (hit.is(BlockTags.LEAVES)) {
             double best = Double.MAX_VALUE;
             BlockPos nearest = null;
-            for (int dy = -2; dy <= 8; dy++) for (int dx = -4; dx <= 4; dx++)
-                for (int dz = -4; dz <= 4; dz++) {
+            for (int dy = -4; dy <= 10; dy++) for (int dx = -8; dx <= 8; dx++)
+                for (int dz = -8; dz <= 8; dz++) {
                     BlockPos p = clicked.offset(dx, dy, dz);
                     if (!minecraft.level.hasChunkAt(p) || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
                     double d = dx * dx + dy * dy + dz * dz;
@@ -2363,17 +2363,19 @@ public final class CommandScreen extends Screen {
 
         java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
         java.util.HashSet<Long> seen = new java.util.HashSet<>();
+        List<BlockPos> trunkLogs = new ArrayList<>();
         queue.add(seed);
         int minX=seed.getX(), maxX=minX, minY=seed.getY(), maxY=minY, minZ=seed.getZ(), maxZ=minZ;
         int visited=0;
-        while (!queue.isEmpty() && visited < 192) {
+        while (!queue.isEmpty() && visited < 256) {
             BlockPos p = queue.removeFirst();
             long key = p.asLong();
             if (!seen.add(key)) continue;
-            if (Math.abs(p.getX()-seed.getX())>5 || Math.abs(p.getZ()-seed.getZ())>5
+            if (Math.abs(p.getX()-seed.getX())>8 || Math.abs(p.getZ()-seed.getZ())>8
                     || Math.abs(p.getY()-seed.getY())>24 || !minecraft.level.hasChunkAt(p)
                     || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
             visited++;
+            trunkLogs.add(p.immutable());
             minX=Math.min(minX,p.getX()); maxX=Math.max(maxX,p.getX());
             minY=Math.min(minY,p.getY()); maxY=Math.max(maxY,p.getY());
             minZ=Math.min(minZ,p.getZ()); maxZ=Math.max(maxZ,p.getZ());
@@ -2382,14 +2384,19 @@ public final class CommandScreen extends Screen {
         }
         if (visited == 0) return null;
 
-        // Expand the trunk bounds to include the connected canopy/leaves around its crown.
+        // Expand the crown only with leaves near this connected trunk component.
+        // This avoids filling the selection box with foliage from a neighbouring tree.
         int leafMinX=minX, leafMaxX=maxX, leafMinZ=minZ, leafMaxZ=maxZ, leafMaxY=maxY;
-        for (int y=Math.max(minecraft.level.getMinBuildHeight(),maxY-2); y<=maxY+9; y++)
-            for(int x=minX-5;x<=maxX+5;x++) for(int z=minZ-5;z<=maxZ+5;z++) {
-                BlockPos p=new BlockPos(x,y,z);
-                if (!minecraft.level.hasChunkAt(p) || !minecraft.level.getBlockState(p).is(BlockTags.LEAVES)) continue;
-                leafMinX=Math.min(leafMinX,x); leafMaxX=Math.max(leafMaxX,x);
-                leafMinZ=Math.min(leafMinZ,z); leafMaxZ=Math.max(leafMaxZ,z); leafMaxY=Math.max(leafMaxY,y);
+        java.util.HashSet<Long> leafSeen = new java.util.HashSet<>();
+        for (BlockPos log : trunkLogs)
+            for (int dx=-4;dx<=4;dx++) for (int dy=-4;dy<=4;dy++) for (int dz=-4;dz<=4;dz++) {
+                if (Math.abs(dx)+Math.abs(dy)+Math.abs(dz)>7) continue;
+                BlockPos leaf=log.offset(dx,dy,dz);
+                if (!leafSeen.add(leaf.asLong()) || !minecraft.level.hasChunkAt(leaf)
+                        || !minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES)) continue;
+                leafMinX=Math.min(leafMinX,leaf.getX()); leafMaxX=Math.max(leafMaxX,leaf.getX());
+                leafMinZ=Math.min(leafMinZ,leaf.getZ()); leafMaxZ=Math.max(leafMaxZ,leaf.getZ());
+                leafMaxY=Math.max(leafMaxY,leaf.getY());
             }
         cachedTreeOrigin=clicked.immutable();
         cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ);
