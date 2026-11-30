@@ -919,6 +919,7 @@ public class WFWorker extends PathfinderMob {
             int requiredTicks = Math.max(18, Math.min(240,
                     (int) Math.ceil(Math.max(0.1F, hardness) * 45.0D / (toolSpeed * professionSpeed))));
             worker.fellingProgress++;
+            if (worker.fellingProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
             int crack = Math.min(9, worker.fellingProgress * 10 / requiredTicks);
             level.destroyBlockProgress(worker.getId(), log, crack);
             if (worker.fellingProgress < requiredTicks) return false;
