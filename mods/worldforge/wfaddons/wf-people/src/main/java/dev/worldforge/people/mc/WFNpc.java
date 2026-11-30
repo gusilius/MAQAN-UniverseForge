@@ -456,6 +456,11 @@ public class WFNpc extends PathfinderMob {
             Character character = lease.get();
             int level = CharacterDevelopment.level(character);
             double speed = 1.0D + Math.min(0.5D, Math.max(0, level - 1) * 0.01D);
+            String characterClass = CharacterDevelopment.characterClass(character).toLowerCase(java.util.Locale.ROOT);
+            if (characterClass.contains("lumber") || characterClass.contains("woodcut")
+                    || characterClass.contains("forester") || characterClass.contains("ranger")) speed *= 1.15D;
+            int survivalSkill = CharacterStats.skillRank(character, "survival");
+            speed += Math.min(0.30D, Math.max(0, survivalSkill) * 0.02D);
             for (Character.Post post : character.posts) {
                 if ("lumberjack".equalsIgnoreCase(post.role) || "woodcutter".equalsIgnoreCase(post.role)
                         || "forester".equalsIgnoreCase(post.role)) speed *= 1.25D;
