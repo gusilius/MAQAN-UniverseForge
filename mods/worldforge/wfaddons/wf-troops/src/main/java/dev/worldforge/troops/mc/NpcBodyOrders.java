@@ -208,6 +208,16 @@ final class NpcBodyOrders {
         centerZ /= selected.size();
         Entity first = selected.get(0);
         double yaw = first.getYRot();
+        if (packet.queue()) {
+            try { yaw = Double.parseDouble(packet.target()); }
+            catch (RuntimeException invalid) {
+                return ActionResult.fail("Не задано направление построения NPC");
+            }
+            if (!Double.isFinite(yaw) || !Double.isFinite(packet.x()) || !Double.isFinite(packet.z()))
+                return ActionResult.fail("Координаты построения NPC некорректны");
+            centerX = packet.x();
+            centerZ = packet.z();
+        }
         List<dev.worldforge.troops.Formations.Slot> slots = dev.worldforge.troops.Formations.slots(
                 dev.worldforge.troops.Formations.Type.values()[Math.floorMod(packet.arg(),
                         dev.worldforge.troops.Formations.Type.values().length)], selected.size(), 1.6D);
