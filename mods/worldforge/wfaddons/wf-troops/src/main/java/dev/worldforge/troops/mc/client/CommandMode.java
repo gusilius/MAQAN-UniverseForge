@@ -642,12 +642,6 @@ public final class CommandMode {
         return resolveTarget(mc, cursorPick(mc, sx, sy), filter);
     }
 
-    static HitResult targetAt(Minecraft mc, double sx, double sy) {
-        return pickAt(mc, sx, sy, entity ->
-                entity instanceof LivingEntity living
-                        && (!(entity instanceof net.minecraft.world.entity.player.Player) || entity == mc.player));
-    }
-
     static CursorDebug cursorDebugAt(Minecraft mc, double sx, double sy) {
         CursorPick cursor = cursorPick(mc, sx, sy);
         if (cursor == null) return null;
@@ -658,32 +652,6 @@ public final class CommandMode {
                 : target instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK
                 ? blockHit.getLocation() : cursor.surfacePoint();
         return new CursorDebug(cursor.origin(), cursor.direction(), cursor.end(), target, point, cursorRange(mc));
-    }
-
-    /** Friendly/owned living unit under the exact camera ray, with terrain occlusion. */
-    static LivingEntity friendlyAt(Minecraft mc, double sx, double sy) {
-        HitResult hit = pickAt(mc, sx, sy,
-                entity -> entity instanceof LivingEntity living && selectable(mc, living));
-        return hit instanceof EntityHitResult entityHit
-                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
-    }
-
-    /** Hostile unit under the cursor only when the camera ray hits it before terrain. */
-    static LivingEntity enemyAt(Minecraft mc, double sx, double sy) {
-        HitResult hit = pickAt(mc, sx, sy,
-                entity -> entity instanceof LivingEntity living
-                        && living != mc.player
-                        && !(living instanceof net.minecraft.world.entity.player.Player)
-                        && !selectable(mc, living));
-        return hit instanceof EntityHitResult entityHit
-                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
-    }
-
-    /** Exact block beneath the cursor; no synthetic player-height fallback. */
-    static BlockPos blockAt(Minecraft mc, double sx, double sy) {
-        CursorPick cursor = cursorPick(mc, sx, sy);
-        return cursor != null && cursor.blockHit().getType() == HitResult.Type.BLOCK
-                ? cursor.blockHit().getBlockPos() : null;
     }
 
     /**
@@ -725,8 +693,8 @@ public final class CommandMode {
         if (mc == null || mc.level == null || mc.player == null) return null;
         CursorPick cursor = cursorPick(mc, sx, sy);
         if (cursor == null) return null;
-        return cursor.blockHit() instanceof BlockHitResult block
-                && block.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
+        BlockHitResult block = cursor.blockHit();
+        return block.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
     }
 
     /**
