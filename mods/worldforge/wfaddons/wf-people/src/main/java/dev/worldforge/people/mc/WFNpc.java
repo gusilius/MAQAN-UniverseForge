@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc;
 
 import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.mod.api.SimulationLod;
 import dev.worldforge.people.CharacterRegistry;
@@ -825,6 +826,10 @@ public class WFNpc extends PathfinderMob {
             queued.add(entry);
         }
         tag.put("wf_move_queue", queued);
+        if (commandedProgressBlock != null) {
+            tag.putLong("wf_work_progress_pos", commandedProgressBlock.asLong());
+            tag.putInt("wf_work_progress", commandedBlockProgress);
+        }
         tag.putInt("wf_variant", variant());
     }
 
@@ -861,6 +866,14 @@ public class WFNpc extends PathfinderMob {
             if (Double.isFinite(x) && Double.isFinite(z)
                     && Math.abs(x) <= 30_000_000 && Math.abs(z) <= 30_000_000)
                 queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
+        }
+        clearCommandedBlockProgress();
+        if (tag.contains("wf_work_progress_pos") && commandedBlock != null) {
+            BlockPos progressPos = BlockPos.of(tag.getLong("wf_work_progress_pos"));
+            if (progressPos.equals(commandedBlock) && level().hasChunkAt(progressPos)) {
+                commandedProgressBlock = progressPos.immutable();
+                commandedBlockProgress = Math.max(0, Math.min(199, tag.getInt("wf_work_progress")));
+            }
         }
         this.entityData.set(VARIANT, tag.getInt("wf_variant"));
     }
