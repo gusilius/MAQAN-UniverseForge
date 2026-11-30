@@ -2000,12 +2000,15 @@ public class TroopsMod {
                 return ActionResult.fail(failure);
             }
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
+                ActionResult npcFormationResult = o.action() == OrderPacket.FORMATION
+                        ? NpcBodyOrders.formation(p, o) : null;
                 Set<Squads.Squad> hit = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
                     Squads.Squad squad = SQUADS.squadOf(id);
                     if (squad != null && squad.owner.equals(owner)) hit.add(squad);
                 }
-                if (hit.isEmpty()) return ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
+                if (hit.isEmpty()) return npcFormationResult != null
+                        ? npcFormationResult : ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
                 double facing = Double.NaN;
                 if (o.action() == OrderPacket.FORMATION && o.queue()) {
                     try { facing = Double.parseDouble(o.target()); }
@@ -2082,7 +2085,9 @@ public class TroopsMod {
                             + (formationDestinations.isEmpty() ? " · сохранён для отряда" : " · перестроение: " + formationDestinations.size() + " бойцов")
                         : "Поза: " + first.stance.title;
                 p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message + " · отрядов: " + hit.size());
+                return ActionResult.ok(message + " · отрядов: " + hit.size()
+                        + (npcFormationResult != null && npcFormationResult.ok
+                            ? " · " + npcFormationResult.message : ""));
             }
             case OrderPacket.APPOINT -> {
                 Map<String, TroopEntity> leaders = new LinkedHashMap<>();
