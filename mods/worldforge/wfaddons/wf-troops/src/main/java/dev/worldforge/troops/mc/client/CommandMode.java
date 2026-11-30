@@ -72,8 +72,10 @@ public final class CommandMode {
     private static boolean radialSuppressed;
     static final UnitSelection SEL = new UnitSelection();
     static final CameraRig RIG = new CameraRig();
-    static double[] vp, invVp, projection;
+    static double[] vp, invVp, invProjection, projection;
     static Vec3 cam = Vec3.ZERO;
+    // Camera basis captured from the same rendered frame as the projection matrix.
+    private static Vec3 cameraRight = Vec3.ZERO, cameraUp = Vec3.ZERO, cameraLook = Vec3.ZERO;
     /** True only after a render-stage event captured the camera used for the displayed frame. */
     private static boolean renderedCameraValid;
     static int formation, stance = 1;
@@ -532,18 +534,29 @@ public final class CommandMode {
     private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end,
                               BlockHitResult blockHit, Vec3 surfacePoint) {}
     record CursorDebug(Vec3 camera, Vec3 direction, Vec3 rayEnd, HitResult target,
-                       Vec3 point, double range) {}
+                       Vec3 point, double range, double screenX, double screenY,
+                       int viewportWidth, int viewportHeight, String surfaceSource) {}
 
     private static double[] cursorRay(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.getWindow() == null || invVp == null || !renderedCameraValid) return null;
+        if (mc == null || mc.getWindow() == null || invProjection == null || !renderedCameraValid) return null;
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
-        if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
-        // Screen coordinates and inverse VP belong to the same GUI-scaled viewport.
-        double[] ray = Projection.ray(invVp, sx, sy, width, height);
-        if (ray == null || ray.length < 3 || !Double.isFinite(ray[0])
-                || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
-        return ray;
+        if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)
+                || sx < 0 || sy < 0 || sx >= width || sy >= height) return null;
+
+        // Unproject through PROJECTION ONLY, then rotate the camera-space ray with
+        // the exact right/up/look basis captured from the rendered Minecraft camera.
+        // This avoids building a second approximate view matrix for picking.
+        double[] local = Projection.ray(invProjection, sx, sy, width, height);
+        if (local == null || local.length < 3 || !Double.isFinite(local[0])
+                || !Double.isFinite(local[1]) || !Double.isFinite(local[2])) return null;
+        Vec3 world = cameraRight.scale(local[0])
+                .add(cameraUp.scale(local[1]))
+                .add(cameraLook.scale(-local[2]));
+        if (!Double.isFinite(world.x) || !Double.isFinite(world.y)
+                || !Double.isFinite(world.z) || world.lengthSqr() < 1.0e-10D) return null;
+        Vec3 normalized = world.normalize();
+        return new double[]{normalized.x, normalized.y, normalized.z};
     }
 
     private static Vec3 cameraOrigin(Minecraft mc) {
@@ -651,7 +664,11 @@ public final class CommandMode {
         Vec3 point = target instanceof EntityHitResult entityHit ? entityHit.getLocation()
                 : target instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK
                 ? blockHit.getLocation() : cursor.surfacePoint();
-        return new CursorDebug(cursor.origin(), cursor.direction(), cursor.end(), target, point, cursorRange(mc));
+        return new CursorDebug(cursor.origin(), cursor.direction(), cursor.end(), target, point,
+                cursorRange(mc), sx, sy, mc.getWindow().getGuiScaledWidth(),
+                mc.getWindow().getGuiScaledHeight(),
+                cursor.blockHit().getType() == HitResult.Type.BLOCK ? "BLOCK"
+                        : cursor.surfacePoint() != null ? "HEIGHTMAP" : "MISS");
     }
 
     /**
@@ -1034,14 +1051,22 @@ public final class CommandMode {
             if (view == null) {
                 vp = null;
                 invVp = null;
+                invProjection = null;
                 renderedCameraValid = false;
+                invProjection = null;
                 return;
             }
             vp = Projection.mul(pm, view);
             invVp = Projection.invert(vp);
+            invProjection = Projection.invert(pm);
+            cameraRight = new Vec3(-cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z()).normalize();
+            cameraUp = new Vec3(cameraUp.x(), cameraUp.y(), cameraUp.z()).normalize();
+            cameraLook = new Vec3(cameraLook.x(), cameraLook.y(), cameraLook.z()).normalize();
             cam = e.getCamera().getPosition();
-            renderedCameraValid = invVp != null && cam != null
-                    && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z);
+            renderedCameraValid = invVp != null && invProjection != null && cam != null
+                    && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z)
+                    && cameraRight.lengthSqr() > 0.99D && cameraUp.lengthSqr() > 0.99D
+                    && cameraLook.lengthSqr() > 0.99D;
         }
 
         @SubscribeEvent
@@ -1066,6 +1091,7 @@ public final class CommandMode {
         public void logout(ClientPlayerNetworkEvent.LoggingOut e) {
             if (active) persistCamera(Minecraft.getInstance());
             active = false; firstPersonCommand = false; camEntity = null; renderedCameraValid = false;
+            invProjection = null;
             cameraPositionInitialized = false;
             hostedCommandView = null; SEL.clear();
             COMMAND_ROUTES.clear(); COMMAND_ROUTE_ISSUED.clear();
