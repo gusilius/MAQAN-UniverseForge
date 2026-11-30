@@ -2523,26 +2523,14 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawWorkToolGlyph(GuiGraphics g, int x, int y, int mode, int color) {
-        if (mode == 0) {
-            line(g,x+2,y+13,x+12,y+2,0xFFEADCB8);
-            line(g,x+8,y+1,x+15,y+1,color);
-            line(g,x+15,y+1,x+13,y+7,color);
-        } else if (mode == 1 || mode == 2) {
-            line(g,x+3,y+13,x+12,y+3,0xFFEADCB8);
-            line(g,x+1,y+4,x+15,y+2,color);
-            line(g,x+1,y+4,x+4,y+8,color);
-        } else if (mode == 8) {
-            line(g,x+4,y+13,x+11,y+5,0xFFEADCB8);
-            g.fill(x+7,y+1,x+16,y+6,color);
-        } else if (mode == 3 || mode == 4) {
-            line(g,x+4,y+13,x+12,y+3,0xFFEADCB8);
-            line(g,x+8,y+4,x+15,y+5,color);
-            line(g,x+8,y+4,x+5,y+8,color);
-        } else {
-            g.renderOutline(x+2,y+5,12,8,color);
-            line(g,x+2,y+5,x+6,y+1,color);
-            line(g,x+6,y+1,x+14,y+5,color);
-        }
+        net.minecraft.world.item.Item tool = switch (mode) {
+            case 0 -> net.minecraft.world.item.Items.IRON_AXE;
+            case 1, 2 -> net.minecraft.world.item.Items.IRON_PICKAXE;
+            case 3, 4, 8 -> net.minecraft.world.item.Items.IRON_SHOVEL;
+            case 5, 6, 7 -> net.minecraft.world.item.Items.IRON_HOE;
+            default -> net.minecraft.world.item.Items.IRON_SHOVEL;
+        };
+        g.renderItem(new ItemStack(tool), x, y);
     }
 
     private void drawWorkPalette(GuiGraphics g) {
