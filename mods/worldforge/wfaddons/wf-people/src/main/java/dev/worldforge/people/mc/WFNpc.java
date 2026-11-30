@@ -141,6 +141,9 @@ public class WFNpc extends PathfinderMob {
         if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
                 || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000
                 || !(level() instanceof ServerLevel serverLevel)) return false;
+        BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
+                serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
+        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
         queuedMoveOrders.clear();
         commandedFinalX = x;
         commandedFinalZ = z;
@@ -151,9 +154,6 @@ public class WFNpc extends PathfinderMob {
         guardOrder = false;
         followPlayerId = "";
         playerCommandOverridesPost = true;
-        BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
-                serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
-        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
         if (!setNextCommandWaypoint(serverLevel)) {
             // Accept a loaded strategic destination even if the first local path query
             // fails. ManualMoveGoal will keep searching for a safe reachable waypoint.
@@ -178,6 +178,10 @@ public class WFNpc extends PathfinderMob {
     public boolean commandQueueMove(double x, double z) {
         if (level().isClientSide || !Double.isFinite(x) || !Double.isFinite(z)
                 || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
+        if (!(level() instanceof ServerLevel serverLevel)) return false;
+        BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
+                serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
+        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
         if (!hasCommandedMove || commandedBlock != null) return commandMove(x, z);
         if (queuedMoveOrders.size() >= 32) return false;
         queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
@@ -692,15 +696,20 @@ public class WFNpc extends PathfinderMob {
                     npc.notifyController("маршрут завершён");
                     return;
                 }
-                if (!npc.setNextCommandWaypoint(level)) {
-                    npc.hasCommandedMove = false;
+                if (--repath <= 0) {
+                    repath = 20;
+                    if (!npc.setNextCommandWaypoint(level)) {
+                        if (++failedPaths >= 12) {
+                            npc.hasCommandedMove = false;
+                            npc.getNavigation().stop();
+                            npc.notifyController("маршрут остановлен: следующий участок недоступен после 12 попыток");
+                        }
+                        return;
+                    }
                     npc.getNavigation().stop();
-                    npc.notifyController("маршрут остановлен: следующий участок недоступен или чанк не загружен");
-                    return;
+                    repath = 0;
+                    failedPaths = 0;
                 }
-                npc.getNavigation().stop();
-                repath = 0;
-                failedPaths = 0;
                 return;
             }
             if (--repath <= 0 || npc.getNavigation().isDone()) {
