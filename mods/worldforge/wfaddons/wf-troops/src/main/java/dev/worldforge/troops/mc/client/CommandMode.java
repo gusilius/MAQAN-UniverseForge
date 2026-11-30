@@ -75,7 +75,7 @@ public final class CommandMode {
     static double[] vp, invVp, invProjection, projection;
     static Vec3 cam = Vec3.ZERO;
     // Camera basis captured from the same rendered frame as the projection matrix.
-    private static Vec3 cameraRight = Vec3.ZERO, cameraUp = Vec3.ZERO, cameraLook = Vec3.ZERO;
+    private static Vec3 cameraRightBasis = Vec3.ZERO, cameraUpBasis = Vec3.ZERO, cameraLookBasis = Vec3.ZERO;
     /** True only after a render-stage event captured the camera used for the displayed frame. */
     private static boolean renderedCameraValid;
     static int formation, stance = 1;
@@ -550,9 +550,9 @@ public final class CommandMode {
         double[] local = Projection.ray(invProjection, sx, sy, width, height);
         if (local == null || local.length < 3 || !Double.isFinite(local[0])
                 || !Double.isFinite(local[1]) || !Double.isFinite(local[2])) return null;
-        Vec3 world = cameraRight.scale(local[0])
-                .add(cameraUp.scale(local[1]))
-                .add(cameraLook.scale(-local[2]));
+        Vec3 world = cameraRightBasis.scale(local[0])
+                .add(cameraUpBasis.scale(local[1]))
+                .add(cameraLookBasis.scale(-local[2]));
         if (!Double.isFinite(world.x) || !Double.isFinite(world.y)
                 || !Double.isFinite(world.z) || world.lengthSqr() < 1.0e-10D) return null;
         Vec3 normalized = world.normalize();
@@ -1059,14 +1059,14 @@ public final class CommandMode {
             vp = Projection.mul(pm, view);
             invVp = Projection.invert(vp);
             invProjection = Projection.invert(pm);
-            cameraRight = new Vec3(-cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z()).normalize();
-            cameraUp = new Vec3(cameraUp.x(), cameraUp.y(), cameraUp.z()).normalize();
-            cameraLook = new Vec3(cameraLook.x(), cameraLook.y(), cameraLook.z()).normalize();
+            cameraRightBasis = new Vec3(-cameraLeft.x(), -cameraLeft.y(), -cameraLeft.z()).normalize();
+            cameraUpBasis = new Vec3(cameraUp.x(), cameraUp.y(), cameraUp.z()).normalize();
+            cameraLookBasis = new Vec3(cameraLook.x(), cameraLook.y(), cameraLook.z()).normalize();
             cam = e.getCamera().getPosition();
             renderedCameraValid = invVp != null && invProjection != null && cam != null
                     && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z)
-                    && cameraRight.lengthSqr() > 0.99D && cameraUp.lengthSqr() > 0.99D
-                    && cameraLook.lengthSqr() > 0.99D;
+                    && cameraRightBasis.lengthSqr() > 0.99D && cameraUpBasis.lengthSqr() > 0.99D
+                    && cameraLookBasis.lengthSqr() > 0.99D;
         }
 
         @SubscribeEvent
