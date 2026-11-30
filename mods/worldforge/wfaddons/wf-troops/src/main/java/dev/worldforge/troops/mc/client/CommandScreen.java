@@ -2141,7 +2141,7 @@ public final class CommandScreen extends Screen {
         }
         String cameraText = debug == null ? "CAM: нет данных" : "CAM "
                 + coord(debug.camera()) + " · DIR " + coord(debug.direction())
-                + " · " + (int) debug.range() + "м";
+                + " · END " + coord(debug.rayEnd()) + " · " + (int) debug.range() + "м";
         int tw = Math.max(font.width(targetText), font.width(cameraText));
         int tx = Math.max(4, Math.min(width - tw - 8, x + 12));
         int ty = Math.max(4, Math.min(height - 25, y + 10));
