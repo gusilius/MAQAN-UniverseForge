@@ -521,6 +521,7 @@ public class WFNpc extends PathfinderMob {
             int requiredTicks=Math.max(18,Math.min(240,
                     (int)Math.ceil(Math.max(0.1F,hardness)*45.0D/(toolSpeed*commandedWorkSkillMultiplier))));
             commandedBlockProgress++;
+            if (commandedBlockProgress % 8 == 1) swing(net.minecraft.world.InteractionHand.MAIN_HAND);
             level.destroyBlockProgress(getId(),target,Math.min(9,commandedBlockProgress*10/requiredTicks));
             if(commandedBlockProgress<requiredTicks)return;
             level.destroyBlockProgress(getId(),target,-1);
