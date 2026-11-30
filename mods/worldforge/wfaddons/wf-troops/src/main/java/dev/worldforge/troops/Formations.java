@@ -11,7 +11,7 @@ public final class Formations {
 
     public enum Type {
         LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"),
-        CROSS("Крест"), SQUARE("Квадрат"), LOOSE("Россыпь");
+        LOOSE("Россыпь"), CROSS("Крест"), SQUARE("Квадрат");
         public final String title;
         Type(String t) { title = t; }
         public Type next() { return values()[(ordinal() + 1) % values().length]; }
