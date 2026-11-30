@@ -635,8 +635,13 @@ public final class CommandMode {
         Vec3 origin = cursor.origin(), end = cursor.end();
         double reach = cursorRange(mc);
         BlockHitResult blockHit = cursor.blockHit();
-        double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
-                ? reach * reach : origin.distanceToSqr(blockHit.getLocation());
+        // The terrain heightmap fallback is also an occluding surface. Without this
+        // distance bound, an entity behind a terrain column could win the entity ray
+        // merely because the vanilla collider clip missed that column.
+        double nearestBlockDistance = blockHit.getType() != HitResult.Type.MISS
+                ? origin.distanceToSqr(blockHit.getLocation())
+                : cursor.surfacePoint() != null
+                ? origin.distanceToSqr(cursor.surfacePoint()) : reach * reach;
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
                 mc.player, origin, end, new AABB(origin, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
