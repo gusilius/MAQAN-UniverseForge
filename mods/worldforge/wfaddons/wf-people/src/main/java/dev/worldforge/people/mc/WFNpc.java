@@ -58,6 +58,8 @@ public class WFNpc extends PathfinderMob {
     private int commandedBlockMode; // 1 chop, 2 place from equipped BlockItem
     private boolean commandedBlockFailed;
     private long lastCommandedBlockAction = Long.MIN_VALUE;
+    private BlockPos commandedProgressBlock;
+    private int commandedBlockProgress;
     private boolean hasCommandedMove;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
@@ -260,6 +262,7 @@ public class WFNpc extends PathfinderMob {
             if(target instanceof net.minecraft.world.entity.LivingEntity living&&living.isAlive()&&living!=this){
                 if(living.level()!=level() || living instanceof net.minecraft.world.entity.player.Player)return false;
                 hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;commandedBlockFailed=false;
+                clearCommandedBlockProgress();
                 queuedMoveOrders.clear();
                 attackMoveOrder=false;patrolOrder=false;holdPosition=false;guardOrder=false;followPlayerId="";
                 playerCommandOverridesPost = true;
@@ -272,6 +275,7 @@ public class WFNpc extends PathfinderMob {
     public void commandStop(){
         if(level().isClientSide)return;
         hasCommandedMove=false;commandedBlock=null;commandedBlocks.clear();commandedBlockMode=0;
+        clearCommandedBlockProgress();
         queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;guardOrder=false;followPlayerId="";
         playerCommandOverridesPost = true;
@@ -411,41 +415,100 @@ public class WFNpc extends PathfinderMob {
         return java.util.List.copyOf(logs);
     }
 
+    private void clearCommandedBlockProgress() {
+        if (level() instanceof ServerLevel server && commandedProgressBlock != null)
+            server.destroyBlockProgress(getId(), commandedProgressBlock, -1);
+        commandedProgressBlock = null;
+        commandedBlockProgress = 0;
+    }
+
+    /** Skill and role affect work speed, but never bypass the visible per-block work cycle. */
+    private double commandedWorkSkill() {
+        if (!(level() instanceof ServerLevel server) || charId == null || charId.isBlank()) return 1.0D;
+        CharacterRegistry registry = PeopleMod.peek(server);
+        if (registry == null) return 1.0D;
+        try (CharacterAccessService.Lease lease = registry.access().acquire(charId)) {
+            if (lease == null) return 1.0D;
+            Character character = lease.get();
+            int level = CharacterDevelopment.level(character);
+            double speed = 1.0D + Math.min(0.5D, Math.max(0, level - 1) * 0.01D);
+            for (Character.Post post : character.posts) {
+                if ("lumberjack".equalsIgnoreCase(post.role) || "woodcutter".equalsIgnoreCase(post.role)
+                        || "forester".equalsIgnoreCase(post.role)) speed *= 1.25D;
+            }
+            if (character.traits.contains("diligent") || character.traits.contains("industrious")) speed *= 1.10D;
+            if (character.traits.contains("lazy")) speed *= 0.80D;
+            return Math.max(0.55D, Math.min(2.0D, speed));
+        }
+    }
+
     private void tickCommandedBlock(ServerLevel level){
         if(commandedBlock==null)return;
         if(!level.hasChunkAt(commandedBlock)){notifyController("приказ отменён: целевой блок выгружен");commandStop();return;}
         double dx=commandedMoveX-getX(),dz=commandedMoveZ-getZ();
-        if(dx*dx+dz*dz>2.25D)return; // do not interact from four blocks away
-        if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<8)return;
+        if(dx*dx+dz*dz>2.25D)return;
+        if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<2)return;
         lastCommandedBlockAction=level.getGameTime();
         if(commandedBlocks.isEmpty()){
             if(commandedBlockMode==1)commandedBlocks.addAll(collectTreeLogs(level,commandedBlock));
             else commandedBlocks.add(commandedBlock);
         }
-        int budget=1;
-        while(budget-->0&&!commandedBlocks.isEmpty()){
-            BlockPos target=commandedBlocks.removeFirst();
-            if(!level.hasChunkAt(target)){commandedBlockFailed=true;continue;}
-            if(commandedBlockMode==1){
-                if(!level.getBlockState(target).isAir()
-                        && !level.destroyBlock(target,true,this)) commandedBlockFailed=true;
-            }else{
-                BlockPos place=target.above();
-                boolean placed=false;
-                if(getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem block
-                        &&level.getBlockState(place).canBeReplaced()){
-                    var state=block.getBlock().defaultBlockState();
-                    if(state.canSurvive(level,place)&&level.setBlock(place,state,3)
-                            &&!getMainHandItem().isEmpty()){
-                        getMainHandItem().shrink(1);
-                        placed=true;
-                    }
-                }
-                if(!placed)commandedBlockFailed=true;
-                commandedBlocks.clear();
+        BlockPos target=commandedBlocks.peekFirst();
+        if(target==null){
+            clearCommandedBlockProgress();
+            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
+            notifyController(commandedBlockFailed
+                    ? "приказ на работу с блоком не выполнен: блок недоступен или действие невозможно"
+                    : "приказ на работу с блоком выполнен");
+            commandedBlockFailed=false;
+            return;
+        }
+        if(!level.hasChunkAt(target)){commandedBlockFailed=true;commandedBlocks.removeFirst();clearCommandedBlockProgress();return;}
+        if(commandedBlockMode==1){
+            net.minecraft.world.level.block.state.BlockState state=level.getBlockState(target);
+            if(state.isAir() || !state.is(BlockTags.LOGS)){
+                commandedBlocks.removeFirst();
+                clearCommandedBlockProgress();
+                return;
             }
+            float hardness=state.getDestroySpeed(level,target);
+            if(hardness<0.0F || level.getBlockEntity(target)!=null){
+                commandedBlockFailed=true;commandedBlocks.removeFirst();clearCommandedBlockProgress();return;
+            }
+            if(commandedProgressBlock==null || !commandedProgressBlock.equals(target)){
+                clearCommandedBlockProgress();
+                commandedProgressBlock=target.immutable();
+                commandedBlockProgress=0;
+            }
+            double toolSpeed=Math.max(0.5D,getMainHandItem().getDestroySpeed(state));
+            if(!getMainHandItem().isCorrectToolForDrops(state))toolSpeed*=0.35D;
+            int requiredTicks=Math.max(16,Math.min(200,
+                    (int)Math.ceil(Math.max(0.1F,hardness)*30.0D/(toolSpeed*commandedWorkSkill()))));
+            commandedBlockProgress++;
+            level.destroyBlockProgress(getId(),target,Math.min(9,commandedBlockProgress*10/requiredTicks));
+            if(commandedBlockProgress<requiredTicks)return;
+            level.destroyBlockProgress(getId(),target,-1);
+            if(!level.destroyBlock(target,true,this))commandedBlockFailed=true;
+            commandedBlocks.removeFirst();
+            commandedProgressBlock=null;
+            commandedBlockProgress=0;
+        }else{
+            BlockPos place=target.above();
+            boolean placed=false;
+            if(getMainHandItem().getItem() instanceof net.minecraft.world.item.BlockItem block
+                    &&level.getBlockState(place).canBeReplaced()){
+                var state=block.getBlock().defaultBlockState();
+                if(state.canSurvive(level,place)&&level.setBlock(place,state,3)
+                        &&!getMainHandItem().isEmpty()){
+                    getMainHandItem().shrink(1);
+                    placed=true;
+                }
+            }
+            if(!placed)commandedBlockFailed=true;
+            commandedBlocks.clear();
         }
         if(commandedBlocks.isEmpty()){
+            clearCommandedBlockProgress();
             commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
             notifyController(commandedBlockFailed
                     ? "приказ на работу с блоком не выполнен: блок недоступен или действие невозможно"
