@@ -2016,24 +2016,49 @@ public class TroopsMod {
                 // Validate every physical destination before changing any unit, so a
                 // partially loaded formation cannot leave half the squad behind.
                 Map<TroopEntity, double[]> formationDestinations = new LinkedHashMap<>();
-                if (o.action() == OrderPacket.FORMATION && o.queue()) {
-                    // A drag across several selected squads creates one coherent
-                    // battle line, not several formations stacked on the same center.
+                if (o.action() == OrderPacket.FORMATION) {
+                    // Clicking a formation preset now actually reforms the selected soldiers
+                    // around their current center. A drag still supplies an explicit center/facing.
                     List<String> members = troopIds(o).stream().filter(LIVE::containsKey).distinct().toList();
-                    if (members.isEmpty()) return ActionResult.fail("Не найдены загруженные бойцы для построения");
-                    List<Formations.Slot> slots = Formations.slots(
-                            Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
-                            members.size(), 1.6D);
-                    List<double[]> positions = Formations.place(slots, o.x(), o.z(), facing);
-                    for (int i = 0; i < members.size(); i++) {
-                        TroopEntity troop = LIVE.get(members.get(i));
-                        double tx = positions.get(i)[0], tz = positions.get(i)[1];
-                        int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
-                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                        if (!p.serverLevel().hasChunkAt(sample))
-                            return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
-                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                        formationDestinations.put(troop, new double[]{tx, ty, tz});
+                    if (!members.isEmpty()) {
+                        double centerX = 0.0D, centerZ = 0.0D;
+                        for (String id : members) {
+                            TroopEntity troop = LIVE.get(id);
+                            centerX += troop.getX();
+                            centerZ += troop.getZ();
+                        }
+                        if (o.queue()) {
+                            centerX = o.x();
+                            centerZ = o.z();
+                        } else {
+                            centerX /= members.size();
+                            centerZ /= members.size();
+                            TroopEntity firstMember = LIVE.get(members.get(0));
+                            facing = firstMember == null ? p.getYRot() : firstMember.getYRot();
+                        }
+                        List<Formations.Slot> slots = Formations.slots(
+                                Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
+                                members.size(), 1.6D);
+                        List<double[]> positions = Formations.place(slots, centerX, centerZ, facing);
+                        for (int i = 0; i < members.size(); i++) {
+                            TroopEntity troop = LIVE.get(members.get(i));
+                            double tx = positions.get(i)[0], tz = positions.get(i)[1];
+                            int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
+                            BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                            if (!p.serverLevel().hasChunkAt(sample))
+                                return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
+                            int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                            BlockPos feet = new BlockPos(bx, ty, bz);
+                            BlockPos floor = feet.below();
+                            if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                                    || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                                    || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                                    || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                                return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
+                            formationDestinations.put(troop, new double[]{tx, ty, tz});
+                        }
+                    } else if (o.queue()) {
+                        return ActionResult.fail("Не найдены загруженные бойцы для построения");
                     }
                 }
                 for (Squads.Squad squad : hit) {
@@ -2053,7 +2078,8 @@ public class TroopsMod {
                 }
                 Squads.Squad first = hit.iterator().next();
                 String message = o.action() == OrderPacket.FORMATION
-                        ? "Строй: " + first.formation.title + (o.queue() ? " · направление задано" : "")
+                        ? "Строй: " + first.formation.title
+                            + (formationDestinations.isEmpty() ? " · сохранён для отряда" : " · перестроение: " + formationDestinations.size() + " бойцов")
                         : "Поза: " + first.stance.title;
                 p.displayClientMessage(Component.literal(message), true);
                 return ActionResult.ok(message + " · отрядов: " + hit.size());
