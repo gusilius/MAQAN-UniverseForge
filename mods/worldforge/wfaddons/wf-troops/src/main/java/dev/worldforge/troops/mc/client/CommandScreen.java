@@ -248,15 +248,6 @@ public final class CommandScreen extends Screen {
         return ids;
     }
 
-    private List<String> selectedNpcIds() {
-        List<String> ids = new ArrayList<>();
-        Set<String> selected = new HashSet<>(CommandMode.selected());
-        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
-            if (entity instanceof LivingEntity living && CommandMode.isOwnedNpcEntity(living)
-                    && selected.contains(entity.getUUID().toString())) ids.add(entity.getUUID().toString());
-        return ids;
-    }
-
 
     /** Maps the exact block under the rendered camera cursor to a worker task. */
     private int contextualWorkMode(BlockPos pos) {
