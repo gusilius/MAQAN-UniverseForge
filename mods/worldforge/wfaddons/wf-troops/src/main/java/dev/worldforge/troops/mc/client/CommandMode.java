@@ -702,6 +702,17 @@ public final class CommandMode {
                 && block.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
     }
 
+    /**
+     * The single resolved target beneath the cursor. Entity and block selection,
+     * hover feedback and RMB orders all consume this result instead of rebuilding
+     * different target queries for the same screen coordinate.
+     */
+    static HitResult targetAt(Minecraft mc, double sx, double sy) {
+        return pickAt(mc, sx, sy, entity ->
+                entity instanceof LivingEntity living
+                        && (!(entity instanceof net.minecraft.world.entity.player.Player) || entity == mc.player));
+    }
+
     /** Friendly/owned living unit under the exact RTS camera ray, with terrain occlusion. */
     static LivingEntity friendlyAt(Minecraft mc, double sx, double sy) {
         HitResult hit = pickAt(mc, sx, sy,
