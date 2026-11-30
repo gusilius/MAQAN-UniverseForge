@@ -57,6 +57,17 @@ public class WFWorker extends PathfinderMob {
     private int age;
     /** Pins the canonical resident for exactly the lifetime of this physical body. */
     private CharacterAccessService.Lease canonicalCharacterLease;
+    /** Incremental forestry job state; one log is worked at a time instead of deleting the tree in one tick. */
+    private BlockPos fellingSeed;
+    private final ArrayDeque<BlockPos> fellingLogs = new ArrayDeque<>();
+    private int fellingProgress;
+    private void clearFelling() {
+        if (level() instanceof net.minecraft.server.level.ServerLevel server && fellingSeed != null)
+            server.destroyBlockProgress(getId(), fellingLogs.peekFirst() == null ? fellingSeed : fellingLogs.peekFirst(), -1);
+        fellingSeed = null;
+        fellingLogs.clear();
+        fellingProgress = 0;
+    }
 
     public boolean retainCanonicalCharacter() {
         if (canonicalCharacterLease != null && !canonicalCharacterLease.isClosed()) return true;
@@ -252,6 +263,13 @@ public class WFWorker extends PathfinderMob {
                     workScan = 30;
                 }
                 resourceTarget = cachedWorkTarget;
+                // Keep the same tree job active while its trunk is being processed log by log.
+                if ("wood".equals(area.mode) && !w.fellingLogs.isEmpty()) {
+                    resourceTarget = w.fellingLogs.peekFirst();
+                    cachedWorkTarget = resourceTarget.immutable();
+                }
+            } else if (!w.fellingLogs.isEmpty()) {
+                w.clearFelling();
             }
             if (area != null) {
                 if (resourceTarget != null) {
@@ -789,53 +807,96 @@ public class WFWorker extends PathfinderMob {
          * selects which tree to fell; once selected, the whole tree is completed even if its crown
          * extends beyond the rectangle.
          */
+        /**
+         * Stateful forestry: identify one connected tree once, then work one log at a time.
+         * Leaves are left to Minecraft's normal decay logic; they are never bulk-deleted.
+         */
         private static boolean fellWholeTree(WFWorker worker, Colony colony,
                                              net.minecraft.server.level.ServerLevel level, BlockPos selected) {
-            if (!level.getBlockState(selected).is(BlockTags.LOGS)) return false;
-            Set<BlockPos> logs = new HashSet<>();
-            ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-            queue.add(selected.immutable());
-            while (!queue.isEmpty()) {
-                BlockPos current = queue.removeFirst();
-                if (!logs.add(current) || !level.hasChunkAt(current)
-                        || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
-                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dy == 0 && dz == 0) continue;
-                        BlockPos next = current.offset(dx, dy, dz);
-                        if (!logs.contains(next) && level.hasChunkAt(next)
-                                && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
-                    }
+            if (worker.fellingLogs.isEmpty()) {
+                if (worker.fellingSeed != null) {
+                    worker.clearFelling();
+                    return true;
+                }
+                if (!level.getBlockState(selected).is(BlockTags.LOGS)) return false;
+                Set<BlockPos> logs = new HashSet<>();
+                ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+                queue.add(selected.immutable());
+                while (!queue.isEmpty() && logs.size() < 256) {
+                    BlockPos current = queue.removeFirst();
+                    if (!logs.add(current) || !level.hasChunkAt(current)
+                            || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
+                    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            if (dx == 0 && dy == 0 && dz == 0) continue;
+                            BlockPos next = current.offset(dx, dy, dz);
+                            if (!logs.contains(next) && level.hasChunkAt(next)
+                                    && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
+                        }
+                }
+                if (logs.isEmpty()) return false;
+                int freeCapacity = (int) Math.max(0, Math.floor(
+                        colony.s.capacity("wood") - colony.s.amount("wood")));
+                if (freeCapacity < logs.size()) {
+                    Worker resident = colony.s.worker(worker.workerId);
+                    if (resident != null) colony.s.updateWorker(resident, current ->
+                            current.status = "нужно место на складе для всего дерева (" + logs.size() + " древесины)");
+                    return false;
+                }
+                // Work from the trunk base upward, so the tree visibly disappears over time.
+                List<BlockPos> ordered = new ArrayList<>(logs);
+                ordered.sort(java.util.Comparator.comparingInt(BlockPos::getY)
+                        .thenComparingInt(p -> p.distManhattan(selected)));
+                worker.fellingSeed = selected.immutable();
+                worker.fellingLogs.addAll(ordered);
+                worker.fellingProgress = 0;
             }
-            if (logs.isEmpty()) return false;
-            String resource = "wood";
-            int freeCapacity = (int) Math.max(0,
-                    Math.floor(colony.s.capacity(resource) - colony.s.amount(resource)));
-            if (freeCapacity < logs.size()) {
-                Worker resident = colony.s.worker(worker.workerId);
-                if (resident != null) colony.s.updateWorker(resident, current -> current.status = "нужно место на складе для всего дерева (" + logs.size() + " древесины)");
+
+            BlockPos log = worker.fellingLogs.peekFirst();
+            if (log == null) {
+                worker.clearFelling();
+                return true;
+            }
+            if (!level.hasChunkAt(log) || !level.getBlockState(log).is(BlockTags.LOGS)) {
+                level.destroyBlockProgress(worker.getId(), log, -1);
+                worker.fellingLogs.removeFirst();
+                worker.fellingProgress = 0;
+                return worker.fellingLogs.isEmpty();
+            }
+            if (worker.distanceToSqr(log.getX() + 0.5D, log.getY() + 0.5D, log.getZ() + 0.5D) > 9.0D)
+                return false;
+
+            BlockState state = level.getBlockState(log);
+            float hardness = state.getDestroySpeed(level, log);
+            if (hardness < 0.0F || level.getBlockEntity(log) != null) {
+                worker.clearFelling();
                 return false;
             }
-            int felled = 0;
-            for (BlockPos log : logs) {
-                if (!level.hasChunkAt(log) || !level.getBlockState(log).is(BlockTags.LOGS)) continue;
-                if (level.destroyBlock(log, false, worker)) felled++;
+            net.minecraft.world.item.ItemStack tool = worker.getMainHandItem();
+            double toolSpeed = Math.max(0.5D, tool.getDestroySpeed(state));
+            if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
+            Worker resident = colony.s.worker(worker.workerId);
+            double professionSpeed = resident == null ? 1.0D
+                    : Math.max(0.65D, resident.productivity("lumberjack"));
+            int requiredTicks = Math.max(12, Math.min(160,
+                    (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * professionSpeed))));
+            worker.fellingProgress++;
+            int crack = Math.min(9, worker.fellingProgress * 10 / requiredTicks);
+            level.destroyBlockProgress(worker.getId(), log, crack);
+            if (worker.fellingProgress < requiredTicks) return false;
+
+            level.destroyBlockProgress(worker.getId(), log, -1);
+            if (!level.destroyBlock(log, false, worker)) {
+                worker.clearFelling();
+                return false;
             }
-            if (felled == 0) return false;
-            colony.s.receiveResource(resource, felled);
-            // Remove only leaves belonging to this tree's crown, never neighbouring trunks.
-            Set<BlockPos> leaves = new HashSet<>();
-            for (BlockPos log : logs) {
-                for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++)
-                    for (int dz = -4; dz <= 4; dz++) {
-                        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 7) continue;
-                        BlockPos leaf = log.offset(dx, dy, dz);
-                        if (level.hasChunkAt(leaf) && level.getBlockState(leaf).is(BlockTags.LEAVES))
-                            leaves.add(leaf);
-                    }
+            colony.s.receiveResource("wood", 1);
+            worker.fellingLogs.removeFirst();
+            worker.fellingProgress = 0;
+            if (worker.fellingLogs.isEmpty()) {
+                worker.clearFelling();
+                return true;
             }
-            for (BlockPos leaf : leaves) if (level.hasChunkAt(leaf)
-                    && level.getBlockState(leaf).is(BlockTags.LEAVES)) level.destroyBlock(leaf, false, worker);
             return true;
         }
 
