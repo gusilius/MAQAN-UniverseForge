@@ -2009,6 +2009,9 @@ public final class CommandScreen extends Screen {
         if (mc.level == null || mc.player == null) return;
         refreshVisibleEntityIndex();
         int w = width, h = height;
+        CommandMode.CursorDebug cursorDebug = !overPanel(mxi, myi)
+                ? CommandMode.cursorDebugAt(mc, worldX(mxi), worldY(myi)) : null;
+        net.minecraft.world.phys.HitResult cursorHit = cursorDebug == null ? null : cursorDebug.target();
         if (CommandMode.vp != null) {
             // Only explicitly selected entities receive the RTS ground ring and name label.
             if (CommandMode.marker != null && System.currentTimeMillis() < CommandMode.markerUntil) {
@@ -2022,8 +2025,6 @@ public final class CommandScreen extends Screen {
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
                 // Hover is driven by one raycast result, just like a click. Never
                 // ask separate friendly/enemy/block pickers to reinterpret the pixel.
-                net.minecraft.world.phys.HitResult cursorHit =
-                        CommandMode.targetAt(mc, worldX(mxi), worldY(myi));
                 if (cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
                         && entityHit.getEntity() instanceof LivingEntity target) {
                     if (CommandMode.selectable(mc, target)
@@ -2077,7 +2078,7 @@ public final class CommandScreen extends Screen {
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
         drawWorkPalette(g);
-        drawWorldCursorReticle(g, mxi, myi);
+        drawWorldCursorReticle(g, mxi, myi, cursorDebug);
 
 
         if (workMode >= 0 || picked != null) {
@@ -2098,7 +2099,8 @@ public final class CommandScreen extends Screen {
      * target outlines are additional feedback; they must never be the only visible
      * indication of where the pointer is aiming (especially when the ray misses).
      */
-    private void drawWorldCursorReticle(GuiGraphics g, int mouseX, int mouseY) {
+    private void drawWorldCursorReticle(GuiGraphics g, int mouseX, int mouseY,
+                                         CommandMode.CursorDebug debug) {
         if (!CommandMode.active || overPanel(mouseX, mouseY) || minecraft == null
                 || minecraft.level == null) return;
         int x = mouseX, y = mouseY;
@@ -2108,11 +2110,57 @@ public final class CommandScreen extends Screen {
         g.fill(x, y - 8, x + 1, y - 3, color);
         g.fill(x, y + 3, x + 1, y + 8, color);
         g.fill(x - 1, y - 1, x + 2, y + 2, 0xCC101820);
-        BlockPos block = CommandMode.blockAt(minecraft, worldX(mouseX), worldY(mouseY));
-        if (block != null) {
-            String target = block.getX() + " " + block.getY() + " " + block.getZ();
-            g.drawString(font, target, x + 11, y + 7, 0xFFF4D58A, true);
+
+        String targetText;
+        int targetColor = 0xFFF4D58A;
+        Vec3 point = debug == null ? null : debug.point();
+        if (debug == null) {
+            targetText = "ЛУЧ НЕДОСТУПЕН · нет кадра камеры";
+            targetColor = 0xFFFF7777;
+        } else if (debug.target() instanceof net.minecraft.world.phys.EntityHitResult entityHit) {
+            targetText = "NPC/МОБ: " + entityHit.getEntity().getName().getString()
+                    + " · " + coord(point);
+            targetColor = 0xFF78E6A3;
+        } else if (debug.target() instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            BlockPos block = blockHit.getBlockPos();
+            targetText = "БЛОК: " + block.getX() + " " + block.getY() + " " + block.getZ()
+                    + " · hit " + coord(point);
+        } else if (point != null) {
+            targetText = "ЗЕМЛЯ: " + coord(point);
+            targetColor = 0xFF78E6A3;
+        } else {
+            targetText = "ПРОМАХ: поверхность не найдена / чанк не загружен";
+            targetColor = 0xFFFF7777;
         }
+        String cameraText = debug == null ? "CAM: нет данных" : "CAM "
+                + coord(debug.camera()) + " · DIR " + coord(debug.direction())
+                + " · " + (int) debug.range() + "м";
+        int tw = Math.max(font.width(targetText), font.width(cameraText));
+        int tx = Math.max(4, Math.min(width - tw - 8, x + 12));
+        int ty = Math.max(4, Math.min(height - 25, y + 10));
+        g.fill(tx - 3, ty - 3, tx + tw + 4, ty + 20, 0xD910141D);
+        g.renderOutline(tx - 3, ty - 3, tw + 7, 23, 0x886F8198);
+        g.drawString(font, targetText, tx, ty, targetColor, false);
+        g.drawString(font, cameraText, tx, ty + 10, 0xFFB8C4D4, false);
+
+        // A small projected world marker reveals where the ray actually intersects,
+        // independent of the screen-space cursor glyph.
+        if (point != null && CommandMode.vp != null) {
+            double[] projected = projectWorld(point.x - CommandMode.cam.x,
+                    point.y - CommandMode.cam.y, point.z - CommandMode.cam.z, width, height);
+            if (projected[2] > 0) {
+                int px = (int) Math.round(projected[0]), py = (int) Math.round(projected[1]);
+                int markerColor = targetColor;
+                g.fill(px - 5, py, px + 6, py + 1, markerColor);
+                g.fill(px, py - 5, px + 1, py + 6, markerColor);
+            }
+        }
+    }
+
+    private String coord(Vec3 point) {
+        return point == null ? "—" : String.format(java.util.Locale.ROOT, "%.1f %.1f %.1f",
+                point.x, point.y, point.z);
     }
 
     /** Занятые места поселения на земле: тонкие рамки, видно, где уже стоят здания, пока открыто меню стройки. */
