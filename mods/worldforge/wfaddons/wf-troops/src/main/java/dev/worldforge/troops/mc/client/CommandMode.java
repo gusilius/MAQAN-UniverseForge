@@ -1063,8 +1063,8 @@ public final class CommandMode {
                 lookAxis = lookAxis.scale(-1.0D);
             // Keep the renderer's up direction, but orthogonalize the basis so that
             // projection, hover, selection and orders share one right-handed frame.
-            Vec3 rightAxis = upAxis.cross(lookAxis).normalize();
-            upAxis = lookAxis.cross(rightAxis).normalize();
+            Vec3 rightAxis = lookAxis.cross(upAxis).normalize();
+            upAxis = rightAxis.cross(lookAxis).normalize();
             double[] view = Projection.viewFromCameraAxes(
                     rightAxis.x, rightAxis.y, rightAxis.z,
                     upAxis.x, upAxis.y, upAxis.z,
