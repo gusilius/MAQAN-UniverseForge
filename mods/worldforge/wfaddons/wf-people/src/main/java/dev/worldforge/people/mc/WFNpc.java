@@ -151,10 +151,17 @@ public class WFNpc extends PathfinderMob {
         guardOrder = false;
         followPlayerId = "";
         playerCommandOverridesPost = true;
+        BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
+                serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
+        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
         if (!setNextCommandWaypoint(serverLevel)) {
-            hasCommandedMove = false;
+            // Accept a loaded strategic destination even if the first local path query
+            // fails. ManualMoveGoal will keep searching for a safe reachable waypoint.
+            commandedMoveX = x;
+            commandedMoveZ = z;
+            hasCommandedMove = true;
             getNavigation().stop();
-            return false;
+            notifyController("приказ принят: ищет безопасный обходной маршрут");
         }
         clearCommandedBlockProgress();
         commandedBlock = null;
@@ -695,14 +702,20 @@ public class WFNpc extends PathfinderMob {
                 repath = 10;
                 int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                 if (!npc.getNavigation().moveTo(npc.commandedMoveX, y, npc.commandedMoveZ, 1.0D)) {
-                    if (++failedPaths >= 3) {
-                        npc.hasCommandedMove = false;
-                        npc.commandedBlock = null;
-                        npc.commandedBlocks.clear();
-                        npc.commandedBlockMode = 0;
-                        npc.commandedBlockFailed = false;
-                        npc.getNavigation().stop();
-                        npc.notifyController("не удалось построить маршрут; проверьте препятствия и доступность точки");
+                    if (!npc.setNextCommandWaypoint(level)) {
+                        if (++failedPaths >= 12) {
+                            npc.hasCommandedMove = false;
+                            npc.commandedBlock = null;
+                            npc.commandedBlocks.clear();
+                            npc.commandedBlockMode = 0;
+                            npc.commandedBlockFailed = false;
+                            npc.clearCommandedBlockProgress();
+                            npc.getNavigation().stop();
+                            npc.notifyController("приказ остановлен: после 12 попыток не найден безопасный маршрут");
+                        } else repath = 20;
+                    } else {
+                        failedPaths = 0;
+                        repath = 0;
                     }
                 } else failedPaths = 0;
             }
