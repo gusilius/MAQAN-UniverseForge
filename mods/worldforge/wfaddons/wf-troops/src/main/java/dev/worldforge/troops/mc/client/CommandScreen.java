@@ -356,9 +356,11 @@ public final class CommandScreen extends Screen {
         g.renderOutline(bx-4,by-4,116,22,0x665F7184);
         net.minecraft.world.item.Item tool = switch (mode) {
             case 0 -> net.minecraft.world.item.Items.IRON_AXE;
-            case 1, 2 -> net.minecraft.world.item.Items.IRON_PICKAXE;
-            case 3, 8 -> net.minecraft.world.item.Items.IRON_SHOVEL;
-            case 5, 7 -> net.minecraft.world.item.Items.IRON_HOE;
+            case 1, 2, 8 -> net.minecraft.world.item.Items.IRON_PICKAXE;
+            case 3, 4 -> net.minecraft.world.item.Items.IRON_SHOVEL;
+            case 5 -> net.minecraft.world.item.Items.IRON_HOE;
+            case 6 -> net.minecraft.world.item.Items.GLASS_BOTTLE;
+            case 7 -> net.minecraft.world.item.Items.SHEARS;
             default -> net.minecraft.world.item.Items.IRON_SHOVEL;
         };
         g.renderItem(new ItemStack(tool), bx, by - 1);
