@@ -1449,8 +1449,14 @@ public final class CommandScreen extends Screen {
                     return true;
                 }
             }
+            CommandMode.CursorDebug clickPick =
+                    CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+            net.minecraft.world.phys.HitResult cursorHit =
+                    clickPick == null ? null : clickPick.target();
             LivingEntity resident = CommandMode.SEL.selected().isEmpty()
-                    ? CommandMode.residentAt(minecraft, worldX(x), worldY(y)) : null;
+                    && cursorHit instanceof net.minecraft.world.phys.EntityHitResult residentHit
+                    && residentHit.getEntity() instanceof LivingEntity living
+                    && CommandMode.isWorkerEntity(living) ? living : null;
             if (resident != null && minecraft.player != null) {
                 minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
                 return true;
@@ -1462,12 +1468,7 @@ public final class CommandScreen extends Screen {
             }
             TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
-            // Resolve the cursor target once. The same hit is then used to classify
-            // friendly/enemy/block targets and to issue this click's order.
-            CommandMode.CursorDebug clickPick =
-                    CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
-            net.minecraft.world.phys.HitResult cursorHit =
-                    clickPick == null ? null : clickPick.target();
+            // Reuse the resolved cursor hit for target classification and the order.
             LivingEntity cursorEntity = cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
                     && entityHit.getEntity() instanceof LivingEntity living ? living : null;
             LivingEntity friendlyTarget = cursorEntity != null
