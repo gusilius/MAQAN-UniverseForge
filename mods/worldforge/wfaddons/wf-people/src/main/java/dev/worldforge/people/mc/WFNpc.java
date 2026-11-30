@@ -511,8 +511,8 @@ public class WFNpc extends PathfinderMob {
             }
             double toolSpeed=Math.max(0.5D,getMainHandItem().getDestroySpeed(state));
             if(!getMainHandItem().isCorrectToolForDrops(state))toolSpeed*=0.35D;
-            int requiredTicks=Math.max(16,Math.min(200,
-                    (int)Math.ceil(Math.max(0.1F,hardness)*30.0D/(toolSpeed*commandedWorkSkill()))));
+            int requiredTicks=Math.max(18,Math.min(240,
+                    (int)Math.ceil(Math.max(0.1F,hardness)*45.0D/(toolSpeed*commandedWorkSkill()))));
             commandedBlockProgress++;
             level.destroyBlockProgress(getId(),target,Math.min(9,commandedBlockProgress*10/requiredTicks));
             if(commandedBlockProgress<requiredTicks)return;
