@@ -649,8 +649,8 @@ public final class CommandScreen extends Screen {
         int[] formationX = {808,857,905}, formationY = {630,672,716};
         String[] formationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
         List<Btn> out = new ArrayList<>();
-        Formations.Type[] formationTypes = {Formations.Type.LOOSE, Formations.Type.BLOCK, Formations.Type.LINE,
-                Formations.Type.BLOCK, Formations.Type.WEDGE, Formations.Type.COLUMN,
+        Formations.Type[] formationTypes = {Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
+                Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
                 Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
         for (int i = 0; i < 9; i++) {
             final int slot = i;
@@ -696,8 +696,8 @@ public final class CommandScreen extends Screen {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
             return;
         }
-        Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.BLOCK, Formations.Type.LINE,
-                Formations.Type.BLOCK, Formations.Type.WEDGE, Formations.Type.COLUMN,
+        Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
+                Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
                 Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
         List<String> troops = selectedTroopIds();
         if (troops.isEmpty()) {
