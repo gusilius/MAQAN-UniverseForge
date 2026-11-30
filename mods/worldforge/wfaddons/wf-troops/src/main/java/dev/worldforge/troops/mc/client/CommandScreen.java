@@ -2141,10 +2141,11 @@ public final class CommandScreen extends Screen {
         }
         String cameraText = debug == null ? "CAM: нет данных" : "CAM "
                 + coord(debug.camera()) + " · DIR " + coord(debug.direction())
-                + " · END " + coord(debug.rayEnd()) + " · " + (int) debug.range() + "м";
+                + " · RAY-END " + coord(debug.rayEnd()) + " · RANGE " + (int) debug.range() + "м";
         String viewportText = debug == null ? "MOUSE: нет данных" : "MOUSE "
                 + String.format(java.util.Locale.ROOT, "%.1f %.1f", debug.screenX(), debug.screenY())
                 + " / VIEW " + debug.viewportWidth() + "x" + debug.viewportHeight()
+                + " · HIT " + (debug.point() == null ? "NONE" : coord(debug.point()))
                 + " · SURFACE " + debug.surfaceSource();
         int tw = Math.max(font.width(targetText), Math.max(font.width(cameraText), font.width(viewportText)));
         int tx = Math.max(4, Math.min(width - tw - 8, x + 12));
