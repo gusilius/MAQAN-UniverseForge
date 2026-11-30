@@ -2048,7 +2048,13 @@ public final class CommandScreen extends Screen {
                         && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                     BlockPos cursorBlock = blockHit.getBlockPos();
                     int mode = contextualWorkMode(cursorBlock);
-                    drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
+                    if (mode == 0) {
+                        TreeBounds tree = treeBounds(cursorBlock);
+                        if (tree != null) drawTreeBounds(g, tree, w, h);
+                        else drawExactBlockTarget(g, cursorBlock, 0x5578E6A3, w, h);
+                    } else {
+                        drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
+                    }
                     if (mode >= 0) drawToolCursor(g,mxi,myi,mode);
                 }
             }
