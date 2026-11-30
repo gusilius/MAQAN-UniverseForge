@@ -10,7 +10,8 @@ public final class Formations {
     private Formations() {}
 
     public enum Type {
-        LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"), LOOSE("Россыпь");
+        LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"),
+        CROSS("Крест"), SQUARE("Квадрат"), LOOSE("Россыпь");
         public final String title;
         Type(String t) { title = t; }
         public Type next() { return values()[(ordinal() + 1) % values().length]; }
@@ -50,6 +51,42 @@ public final class Formations {
                     for (int i = 0; i < cap && placed < n; i++, placed++) {
                         double a = 2 * Math.PI * i / cap, r = ring * spacing;
                         out.add(new Slot(Math.sin(a) * r, Math.cos(a) * r));
+                    }
+                    ring++;
+                }
+            }
+            case CROSS -> {
+                if (n > 0) out.add(new Slot(0, 0));
+                int[][] directions = {{0,1},{1,0},{0,-1},{-1,0}};
+                for (int radius = 1; out.size() < n; radius++) {
+                    for (int[] direction : directions) {
+                        if (out.size() >= n) break;
+                        out.add(new Slot(direction[0] * radius * spacing,
+                                direction[1] * radius * spacing));
+                    }
+                    // Wider ranks keep larger groups compact while preserving the cross arms.
+                    for (int[] direction : new int[][]{{1,1},{1,-1},{-1,-1},{-1,1}}) {
+                        if (out.size() >= n) break;
+                        out.add(new Slot(direction[0] * radius * spacing,
+                                direction[1] * radius * spacing));
+                    }
+                }
+            }
+            case SQUARE -> {
+                int ring = 0;
+                while (out.size() < n) {
+                    if (ring == 0) {
+                        out.add(new Slot(0, 0));
+                    } else {
+                        int side = ring * 2;
+                        for (int x = -ring; x <= ring && out.size() < n; x++)
+                            out.add(new Slot(x * spacing, -ring * spacing));
+                        for (int z = -ring + 1; z <= ring && out.size() < n; z++)
+                            out.add(new Slot(ring * spacing, z * spacing));
+                        for (int x = ring - 1; x >= -ring && out.size() < n; x--)
+                            out.add(new Slot(x * spacing, ring * spacing));
+                        for (int z = ring - 1; z > -ring && out.size() < n; z--)
+                            out.add(new Slot(-ring * spacing, z * spacing));
                     }
                     ring++;
                 }
