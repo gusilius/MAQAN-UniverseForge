@@ -74,6 +74,8 @@ public final class CommandMode {
     static final CameraRig RIG = new CameraRig();
     static double[] vp, invVp, projection;
     static Vec3 cam = Vec3.ZERO;
+    /** True only after a render-stage event captured the camera used for the displayed frame. */
+    private static boolean renderedCameraValid;
     static int formation, stance = 1;
     static Vec3 marker;
     static long markerUntil;
@@ -383,7 +385,7 @@ public final class CommandMode {
 
     private static boolean down(long window, int key) { return InputConstants.isKeyDown(window, key); }
 
-    /** First-person command input uses the vanilla crosshair hit result and the exact same server order pipeline as RTS. */
+    /** First-person uses the center pixel of the rendered player camera; RTS uses the free cursor pixel. */
     private static void firstPersonInput(Minecraft mc, InputEvent.InteractionKeyMappingTriggered event) {
         if (!firstPersonCommand || active || mc.player == null || mc.level == null || mc.screen != null) return;
         boolean attack = event.isAttack();
@@ -391,13 +393,17 @@ public final class CommandMode {
         if (!attack && !use) return;
         event.setCanceled(true);
         event.setSwingHand(false);
-        if (use && mc.hitResult instanceof EntityHitResult residentHit
+        CursorDebug cursor = cursorDebugAt(mc,
+                mc.getWindow().getGuiScaledWidth() * 0.5D,
+                mc.getWindow().getGuiScaledHeight() * 0.5D);
+        HitResult hitResult = cursor == null ? null : cursor.target();
+        if (use && hitResult instanceof EntityHitResult residentHit
                 && residentHit.getEntity() instanceof LivingEntity resident && isWorkerEntity(resident)) {
             mc.player.connection.sendCommand("wfresident open " + resident.getUUID());
             return;
         }
         if (attack) {
-            if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
+            if (hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
                     && target.isAlive() && selectable(mc, target)) {
                 boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                         || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
@@ -423,7 +429,7 @@ public final class CommandMode {
             mc.player.displayClientMessage(Component.literal("Сначала выберите рабочих или солдат: ЛКМ, Shift+ЛКМ"), true);
             return;
         }
-        if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
+        if (hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
                 && target.isAlive() && !selectable(mc, target)) {
             send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.ATTACK.ordinal(),
                     0, 0, target.getUUID().toString(), false, 0));
@@ -431,8 +437,8 @@ public final class CommandMode {
             mc.player.displayClientMessage(Component.literal("Приказ: атаковать цель"), true);
             return;
         }
-        if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
-            Vec3 point = hit.getLocation();
+        if (cursor != null && cursor.point() != null) {
+            Vec3 point = cursor.point();
             boolean queue = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
             send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.MOVE.ordinal(),
@@ -517,25 +523,23 @@ public final class CommandMode {
         return out;
     }
 
-    /** Per-camera strategic reach shared by terrain and entity targeting. */
+    /** Strategic range for a detached camera; first-person remains at normal interaction reach. */
     static double pickRange() { return RIG.view.pickRange; }
     static double orderRange() { return RIG.view.orderRange; }
+    private static double cursorRange(Minecraft mc) { return active ? orderRange() : 6.0D; }
 
-    /**
-     * Cursor ray in world space. Prefer the exact inverse view-projection captured for
-     * the rendered camera. During screen transitions, rebuild from the current RTS rig
-     * and the last exact Minecraft projection matrix.
-     */
+    /** Ray information from the exact camera pose that rendered the current frame. */
+    private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end,
+                              BlockHitResult blockHit, Vec3 surfacePoint) {}
+    record CursorDebug(Vec3 camera, Vec3 direction, HitResult target,
+                       Vec3 point, double range) {}
+
     private static double[] cursorRay(Minecraft mc, double sx, double sy) {
-        if (mc == null || mc.getWindow() == null || invVp == null) return null;
+        if (mc == null || mc.getWindow() == null || invVp == null || !renderedCameraValid) return null;
         int width = mc.getWindow().getGuiScaledWidth();
         int height = mc.getWindow().getGuiScaledHeight();
         if (width <= 0 || height <= 0 || !Double.isFinite(sx) || !Double.isFinite(sy)) return null;
-
-        // The image on screen was rendered with this exact inverse view-projection.
-        // Do not combine the current CameraRig angles with a projection captured on a
-        // previous render tick: during camera movement/interpolation that creates a
-        // different ray from the pixel the user actually clicked.
+        // Screen coordinates and inverse VP belong to the same GUI-scaled viewport.
         double[] ray = Projection.ray(invVp, sx, sy, width, height);
         if (ray == null || ray.length < 3 || !Double.isFinite(ray[0])
                 || !Double.isFinite(ray[1]) || !Double.isFinite(ray[2])) return null;
@@ -543,92 +547,71 @@ public final class CommandMode {
     }
 
     private static Vec3 cameraOrigin(Minecraft mc) {
-        if (mc == null || mc.player == null) return Vec3.ZERO;
-        // Pair the ray with the origin from the same RenderLevelStageEvent. The
-        // displayed frame and its cursor ray must describe one identical camera pose.
-        if (active && camEntity != null && Double.isFinite(cam.x)
-                && Double.isFinite(cam.y) && Double.isFinite(cam.z)
-                && invVp != null) return cam;
-        double[] camera = RIG.positionRelativeToPlayer(mc.player.getY());
-        return new Vec3(camera[0], camera[1], camera[2]);
+        if (mc == null || !renderedCameraValid || cam == null
+                || !Double.isFinite(cam.x) || !Double.isFinite(cam.y) || !Double.isFinite(cam.z)) return null;
+        // Never substitute player eyes or a predicted rig position for the camera that rendered the pixel.
+        return cam;
     }
 
-    /** One canonical screen-pixel -> rendered-camera ray -> terrain hit pipeline. */
-    private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end, BlockHitResult blockHit) {}
+    /**
+     * If block clipping misses, intersect a downward ray with loaded terrain height.
+     * Never invent player-Y coordinates for unloaded chunks: an unresolved surface is a MISS.
+     */
+    private static Vec3 terrainSurfaceAt(Minecraft mc, Vec3 origin, Vec3 direction, double range) {
+        if (direction.y >= -1.0e-5D) return null;
+        double distance = 0.0D;
+        for (int i = 0; i < 24; i++) {
+            if (distance > range) return null;
+            double x = origin.x + direction.x * distance;
+            double z = origin.z + direction.z * distance;
+            int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
+            BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
+            if (!mc.level.hasChunkAt(sample)) return null;
+            int surfaceY = mc.level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            double nextDistance = (surfaceY - origin.y) / direction.y;
+            if (!(nextDistance > 0.0D && nextDistance <= range)) return null;
+            Vec3 next = origin.add(direction.scale(nextDistance));
+            if (Math.abs(next.x - x) < 0.20D && Math.abs(next.z - z) < 0.20D)
+                return new Vec3(next.x, surfaceY, next.z);
+            distance = nextDistance;
+        }
+        return null;
+    }
 
     private static CursorPick cursorPick(Minecraft mc, double sx, double sy) {
         if (mc == null || mc.level == null || mc.player == null) return null;
         double[] ray = cursorRay(mc, sx, sy);
-        if (ray == null) return null;
+        Vec3 origin = cameraOrigin(mc);
+        if (ray == null || origin == null) return null;
         Vec3 direction = new Vec3(ray[0], ray[1], ray[2]);
         if (!Double.isFinite(direction.x) || !Double.isFinite(direction.y)
                 || !Double.isFinite(direction.z) || direction.lengthSqr() < 1.0e-10D) return null;
-        Vec3 origin = cameraOrigin(mc);
-        Vec3 end = origin.add(direction.scale(orderRange()));
+        double reach = cursorRange(mc);
+        Vec3 end = origin.add(direction.scale(reach));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        return new CursorPick(origin, direction, end, blockHit);
+        Vec3 surface = blockHit.getType() == HitResult.Type.MISS
+                ? terrainSurfaceAt(mc, origin, direction, reach) : blockHit.getLocation();
+        return new CursorPick(origin, direction, end, blockHit, surface);
     }
 
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
         CursorPick cursor = cursorPick(mc, sx, sy);
-        if (cursor == null) return null;
-        Vec3 direction = cursor.direction();
-        Vec3 origin = cursor.origin();
-        BlockHitResult hit = cursor.blockHit();
-        if (hit.getType() != HitResult.Type.MISS) {
-            BlockPos clicked = hit.getBlockPos();
-            // Preserve the actual block intersected by the cursor. A column heightmap
-            // can jump to a different Y layer (trees, overhangs, caves and cliffs), making
-            // a top-down click issue an order on a block the cursor never touched.
-            double surfaceY = hit.getLocation().y;
-            return new Vec3(clicked.getX() + 0.5D, surfaceY, clicked.getZ() + 0.5D);
+        if (cursor == null || cursor.surfacePoint() == null) return null;
+        if (cursor.blockHit().getType() != HitResult.Type.MISS) {
+            BlockPos clicked = cursor.blockHit().getBlockPos();
+            return new Vec3(clicked.getX() + 0.5D, cursor.blockHit().getLocation().y,
+                    clicked.getZ() + 0.5D);
         }
-        if (direction.y >= -1.0e-5D) return null;
-        // The client may not have a heightmap for the camera's distant target. Do not
-        // swallow the order: send a world X/Z projection and let the server validate
-        // the actual terrain and navigation against authoritative loaded chunks.
-        double distance = (mc.player.getY() - origin.y) / direction.y;
-        if (!(distance > 0.0D && distance <= orderRange())) return null;
-        Vec3 candidate = origin.add(direction.scale(distance));
-        int bx = net.minecraft.util.Mth.floor(candidate.x), bz = net.minecraft.util.Mth.floor(candidate.z);
-        BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
-        if (!mc.level.hasChunkAt(sample)) {
-            TroopsMod.LOGGER.debug("RTS cursor terrain unresolved client-side; forwarding x={} z={} range={}",
-                    candidate.x, candidate.z, orderRange());
-            return new Vec3(candidate.x, mc.player.getY(), candidate.z);
-        }
-        for (int i = 0; i < 8; i++) {
-            int tx = net.minecraft.util.Mth.floor(candidate.x), tz = net.minecraft.util.Mth.floor(candidate.z);
-            BlockPos probe = new BlockPos(tx, mc.level.getMinBuildHeight() + 1, tz);
-            if (!mc.level.hasChunkAt(probe)) return new Vec3(candidate.x, mc.player.getY(), candidate.z);
-            int surfaceY = mc.level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
-            distance = (surfaceY - origin.y) / direction.y;
-            if (!(distance > 0.0D && distance <= orderRange())) return null;
-            Vec3 next = origin.add(direction.scale(distance));
-            if (Math.abs(next.x - candidate.x) < 0.05D && Math.abs(next.z - candidate.z) < 0.05D)
-                return new Vec3(next.x, surfaceY, next.z);
-            candidate = next;
-        }
-        int tx = net.minecraft.util.Mth.floor(candidate.x), tz = net.minecraft.util.Mth.floor(candidate.z);
-        BlockPos probe = new BlockPos(tx, mc.level.getMinBuildHeight() + 1, tz);
-        if (!mc.level.hasChunkAt(probe)) return new Vec3(candidate.x, mc.player.getY(), candidate.z);
-        int surfaceY = mc.level.getHeight(
-                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
-        return new Vec3(candidate.x, surfaceY, candidate.z);
+        return cursor.surfacePoint();
     }
 
-    /** True world-space cursor pick, with block occlusion and entity AABB intersection. */
-    private static HitResult pickAt(Minecraft mc, double sx, double sy,
-                                    java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
-        if (mc == null || mc.level == null || mc.player == null) return null;
-        CursorPick cursor = cursorPick(mc, sx, sy);
+    private static HitResult resolveTarget(Minecraft mc, CursorPick cursor,
+                                           java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
         if (cursor == null) return null;
-        Vec3 origin = cursor.origin();
-        Vec3 end = cursor.end();
-        // Entity and block targets share the exact same camera ray and terrain occlusion.
-        double reach = orderRange();
+        Vec3 origin = cursor.origin(), end = cursor.end();
+        double reach = cursorRange(mc);
         BlockHitResult blockHit = cursor.blockHit();
         double nearestBlockDistance = blockHit.getType() == HitResult.Type.MISS
                 ? reach * reach : origin.distanceToSqr(blockHit.getLocation());
@@ -636,18 +619,13 @@ public final class CommandMode {
                 mc.player, origin, end, new AABB(origin, end).inflate(1.0D),
                 entity -> entity != mc.player && entity.isPickable() && filter.test(entity),
                 nearestBlockDistance);
-
-        // ProjectileUtil deliberately ignores the local player. In detached RTS camera mode
-        // that makes the player's own body visible/selectable in the box list but impossible
-        // to click. Test its projected world AABB explicitly, respecting terrain occlusion.
         EntityHitResult selfHit = null;
         if (filter.test(mc.player) && mc.player.isPickable()) {
             java.util.Optional<Vec3> selfIntersection = mc.player.getBoundingBox().inflate(0.08D).clip(origin, end);
             if (selfIntersection.isPresent()
                     && (blockHit.getType() == HitResult.Type.MISS
-                    || origin.distanceToSqr(selfIntersection.get()) < nearestBlockDistance)) {
+                    || origin.distanceToSqr(selfIntersection.get()) < nearestBlockDistance))
                 selfHit = new EntityHitResult(mc.player, selfIntersection.get());
-            }
         }
         double entityDistance = entityHit == null ? Double.POSITIVE_INFINITY
                 : origin.distanceToSqr(entityHit.getLocation());
@@ -657,6 +635,55 @@ public final class CommandMode {
         if (entityHit != null && entityDistance < nearestBlockDistance) return entityHit;
         if (selfHit != null) return selfHit;
         return blockHit;
+    }
+
+    private static HitResult pickAt(Minecraft mc, double sx, double sy,
+                                    java.util.function.Predicate<net.minecraft.world.entity.Entity> filter) {
+        return resolveTarget(mc, cursorPick(mc, sx, sy), filter);
+    }
+
+    static HitResult targetAt(Minecraft mc, double sx, double sy) {
+        return pickAt(mc, sx, sy, entity ->
+                entity instanceof LivingEntity living
+                        && (!(entity instanceof net.minecraft.world.entity.player.Player) || entity == mc.player));
+    }
+
+    static CursorDebug cursorDebugAt(Minecraft mc, double sx, double sy) {
+        CursorPick cursor = cursorPick(mc, sx, sy);
+        if (cursor == null) return null;
+        HitResult target = resolveTarget(mc, cursor, entity ->
+                entity instanceof LivingEntity living
+                        && (!(entity instanceof net.minecraft.world.entity.player.Player) || entity == mc.player));
+        Vec3 point = target instanceof EntityHitResult entityHit ? entityHit.getLocation()
+                : target instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK
+                ? blockHit.getLocation() : cursor.surfacePoint();
+        return new CursorDebug(cursor.origin(), cursor.direction(), target, point, cursorRange(mc));
+    }
+
+    /** Friendly/owned living unit under the exact camera ray, with terrain occlusion. */
+    static LivingEntity friendlyAt(Minecraft mc, double sx, double sy) {
+        HitResult hit = pickAt(mc, sx, sy,
+                entity -> entity instanceof LivingEntity living && selectable(mc, living));
+        return hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+    }
+
+    /** Hostile unit under the cursor only when the camera ray hits it before terrain. */
+    static LivingEntity enemyAt(Minecraft mc, double sx, double sy) {
+        HitResult hit = pickAt(mc, sx, sy,
+                entity -> entity instanceof LivingEntity living
+                        && living != mc.player
+                        && !(living instanceof net.minecraft.world.entity.player.Player)
+                        && !selectable(mc, living));
+        return hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+    }
+
+    /** Exact block beneath the cursor; no synthetic player-height fallback. */
+    static BlockPos blockAt(Minecraft mc, double sx, double sy) {
+        CursorPick cursor = cursorPick(mc, sx, sy);
+        return cursor != null && cursor.blockHit().getType() == HitResult.Type.BLOCK
+                ? cursor.blockHit().getBlockPos() : null;
     }
 
     /**
@@ -832,6 +859,7 @@ public final class CommandMode {
         vp = null;
         invVp = null;
         projection = null;
+        renderedCameraValid = false;
         if(!preserveSelection){
             SEL.clear();
             prevCamera = mc.options.getCameraType();
@@ -973,10 +1001,45 @@ public final class CommandMode {
         camEntity.yRotO = (float) RIG.yaw; camEntity.xRotO = (float) RIG.pitch;
     }
 
+    private static void drawFirstPersonCursorDebug(net.minecraft.client.gui.GuiGraphics g, Minecraft mc) {
+        if (mc == null || mc.player == null || mc.level == null || mc.getWindow() == null) return;
+        int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
+        CursorDebug debug = cursorDebugAt(mc, w * 0.5D, h * 0.5D);
+        int x = w / 2 + 12, y = h / 2 + 10;
+        String target;
+        int color = 0xFFF4D58A;
+        if (debug == null) target = "ЛУЧ НЕДОСТУПЕН · камера ещё не захвачена";
+        else if (debug.target() instanceof EntityHitResult entityHit) {
+            var entity = entityHit.getEntity();
+            target = "ЦЕЛЬ " + entity.getName().getString() + " · "
+                    + fmt(debug.point().x) + " " + fmt(debug.point().y) + " " + fmt(debug.point().z);
+            color = 0xFF78E6A3;
+        } else if (debug.target() instanceof BlockHitResult blockHit
+                && blockHit.getType() == HitResult.Type.BLOCK) {
+            BlockPos pos = blockHit.getBlockPos();
+            target = "БЛОК " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
+        } else if (debug.point() != null) {
+            target = "ПОВЕРХНОСТЬ " + fmt(debug.point().x) + " " + fmt(debug.point().y)
+                    + " " + fmt(debug.point().z);
+        } else target = "ПРОМАХ · поверхность не найдена / чанк не загружен";
+        String camera = debug == null ? "CAM: нет данных" : "CAM "
+                + fmt(debug.camera().x) + " " + fmt(debug.camera().y) + " " + fmt(debug.camera().z)
+                + " · DIR " + fmt(debug.direction().x) + " " + fmt(debug.direction().y)
+                + " " + fmt(debug.direction().z);
+        int width = Math.max(mc.font.width(target), mc.font.width(camera));
+        g.fill(x - 4, y - 3, Math.min(w - 3, x + width + 4), y + 21, 0xCC101820);
+        g.drawString(mc.font, target, x, y, color, false);
+        g.drawString(mc.font, camera, x, y + 10, 0xFFB8C4D4, false);
+    }
+
+    private static String fmt(double value) {
+        return String.format(java.util.Locale.ROOT, "%.1f", value);
+    }
+
     static final class Runtime {
         @SubscribeEvent
         public void matrices(RenderLevelStageEvent e) {
-            if (!active || e.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+            if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
             float[] p = new float[16];
             e.getProjectionMatrix().get(p);
             double[] pm = new double[16];
@@ -1000,11 +1063,14 @@ public final class CommandMode {
             if (view == null) {
                 vp = null;
                 invVp = null;
+                renderedCameraValid = false;
                 return;
             }
             vp = Projection.mul(pm, view);
             invVp = Projection.invert(vp);
             cam = e.getCamera().getPosition();
+            renderedCameraValid = invVp != null && cam != null
+                    && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z);
         }
 
         @SubscribeEvent
@@ -1017,13 +1083,18 @@ public final class CommandMode {
 
         @SubscribeEvent
         public void overlay(RenderGuiOverlayEvent.Pre e) {
-            if (active && e.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())) e.setCanceled(true);
+            if (!e.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())) return;
+            if (active) {
+                e.setCanceled(true);
+                return;
+            }
+            if (firstPersonCommand) drawFirstPersonCursorDebug(e.getGuiGraphics(), Minecraft.getInstance());
         }
 
         @SubscribeEvent
         public void logout(ClientPlayerNetworkEvent.LoggingOut e) {
             if (active) persistCamera(Minecraft.getInstance());
-            active = false; firstPersonCommand = false; camEntity = null;
+            active = false; firstPersonCommand = false; camEntity = null; renderedCameraValid = false;
             cameraPositionInitialized = false;
             hostedCommandView = null; SEL.clear();
             COMMAND_ROUTES.clear(); COMMAND_ROUTE_ISSUED.clear();
@@ -1045,6 +1116,7 @@ public final class CommandMode {
                 active = false;
                 firstPersonCommand = false;
                 camEntity = null;
+                renderedCameraValid = false;
                 return;
             }
             publishWorkspaceSelection(mc);
