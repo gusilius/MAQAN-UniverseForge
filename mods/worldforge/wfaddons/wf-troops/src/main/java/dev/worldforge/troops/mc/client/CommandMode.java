@@ -531,8 +531,9 @@ public final class CommandMode {
     private static double cursorRange(Minecraft mc) { return active ? orderRange() : 6.0D; }
 
     /** Ray information from the exact camera pose that rendered the current frame. */
+    private record TerrainPick(Vec3 point, String reason) {}
     private record CursorPick(Vec3 origin, Vec3 direction, Vec3 end,
-                              BlockHitResult blockHit, Vec3 surfacePoint) {}
+                              BlockHitResult blockHit, Vec3 surfacePoint, String surfaceSource) {}
     record CursorDebug(Vec3 camera, Vec3 direction, Vec3 rayEnd, HitResult target,
                        Vec3 point, double range, double screenX, double screenY,
                        int viewportWidth, int viewportHeight, String surfaceSource) {}
@@ -570,26 +571,28 @@ public final class CommandMode {
      * If block clipping misses, intersect a downward ray with loaded terrain height.
      * Never invent player-Y coordinates for unloaded chunks: an unresolved surface is a MISS.
      */
-    private static Vec3 terrainSurfaceAt(Minecraft mc, Vec3 origin, Vec3 direction, double range) {
-        if (direction.y >= -1.0e-5D) return null;
+    private static TerrainPick terrainSurfaceAt(Minecraft mc, Vec3 origin, Vec3 direction, double range) {
+        if (direction.y >= -1.0e-5D) return new TerrainPick(null, "RAY_NOT_DOWNWARD");
         double distance = 0.0D;
         for (int i = 0; i < 24; i++) {
-            if (distance > range) return null;
+            if (distance > range) return new TerrainPick(null, "NO_SURFACE_WITHIN_RANGE");
             double x = origin.x + direction.x * distance;
             double z = origin.z + direction.z * distance;
             int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
             BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
-            if (!mc.level.hasChunkAt(sample)) return null;
+            if (!mc.level.hasChunkAt(sample))
+                return new TerrainPick(null, "UNLOADED_CHUNK " + (bx >> 4) + " " + (bz >> 4));
             int surfaceY = mc.level.getHeight(
                     net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
             double nextDistance = (surfaceY - origin.y) / direction.y;
-            if (!(nextDistance > 0.0D && nextDistance <= range)) return null;
+            if (!(nextDistance > 0.0D && nextDistance <= range))
+                return new TerrainPick(null, "NO_HEIGHT_INTERSECTION");
             Vec3 next = origin.add(direction.scale(nextDistance));
             if (Math.abs(next.x - x) < 0.20D && Math.abs(next.z - z) < 0.20D)
-                return new Vec3(next.x, surfaceY, next.z);
+                return new TerrainPick(new Vec3(next.x, surfaceY, next.z), "HEIGHTMAP");
             distance = nextDistance;
         }
-        return null;
+        return new TerrainPick(null, "HEIGHTMAP_DID_NOT_CONVERGE");
     }
 
     private static CursorPick cursorPick(Minecraft mc, double sx, double sy) {
@@ -604,9 +607,10 @@ public final class CommandMode {
         Vec3 end = origin.add(direction.scale(reach));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(
                 origin, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
-        Vec3 surface = blockHit.getType() == HitResult.Type.MISS
-                ? terrainSurfaceAt(mc, origin, direction, reach) : blockHit.getLocation();
-        return new CursorPick(origin, direction, end, blockHit, surface);
+        TerrainPick terrain = blockHit.getType() == HitResult.Type.MISS
+                ? terrainSurfaceAt(mc, origin, direction, reach)
+                : new TerrainPick(blockHit.getLocation(), "BLOCK");
+        return new CursorPick(origin, direction, end, blockHit, terrain.point(), terrain.reason());
     }
 
     static Vec3 groundAt(Minecraft mc, double sx, double sy) {
@@ -667,8 +671,7 @@ public final class CommandMode {
         return new CursorDebug(cursor.origin(), cursor.direction(), cursor.end(), target, point,
                 cursorRange(mc), sx, sy, mc.getWindow().getGuiScaledWidth(),
                 mc.getWindow().getGuiScaledHeight(),
-                cursor.blockHit().getType() == HitResult.Type.BLOCK ? "BLOCK"
-                        : cursor.surfacePoint() != null ? "HEIGHTMAP" : "MISS");
+                cursor.surfaceSource());
     }
 
     /**
