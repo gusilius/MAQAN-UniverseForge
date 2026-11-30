@@ -848,6 +848,7 @@ public final class CommandMode {
         // Never let a new RTS session reuse the previous world's last rendered ray.
         vp = null;
         invVp = null;
+        invProjection = null;
         projection = null;
         renderedCameraValid = false;
         if(!preserveSelection){
@@ -899,6 +900,7 @@ public final class CommandMode {
         active = false; // Set first: removing the hosted view calls removed() synchronously.
         vp = null;
         invVp = null;
+        invProjection = null;
         persistCamera(mc);
         lastView = RIG.view;
         SEL.clear();
@@ -1117,6 +1119,7 @@ public final class CommandMode {
                 firstPersonCommand = false;
                 camEntity = null;
                 renderedCameraValid = false;
+                invProjection = null;
                 return;
             }
             publishWorkspaceSelection(mc);
