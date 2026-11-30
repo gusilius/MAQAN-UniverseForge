@@ -44,6 +44,7 @@ public final class CommandScreen extends Screen {
     private static final Map<String, String> RES = Map.of("wood", "дерево", "stone", "камень", "food", "еда", "iron", "железо", "gold", "золото", "planks", "доски", "bread", "хлеб", "tools", "инструменты");
     private static final int BTN_W = 70, BTN_H = 16, PANEL_W = 184, ROW = 12;
 
+    private static boolean showUnitOverlays = true;
     private boolean dragging, midDrag, zoomDragging;
     // Commit selection on mouse-down so hosted screens remain usable if the shell
     // loses the matching release event. A real drag may still replace it on release.
@@ -349,28 +350,21 @@ public final class CommandScreen extends Screen {
         g.drawString(font,label,bx+21,by+3,color,false);
     }
 
-    /** Minecraft-font-independent tool glyphs, rendered as simple vector strokes. */
+    /** Vanilla item icon communicates the required tool; no hand-drawn tool glyphs. */
     private void drawToolCursor(GuiGraphics g, int x, int y, int mode) {
-        if (mode < 0) return;
-        int color = mode == 0 ? 0xFF78E0A0 : mode == 8 ? 0xFFFF7068 : 0xFFFFD36B;
+        if (mode < 0 || mode >= WORK_LABELS.length) return;
+        int color = mode == 8 ? 0xFFFF8A78 : 0xFFB9D8C5;
         int bx=Math.min(width-118,x+14), by=Math.min(height-30,y+12);
-        g.fill(bx-4,by-4,bx+112,by+18,0xD910141D);
-        g.renderOutline(bx-4,by-4,116,22,color);
-        if(mode==0) { // axe: haft + blade
-            line(g,bx+3,by+13,bx+12,by+2,0xFFEADCB8);
-            g.fill(bx+7,by-1,bx+14,by+5,color);
-            g.fill(bx+5,by-1,bx+10,by+2,0xFFFFFFFF);
-        } else if(mode==1 || mode==2) { // pickaxe
-            line(g,bx+4,by+13,bx+12,by+3,0xFFEADCB8);
-            line(g,bx+1,by+4,bx+15,by+2,color);
-            line(g,bx+1,by+4,bx+4,by+8,color);
-        } else if(mode==8) { // demolition hammer
-            line(g,bx+4,by+13,bx+11,by+5,0xFFEADCB8);
-            g.fill(bx+7,by-1,bx+16,by+5,color);
-        } else { // general tool
-            line(g,bx+3,by+13,bx+13,by+3,color);
-            g.fill(bx+10,by,bx+16,by+5,color);
-        }
+        g.fill(bx-4,by-4,bx+112,by+18,0xB910141D);
+        g.renderOutline(bx-4,by-4,116,22,0x665F7184);
+        net.minecraft.world.item.Item tool = switch (mode) {
+            case 0 -> net.minecraft.world.item.Items.IRON_AXE;
+            case 1, 2 -> net.minecraft.world.item.Items.IRON_PICKAXE;
+            case 3, 8 -> net.minecraft.world.item.Items.IRON_SHOVEL;
+            case 5, 7 -> net.minecraft.world.item.Items.IRON_HOE;
+            default -> net.minecraft.world.item.Items.IRON_SHOVEL;
+        };
+        g.renderItem(new ItemStack(tool), bx, by - 1);
         String label = mode==0 ? "Рубка дерева" : mode==1 ? "Добыча камня"
                 : mode==2 ? "Добыча руды" : mode==3 ? "Расчистка"
                 : mode==5 ? "Сбор урожая" : mode==7 ? "Сбор растений"
@@ -1829,6 +1823,12 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_Y) { toggleWorkPalette(); return true; }
+        if (key == GLFW.GLFW_KEY_V) {
+            showUnitOverlays = !showUnitOverlays;
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                    "Маркеры и траектории: " + (showUnitOverlays ? "включены" : "выключены")), true);
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_O) {
             workOverlay = (workOverlay + 1) % 3;
             if (!CommandMode.SEL.selected().isEmpty()) {
@@ -2178,6 +2178,7 @@ public final class CommandScreen extends Screen {
     /** Занятые места поселения на земле: тонкие рамки, видно, где уже стоят здания, пока открыто меню стройки. */
     /** Selection rings are projected around actual entities, not detached screen-space icons. */
     private void drawSelectedUnitMarkers(GuiGraphics g, int w, int h) {
+        if (!showUnitOverlays) return;
         int drawn = 0;
         for (String id : CommandMode.selected()) {
             if (drawn >= 64) break;
@@ -2190,11 +2191,10 @@ public final class CommandScreen extends Screen {
             if (center[2] <= 0) continue;
             int color = entity instanceof TroopEntity ? 0xFFFFD36B
                     : CommandMode.isWorkerEntity(living) ? 0xFF8BE28B : 0xFF69D7FF;
-            // Two clean ground rings with four cardinal ticks: visible from RTS height
-            // without a full-body glow that obscures the actual Minecraft model.
-            for (int ring = 0; ring < 2; ring++) {
-                double ringRadius = radius * (ring == 0 ? 1.0D : 1.42D);
-                int ringColor = ring == 0 ? color : ((color & 0x00FFFFFF) | 0x88000000);
+            // One restrained, thin ground ring; avoid the heavy double halo.
+            {
+                double ringRadius = radius * 1.08D;
+                int ringColor = (color & 0x00FFFFFF) | 0x77000000;
                 double px = Double.NaN, py = Double.NaN;
                 for (int i = 0; i <= 32; i++) {
                     double angle = Math.PI * 2.0D * i / 32.0D;
@@ -2207,14 +2207,7 @@ public final class CommandScreen extends Screen {
                     px = point[0]; py = point[1];
                 }
             }
-            for (int tick = 0; tick < 4; tick++) {
-                double angle = tick * Math.PI * 0.5D;
-                double[] a = projectWorld(living.getX() + Math.cos(angle) * radius * 1.12D - CommandMode.cam.x,
-                        y - CommandMode.cam.y, living.getZ() + Math.sin(angle) * radius * 1.12D - CommandMode.cam.z, w, h);
-                double[] b = projectWorld(living.getX() + Math.cos(angle) * radius * 1.42D - CommandMode.cam.x,
-                        y - CommandMode.cam.y, living.getZ() + Math.sin(angle) * radius * 1.42D - CommandMode.cam.z, w, h);
-                if (a[2] > 0 && b[2] > 0) line(g, a[0], a[1], b[0], b[1], color);
-            }
+
             String label = living.getDisplayName().getString();
             g.drawCenteredString(font, font.plainSubstrByWidth(label, 112),
                     (int) center[0], (int) center[1] - 18, 0xFF101820);
@@ -2226,6 +2219,7 @@ public final class CommandScreen extends Screen {
 
     /** Draw routes for every commanded unit; selection only changes route emphasis. */
     private void drawCommandTrajectories(GuiGraphics g, int w, int h) {
+        if (!showUnitOverlays) return;
         Map<String, List<Vec3>> routes = CommandMode.commandRoutesSnapshot();
         java.util.Set<String> selected = new java.util.HashSet<>(CommandMode.selected());
         int drawn = 0;
@@ -2247,14 +2241,13 @@ public final class CommandScreen extends Screen {
                         target.z - CommandMode.cam.z, w, h);
                 if (a[2] > 0 && b[2] > 0) {
                     // Dark underlay keeps route legible over grass, snow, roofs and water.
-                    line(g, a[0], a[1], b[0], b[1], 0xCC101820);
-                    line(g, a[0], a[1], b[0], b[1], color);
+                    line(g, a[0], a[1], b[0], b[1], (color & 0x00FFFFFF) | 0x66000000);
                     double dx = b[0] - a[0], dy = b[1] - a[1], length = Math.max(1.0D, Math.hypot(dx, dy));
                     double ux = dx / length, uy = dy / length;
-                    line(g, b[0], b[1], b[0] - ux * 9 - uy * 4, b[1] - uy * 9 + ux * 4, color);
-                    line(g, b[0], b[1], b[0] - ux * 9 + uy * 4, b[1] - uy * 9 - ux * 4, color);
-                    g.fill((int) b[0] - 4, (int) b[1] - 4, (int) b[0] + 5, (int) b[1] + 5, 0xAA101820);
-                    g.renderOutline((int) b[0] - 4, (int) b[1] - 4, 9, 9, color);
+                    int routeColor = (color & 0x00FFFFFF) | 0x77000000;
+                    line(g, b[0], b[1], b[0] - ux * 6 - uy * 2.5, b[1] - uy * 6 + ux * 2.5, routeColor);
+                    line(g, b[0], b[1], b[0] - ux * 6 + uy * 2.5, b[1] - uy * 6 - ux * 2.5, routeColor);
+                    g.fill((int) b[0] - 2, (int) b[1] - 2, (int) b[0] + 3, (int) b[1] + 3, 0x55101820);
                 }
                 sx = target.x; sy = targetY + 0.12D; sz = target.z;
             }
