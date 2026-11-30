@@ -1459,8 +1459,16 @@ public final class CommandScreen extends Screen {
             }
             TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
                     CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
-            LivingEntity friendlyTarget = CommandMode.friendlyAt(minecraft, worldX(x), worldY(y));
-            LivingEntity hostileTarget = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
+            // Resolve the cursor target once. The same hit is then used to classify
+            // friendly/enemy/block targets and to issue this click's order.
+            net.minecraft.world.phys.HitResult cursorHit =
+                    CommandMode.targetAt(minecraft, worldX(x), worldY(y));
+            LivingEntity cursorEntity = cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
+                    && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+            LivingEntity friendlyTarget = cursorEntity != null
+                    && CommandMode.selectable(minecraft, cursorEntity) ? cursorEntity : null;
+            LivingEntity hostileTarget = cursorEntity != null && friendlyTarget == null
+                    ? cursorEntity : null;
             if (friendlyTarget != null && !CommandMode.selected().isEmpty()
                     && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())) {
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
@@ -1479,7 +1487,9 @@ public final class CommandScreen extends Screen {
                         Component.literal("Приказ: атаковать выбранную цель"), true);
                 return true;
             }
-            BlockPos exactBlock = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
+            BlockPos exactBlock = cursorHit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                    && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? blockHit.getBlockPos() : null;
             List<String> contextWorkers = selectedWorkerIds();
             int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
             if (!contextWorkers.isEmpty() && contextMode >= 0 && workMode < 0 && !ctrl && pendingOrderKind == null) {
@@ -1487,8 +1497,11 @@ public final class CommandScreen extends Screen {
                 pendingOrderKind = null;
                 return true;
             }
-            LivingEntity foe = CommandMode.enemyAt(minecraft, worldX(x), worldY(y));
-            Vec3 g = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            LivingEntity foe = hostileTarget;
+            Vec3 g = foe == null && exactBlock == null
+                    ? CommandMode.groundAt(minecraft, worldX(x), worldY(y))
+                    : (exactBlock != null ? new Vec3(exactBlock.getX() + 0.5D,
+                            exactBlock.getY() + 0.5D, exactBlock.getZ() + 0.5D) : null);
             if (foe != null) {
                 Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
@@ -2007,24 +2020,26 @@ public final class CommandScreen extends Screen {
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
-                LivingEntity friendly = CommandMode.friendlyAt(mc,worldX(mxi),worldY(myi));
-                LivingEntity hostile = friendly == null
-                        ? CommandMode.enemyAt(mc,worldX(mxi),worldY(myi)) : null;
-                if (friendly != null && !CommandMode.selected().contains(friendly.getUUID().toString())) {
-                    drawEntityTarget(g,friendly,0x6678E6A3,w,h);
-                    drawTargetCursor(g,mxi,myi,"Следовать за союзником",false,0xFF78E6A3);
-                } else if (hostile != null) {
-                    drawEntityTarget(g,hostile,0x66E7A06D,w,h);
-                    drawTargetCursor(g,mxi,myi,"Атаковать цель",true,0xFFE7A06D);
-                } else {
-                    BlockPos cursorBlock = CommandMode.blockAt(mc,worldX(mxi),worldY(myi));
-                    if (cursorBlock != null) {
-                        int mode = contextualWorkMode(cursorBlock);
-                        // Every hit block gets a subtle voxel outline; task-specific
-                        // tool glyphs appear only when the block has a known action.
-                        drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
-                        if (mode >= 0) drawToolCursor(g,mxi,myi,mode);
+                // Hover is driven by one raycast result, just like a click. Never
+                // ask separate friendly/enemy/block pickers to reinterpret the pixel.
+                net.minecraft.world.phys.HitResult cursorHit =
+                        CommandMode.targetAt(mc, worldX(mxi), worldY(myi));
+                if (cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
+                        && entityHit.getEntity() instanceof LivingEntity target) {
+                    if (CommandMode.selectable(mc, target)
+                            && !CommandMode.selected().contains(target.getUUID().toString())) {
+                        drawEntityTarget(g,target,0x6678E6A3,w,h);
+                        drawTargetCursor(g,mxi,myi,"Следовать за союзником",false,0xFF78E6A3);
+                    } else if (!CommandMode.selectable(mc, target)) {
+                        drawEntityTarget(g,target,0x66E7A06D,w,h);
+                        drawTargetCursor(g,mxi,myi,"Атаковать цель",true,0xFFE7A06D);
                     }
+                } else if (cursorHit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                        && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                    BlockPos cursorBlock = blockHit.getBlockPos();
+                    int mode = contextualWorkMode(cursorBlock);
+                    drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
+                    if (mode >= 0) drawToolCursor(g,mxi,myi,mode);
                 }
             }
             drawCommandTrajectories(g, w, h);
