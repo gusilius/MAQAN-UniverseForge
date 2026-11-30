@@ -525,14 +525,22 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /** Persistent camera controls: return to the player's body, stay in RTS, or fully leave command mode. */
+    /** Persistent body, all five camera presets, and exit controls. */
     private List<Btn> buttons() {
-        int x = ux(1010), y = uy(80), w = Math.max(1, us(42)), h = Math.max(1, us(30));
-        return List.of(
-                new Btn("Тело", x, y, w, h, false, () -> CommandMode.enterBodyCommand(minecraft)),
-                new Btn("RTS", x + w, y, w, h, true, () -> { }),
-                new Btn("Выход", x + w * 2, y, w, h, false, () -> CommandMode.exit(minecraft))
-        );
+        int x = ux(1000), y = uy(80), w = Math.max(1, us(42)), h = Math.max(1, us(30));
+        List<Btn> out = new ArrayList<>();
+        out.add(new Btn("Тело", x, y, w, h, false,
+                () -> CommandMode.enterBodyCommand(minecraft)));
+        CameraRig.View[] views = CameraRig.View.values();
+        String[] labels = {"TW", "ISO", "RTS", "TOP", "GS"};
+        for (int i = 0; i < views.length; i++) {
+            final CameraRig.View view = views[i];
+            out.add(new Btn(labels[i], x + w * (i + 1), y, w, h, CommandMode.RIG.view == view,
+                    () -> CommandMode.RIG.transitionTo(view)));
+        }
+        out.add(new Btn("Выход", x + w * (views.length + 1), y, w, h, false,
+                () -> CommandMode.exit(minecraft)));
+        return out;
     }
 
     /** Invisible hit regions are aligned to the icons already baked into the four concept skins. */
