@@ -156,6 +156,7 @@ public class WFNpc extends PathfinderMob {
             getNavigation().stop();
             return false;
         }
+        clearCommandedBlockProgress();
         commandedBlock = null;
         commandedBlocks.clear();
         commandedBlockMode = 0;
@@ -354,6 +355,20 @@ public class WFNpc extends PathfinderMob {
         if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
         if(!level().hasChunkAt(target)||level().getBlockState(target).isAir())return false;
+        if (mode == 1 && level().getBlockState(target).is(BlockTags.LEAVES)) {
+            BlockPos nearest = null;
+            double bestLogDistance = Double.MAX_VALUE;
+            for (int dy = -4; dy <= 10; dy++) for (int dx = -8; dx <= 8; dx++)
+                for (int dz = -8; dz <= 8; dz++) {
+                    BlockPos candidate = target.offset(dx, dy, dz);
+                    if (!level().hasChunkAt(candidate) || !level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    double distance = dx * dx + dy * dy + dz * dz;
+                    if (distance < bestLogDistance) { bestLogDistance = distance; nearest = candidate.immutable(); }
+                }
+            if (nearest == null) return false;
+            target = nearest;
+        }
+        x = target.getX(); y = target.getY(); z = target.getZ();
         // For a tree trunk, approach its base rather than the clicked log's height.
         // Heightmap-based placement here used to send NPCs onto the canopy/top of tall trees.
         int interactionBaseY = y;
@@ -387,6 +402,7 @@ public class WFNpc extends PathfinderMob {
         queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;followPlayerId="";holdPosition=false;guardOrder=false;
         playerCommandOverridesPost=true;
+        clearCommandedBlockProgress();
         commandedBlock=target;commandedBlocks.clear();commandedBlockMode=mode;commandedBlockFailed=false;setTarget(null);
         commandedMoveX=approach.getX()+0.5;commandedMoveZ=approach.getZ()+0.5;
         commandedFinalX=commandedMoveX;commandedFinalZ=commandedMoveZ;
@@ -412,7 +428,7 @@ public class WFNpc extends PathfinderMob {
                 seen.add(next.immutable());open.addLast(next.immutable());
             }
         }
-        logs.sort((left, right) -> Integer.compare(right.getY(), left.getY()));
+        logs.sort((left, right) -> Integer.compare(left.getY(), right.getY()));
         return java.util.List.copyOf(logs);
     }
 
