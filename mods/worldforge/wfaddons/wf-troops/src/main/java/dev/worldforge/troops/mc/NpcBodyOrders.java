@@ -192,6 +192,47 @@ final class NpcBodyOrders {
         return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
     }
 
+    /** Apply formation presets to selected owned wf_people bodies as well as TroopEntity units. */
+    static ActionResult formation(ServerPlayer player, OrderPacket packet) {
+        List<Entity> selected = new ArrayList<>();
+        for (String raw : packet.ids()) {
+            Entity entity;
+            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
+            catch (RuntimeException ex) { entity = null; }
+            if (isNpc(entity) && owned(player, entity)) selected.add(entity);
+        }
+        if (selected.isEmpty()) return null;
+        double centerX = 0.0D, centerZ = 0.0D;
+        for (Entity entity : selected) { centerX += entity.getX(); centerZ += entity.getZ(); }
+        centerX /= selected.size();
+        centerZ /= selected.size();
+        Entity first = selected.get(0);
+        double yaw = first.getYRot();
+        List<dev.worldforge.troops.Formations.Slot> slots = dev.worldforge.troops.Formations.slots(
+                dev.worldforge.troops.Formations.Type.values()[Math.floorMod(packet.arg(),
+                        dev.worldforge.troops.Formations.Type.values().length)], selected.size(), 1.6D);
+        List<double[]> positions = dev.worldforge.troops.Formations.place(slots, centerX, centerZ, yaw);
+        int accepted = 0, rejected = 0;
+        List<String> diagnostics = new ArrayList<>();
+        for (int i = 0; i < selected.size(); i++) {
+            Entity entity = selected.get(i);
+            double[] destination = positions.get(i);
+            String failure = invoke(entity, "commandMove",
+                    new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
+            if (failure == null) accepted++;
+            else {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": " + failure);
+            }
+        }
+        String summary = "Строй NPC: принято " + accepted + ", отклонено " + rejected
+                + " · " + dev.worldforge.troops.Formations.Type.values()[Math.floorMod(packet.arg(),
+                        dev.worldforge.troops.Formations.Type.values().length)].title;
+        if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(summary), true);
+        return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
+    }
+
     static ActionResult work(ServerPlayer player, OrderPacket packet) {
         String[] parts = packet.target().split(",", -1);
         if (parts.length != 3) return ActionResult.fail("Неверные координаты рабочей задачи");
