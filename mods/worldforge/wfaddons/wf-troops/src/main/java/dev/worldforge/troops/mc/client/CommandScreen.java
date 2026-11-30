@@ -248,6 +248,15 @@ public final class CommandScreen extends Screen {
         return ids;
     }
 
+    private List<String> selectedNpcIds() {
+        List<String> ids = new ArrayList<>();
+        Set<String> selected = new HashSet<>(CommandMode.selected());
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity instanceof LivingEntity living && CommandMode.isOwnedNpcEntity(living)
+                    && selected.contains(entity.getUUID().toString())) ids.add(entity.getUUID().toString());
+        return ids;
+    }
+
 
     /** Maps the exact block under the rendered camera cursor to a worker task. */
     private int contextualWorkMode(BlockPos pos) {
@@ -1494,11 +1503,28 @@ public final class CommandScreen extends Screen {
                     && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                     ? blockHit.getBlockPos() : null;
             List<String> contextWorkers = selectedWorkerIds();
+            List<String> contextNpcs = selectedNpcIds();
             int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
-            if (!contextWorkers.isEmpty() && contextMode >= 0 && workMode < 0 && !ctrl && pendingOrderKind == null) {
-                sendContextualWork(exactBlock, contextMode);
-                pendingOrderKind = null;
-                return true;
+            if (contextMode >= 0 && (workMode < 0 || workMode == 0) && !ctrl && pendingOrderKind == null) {
+                boolean dispatched = false;
+                if (!contextWorkers.isEmpty()) {
+                    sendContextualWork(exactBlock, contextMode);
+                    dispatched = true;
+                }
+                // WFNpc bodies use their direct block-work adapter; settlement workers
+                // receive the area order above. Both target the same cursor-resolved tree.
+                if (contextMode == 0 && !contextNpcs.isEmpty()) {
+                    String target = exactBlock.getX() + "," + exactBlock.getY() + "," + exactBlock.getZ();
+                    CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK, contextNpcs,
+                            0, 0, 0, target, false, 1));
+                    if (minecraft.player != null) minecraft.player.displayClientMessage(
+                            Component.literal("Приказ NPC: постепенно срубить выбранное дерево"), true);
+                    dispatched = true;
+                }
+                if (dispatched) {
+                    pendingOrderKind = null;
+                    return true;
+                }
             }
             LivingEntity foe = hostileTarget;
             Vec3 g = foe == null && exactBlock == null
