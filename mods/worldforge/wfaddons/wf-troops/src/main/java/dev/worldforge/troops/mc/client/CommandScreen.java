@@ -334,19 +334,14 @@ public final class CommandScreen extends Screen {
                     projected[edge[1]][0],projected[edge[1]][1],color);
     }
 
+    /** Context cursor uses actual vanilla item sprites, not hand-drawn weapon glyphs. */
     private void drawTargetCursor(GuiGraphics g, int x, int y, String label, boolean sword, int color) {
         int bx=Math.max(4,Math.min(width-126,x+14)), by=Math.max(4,Math.min(height-26,y+12));
         g.fill(bx-4,by-4,bx+120,by+18,0xB910141D);
-        g.renderOutline(bx-4,by-4,124,22,color);
-        if(sword) {
-            line(g,bx+3,by+13,bx+13,by+3,0xFFE9E4D4);
-            line(g,bx+9,by+2,bx+16,by+9,color);
-            line(g,bx+7,by+7,bx+12,by+12,color);
-            g.fill(bx+1,by+12,bx+6,by+16,0xFFE9E4D4);
-        } else {
-            g.fill(bx+2,by+2,bx+14,by+14,0x5575D69A);
-            g.renderOutline(bx+2,by+2,12,12,color);
-        }
+        g.renderOutline(bx-4,by-4,124,22,(color & 0x00FFFFFF) | 0x77000000);
+        net.minecraft.world.item.Item icon = sword
+                ? net.minecraft.world.item.Items.IRON_SWORD : net.minecraft.world.item.Items.LEAD;
+        g.renderItem(new ItemStack(icon),bx+1,by+1);
         g.drawString(font,label,bx+21,by+3,color,false);
     }
 
