@@ -736,9 +736,11 @@ public final class CommandMode {
 
     /** Select only the controllable entity physically intersected by the active camera ray. */
     static boolean selectAt(Minecraft mc, double sx, double sy, boolean shift) {
-        HitResult hit = pickAt(mc, sx, sy, entity ->
-                entity instanceof LivingEntity living && selectable(mc, living));
+        // Use the same front-most cursor target as hover and RMB. A friendly unit
+        // behind an enemy or a solid block must not be selected through that target.
+        HitResult hit = targetAt(mc, sx, sy);
         String id = hit instanceof EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living && selectable(mc, living)
                 ? entityHit.getEntity().getUUID().toString() : null;
         if (id == null) {
             if (!shift) SEL.clear();
