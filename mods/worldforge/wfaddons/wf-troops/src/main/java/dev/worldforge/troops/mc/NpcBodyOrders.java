@@ -118,7 +118,11 @@ final class NpcBodyOrders {
             Class<?>[] types;
             Object[] args;
             int kind = packet.kind();
-            if (kind == dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()) {
+            if (kind == dev.worldforge.troops.Squads.Kind.MOVE.ordinal() && packet.queue()) {
+                method = "commandQueueMove";
+                types = new Class<?>[]{double.class, double.class};
+                args = new Object[]{packet.x(), packet.z()};
+            } else if (kind == dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()) {
                 method = "commandAttack";
                 types = new Class<?>[]{String.class};
                 args = new Object[]{packet.target()};
