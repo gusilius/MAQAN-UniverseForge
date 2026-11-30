@@ -555,11 +555,7 @@ public final class CommandMode {
         // Perspective unprojection can return either depth ordering depending on the
         // active renderer projection (normal-Z or reversed-Z). The camera-forward
         // half-space is always local -Z, so normalize that convention before rotating.
-        if (local[2] > 0.0D) {
-            local[0] = -local[0];
-            local[1] = -local[1];
-            local[2] = -local[2];
-        }
+        if (local[2] > 0.0D) local[2] = -local[2];
         Vec3 world = cameraRightBasis.scale(local[0])
                 .add(cameraUpBasis.scale(local[1]))
                 .add(cameraForwardBasis.scale(-local[2]));
