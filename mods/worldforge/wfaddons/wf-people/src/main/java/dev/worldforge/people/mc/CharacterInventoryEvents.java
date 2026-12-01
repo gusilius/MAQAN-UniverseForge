@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.mod.api.ActionExecutionService;
 import dev.worldforge.mod.api.WorldForgeApi;
@@ -18,6 +19,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -260,7 +262,146 @@ public final class CharacterInventoryEvents {
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .executes(context -> changeAccess(
                                                 context.getSource().getPlayerOrException(),
-                                                EntityArgument.getPlayer(context, "player"), false)))));
+                                                EntityArgument.getPlayer(context, "player"), false))))
+                        .then(Commands.literal("npc")
+                                .then(Commands.literal("give")
+                                        .then(Commands.argument("target", EntityArgument.entity())
+                                                .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                                        EntityArgument.getEntity(context, "target"), 0, ""))))
+                                .then(Commands.literal("equip")
+                                        .then(Commands.argument("target", EntityArgument.entity())
+                                                .then(Commands.argument("slot", StringArgumentType.word())
+                                                        .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                                                EntityArgument.getEntity(context, "target"), 1,
+                                                                StringArgumentType.getString(context, "slot"))))))
+                                .then(Commands.literal("unequip")
+                                        .then(Commands.argument("target", EntityArgument.entity())
+                                                .then(Commands.argument("slot", StringArgumentType.word())
+                                                        .executes(context -> changeNpcEquipment(context.getSource().getPlayerOrException(),
+                                                                EntityArgument.getEntity(context, "target"),
+                                                                StringArgumentType.getString(context, "slot"), false)))))
+                                .then(Commands.literal("list")
+                                        .then(Commands.argument("target", EntityArgument.entity())
+                                                .executes(context -> listNpcInventory(context.getSource().getPlayerOrException(),
+                                                        EntityArgument.getEntity(context, "target")))))));
+    }
+
+    private static String npcCharacterId(Entity target) {
+        for (String method : List.of("globalCharacterId", "characterId", "syncedCharacterId")) {
+            try {
+                Object value = target.getClass().getMethod(method).invoke(target);
+                if (value instanceof String id && !id.isBlank()) return id;
+            } catch (ReflectiveOperationException ignored) { }
+        }
+        return "";
+    }
+
+    private static String npcOwner(Entity target, String method) {
+        try {
+            Object value = target.getClass().getMethod(method).invoke(target);
+            return value instanceof String id ? id : "";
+        } catch (ReflectiveOperationException ignored) { return ""; }
+    }
+
+    private static Character authorizedNpcCharacter(ServerPlayer player, Entity target) {
+        if (target == null || !target.isAlive() || target.level() != player.level()) return null;
+        String actor = player.getUUID().toString();
+        boolean operator = player.hasPermissions(2);
+        String owner = npcOwner(target, "ownerId");
+        String controller = npcOwner(target, "controllerId");
+        if (!operator && !actor.equals(owner) && !actor.equals(controller)) {
+            player.sendSystemMessage(Component.literal("У вас нет права управлять инвентарём этого NPC."));
+            return null;
+        }
+        String globalId = npcCharacterId(target);
+        Character person = globalId.isBlank() ? null : PeopleMod.authority().getGlobal(globalId);
+        if (person == null || !person.alive) {
+            player.sendSystemMessage(Component.literal("Канонический персонаж NPC не найден или недоступен."));
+            return null;
+        }
+        return person;
+    }
+
+    /** Transfer the exact held item into the NPC's canonical Character inventory, not its transient entity slots. */
+    private static int transferHeld(ServerPlayer player, Entity target, int equip, String slot) {
+        Character npc = authorizedNpcCharacter(player, target);
+        if (npc == null) return 0;
+        ItemStack held = player.getMainHandItem();
+        if (held.isEmpty()) {
+            player.sendSystemMessage(Component.literal("Возьмите предмет в основную руку."));
+            return 0;
+        }
+        if (equip == 1 && !List.of("mainhand", "offhand", "head", "chest", "legs", "feet").contains(slot)) {
+            player.sendSystemMessage(Component.literal("Слот: mainhand, offhand, head, chest, legs или feet."));
+            return 0;
+        }
+        Character actor = PeopleMod.playerCharacter(player.getUUID());
+        if (actor == null || !PlayerInventoryBridge.syncNow(player)) {
+            player.sendSystemMessage(Component.literal("Не удалось синхронизировать ваш Character-инвентарь; предмет не передан."));
+            return 0;
+        }
+        String itemId = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+        int amount = equip == 1 ? 1 : held.getCount();
+        if (!CharacterInventory.transferByGlobalId(PeopleMod.authority(), actor.globalId, npc.globalId, itemId, amount)) {
+            player.sendSystemMessage(Component.literal("Передача отклонена: предмет не найден в каноническом инвентаре или персонаж занят другой операцией."));
+            return 0;
+        }
+        Character currentNpc = PeopleMod.authority().getGlobal(npc.globalId);
+        if (equip == 1 && !CharacterInventory.equip(currentNpc, slot, itemId)) {
+            PeopleMod.persistCharacter(currentNpc, player.getServer());
+            PlayerInventoryBridge.projectNow(player);
+            player.sendSystemMessage(Component.literal("Предмет передан в инвентарь NPC, но не удалось надеть его; предмет сохранён в инвентаре NPC."));
+            return 0;
+        }
+        boolean targetSaved = PeopleMod.persistCharacter(currentNpc, player.getServer());
+        boolean playerProjected = PlayerInventoryBridge.projectNow(player);
+        if (!targetSaved || !playerProjected) {
+            player.sendSystemMessage(Component.literal("Передача применена, но сохранение одной из сторон не подтверждено. Предметы оставлены в канонических реестрах; проверьте инвентари."));
+            return 0;
+        }
+        refreshNpcEquipment(target);
+        player.sendSystemMessage(Component.literal(equip == 1
+                ? "Предмет передан и экипирован: " + slot
+                : "Передано NPC: " + held.getHoverName().getString() + " ×" + amount));
+        return 1;
+    }
+
+    private static int changeNpcEquipment(ServerPlayer player, Entity target, String slot, boolean equip) {
+        Character npc = authorizedNpcCharacter(player, target);
+        if (npc == null) return 0;
+        if (!List.of("mainhand", "offhand", "head", "chest", "legs", "feet").contains(slot)) {
+            player.sendSystemMessage(Component.literal("Неизвестный слот экипировки."));
+            return 0;
+        }
+        boolean changed = equip ? false : CharacterInventory.unequip(npc, slot);
+        if (!changed || !PeopleMod.persistCharacter(npc, player.getServer())) {
+            player.sendSystemMessage(Component.literal("Слот пуст или изменение не удалось сохранить."));
+            return 0;
+        }
+        refreshNpcEquipment(target);
+        player.sendSystemMessage(Component.literal("Предмет снят со слота " + slot + " и помещён в личный инвентарь NPC."));
+        return 1;
+    }
+
+    private static int listNpcInventory(ServerPlayer player, Entity target) {
+        Character npc = authorizedNpcCharacter(player, target);
+        if (npc == null) return 0;
+        player.sendSystemMessage(Component.literal("Инвентарь NPC:"));
+        for (CharacterInventory.Item item : CharacterInventory.items(npc))
+            player.sendSystemMessage(Component.literal(" • " + item.id() + " ×" + item.count()));
+        for (var entry : CharacterInventory.equipment(npc).entrySet())
+            player.sendSystemMessage(Component.literal(" • " + entry.getKey() + ": " + entry.getValue().id()));
+        return 1;
+    }
+
+    private static void refreshNpcEquipment(Entity target) {
+        if (target instanceof WFNpc npc) {
+            npc.refreshEquipmentFromLedger();
+            return;
+        }
+        try {
+            target.getClass().getMethod("refreshName").invoke(target);
+        } catch (ReflectiveOperationException ignored) { }
     }
 
     private static int changeAccess(ServerPlayer player, ServerPlayer target, boolean grant) {
