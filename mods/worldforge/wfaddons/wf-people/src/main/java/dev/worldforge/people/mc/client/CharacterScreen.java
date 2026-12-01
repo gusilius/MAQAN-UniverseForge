@@ -59,6 +59,9 @@ public class CharacterScreen extends Screen {
     private List<CharacterInventory.Item> inventoryCache = List.of();
     private java.util.Map<String, CharacterInventory.Item> equipmentCache = java.util.Map.of();
     private int inventoryRefreshTicks;
+    /** 0 roster, 1 dossier, 2 actions/inventory when the viewport is too narrow for three columns. */
+    private int compactTab;
+    private int rosterFilter; // 0 all, 1 living, 2 deceased
 
     private static final class Hit {
         final int x, y, w, h;
@@ -148,8 +151,9 @@ public class CharacterScreen extends Screen {
         hits.clear();
         Character c = ch(focus);
         publishWorkspaceSelection(c);
-        int W = Math.min(W0, width - 8), H = Math.min(H0, height - 8);
-        int x = (width - W) / 2, y = (height - H) / 2;
+        int W = Math.max(1,Math.min(W0,width-8)), H = Math.max(1,Math.min(H0,height-8));
+        int x = Math.max(0,(width-W)/2), y = Math.max(0,(height-H)/2);
+        boolean compact = W < 690 || H < 330;
         WFUi.panel(g, font, x, y, W, H, c == null ? "Персонаж" : "Персонаж  ·  " + c.name);
         // кнопки окна
         int bx = x + W - 22;
@@ -168,14 +172,32 @@ public class CharacterScreen extends Screen {
         if (c == null) { g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD); return; }
 
         List<String> tip = new ArrayList<>();
-        int y0 = y + 22;
-        header(g, c, x + 6, y0, W - 12, mx, my);
-        int ct = y0 + 80, colH = y + H - 8 - ct;
-        int lw = 212, rw = 190, cw = W - 12 - lw - rw - 8;
-        int lx = x + 6, cx = lx + lw + 4, rx = cx + cw + 4;
-        roster(g, c, lx, ct, lw, colH, mx, my);
-        centre(g, c, cx, ct, cw, colH, mx, my, tip);
-        if(inventoryOpen) inventory(g,c,rx,ct,rw,colH,mx,my); else actions(g, c, rx, ct, rw, colH, mx, my, tip);
+        int bodyX=x+6, bodyW=W-12;
+        if(compact){
+            int tabY=y+22, tabW=Math.max(1,(bodyW-6)/3);
+            String[] tabs={"ПЕРСОНАЖИ","ДОСЬЕ",inventoryOpen?"ВЕЩИ":"ДЕЙСТВИЯ"};
+            for(int i=0;i<3;i++){
+                int tx=bodyX+i*(tabW+3);boolean active=compactTab==i;
+                WFUi.button(g,font,tx,tabY,tabW,14,tabs[i],true,active,WFUi.over(mx,my,tx,tabY,tabW,14));
+                hits.add(new Hit(tx,tabY,tabW,14,"compact-tab",Integer.toString(i),null));
+            }
+            int contentY=tabY+17, contentH=Math.max(1,y+H-7-contentY);
+            if(compactTab==0)roster(g,c,bodyX,contentY,bodyW,contentH,mx,my);
+            else if(compactTab==1)centre(g,c,bodyX,contentY,bodyW,contentH,mx,my,tip);
+            else if(inventoryOpen)inventory(g,c,bodyX,contentY,bodyW,contentH,mx,my);
+            else actions(g,c,bodyX,contentY,bodyW,contentH,mx,my,tip);
+        } else {
+            int y0=y+22;
+            header(g,c,bodyX,y0,bodyW,mx,my);
+            int ct=y0+80,colH=Math.max(1,y+H-8-ct);
+            int lw=Math.max(170,Math.min(212,(int)(bodyW*.29)));
+            int rw=Math.max(158,Math.min(190,(int)(bodyW*.25)));
+            int cw=Math.max(1,bodyW-lw-rw-8);
+            int lx=bodyX,cx=lx+lw+4,rx=cx+cw+4;
+            roster(g,c,lx,ct,lw,colH,mx,my);
+            centre(g,c,cx,ct,cw,colH,mx,my,tip);
+            if(inventoryOpen)inventory(g,c,rx,ct,rw,colH,mx,my);else actions(g,c,rx,ct,rw,colH,mx,my,tip);
+        }
         if (!tip.isEmpty()) WFUi.tooltip(g, font, width, height, mx, my, tip);
     }
 
@@ -262,6 +284,9 @@ public class CharacterScreen extends Screen {
         int maxOffset=Math.max(0,total-pageSize);
         rosterOffset=Math.max(0,Math.min(maxOffset,rosterOffset));
         WFUi.panel(g,font,x,y,w,h,"Все персонажи · "+total);
+        int filterX=x+w-66;String[] filters={"ВСЕ","ЖИВЫЕ","УМЕРШИЕ"};String filterLabel=filters[Math.max(0,Math.min(2,rosterFilter))];
+        g.drawString(font,filterLabel,filterX,y+7,WFUi.INFO);
+        hits.add(new Hit(filterX,y+3,60,13,"roster-filter",null,null));
         int vx=x+6,vy=y+22,vw=w-12;
         famViewH=h-27;
         g.enableScissor(vx,vy,vx+vw,vy+famViewH);
@@ -271,6 +296,7 @@ public class CharacterScreen extends Screen {
         for(int i=ids.size()-1;i>=0;i--){
             Character person=reg.get(ids.get(i));
             if(person==null)continue;
+            if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
             int ry=vy+row++*25;
             boolean active=person.id.equals(focus),hover=WFUi.over(mx,my,vx,ry,vw,23);
             WFUi.bevel(g,vx,ry,vw,23,active);
@@ -602,7 +628,9 @@ public class CharacterScreen extends Screen {
             Character c = ch(focus), actor = ch(actorId);
             switch (h.kind) {
                 case "close" -> onClose();
-                case "inventory-toggle" -> { inventoryOpen=!inventoryOpen; inventoryScroll=0; }
+                case "inventory-toggle" -> { inventoryOpen=!inventoryOpen; inventoryScroll=0; compactTab=2; }
+                case "compact-tab" -> compactTab=Integer.parseInt(h.a);
+                case "roster-filter" -> rosterFilter=(rosterFilter+1)%3;
                 case "back" -> { if (!history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; } }
                 case "focus" -> goTo(h.a);
                 case "slot" -> {
@@ -632,12 +660,17 @@ public class CharacterScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
-        int W = Math.min(W0, width - 8), x = (width - W) / 2;
-        if (mx < x + 6 + 212) {
-            rosterOffset = Math.max(0,Math.min(Math.max(0,reg.size()-1),rosterOffset-(int)Math.signum(d)*3));
+        int W=Math.max(1,Math.min(W0,width-8)),x=Math.max(0,(width-W)/2);
+        boolean compact=W<690||height<330;
+        if(compact&&compactTab==0){
+            rosterOffset=Math.max(0,Math.min(Math.max(0,reg.size()-1),rosterOffset-(int)Math.signum(d)*3));
             return true;
         }
-        if(inventoryOpen) {
+        if(!compact&&mx<x+6+Math.max(170,Math.min(212,(int)((W-12)*.29)))){
+            rosterOffset=Math.max(0,Math.min(Math.max(0,reg.size()-1),rosterOffset-(int)Math.signum(d)*3));
+            return true;
+        }
+        if(inventoryOpen&&(compact?compactTab==2:mx>x+W-205)) {
             inventoryScroll=Math.max(0,inventoryScroll-(int)Math.signum(d)*36);
             return true;
         }
