@@ -25,7 +25,8 @@ import java.util.prefs.Preferences;
 public final class ThemeManager {
     public static final int REFERENCE_WIDTH = 1368;
     public static final int REFERENCE_HEIGHT = 760;
-    private static final String[] THEMES = {"royal", "iron", "grim", "elf"};
+    private static final String[] BUILTIN_THEMES = {"royal", "iron", "grim", "elf"};
+    private static String[] availableThemes = BUILTIN_THEMES.clone();
     private static final String[] FRAME_ELEMENTS = {"top", "lcol", "rcol", "mm", "cor"};
     private static final String[] CHROME_ELEMENTS = {"top", "lcol", "rcol", "mm", "bot", "cor", "lp", "rp"};
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
@@ -47,7 +48,7 @@ public final class ThemeManager {
         if (initialized) return;
         Preferences prefs = Preferences.userNodeForPackage(PlatformShellScreen.class).node("workspace");
         if (!preferenceLoaded) {
-            selectedTheme = normalize(prefs.get("theme", "royal"));
+            selectedTheme = prefs.get("theme", "royal");
             preferenceLoaded = true;
         }
         loadSelectedTheme();
@@ -89,10 +90,23 @@ public final class ThemeManager {
             JsonObject skins = root.getAsJsonObject("skins");
             if (names == null || skins == null) throw new IllegalStateException("Incomplete layout manifest");
 
+            java.util.ArrayList<String> discoveredThemes = new java.util.ArrayList<>();
+            for (String required : BUILTIN_THEMES) {
+                if (!skins.has(required)) throw new IllegalStateException("Missing required theme layout " + required);
+                discoveredThemes.add(required);
+            }
+            // Optional skins can be supplied by a user-installed resource pack.
+            // The base mod remains fully functional when no demo pack is installed.
+            for (String optional : new String[]{"human", "nightelf", "orc", "undead"}) {
+                if (skins.has(optional)) discoveredThemes.add(optional);
+            }
+            availableThemes = discoveredThemes.toArray(String[]::new);
+            if (!isSupported(selectedTheme)) selectedTheme = normalize(defaultTheme);
+
             for (String element : ALL_ELEMENTS) {
                 if (!names.has(element)) throw new IllegalStateException("Missing texture name for " + element);
             }
-            for (String theme : THEMES) {
+            for (String theme : availableThemes) {
                 JsonObject skin = skins.getAsJsonObject(theme);
                 if (skin == null) throw new IllegalStateException("Missing theme layout " + theme);
                 for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
@@ -193,11 +207,11 @@ public final class ThemeManager {
         catch (NumberFormatException error) { throw new IllegalStateException("Invalid theme accent", error); }
     }
 
-    public static String[] themes() { return THEMES.clone(); }
+    public static synchronized String[] themes() { initialize(); return availableThemes.clone(); }
 
     public static boolean isSupported(String value) {
         if (value == null) return false;
-        for (String theme : THEMES) if (theme.equals(value)) return true;
+        for (String theme : availableThemes) if (theme.equals(value)) return true;
         return false;
     }
 
