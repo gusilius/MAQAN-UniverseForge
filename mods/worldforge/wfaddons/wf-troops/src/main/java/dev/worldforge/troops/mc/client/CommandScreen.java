@@ -890,9 +890,9 @@ public final class CommandScreen extends Screen {
             // directly into those visual sockets; the eighth socket is Move.
             String[] factionActions = {
                     "Атака", "Оборона", "Стоп", "Лесозаготовка",
-                    "Строить", "Добыча", "Расчистка", "Двигаться"
+                    "Строить", "Добыча", "Расчистка"
             };
-            String[] factionIcons = {"sword", "shield", "stop", "axe", "hammer", "pickaxe", "shovel", null};
+            String[] factionIcons = {"sword", "shield", "stop", "axe", "hammer", "pickaxe", "shovel"};
             int[] slotX = {912,978,1044,1110};
             int[] slotY = {624,700};
             for (int i = 0; i < factionActions.length; i++) {
@@ -961,7 +961,6 @@ public final class CommandScreen extends Screen {
             case 4 -> buildOpen;
             case 5 -> workMode == 1 || workMode == 2;
             case 6 -> workMode == 3 || workMode == 4 || workMode == 8;
-            case 7 -> pendingOrderKind == Squads.Kind.MOVE;
             default -> false;
         };
     }
@@ -975,7 +974,6 @@ public final class CommandScreen extends Screen {
             case 4 -> toggleBuild();     // supplied hammer icon: build/repair
             case 5 -> chooseWorkMode(2); // supplied pickaxe icon: mine ore
             case 6 -> chooseWorkMode(3); // supplied shovel icon: clear/level
-            case 7 -> armOrder(Squads.Kind.MOVE);
             default -> { }
         }
     }
@@ -1131,10 +1129,21 @@ public final class CommandScreen extends Screen {
 
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
-        drawActionIcon(g, actionIconForLabel(b.label), b.x, b.y, b.w, b.h);
-        if (b.on) g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x2CE6C068);
+        String icon = actionIconForLabel(b.label);
+        if (icon != null) {
+            // Recessed command-card socket: the supplied 128px tile fills the
+            // empty Warcraft slot, while the same rectangle remains its hitbox.
+            g.fill(b.x - 1, b.y - 1, b.x + b.w + 1, b.y + b.h + 1, 0xE5090D16);
+            g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFF596273);
+        }
+        drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
+        if (b.on) {
+            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x35E6C068);
+            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFD66E);
+        }
         if (over) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
+            if (icon != null) g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFFFFF0B0);
             if (!b.label.equals(hoveredTooltipKey)) {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
