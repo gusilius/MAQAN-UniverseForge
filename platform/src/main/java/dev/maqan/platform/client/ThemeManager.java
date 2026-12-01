@@ -347,10 +347,10 @@ public final class ThemeManager {
         candidates.add(basePath + filename);
         if (basePath.equals("textures/gui/" + theme + "/")) {
             String factionFolder = switch (theme.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "")) {
-                case "human" -> "Human";
-                case "orc" -> "Orc";
-                case "undead" -> "Undead";
-                case "nightelf", "nightelves" -> "NightElf";
+                case "human" -> "human";
+                case "orc" -> "orc";
+                case "undead" -> "undead";
+                case "nightelf", "nightelves" -> "nightelf";
                 default -> null;
             };
             if (factionFolder != null) {
