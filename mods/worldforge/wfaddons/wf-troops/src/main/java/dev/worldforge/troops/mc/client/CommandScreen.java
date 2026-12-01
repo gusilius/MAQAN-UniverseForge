@@ -112,7 +112,7 @@ public final class CommandScreen extends Screen {
     private String treePreviewKey = "";
     private long treePreviewRefresh = Long.MIN_VALUE;
     private List<TreeBounds> treePreviewBounds = List.of();
-    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
+    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks) {}
 
     private Squads.Kind pendingOrderKind;
     private static final Map<Integer, List<String>> CONTROL_GROUPS = new HashMap<>();
@@ -2069,12 +2069,12 @@ public final class CommandScreen extends Screen {
                         && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                     BlockPos cursorBlock = blockHit.getBlockPos();
                     int mode = contextualWorkMode(cursorBlock);
+                    // Preserve the original exact voxel highlight for every task.
+                    // Contextual tree highlighting is an additional overlay, never a replacement.
+                    drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
                     if (mode == 0) {
                         TreeBounds tree = treeBounds(cursorBlock);
                         if (tree != null) drawTreeBounds(g, tree, w, h);
-                        else drawExactBlockTarget(g, cursorBlock, 0x5578E6A3, w, h);
-                    } else {
-                        drawExactBlockTarget(g,cursorBlock,0x5578E6A3,w,h);
                     }
                     if (mode >= 0) drawToolCursor(g,mxi,myi,mode);
                 }
@@ -2434,6 +2434,8 @@ public final class CommandScreen extends Screen {
         // This avoids filling the selection box with foliage from a neighbouring tree.
         int leafMinX=minX, leafMaxX=maxX, leafMinZ=minZ, leafMaxZ=maxZ, leafMaxY=maxY;
         java.util.HashSet<Long> leafSeen = new java.util.HashSet<>();
+        // Keep the actual occupied voxel shape. Rendering an AABB falsely marks empty
+        // air between branches and neighbouring crowns as part of the selected tree.
         for (BlockPos log : trunkLogs)
             for (int dx=-4;dx<=4;dx++) for (int dy=-4;dy<=4;dy++) for (int dz=-4;dz<=4;dz++) {
                 if (Math.abs(dx)+Math.abs(dy)+Math.abs(dz)>7) continue;
@@ -2444,8 +2446,11 @@ public final class CommandScreen extends Screen {
                 leafMinZ=Math.min(leafMinZ,leaf.getZ()); leafMaxZ=Math.max(leafMaxZ,leaf.getZ());
                 leafMaxY=Math.max(leafMaxY,leaf.getY());
             }
+        java.util.LinkedHashSet<Long> occupied = new java.util.LinkedHashSet<>();
+        for (BlockPos log : trunkLogs) occupied.add(log.asLong());
+        occupied.addAll(leafSeen);
         cachedTreeOrigin=clicked.immutable();
-        cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ);
+        cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ,Set.copyOf(occupied));
         treeBoundsCache.put(seed.asLong(), cachedTreeBounds);
         treeBoundsCache.put(clicked.asLong(), cachedTreeBounds);
         while (treeBoundsCache.size() > 128) {
@@ -2547,27 +2552,18 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawTreeBounds(GuiGraphics g, TreeBounds t, int w, int h) {
-        int color=0xFF70DFA0;
-        double base=t.minY()+0.05, top=t.maxY()+0.15;
-        double[][] corners={{t.minX(),t.minZ()},{t.maxX()+1.0,t.minZ()},
-                {t.maxX()+1.0,t.maxZ()+1.0},{t.minX(),t.maxZ()+1.0}};
-        double[][] low=new double[4][], high=new double[4][];
-        for(int i=0;i<4;i++){
-            low[i]=projectWorld(corners[i][0]-CommandMode.cam.x,base-CommandMode.cam.y,
-                    corners[i][1]-CommandMode.cam.z,w,h);
-            high[i]=projectWorld(corners[i][0]-CommandMode.cam.x,top-CommandMode.cam.y,
-                    corners[i][1]-CommandMode.cam.z,w,h);
-        }
-        for(int i=0;i<4;i++){
-            int j=(i+1)%4;
-            if(low[i][2]>0&&low[j][2]>0)line(g,low[i][0],low[i][1],low[j][0],low[j][1],color);
-            if(high[i][2]>0&&high[j][2]>0)line(g,high[i][0],high[i][1],high[j][0],high[j][1],color);
-            if(low[i][2]>0&&high[i][2]>0)line(g,low[i][0],low[i][1],high[i][0],high[i][1],color);
+        // The tree is outlined block-by-block from its connected logs and nearby
+        // leaves. The exact cursor voxel is rendered separately by drawExactBlockTarget.
+        int color=0xCC70DFA0;
+        int shown=0;
+        for (long packed : t.blocks()) {
+            if (++shown > 640) break; // hard client-side render budget for unusually large modded trees
+            drawExactBlockTarget(g, BlockPos.of(packed), color, w, h);
         }
         double[] label=projectWorld((t.minX()+t.maxX()+1)*0.5-CommandMode.cam.x,
-                top-CommandMode.cam.y,(t.minZ()+t.maxZ()+1)*0.5-CommandMode.cam.z,w,h);
-        if(label[2]>0)g.drawString(font,"Дерево целиком · высота "+(t.maxY()-t.minY()+1),
-                (int)label[0]+4,(int)label[1]-10,color,true);
+                t.maxY()+0.25-CommandMode.cam.y,(t.minZ()+t.maxZ()+1)*0.5-CommandMode.cam.z,w,h);
+        if(label[2]>0)g.drawString(font,"Дерево · блоков "+t.blocks().size()+" · высота "+(t.maxY()-t.minY()+1),
+                (int)label[0]+4,(int)label[1]-10,0xFF9BE8B7,true);
     }
 
     private void drawWorkToolGlyph(GuiGraphics g, int x, int y, int mode, int color) {
