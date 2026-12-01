@@ -903,8 +903,8 @@ public class WFWorker extends PathfinderMob {
                 // Work from the trunk base upward. If storage is nearly full, fell only
                 // the amount that fits; the remaining logs stay valid targets for the next pass.
                 List<BlockPos> ordered = new ArrayList<>(logs);
-                ordered.sort(java.util.Comparator.comparingInt(BlockPos::getY)
-                        .thenComparingInt(p -> p.distManhattan(selected)));
+                ordered.sort(java.util.Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                        .thenComparingInt(pos -> pos.distManhattan(selected)));
                 int batchSize = Math.min(freeCapacity, ordered.size());
                 if (batchSize < ordered.size()) {
                     Worker resident = colony.s.worker(worker.workerId);
