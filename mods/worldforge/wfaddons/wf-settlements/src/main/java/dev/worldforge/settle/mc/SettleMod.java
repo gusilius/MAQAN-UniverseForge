@@ -2875,6 +2875,18 @@ public class SettleMod {
                         double elapsedSteps = ColonySimulationCadence.elapsedSteps(previousMinute, worldMinute);
                         if (elapsedSteps <= 0) continue;
                         c.s.setWorldCalendar(worldMinute, worldYear);
+                        // Only the settlement owner currently in Creative can enable
+                        // the local test bypass. Spectators/other players cannot grant it.
+                        boolean creativeOwner = false;
+                        if (c.owner != null && !c.owner.isBlank()) {
+                            try {
+                                ServerPlayer owner = server.getPlayerList().getPlayer(java.util.UUID.fromString(c.owner));
+                                creativeOwner = owner != null && owner.isCreative();
+                            } catch (IllegalArgumentException ignored) {
+                                creativeOwner = false;
+                            }
+                        }
+                        c.s.setCreativeConstructionBypass(creativeOwner);
                         c.s.tick(elapsedSteps);
                         // Commit the cursor immediately after the authoritative settlement step:
                         // optional follow-up failures must never replay this economic/life interval.
