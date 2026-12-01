@@ -19,7 +19,10 @@ public final class Worker {
      */
     public boolean canPerform(String role) {
         if (role == null || role.isBlank()) return false;
-        if (generalist()) return true;
+        // Building is a universal core capability: every resident can erect a basic
+        // structure. A permanent builder profession improves speed/quality but is not
+        // a gate that prevents other trades from helping with ordinary construction.
+        if ("builder".equals(role) || generalist()) return true;
         String permanent = permanentProfession();
         return switch (role) {
             case "lumberjack", "forester" -> "lumberjack".equals(permanent) || "forester".equals(permanent);
@@ -32,6 +35,7 @@ public final class Worker {
         if (!canPerform(role)) return 0;
         String permanent = permanentProfession();
         if (generalist()) return 1.0;
+        if ("builder".equals(role)) return "builder".equals(permanent) ? 1.5 : 1.0;
         return switch (role) {
             case "lumberjack", "forester" -> "forester".equals(permanent) ? 1.35 : 1.5;
             case "builder" -> 1.5;
