@@ -304,8 +304,10 @@ public class CharacterScreen extends Screen {
         refreshInventoryCache(c);
         WFUi.panel(g,font,x,y,w,h,"Экипировка и вещи");
         int ix=x+7,iy=y+23,iw=w-14,view=Math.max(0,h-29);
+        int contentHeight=13+6*12+5+13+Math.max(12,inventoryCache.size()*18);
+        inventoryScroll=Math.max(0,Math.min(inventoryScroll,Math.max(0,contentHeight-view)));
         g.enableScissor(ix,iy,ix+iw,iy+view);
-        int cy=iy-inventoryScroll*12;
+        int cy=iy-inventoryScroll;
         g.drawString(font,"ЭКИПИРОВКА",ix,cy,WFUi.GOLD_DIM);cy+=13;
         String[] slots={"mainhand","offhand","head","chest","legs","feet"};
         String[] labels={"Правая рука","Левая рука","Голова","Корпус","Ноги","Ступни"};
@@ -328,8 +330,7 @@ public class CharacterScreen extends Screen {
             cy+=18;
         }
         g.disableScissor();
-        int content=Math.max(view,cy-iy+inventoryScroll*12);
-        WFUi.scrollbar(g,x+w-5,iy,view,content,inventoryScroll*12);
+        WFUi.scrollbar(g,x+w-5,iy,view,Math.max(view,contentHeight),inventoryScroll);
     }
 
     private void drawItemIcon(GuiGraphics g,String id,int x,int y) {
@@ -637,7 +638,7 @@ public class CharacterScreen extends Screen {
             return true;
         }
         if(inventoryOpen) {
-            inventoryScroll=Math.max(0,inventoryScroll-(int)Math.signum(d)*3);
+            inventoryScroll=Math.max(0,inventoryScroll-(int)Math.signum(d)*36);
             return true;
         }
         return super.mouseScrolled(mx, my, d);
