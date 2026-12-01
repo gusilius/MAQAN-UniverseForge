@@ -33,6 +33,8 @@ public final class ThemeManager {
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
+    /** [x,y,width,height] command-card hitboxes in reference-viewport coordinates. */
+    private static final Map<String, int[][]> RTS_BUTTONS = new LinkedHashMap<>();
     private static String selectedTheme = "royal";
     private static String fallbackTheme = "royal";
     private static float sourceScale = 1.6F;
@@ -61,6 +63,7 @@ public final class ThemeManager {
         manifestValid = false;
         TEXTURES.clear();
         RECTANGLES.clear();
+        RTS_BUTTONS.clear();
         try {
             Minecraft mc = Minecraft.getInstance();
             Resource manifest = mc.getResourceManager()
@@ -120,6 +123,7 @@ public final class ThemeManager {
             }
 
             JsonObject activeSkin = skins.getAsJsonObject(selectedTheme);
+            loadRtsButtonLayout(activeSkin);
             selectedAccent = activeSkin.has("accent")
                     ? parseAccent(activeSkin.get("accent").getAsString()) : 0xFFD7B56D;
             if (activeSkin.has("sourceScale")) sourceScale = activeSkin.get("sourceScale").getAsFloat();
@@ -132,8 +136,50 @@ public final class ThemeManager {
         } catch (Exception error) {
             TEXTURES.clear();
             RECTANGLES.clear();
+            RTS_BUTTONS.clear();
             System.err.println("[MAQAN] Theme loading failed; retaining safe UI fallback: " + error.getMessage());
         }
+    }
+
+    private static void loadRtsButtonLayout(JsonObject skin) {
+        RTS_BUTTONS.clear();
+        JsonObject groups = skin.getAsJsonObject("rtsButtons");
+        if (groups == null) throw new IllegalStateException("Missing rtsButtons layout");
+        for (String group : new String[]{"formations", "commands", "groups"}) {
+            JsonArray entries = groups.getAsJsonArray(group);
+            if (entries == null || entries.size() == 0)
+                throw new IllegalStateException("Missing rtsButtons/" + group);
+            int[][] parsed = new int[entries.size()][4];
+            for (int i = 0; i < entries.size(); i++) {
+                JsonArray rect = entries.get(i).getAsJsonArray();
+                if (rect == null || rect.size() != 4)
+                    throw new IllegalStateException("Invalid rtsButtons/" + group + "[" + i + "]");
+                int x=rect.get(0).getAsInt(), y=rect.get(1).getAsInt();
+                int w=rect.get(2).getAsInt(), h=rect.get(3).getAsInt();
+                if (x < 0 || y < 0 || w < 1 || h < 1 || x+w > REFERENCE_WIDTH || y+h > REFERENCE_HEIGHT)
+                    throw new IllegalStateException("Out-of-range rtsButtons/" + group + "[" + i + "]");
+                parsed[i] = new int[]{x,y,w,h};
+            }
+            RTS_BUTTONS.put(group, parsed);
+        }
+        if (RTS_BUTTONS.get("formations").length != 9
+                || RTS_BUTTONS.get("commands").length != 10
+                || RTS_BUTTONS.get("groups").length != 10)
+            throw new IllegalStateException("RTS command card requires 9 formations, 10 commands and 10 groups");
+    }
+
+    /** The same manifest rectangle drives both drawing and mouse hit-testing. */
+    public static synchronized int[] rtsDockButtonBounds(int width, int height, String group, int index) {
+        initialize();
+        int[][] entries = RTS_BUTTONS.get(group);
+        if (!manifestValid || entries == null || index < 0 || index >= entries.length || width <= 0 || height <= 0)
+            return new int[]{0,0,0,0};
+        int[] rect=entries[index];
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        float ox=(width-REFERENCE_WIDTH*scale)*0.5F, oy=(height-REFERENCE_HEIGHT*scale)*0.5F;
+        int x=Math.round(ox+rect[0]*scale), y=Math.round(oy+rect[1]*scale);
+        int w=Math.max(1,Math.round(rect[2]*scale)), h=Math.max(1,Math.round(rect[3]*scale));
+        return new int[]{x,y,w,h};
     }
 
     private static void validateRectangle(JsonObject skin, String theme, String element) {
