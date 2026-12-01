@@ -57,7 +57,6 @@ public final class CommandScreen extends Screen {
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
-        if (MISSING_ACTION_ICONS.contains(key)) return null;
         ResourceLocation location = new ResourceLocation("maqan", "textures/gui/actions/" + key + ".png");
         if (manager.getResource(location).isPresent()) {
             ACTION_ICONS.put(key, location);
@@ -74,6 +73,9 @@ public final class CommandScreen extends Screen {
             case "Оборона" -> "shield";
             case "Стоп", "Отмена" -> "stop";
             case "Строить" -> "hammer";
+            case "Приказ" -> "shovel";
+            case "Разведка" -> "pickaxe";
+            case "Сигнал" -> "axe";
             default -> null;
         };
     }
