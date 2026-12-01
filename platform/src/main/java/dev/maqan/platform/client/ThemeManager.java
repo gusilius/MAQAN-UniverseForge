@@ -206,13 +206,15 @@ public final class ThemeManager {
                     String basePath = skin.has("textureBasePath")
                             ? skin.get("textureBasePath").getAsString()
                             : "textures/gui/" + theme + "/";
-                    if (basePath.startsWith("/") || basePath.contains("..") || !basePath.startsWith("textures/"))
+                    if (basePath.startsWith("/") || basePath.contains("..")
+                            || !(basePath.startsWith("textures/") || basePath.startsWith("gui/")))
                         throw new IllegalStateException("Invalid textureBasePath");
                     for (String element : ALL_ELEMENTS) {
-                        ResourceLocation textureId = new ResourceLocation(namespace, basePath + skinNames.get(element).getAsString());
-                        Optional<Resource> textureResource = mc.getResourceManager().getResource(textureId);
-                        if (textureResource.isEmpty()) throw new IllegalStateException("Missing texture " + textureId);
-                        try (InputStream textureStream = textureResource.get().open()) {
+                        ResourceLocation textureId = resolveThemeTexture(mc.getResourceManager(), namespace,
+                                basePath, theme, skinNames.get(element).getAsString());
+                        Resource textureResource = mc.getResourceManager().getResource(textureId)
+                                .orElseThrow(() -> new IllegalStateException("Missing texture " + textureId));
+                        try (InputStream textureStream = textureResource.open()) {
                             pngDimensions(textureStream);
                         }
                     }
@@ -244,7 +246,7 @@ public final class ThemeManager {
                     ? activeSkin.get("textureBasePath").getAsString()
                     : "textures/gui/" + selectedTheme + "/";
             if (textureBasePath.startsWith("/") || textureBasePath.contains("..")
-                    || !textureBasePath.startsWith("textures/"))
+                    || !(textureBasePath.startsWith("textures/") || textureBasePath.startsWith("gui/")))
                 throw new IllegalStateException("Invalid textureBasePath for theme " + selectedTheme);
             loadAllTextures(mc, activeNames, selectedTheme, textureNamespace, textureBasePath);
             manifestValid = true;
@@ -321,13 +323,52 @@ public final class ThemeManager {
                                         String textureNamespace, String textureBasePath) throws Exception {
         for (String element : ALL_ELEMENTS) {
             String filename = names.get(element).getAsString();
-            String relative = textureBasePath + filename;
-            ResourceLocation location = new ResourceLocation(textureNamespace, relative);
-            Optional<Resource> resource = mc.getResourceManager().getResource(location);
-            if (resource.isEmpty()) throw new IllegalStateException("Missing theme texture " + location);
-            int[] dimensions = pngDimensions(resource.get().open());
+            ResourceLocation location = resolveThemeTexture(mc.getResourceManager(), textureNamespace,
+                    textureBasePath, theme, filename);
+            Resource resource = mc.getResourceManager().getResource(location)
+                    .orElseThrow(() -> new IllegalStateException("Missing theme texture " + location));
+            int[] dimensions;
+            try (InputStream stream = resource.open()) {
+                dimensions = pngDimensions(stream);
+            }
             TEXTURES.put(element, new Texture(location, dimensions[0], dimensions[1]));
         }
+    }
+
+    /**
+     * Resolve both the current texture-root format and the original
+     * MAQAN-Warcraft-Faction-Interfaces archive layout. The latter stored
+     * faction PNGs under assets/maqan/gui/Human|Orc|Undead|NightElf instead
+     * of the conventional assets/maqan/textures/gui/<theme> directory.
+     */
+    private static ResourceLocation resolveThemeTexture(ResourceManager manager, String namespace,
+                                                          String basePath, String theme, String filename) {
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        candidates.add(basePath + filename);
+        if (basePath.equals("textures/gui/" + theme + "/")) {
+            String factionFolder = switch (theme.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "")) {
+                case "human" -> "Human";
+                case "orc" -> "Orc";
+                case "undead" -> "Undead";
+                case "nightelf", "nightelves" -> "NightElf";
+                default -> null;
+            };
+            if (factionFolder != null) {
+                candidates.add("gui/" + factionFolder + "/" + filename);
+                candidates.add("textures/gui/" + factionFolder + "/" + filename);
+            }
+        }
+        for (String candidate : candidates) {
+            try {
+                ResourceLocation location = new ResourceLocation(namespace, candidate);
+                if (manager.getResource(location).isPresent()) return location;
+            } catch (RuntimeException invalidLocation) {
+                // Try the next safe candidate; validation below will report the missing asset.
+            }
+        }
+        String attempted = String.join(", ", candidates);
+        throw new IllegalStateException("Missing texture for " + theme + "/" + filename
+                + " (tried " + attempted + ")");
     }
 
     private static int[] pngDimensions(InputStream stream) throws Exception {
