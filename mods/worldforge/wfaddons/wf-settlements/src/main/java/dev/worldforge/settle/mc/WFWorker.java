@@ -527,11 +527,15 @@ public class WFWorker extends PathfinderMob {
                 return order.cursor > 0 ? null : new BlockPos(order.x, order.level, order.z);
             int columns = Math.max(1, (halfX * 2 + 1 + 11) / 12);
             int rows = Math.max(1, (halfZ * 2 + 1 + 11) / 12);
-            if (order.cursor >= columns * rows) return null;
-            int index = order.cursor;
-            int x = order.x - halfX + Math.min(halfX * 2, (index % columns) * 12 + 6);
-            int z = order.z - halfZ + Math.min(halfZ * 2, (index / columns) * 12 + 6);
-            return new BlockPos(x, worker.getBlockY(), z);
+            int total = columns * rows;
+            while (order.cursor < total) {
+                int index = order.cursor;
+                int x = order.x - halfX + Math.min(halfX * 2, (index % columns) * 12 + 6);
+                int z = order.z - halfZ + Math.min(halfZ * 2, (index / columns) * 12 + 6);
+                if (order.containsColumn(x, z)) return new BlockPos(x, worker.getBlockY(), z);
+                order.cursor++;
+            }
+            return null;
         }
 
         /** Find a walkable adjacent cell; pathfinding must never be asked to walk into the solid resource block. */
@@ -609,6 +613,20 @@ public class WFWorker extends PathfinderMob {
             if (order.complete) return null;
             int halfX = Math.max(0, Math.min(64, order.halfX < 0 ? order.radius : order.halfX));
             int halfZ = Math.max(0, Math.min(64, order.halfZ < 0 ? order.radius : order.halfZ));
+            if ("trees".equals(order.shapeType)) {
+                BlockPos best = null;
+                double bestDistance = Double.MAX_VALUE;
+                for (Colony.WorkPoint point : order.points) {
+                    BlockPos seed = new BlockPos(point.x(), point.y(), point.z());
+                    if (!worker.level().hasChunkAt(seed) || !worker.level().getBlockState(seed).is(BlockTags.LOGS)) continue;
+                    BlockPos trunk = treeBaseTarget(worker, seed);
+                    if (!isWorkTarget(worker.level().getBlockState(trunk), "wood")
+                            || workApproachTarget(worker, trunk) == null && !canPlaceTemporaryStep(worker, colony, trunk)) continue;
+                    double distance = worker.distanceToSqr(trunk.getX()+0.5,trunk.getY()+0.5,trunk.getZ()+0.5);
+                    if (distance < bestDistance) { bestDistance = distance; best = trunk; }
+                }
+                return best;
+            }
             int scan = halfX == 0 && halfZ == 0 ? 0 : 8;
             int minX = Math.max(order.x - halfX, worker.getBlockX() - scan);
             int maxX = Math.min(order.x + halfX, worker.getBlockX() + scan);
@@ -627,17 +645,19 @@ public class WFWorker extends PathfinderMob {
             int candidateCount = 0;
             int workerY = worker.getBlockY();
             for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
+                if (!order.containsColumn(x, z)) continue;
                 BlockPos probe = new BlockPos(x, workerY, z);
                 if (!worker.level().hasChunkAt(probe)) continue;
                 if ("level".equals(order.mode)) {
+                    int desired = order.heightAt(x, z, order.level);
                     int surface = worker.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                    int candidateY = surface > order.level ? surface
-                            : surface < order.level && order.soil > 0 ? surface + 1 : Integer.MIN_VALUE;
+                    int candidateY = surface > desired ? surface
+                            : surface < desired && order.soil > 0 ? surface + 1 : Integer.MIN_VALUE;
                     if (candidateY != Integer.MIN_VALUE)
                         candidateCount = retainNearest(x, candidateY, z, worker, candidateCount);
                     continue;
                 }
-                for (int y = fromY; y <= toY; y++) {
+                for (int y = Math.max(fromY, order.minY); y <= Math.min(toY, order.maxY); y++) {
                     BlockPos pos = new BlockPos(x, y, z);
                     BlockState candidateState = worker.level().getBlockState(pos);
                     if (isWorkTarget(candidateState, order.mode)) {
@@ -784,7 +804,7 @@ public class WFWorker extends PathfinderMob {
                 return true;
             }
             if ("level".equals(order.mode)) {
-                int desired = order.level;
+                int desired = order.heightAt(pos.getX(), pos.getZ(), order.level);
                 if (desired <= level.getMinBuildHeight() || desired >= level.getMaxBuildHeight()) return false;
                 if (state.isAir()) {
                     if (order.soil <= 0 || !level.getBlockState(pos.below()).isSolid()) return false;
