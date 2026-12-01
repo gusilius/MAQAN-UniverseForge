@@ -1702,7 +1702,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void panelClick(double x, double y) {
-        int px = panelX() + 6, cy = panelY() + 28;
+        int px = panelX() + 6, cy = panelY() + 40;
         List<String> cats = categories();
         int cx = px;
         int row = 0;
@@ -2808,8 +2808,9 @@ public final class CommandScreen extends Screen {
     private void drawTreeBounds(GuiGraphics g,TreeBounds tree,int w,int h){
         if(tree==null||tree.edges().isEmpty()||treeRenderBudget<=0)return;
         Map<Long,double[]> points=new HashMap<>();
+        int inspected=0;
         for(TreeEdge edge:tree.edges()){
-            if(treeRenderBudget<=0)break;
+            if(treeRenderBudget<=0||inspected++>=2400)break;
             double[] a=points.computeIfAbsent(edge.a(),key->{
                 BlockPos p=BlockPos.of(key);
                 return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
@@ -2930,7 +2931,7 @@ public final class CommandScreen extends Screen {
         for (var e : new TreeMap<>(stock).entrySet()) if (e.getValue() > 0 && st.length() < 60) st.append(st.length() > 0 ? " " : "").append(RES.getOrDefault(e.getKey(), e.getKey())).append(' ').append(e.getValue());
         String stockLine=(st.length()==0?"Склад пуст":st.toString())+" · Строители: "+builderCount+" (профи: "+builderSpecialists+")";
         g.drawString(font,font.plainSubstrByWidth(stockLine,pw-12),x+6,y+16,0xFFAAAAAA,false);
-        int px = x + 6, cy = y + 28, cx = px, row = 0;
+        int px = x + 6, cy = y + 40, cx = px, row = 0;
         List<String> chips = new ArrayList<>();
         chips.add("");
         chips.addAll(categories());
