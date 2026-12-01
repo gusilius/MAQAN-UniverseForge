@@ -33,6 +33,7 @@ final class WorkerControl {
 
     static ActionResult workArea(ServerPlayer p, OrderPacket o) {
         int accepted = 0;
+        int incompatible = 0;
         boolean denied = false;
         String[] modes = {"wood", "stone", "ore", "clear", "level", "harvest", "honey", "herbs", "demolish"};
         String[] roles = {"lumberjack", "stonemason", "miner", "builder", "builder", "farmer", "beekeeper", "herbalist", "builder"};
@@ -65,9 +66,8 @@ final class WorkerControl {
                 if (existing != null) { existing.overlay = overlay; accepted++; }
                 continue;
             }
-            boolean gardenerHarvest = "harvest".equals(mode) && resident.canPerform("gardener");
-            boolean forestry = "wood".equals(mode) && resident.canPerform("forester");
-            if (!resident.canPerform(role) && !gardenerHarvest && !forestry) continue;
+            // The same canonical capability map is used by autonomous job assignment.
+            if (!resident.canPerform(role)) { incompatible++; continue; }
             Colony.WorkOrder work = new Colony.WorkOrder();
             work.mode = mode;
             work.x = (int) Math.floor(o.x());
@@ -83,8 +83,7 @@ final class WorkerControl {
             resident.manualHauler = false;
             resident.orderQueue.clear();
             resident.building = 0;
-            resident.assignedProfession = gardenerHarvest && !resident.canPerform(role) ? "gardener"
-                    : forestry && !resident.canPerform(role) ? "forester" : role;
+            resident.assignedProfession = role;
             resident.status = "приказ: " + labels[o.kind()];
             accepted++;
         }
@@ -94,6 +93,7 @@ final class WorkerControl {
                 ? "Видимость назначенных рабочих зон обновлена: " + (overlay == 0 ? "выкл." : overlay == 1 ? "слабая" : "яркая")
                     + " · рабочих: " + accepted
                 : "Участок назначен: " + labels[o.kind()] + " · рабочих: " + accepted
+                    + (incompatible > 0 ? " · не подходят по профессии: " + incompatible : "")
                     + " · радиус: " + o.arg() + " · отображение: " + (overlay == 0 ? "выкл." : overlay == 1 ? "слабое" : "яркое");
         return ActionResult.ok(message);
     }
