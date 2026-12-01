@@ -229,6 +229,71 @@
         94
       ],
       "accent": "#9BCB9B"
+    },
+    "human": {
+      "top": [
+        0,
+        0,
+        1368,
+        62
+      ],
+      "lcol": [
+        0,
+        46,
+        58,
+        480
+      ],
+      "lp": [
+        58,
+        60,
+        336,
+        522
+      ],
+      "rp": [
+        1028,
+        60,
+        1328,
+        522
+      ],
+      "rcol": [
+        1326,
+        46,
+        1368,
+        524
+      ],
+      "mm": [
+        0,
+        534,
+        292,
+        760
+      ],
+      "bot": [
+        304,
+        584,
+        1150,
+        760
+      ],
+      "cor": [
+        0,
+        0,
+        136,
+        94
+      ],
+      "accent": "#D7B56D",
+      "sourceScale": 1,
+      "windowBorderPixels": 20,
+      "textureNames": {
+        "top": "top_bar.png",
+        "lcol": "left_column.png",
+        "lp": "window_state.png",
+        "rp": "window_diplomacy.png",
+        "rcol": "right_column.png",
+        "mm": "minimap.png",
+        "bot": "rts_console.png",
+        "cor": "corner.png",
+        "lw": "window_left_blank.png",
+        "rw": "window_right_blank.png"
+      }
     }
   }
 }
