@@ -94,6 +94,35 @@ public final class ThemeManager {
             if (skins == null || skins.size() == 0)
                 throw new IllegalStateException("Layout manifest contains no skins");
 
+            // Optional resource-pack extensions live beside, not on top of,
+            // the built-in layout.json. This keeps the four shipped MAQAN
+            // themes available while allowing any pack to add its own skins.
+            for (Map.Entry<ResourceLocation, Resource> extension
+                    : mc.getResourceManager().listResources("gui/skins",
+                    id -> id.getPath().endsWith(".json")).entrySet()) {
+                try (InputStreamReader extensionReader = new InputStreamReader(
+                        extension.getValue().open(), StandardCharsets.UTF_8)) {
+                    JsonObject extensionRoot = JsonParser.parseReader(extensionReader).getAsJsonObject();
+                    if (!extensionRoot.has("schemaVersion")
+                            || extensionRoot.get("schemaVersion").getAsInt() != 2)
+                        throw new IllegalStateException("Unsupported skin extension schema: " + extension.getKey());
+                    JsonObject extensionViewport = extensionRoot.getAsJsonObject("referenceViewport");
+                    if (extensionViewport == null
+                            || extensionViewport.get("width").getAsInt() != REFERENCE_WIDTH
+                            || extensionViewport.get("height").getAsInt() != REFERENCE_HEIGHT)
+                        throw new IllegalStateException("Invalid skin extension viewport: " + extension.getKey());
+                    JsonObject extensionSkins = extensionRoot.getAsJsonObject("skins");
+                    if (extensionSkins == null || extensionSkins.size() == 0)
+                        throw new IllegalStateException("Empty skin extension: " + extension.getKey());
+                    for (Map.Entry<String, com.google.gson.JsonElement> skinEntry : extensionSkins.entrySet()) {
+                        String id = normalizeId(skinEntry.getKey());
+                        if (id.isEmpty() || !id.equals(skinEntry.getKey()) || skins.has(id))
+                            throw new IllegalStateException("Invalid or duplicate extension theme id: " + skinEntry.getKey());
+                        skins.add(id, skinEntry.getValue().deepCopy());
+                    }
+                }
+            }
+
             // A resource pack may replace the complete skin catalogue. Do not
             // require built-in IDs: pack authors can provide only their own themes.
             java.util.ArrayList<String> discoveredThemes = new java.util.ArrayList<>();
