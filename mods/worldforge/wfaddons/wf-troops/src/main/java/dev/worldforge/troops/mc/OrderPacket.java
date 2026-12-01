@@ -24,7 +24,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         b.writeVarInt(p.action);
         b.writeVarInt(Math.min(p.ids.size(), 200));
         for (int i = 0; i < p.ids.size() && i < 200; i++) b.writeUtf(p.ids.get(i), 40);
-        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, 40);
+        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : 40);
         b.writeBoolean(p.queue); b.writeVarInt(p.arg); b.writeUtf(p.requestId, 36);
     }
 
@@ -34,7 +34,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for (int i = 0; i < n; i++) ids.add(b.readUtf(40));
         int kind = b.readVarInt();
         double x = b.readDouble(), z = b.readDouble();
-        String target = b.readUtf(40);
+        String target = b.readUtf(a == WORK_AREA ? 8192 : 40);
         boolean queue = b.readBoolean();
         int arg = b.readVarInt();
         String requestId = b.readUtf(36);
@@ -42,7 +42,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     }
 
     public boolean valid() {
-        if(ids==null||ids.size()>200||target==null||target.length()>40||requestId==null||requestId.length()>36)return false;
+        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:40)||requestId==null||requestId.length()>36)return false;
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
