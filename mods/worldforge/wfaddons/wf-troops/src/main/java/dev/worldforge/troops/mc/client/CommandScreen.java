@@ -86,13 +86,15 @@ public final class CommandScreen extends Screen {
     }
 
     private static String actionIconForLabel(String label) {
-        // Only show an icon when the supplied artwork depicts that action.
-        // Movement, patrol and follow have no matching glyph in this seven-icon pack.
+        // Match the supplied Warcraft command-card artwork to the action it depicts.
         return switch (label) {
             case "Атака" -> "sword";
-            case "Оборона", "Отступить" -> "shield";
-            case "Стоп", "Отмена" -> "stop";
+            case "Оборона" -> "shield";
+            case "Стоп" -> "stop";
+            case "Лесозаготовка" -> "axe";
             case "Строить" -> "hammer";
+            case "Добыча" -> "pickaxe";
+            case "Расчистка" -> "shovel";
             default -> null;
         };
     }
@@ -882,18 +884,41 @@ public final class CommandScreen extends Screen {
                     () -> setFormationSlot(slot), formationX[col]+fx,formationY[row]+fy,44,40));
         }
 
-        int[] commandX = {958,1016,1076}, commandY = {628,680};
-        String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
-        for (int i = 0; i < 6; i++) {
-            final int command = i;
-            out.add(dockHotspot(commandNames[i],"commands",i,false,
-                    () -> runCommandIcon(command),commandX[i%3]+cx,commandY[i/3]+cy,52,46));
-        }
-        int[] lastX = {955,1002,1050,1098};
-        for (int i = 0; i < 4; i++) {
-            final int command = i + 6;
-            out.add(dockHotspot(commandNames[command],"commands",command,false,
-                    () -> runCommandIcon(command),lastX[i]+cx,726+cy,46,40));
+        if (!java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
+            // Warcraft faction resource packs reserve an 4x2 command-card grid
+            // in the lower-right console. Put the seven supplied action tiles
+            // directly into those visual sockets; the eighth socket is Move.
+            String[] factionActions = {
+                    "Атака", "Оборона", "Стоп", "Лесозаготовка",
+                    "Строить", "Добыча", "Расчистка", "Двигаться"
+            };
+            String[] factionIcons = {"sword", "shield", "stop", "axe", "hammer", "pickaxe", "shovel", null};
+            int[] slotX = {912,978,1044,1110};
+            int[] slotY = {624,700};
+            for (int i = 0; i < factionActions.length; i++) {
+                final int slot = i;
+                int x = slotX[i % 4] + cx;
+                int y = slotY[i / 4] + cy;
+                out.add(dockHotspot(factionActions[i], "commands", i, factionActionActive(i),
+                        () -> runFactionAction(slot, factionIcons[slot]),
+                        x, y, 48, 48));
+            }
+        } else {
+            // Preserve the four built-in MAQAN command cards and their exact
+            // legacy geometry/handlers.
+            int[] commandX = {958,1016,1076}, commandY = {628,680};
+            String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
+            for (int i = 0; i < 6; i++) {
+                final int command = i;
+                out.add(dockHotspot(commandNames[i],"commands",i,false,
+                        () -> runCommandIcon(command),commandX[i%3]+cx,commandY[i/3]+cy,52,46));
+            }
+            int[] lastX = {955,1002,1050,1098};
+            for (int i = 0; i < 4; i++) {
+                final int command = i + 6;
+                out.add(dockHotspot(commandNames[command],"commands",command,false,
+                        () -> runCommandIcon(command),lastX[i]+cx,726+cy,46,40));
+            }
         }
 
         int sx = switch (skin) { case "iron" -> 503; case "grim" -> 511; case "elf" -> 505; default -> 502; };
@@ -928,6 +953,31 @@ public final class CommandScreen extends Screen {
         }
         CommandMode.formation = mapping[Math.max(0, Math.min(mapping.length - 1, slot))].ordinal();
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, troops, 0, 0, 0, "", false, CommandMode.formation));
+    }
+
+    private boolean factionActionActive(int slot) {
+        return switch (slot) {
+            case 3 -> workMode == 0;
+            case 4 -> buildOpen;
+            case 5 -> workMode == 1 || workMode == 2;
+            case 6 -> workMode == 3 || workMode == 4 || workMode == 8;
+            case 7 -> pendingOrderKind == Squads.Kind.MOVE;
+            default -> false;
+        };
+    }
+
+    private void runFactionAction(int slot, String icon) {
+        switch (slot) {
+            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 1 -> sendSelectedOrder(Squads.Kind.GUARD);
+            case 2 -> sendSelectedOrder(Squads.Kind.STOP);
+            case 3 -> chooseWorkMode(0); // supplied axe icon: fell/harvest trees
+            case 4 -> toggleBuild();     // supplied hammer icon: build/repair
+            case 5 -> chooseWorkMode(2); // supplied pickaxe icon: mine ore
+            case 6 -> chooseWorkMode(3); // supplied shovel icon: clear/level
+            case 7 -> armOrder(Squads.Kind.MOVE);
+            default -> { }
+        }
     }
 
     private void runCommandIcon(int command) {
