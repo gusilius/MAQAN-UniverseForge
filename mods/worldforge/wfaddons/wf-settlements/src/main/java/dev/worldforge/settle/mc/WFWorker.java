@@ -657,7 +657,7 @@ public class WFWorker extends PathfinderMob {
             int polygonRelief = "polygon".equals(order.shapeType)
                     ? order.points.stream().mapToInt(point -> Math.abs(point.y() - order.level)).max().orElse(0) : 0;
             int yRange = exactBlock ? 0
-                    : Math.max(polygonRelief + 2,
+                    : Math.max(polygonRelief + 32,
                         ("ore".equals(order.mode) || "wood".equals(order.mode) || "demolish".equals(order.mode)) ? 32
                         : "stone".equals(order.mode) ? 20 : 10);
             int fromY = exactBlock ? yCenter : Math.max(worker.level().getMinBuildHeight(), yCenter - yRange);
