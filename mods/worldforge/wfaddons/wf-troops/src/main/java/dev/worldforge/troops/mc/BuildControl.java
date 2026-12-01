@@ -141,7 +141,7 @@ final class BuildControl {
         // A blueprint must not remain permanently PLANNED just because the player
         // placed it without preselecting workers. Recruit a small crew from idle
         // generalists/specialists, without interrupting existing jobs or life actions.
-        int crewTarget=Math.max(1,Math.min(16,b.def.builders));
+        int crewTarget=Math.max(1,Math.min(32,b.def.builders));
         if(builders<crewTarget){
             for(Worker idle:c.s.idleWorkers()){
                 if(builders>=crewTarget)break;
