@@ -813,6 +813,24 @@ public final class CommandScreen extends Screen {
         return out;
     }
 
+    private int[] manifestDockBounds(String group, int index) {
+        if (!embeddedInMaqan) return null;
+        try {
+            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=themes.getMethod("rtsDockButtonBounds",int.class,int.class,String.class,int.class)
+                    .invoke(null,width,height,group,index);
+            if(value instanceof int[] r && r.length==4 && r[2]>0 && r[3]>0) return r;
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+        return null;
+    }
+
+    private Btn dockHotspot(String label, String group, int index, boolean on, Runnable action,
+                            int fallbackCenterX, int fallbackCenterY, int fallbackW, int fallbackH) {
+        int[] rect=manifestDockBounds(group,index);
+        if(rect!=null) return new Btn(label,rect[0],rect[1],rect[2],rect[3],on,action);
+        return hotspot(label,fallbackCenterX,fallbackCenterY,fallbackW,fallbackH,on,action);
+    }
+
     private List<Btn> dockButtons() {
         String skin = activeSkin();
         int fx = switch (skin) { case "iron" -> 3; case "grim" -> -8; case "elf" -> -2; default -> 0; };
@@ -828,23 +846,23 @@ public final class CommandScreen extends Screen {
         for (int i = 0; i < 9; i++) {
             final int slot = i;
             int col = i % 3, row = i / 3;
-            out.add(hotspot("Строй: " + formationNames[i], formationX[col] + fx, formationY[row] + fy,
-                    44, 40, formationTypes[i].ordinal() == CommandMode.formation,
-                    () -> setFormationSlot(slot)));
+            out.add(dockHotspot("Строй: " + formationNames[i], "formations", i,
+                    formationTypes[i].ordinal() == CommandMode.formation,
+                    () -> setFormationSlot(slot), formationX[col]+fx,formationY[row]+fy,44,40));
         }
 
         int[] commandX = {958,1016,1076}, commandY = {628,680};
         String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
         for (int i = 0; i < 6; i++) {
             final int command = i;
-            out.add(hotspot(commandNames[i], commandX[i % 3] + cx, commandY[i / 3] + cy,
-                    52, 46, false, () -> runCommandIcon(command)));
+            out.add(dockHotspot(commandNames[i],"commands",i,false,
+                    () -> runCommandIcon(command),commandX[i%3]+cx,commandY[i/3]+cy,52,46));
         }
         int[] lastX = {955,1002,1050,1098};
         for (int i = 0; i < 4; i++) {
             final int command = i + 6;
-            out.add(hotspot(commandNames[command], lastX[i] + cx, 726 + cy,
-                    46, 40, false, () -> runCommandIcon(command)));
+            out.add(dockHotspot(commandNames[command],"commands",command,false,
+                    () -> runCommandIcon(command),lastX[i]+cx,726+cy,46,40));
         }
 
         int sx = switch (skin) { case "iron" -> 503; case "grim" -> 511; case "elf" -> 505; default -> 502; };
@@ -857,9 +875,9 @@ public final class CommandScreen extends Screen {
         for (int i = 0; i < 10; i++) {
             final int group = i;
             int col = i % 5, row = i / 5;
-            out.add(hotspot("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
-                    sx + 51 * col, slotY[row], 48, 64,
-                    CONTROL_GROUPS.containsKey(i), () -> handleControlGroup(group)));
+            out.add(dockHotspot("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
+                    "groups",i,CONTROL_GROUPS.containsKey(i),() -> handleControlGroup(group),
+                    sx+51*col,slotY[row],48,64));
         }
         return out;
     }
