@@ -280,7 +280,7 @@ public final class CharacterInventoryEvents {
                                         .executes(context -> takeNpcItem(context.getSource().getPlayerOrException(),
                                                 EntityArgument.getEntity(context,"target"),
                                                 StringArgumentType.getString(context,"item"),
-                                                IntegerArgumentType.getInteger(context,"amount"))))));
+                                                IntegerArgumentType.getInteger(context,"amount")))))));
         npc.then(Commands.literal("wear")
                 .then(Commands.argument("target", EntityArgument.entity())
                         .then(Commands.argument("slot", StringArgumentType.word())
@@ -288,7 +288,7 @@ public final class CharacterInventoryEvents {
                                         .executes(context -> wearNpcItem(context.getSource().getPlayerOrException(),
                                                 EntityArgument.getEntity(context,"target"),
                                                 StringArgumentType.getString(context,"slot"),
-                                                StringArgumentType.getString(context,"item"))))));
+                                                StringArgumentType.getString(context,"item")))))));
         var root = Commands.literal("wfinventory");
         root.then(Commands.literal("share")
                 .then(Commands.argument("player", EntityArgument.player())
