@@ -162,6 +162,23 @@ public final class ThemeManager {
                             throw new IllegalStateException("Missing " + element + " texture name");
                     }
                     for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
+                    // Do not advertise a theme that has no actual artwork. Validate
+                    // all layers at resource reload time, not only after the user selects it.
+                    String namespace = skin.has("textureNamespace")
+                            ? skin.get("textureNamespace").getAsString() : "maqan";
+                    String basePath = skin.has("textureBasePath")
+                            ? skin.get("textureBasePath").getAsString()
+                            : "textures/gui/" + theme + "/";
+                    if (basePath.startsWith("/") || basePath.contains("..") || !basePath.startsWith("textures/"))
+                        throw new IllegalStateException("Invalid textureBasePath");
+                    for (String element : ALL_ELEMENTS) {
+                        ResourceLocation textureId = new ResourceLocation(namespace, basePath + skinNames.get(element).getAsString());
+                        Optional<Resource> textureResource = mc.getResourceManager().getResource(textureId);
+                        if (textureResource.isEmpty()) throw new IllegalStateException("Missing texture " + textureId);
+                        try (InputStream textureStream = textureResource.get().open()) {
+                            pngDimensions(textureStream);
+                        }
+                    }
                     validThemes.add(theme);
                 } catch (Exception invalidSkin) {
                     System.err.println("[MAQAN] Ignoring invalid theme " + theme + ": " + invalidSkin.getMessage());
