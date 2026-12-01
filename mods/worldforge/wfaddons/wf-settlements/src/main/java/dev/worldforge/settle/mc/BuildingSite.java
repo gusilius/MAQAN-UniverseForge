@@ -255,7 +255,7 @@ public final class BuildingSite {
         if(item==Items.AIR)return null;
         String itemId=BuiltInRegistries.ITEM.getKey(item).toString();
         String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        return new RequiredMaterial(itemId,stoneLike(blockId)?"stone":"wood",
+        return new RequiredMaterial(itemId,SchemCost.resourceForBlock(blockId).equals("stone")?"stone":"wood",
                 1.0D/SchemCost.BLOCKS_PER_UNIT);
     }
 
