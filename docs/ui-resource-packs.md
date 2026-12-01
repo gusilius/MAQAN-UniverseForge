@@ -34,6 +34,10 @@ Minimal extension structure (replace sample coordinates with measurements from t
       "bot": [304, 584, 1150, 760],
       "cor": [0, 0, 136, 94],
       "accent": "#D7B56D",
+      "textureModes": {
+        "mm": "contain",
+        "bot": "nine_slice"
+      },
       "textureNamespace": "maqan",
       "textureBasePath": "textures/gui/human_reforged/",
       "textureNames": {
@@ -48,7 +52,7 @@ Minimal extension structure (replace sample coordinates with measurements from t
 }
 ```
 
-Optional `rtsButtons` defines measured `[x,y,width,height]` hitboxes for `formations` (9), `commands` (10), and `groups` (10). Omit it to retain MAQAN's existing proven command hitboxes. Do not guess these rectangles from the overall texture size: they must match the actual wells in the art. Art and hitboxes use the same centered viewport transform, so resizing cannot independently shift clickable regions.
+Optional `textureModes` controls how each texture is fitted into its rectangle. Supported values are `stretch` (legacy), `contain` (preserve the complete image and letterbox), `cover` (preserve aspect ratio and crop), and `nine_slice` (preserve frame corners while stretching edges/center). Optional `rtsButtons` defines measured `[x,y,width,height]` hitboxes for `formations` (9), `commands` (10), and `groups` (10). Omit it to retain MAQAN's existing proven command hitboxes. Do not guess these rectangles from the overall texture size: they must match the actual wells in the art. Art and hitboxes use the same centered viewport transform, so resizing cannot independently shift clickable regions.
 
 ## Texture layers
 
@@ -135,7 +139,7 @@ The example's slot positions are only a starting point. Set them to the centers/
 
 ## Action icon names
 
-Icons are optional PNGs with transparent backgrounds, stored at `assets/maqan/textures/gui/actions/`:
+Icons are optional PNGs (either transparent glyphs or complete framed command tiles), stored at `assets/maqan/textures/gui/actions/`:
 
 | ID | Command card use |
 | --- | --- |
@@ -147,7 +151,7 @@ Icons are optional PNGs with transparent backgrounds, stored at `assets/maqan/te
 | `pickaxe` | Patrol/scout |
 | `axe` | Follow/signal |
 
-If an icon is absent, the live command button remains clickable and MAQAN draws its normal fallback glyph/text. An icon never defines the action: each slot retains its existing command callback and server packet path.
+Icons are aspect-fitted inside the exact button slot; complete framed tiles are kept nearly full-size, while transparent glyphs retain their aspect ratio. If an icon is absent, the live command button remains clickable and MAQAN draws its normal fallback glyph/text. An icon never defines the action: each slot retains its existing command callback and server packet path.
 
 ## Responsive layout and alignment
 
