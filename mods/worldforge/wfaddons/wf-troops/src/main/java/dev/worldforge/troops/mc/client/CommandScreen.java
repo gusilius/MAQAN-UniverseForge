@@ -969,8 +969,8 @@ public final class CommandScreen extends Screen {
                 String tooltip = String.valueOf(slot.get("tooltip"));
                 String action = String.valueOf(slot.get("action"));
                 String icon = String.valueOf(slot.get("icon"));
-                String enabled = String.valueOf(slot.getOrDefault("enabledWhen", "always"));
-                String selected = String.valueOf(slot.getOrDefault("selectedWhen", ""));
+                String enabled = String.valueOf(slot.containsKey("enabledWhen") ? slot.get("enabledWhen") : "always");
+                String selected = String.valueOf(slot.containsKey("selectedWhen") ? slot.get("selectedWhen") : "");
                 if (!label.isBlank() && !tooltip.isBlank() && !icon.isBlank())
                     result.add(new FactionCardSlot(label, tooltip, action, icon, enabled, selected));
             }
