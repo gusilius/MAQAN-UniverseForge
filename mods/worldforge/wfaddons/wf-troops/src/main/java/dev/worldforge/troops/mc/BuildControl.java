@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.api.ActionResult;
 import dev.worldforge.mod.WFNet;
 import dev.worldforge.settle.Building;
+import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.Settlement;
 import dev.worldforge.settle.mc.Colony;
@@ -112,15 +113,33 @@ final class BuildControl {
             return ActionResult.fail(ex.getMessage());
         }
         int builders = 0;
+        Set<Integer> assigned = new LinkedHashSet<>();
         for (String id : workerIds) {
             try {
                 Entity e = p.serverLevel().getEntity(UUID.fromString(id));
-                if (!(e instanceof WFWorker w) || w.worker() == null
-                        || !w.colonyId.equals(c.s.id) || !WorkerControl.mayControl(p, w.colony())) continue;
-                c.s.assign(w.workerId, b.uid);
-                builders++;
+                if (!(e instanceof WFWorker body) || body.worker() == null
+                        || !body.colonyId.equals(c.s.id) || !WorkerControl.mayControl(p, body.colony())) continue;
+                c.s.assign(body.workerId, b.uid);
+                if (assigned.add(body.workerId)) builders++;
             } catch (RuntimeException ignored) {}
         }
-        return ActionResult.ok("Заложено: " + b.def.name + (builders > 0 ? ", строителей отправлено: " + builders : ". Назначьте строителей: выберите рабочих и ПКМ по стройке"));
+        // A blueprint must not remain permanently PLANNED just because the player
+        // placed it without preselecting workers. Recruit a small crew from idle
+        // generalists/specialists, without interrupting existing jobs or life actions.
+        int crewTarget=Math.max(1,Math.min(16,b.def.builders));
+        if(builders<crewTarget){
+            for(Worker idle:c.s.idleWorkers()){
+                if(builders>=crewTarget)break;
+                if(assigned.contains(idle.id)||!idle.canPerform("builder")||idle.manualOrder
+                        ||idle.manualFollow||idle.manualHauler||!idle.lifeAction.isBlank())continue;
+                try{
+                    c.s.assign(idle.id,b.uid);
+                    if(assigned.add(idle.id))builders++;
+                }catch(RuntimeException ignored){}
+            }
+        }
+        String crew=builders>0?", строителей назначено: "+builders
+                :" · свободных строителей пока нет; чертёж ожидает назначения рабочих";
+        return ActionResult.ok("Заложено: " + b.def.name + crew);
     }
 }
