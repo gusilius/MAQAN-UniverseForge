@@ -52,6 +52,11 @@ public final class Colony {
         public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
 
         public boolean containsColumn(int blockX, int blockZ) {
+            if ("box".equals(shapeType) && points.size() == 2) {
+                WorkPoint a = points.get(0), b = points.get(1);
+                return blockX >= Math.min(a.x(), b.x()) && blockX <= Math.max(a.x(), b.x())
+                        && blockZ >= Math.min(a.z(), b.z()) && blockZ <= Math.max(a.z(), b.z());
+            }
             if (!"polygon".equals(shapeType) || points.size() < 3) return true;
             boolean inside = false;
             for (int i = 0, j = points.size() - 1; i < points.size(); j = i++) {
