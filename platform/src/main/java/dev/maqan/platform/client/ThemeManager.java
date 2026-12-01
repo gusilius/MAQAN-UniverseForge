@@ -67,8 +67,8 @@ public final class ThemeManager {
         try {
             Minecraft mc = Minecraft.getInstance();
             Resource manifest = mc.getResourceManager()
-                    .getResource(new ResourceLocation("maqan", "gui/layout.json"))
-                    .orElseThrow(() -> new IllegalStateException("Missing assets/maqan/gui/layout.json"));
+                    .getResource(new ResourceLocation("maqan", "gui/builtin_layout.json"))
+                    .orElseThrow(() -> new IllegalStateException("Missing assets/maqan/gui/builtin_layout.json"));
             JsonObject root;
             try (InputStreamReader reader = new InputStreamReader(manifest.open(), StandardCharsets.UTF_8)) {
                 root = JsonParser.parseReader(reader).getAsJsonObject();
@@ -93,6 +93,29 @@ public final class ThemeManager {
             JsonObject skins = root.getAsJsonObject("skins");
             if (skins == null || skins.size() == 0)
                 throw new IllegalStateException("Layout manifest contains no skins");
+
+            // Legacy Warcraft packs shipped a complete assets/maqan/gui/layout.json.
+            // The built-in catalog is now loaded from builtin_layout.json, so that
+            // legacy file can safely be interpreted as an additive source instead
+            // of replacing the four shipped MAQAN themes.
+            Optional<Resource> legacyLayout = mc.getResourceManager()
+                    .getResource(new ResourceLocation("maqan", "gui/layout.json"));
+            if (legacyLayout.isPresent()) {
+                try (InputStreamReader legacyReader = new InputStreamReader(
+                        legacyLayout.get().open(), StandardCharsets.UTF_8)) {
+                    JsonObject legacyRoot = JsonParser.parseReader(legacyReader).getAsJsonObject();
+                    JsonObject legacySkins = legacyRoot.getAsJsonObject("skins");
+                    if (legacySkins != null) {
+                        for (Map.Entry<String, com.google.gson.JsonElement> skinEntry : legacySkins.entrySet()) {
+                            String id = normalizeId(skinEntry.getKey());
+                            if (id.isEmpty() || !id.equals(skinEntry.getKey()) || skins.has(id)) continue;
+                            skins.add(id, skinEntry.getValue().deepCopy());
+                        }
+                    }
+                } catch (Exception legacyError) {
+                    System.err.println("[MAQAN] Ignoring legacy layout extension: " + legacyError.getMessage());
+                }
+            }
 
             // Optional resource-pack extensions live beside, not on top of,
             // the built-in layout.json. This keeps the four shipped MAQAN
@@ -186,6 +209,10 @@ public final class ThemeManager {
             }
             availableThemes = validThemes.toArray(String[]::new);
             if (availableThemes.length == 0) throw new IllegalStateException("No valid interface themes found");
+            // A previously selected optional theme may have been removed or become
+            // invalid after a pack reload. Fall back without disturbing built-ins.
+            if (!isSupported(selectedTheme)) selectedTheme = availableThemes[0];
+            if (!isSupported(fallbackTheme)) fallbackTheme = availableThemes[0];
 
             JsonObject activeSkin = skins.getAsJsonObject(selectedTheme);
             loadRtsButtonLayout(activeSkin);
