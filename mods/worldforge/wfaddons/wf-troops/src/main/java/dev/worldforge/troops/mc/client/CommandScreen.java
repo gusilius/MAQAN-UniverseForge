@@ -44,6 +44,52 @@ public final class CommandScreen extends Screen {
             {"trade", "Торговля"}, {"civic", "Общество"}, {"schem", "Схемы"}, {"other", "Прочее"}};
     private static final Map<String, String> RES = Map.of("wood", "дерево", "stone", "камень", "food", "еда", "iron", "железо", "gold", "золото", "planks", "доски", "bread", "хлеб", "tools", "инструменты");
     private static final int BTN_W = 70, BTN_H = 16, PANEL_W = 184, ROW = 12;
+    /** Resource-pack-overridable command-card artwork. Cache is invalidated on pack reload. */
+    private static net.minecraft.server.packs.resources.ResourceManager actionIconManager;
+    private static final Map<String, ResourceLocation> ACTION_ICONS = new HashMap<>();
+    private static final Set<String> MISSING_ACTION_ICONS = new HashSet<>();
+
+    private static ResourceLocation actionIcon(String key) {
+        if (key == null || key.isBlank()) return null;
+        var manager = Minecraft.getInstance().getResourceManager();
+        if (actionIconManager != manager) {
+            actionIconManager = manager;
+            ACTION_ICONS.clear();
+            MISSING_ACTION_ICONS.clear();
+        }
+        ResourceLocation cached = ACTION_ICONS.get(key);
+        if (cached != null) return cached;
+        if (MISSING_ACTION_ICONS.contains(key)) return null;
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/actions/" + key + ".png");
+        if (manager.getResource(location).isPresent()) {
+            ACTION_ICONS.put(key, location);
+            return location;
+        }
+        MISSING_ACTION_ICONS.add(key);
+        return null;
+    }
+
+    private static String actionIconForLabel(String label) {
+        return switch (label) {
+            case "Атака" -> "sword";
+            case "Оборона", "Отступить" -> "shield";
+            case "Стоп", "Отмена" -> "stop";
+            case "Строить" -> "hammer";
+            case "Приказ" -> "shovel";
+            default -> null;
+        };
+    }
+
+    private static void drawActionIcon(GuiGraphics g, String key, int x, int y, int width, int height) {
+        ResourceLocation texture = actionIcon(key);
+        if (texture == null) return;
+        int inset = Math.max(3, Math.min(width, height) / 7);
+        int side = Math.max(1, Math.min(width - inset * 2, height - inset * 2));
+        int drawX = x + (width - side) / 2;
+        int drawY = y + (height - side) / 2;
+        g.blit(texture, drawX, drawY, 0, 0, side, side, side, side);
+    }
+
 
     private static boolean showUnitOverlays = true;
     private boolean dragging, midDrag, zoomDragging;
@@ -986,6 +1032,7 @@ public final class CommandScreen extends Screen {
 
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
+        drawActionIcon(g, actionIconForLabel(b.label), b.x, b.y, b.w, b.h);
         if (b.on) g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x2CE6C068);
         if (over) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
@@ -2835,6 +2882,19 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawWorkToolGlyph(GuiGraphics g, int x, int y, int mode, int color) {
+        String icon = switch (mode) {
+            case 0 -> "axe";
+            case 1, 2 -> "pickaxe";
+            case 3, 4, 8 -> "shovel";
+            default -> null;
+        };
+        if (icon != null) {
+            ResourceLocation texture = actionIcon(icon);
+            if (texture != null) {
+                g.blit(texture, x, y, 0, 0, 16, 16, 16, 16);
+                return;
+            }
+        }
         net.minecraft.world.item.Item tool = switch (mode) {
             case 0 -> net.minecraft.world.item.Items.IRON_AXE;
             case 1, 2, 8 -> net.minecraft.world.item.Items.IRON_PICKAXE;
