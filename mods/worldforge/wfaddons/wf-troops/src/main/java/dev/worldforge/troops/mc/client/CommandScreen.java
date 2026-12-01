@@ -86,16 +86,13 @@ public final class CommandScreen extends Screen {
     }
 
     private static String actionIconForLabel(String label) {
-        // Warcraft command-card order is fixed by dockButtons(); icon lookup is
-        // presentation only and never changes the Runnable or packet dispatched.
+        // Only show an icon when the supplied artwork depicts that action.
+        // Movement, patrol and follow have no matching glyph in this seven-icon pack.
         return switch (label) {
             case "Атака" -> "sword";
             case "Оборона", "Отступить" -> "shield";
             case "Стоп", "Отмена" -> "stop";
-            case "Двигаться", "Сигнал" -> "axe";
             case "Строить" -> "hammer";
-            case "Приказ" -> "shovel";
-            case "Разведка" -> "pickaxe";
             default -> null;
         };
     }
