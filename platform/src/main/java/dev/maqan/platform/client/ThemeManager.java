@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.io.DataInputStream;
 import java.io.InputStream;
@@ -33,6 +34,7 @@ public final class ThemeManager {
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
     private static String selectedTheme = "royal";
+    private static String fallbackTheme = "royal";
     private static float sourceScale = 1.6F;
     private static int windowBorderPixels = 48;
     private static int selectedAccent = 0xFFD7B56D;
@@ -48,7 +50,7 @@ public final class ThemeManager {
         if (initialized) return;
         Preferences prefs = Preferences.userNodeForPackage(PlatformShellScreen.class).node("workspace");
         if (!preferenceLoaded) {
-            selectedTheme = prefs.get("theme", "royal");
+            selectedTheme = prefs.get("theme", "");
             preferenceLoaded = true;
         }
         loadSelectedTheme();
@@ -84,31 +86,36 @@ public final class ThemeManager {
                     throw new IllegalStateException("Invalid nine-slice border");
             }
 
-            String defaultTheme = root.has("defaultTheme") ? root.get("defaultTheme").getAsString() : "royal";
-            if (!isSupported(selectedTheme)) selectedTheme = normalize(defaultTheme);
             JsonObject names = root.getAsJsonObject("textureNames");
             JsonObject skins = root.getAsJsonObject("skins");
-            if (names == null || skins == null) throw new IllegalStateException("Incomplete layout manifest");
+            if (skins == null || skins.size() == 0)
+                throw new IllegalStateException("Layout manifest contains no skins");
 
+            // A resource pack may replace the complete skin catalogue. Do not
+            // require built-in IDs: pack authors can provide only their own themes.
             java.util.ArrayList<String> discoveredThemes = new java.util.ArrayList<>();
-            for (String required : BUILTIN_THEMES) {
-                if (!skins.has(required)) throw new IllegalStateException("Missing required theme layout " + required);
-                discoveredThemes.add(required);
-            }
-            // Optional skins can be supplied by a user-installed resource pack.
-            // The base mod remains fully functional when no demo pack is installed.
-            for (String optional : new String[]{"human", "nightelf", "orc", "undead"}) {
-                if (skins.has(optional)) discoveredThemes.add(optional);
+            for (Map.Entry<String, com.google.gson.JsonElement> entry : skins.entrySet()) {
+                String id = normalizeId(entry.getKey());
+                if (id.isEmpty() || !id.equals(entry.getKey()))
+                    throw new IllegalStateException("Invalid theme id " + entry.getKey());
+                if (!entry.getValue().isJsonObject())
+                    throw new IllegalStateException("Invalid theme definition " + id);
+                discoveredThemes.add(id);
             }
             availableThemes = discoveredThemes.toArray(String[]::new);
-            if (!isSupported(selectedTheme)) selectedTheme = normalize(defaultTheme);
+            String requestedDefault = root.has("defaultTheme")
+                    ? normalizeId(root.get("defaultTheme").getAsString()) : availableThemes[0];
+            fallbackTheme = isSupported(requestedDefault) ? requestedDefault : availableThemes[0];
+            if (!isSupported(selectedTheme)) selectedTheme = fallbackTheme;
 
-            for (String element : ALL_ELEMENTS) {
-                if (!names.has(element)) throw new IllegalStateException("Missing texture name for " + element);
-            }
             for (String theme : availableThemes) {
                 JsonObject skin = skins.getAsJsonObject(theme);
-                if (skin == null) throw new IllegalStateException("Missing theme layout " + theme);
+                JsonObject skinNames = skin.has("textureNames") ? skin.getAsJsonObject("textureNames") : names;
+                if (skinNames == null) throw new IllegalStateException("Missing textureNames for theme " + theme);
+                for (String element : ALL_ELEMENTS) {
+                    if (!skinNames.has(element))
+                        throw new IllegalStateException("Missing " + element + " texture name for theme " + theme);
+                }
                 for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
             }
 
@@ -225,8 +232,18 @@ public final class ThemeManager {
     }
 
     private static String normalize(String value) {
-        String candidate = value == null ? "royal" : value.toLowerCase(Locale.ROOT).trim();
-        return isSupported(candidate) ? candidate : "royal";
+        String candidate = normalizeId(value);
+        return isSupported(candidate) ? candidate : fallbackTheme;
+    }
+
+    private static String normalizeId(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
+    }
+
+    /** Called after Minecraft reloads enabled resource packs. */
+    public static synchronized void onResourceManagerReload(ResourceManager manager) {
+        initialized = false;
+        loadSelectedTheme();
     }
 
     public static synchronized void renderChrome(GuiGraphics graphics, int width, int height) {
