@@ -555,6 +555,14 @@ public class WFNpc extends PathfinderMob {
         }
     }
 
+    /** Refresh the physical projection after an administrator/player changes the canonical NPC equipment. */
+    public void refreshEquipmentFromLedger() {
+        if (level().isClientSide) return;
+        String globalId = globalCharacterId();
+        Character character = globalId.isBlank() ? null : PeopleMod.authority().getGlobal(globalId);
+        if (character != null) syncEquipment(character);
+    }
+
     /** The Character owns equipment; this entity only renders the saved slots. */
     private void syncEquipment(Character character) {
         Map<String, EquipmentSlot> slots = Map.of(
