@@ -263,7 +263,7 @@ public class WFWorker extends PathfinderMob {
                 if (--workScan <= 0 || cachedWorkTarget == null
                         || !w.level().hasChunkAt(cachedWorkTarget)
                         || !isWorkTarget(w.level().getBlockState(cachedWorkTarget), area.mode)
-                        || ("level".equals(area.mode) && cachedWorkTarget.getY() <= area.level)) {
+                        || ("level".equals(area.mode) && cachedWorkTarget.getY() <= area.heightAt(cachedWorkTarget.getX(), cachedWorkTarget.getZ(), area.level))) {
                     cachedWorkTarget = findWorkTarget(w, c, area);
                     workScan = 30;
                 }
