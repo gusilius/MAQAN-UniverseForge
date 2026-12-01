@@ -438,43 +438,6 @@ public final class CharacterInventoryEvents {
     }
 
 
-    private static int takeNpcItem(ServerPlayer player,Entity target,String itemId,int amount) {
-        Character npc=authorizedNpcCharacter(player,target);
-        Character actor=PeopleMod.playerCharacter(player.getUUID());
-        if(npc==null||actor==null||!PlayerInventoryBridge.syncNow(player))return 0;
-        if(!CharacterInventory.transferByGlobalId(PeopleMod.authority(),npc.globalId,actor.globalId,itemId,amount)){
-            player.sendSystemMessage(Component.literal("У NPC нет такого количества предметов."));
-            return 0;
-        }
-        Character updatedNpc=PeopleMod.authority().getGlobal(npc.globalId);
-        boolean saved=PeopleMod.persistCharacter(updatedNpc,player.getServer());
-        boolean projected=PlayerInventoryBridge.projectNow(player);
-        if(!saved||!projected){
-            player.sendSystemMessage(Component.literal("Передача применена, но сохранение не подтверждено; проверьте оба инвентаря."));
-            return 0;
-        }
-        refreshNpcEquipment(target);
-        player.sendSystemMessage(Component.literal("Получено из инвентаря NPC: "+itemId+" ×"+amount));
-        return 1;
-    }
-
-    private static int wearNpcItem(ServerPlayer player,Entity target,String slot,String itemId) {
-        Character npc=authorizedNpcCharacter(player,target);
-        if(npc==null)return 0;
-        if(!List.of("mainhand","offhand","head","chest","legs","feet").contains(slot)
-                ||!CharacterInventory.equip(npc,slot,itemId)){
-            player.sendSystemMessage(Component.literal("Не удалось экипировать предмет: проверьте слот и наличие предмета в инвентаре NPC."));
-            return 0;
-        }
-        if(!PeopleMod.persistCharacter(npc,player.getServer())){
-            player.sendSystemMessage(Component.literal("Экипировка изменена в памяти, но сохранение не подтверждено."));
-            return 0;
-        }
-        refreshNpcEquipment(target);
-        player.sendSystemMessage(Component.literal("NPC экипирован: "+itemId+" → "+slot));
-        return 1;
-    }
-
     private static int listNpcInventory(ServerPlayer player, Entity target) {
         Character npc = authorizedNpcCharacter(player, target);
         if (npc == null) return 0;
