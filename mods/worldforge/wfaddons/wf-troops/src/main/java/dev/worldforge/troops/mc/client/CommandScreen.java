@@ -118,6 +118,7 @@ public final class CommandScreen extends Screen {
     private final LinkedHashMap<Long, BlockPos> selectedTreeSeeds = new LinkedHashMap<>();
     /** Shift-clicked polygon vertices retain their individual surface heights. */
     private final List<Colony.WorkPoint> workPolygonPoints = new ArrayList<>();
+    private int treeRenderBudget = 900;
 
 
     private Squads.Kind pendingOrderKind;
@@ -434,6 +435,10 @@ public final class CommandScreen extends Screen {
         int maxX=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::x).max().orElse(0);
         int minZ=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::z).min().orElse(0);
         int maxZ=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::z).max().orElse(0);
+        if(maxX-minX>128||maxZ-minZ>128){
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Полигон слишком велик: максимальный размер 129×129 блоков"),true);
+            return;
+        }
         int centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
         int halfX=Math.min(64,(maxX-minX+1)/2),halfZ=Math.min(64,(maxZ-minZ+1)/2);
         StringBuilder target=new StringBuilder(workOverlay+":0:"+halfX+":"+halfZ+"|polygon");
@@ -2596,6 +2601,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawWorkSelectionPreview(GuiGraphics g, int w, int h) {
+        treeRenderBudget = 900;
         if (workMode < 0 || minecraft == null || minecraft.level == null) return;
         if (workAreaDrag) {
             Vec3 a=CommandMode.groundAt(minecraft,worldX(dragX),worldY(dragY));
@@ -2685,9 +2691,8 @@ public final class CommandScreen extends Screen {
         // The tree is outlined block-by-block from its connected logs and nearby
         // leaves. The exact cursor voxel is rendered separately by drawExactBlockTarget.
         int color=0xCC70DFA0;
-        int shown=0;
         for (long packed : t.blocks()) {
-            if (++shown > 640) break; // hard client-side render budget for unusually large modded trees
+            if (treeRenderBudget-- <= 0) break; // shared per-frame budget across all selected trees
             drawExactBlockTarget(g, BlockPos.of(packed), color, w, h);
         }
         double[] label=projectWorld((t.minX()+t.maxX()+1)*0.5-CommandMode.cam.x,
