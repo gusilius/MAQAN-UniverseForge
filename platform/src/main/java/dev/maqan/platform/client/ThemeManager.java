@@ -115,8 +115,12 @@ public final class ThemeManager {
             JsonObject activeSkin = skins.getAsJsonObject(selectedTheme);
             selectedAccent = activeSkin.has("accent")
                     ? parseAccent(activeSkin.get("accent").getAsString()) : 0xFFD7B56D;
+            if (activeSkin.has("sourceScale")) sourceScale = activeSkin.get("sourceScale").getAsFloat();
+            if (activeSkin.has("windowBorderPixels")) windowBorderPixels = activeSkin.get("windowBorderPixels").getAsInt();
             for (String element : CHROME_ELEMENTS) RECTANGLES.put(element, rectangle(activeSkin, element));
-            loadAllTextures(mc, names, selectedTheme);
+            JsonObject activeNames = activeSkin.has("textureNames")
+                    ? activeSkin.getAsJsonObject("textureNames") : names;
+            loadAllTextures(mc, activeNames, selectedTheme);
             manifestValid = true;
         } catch (Exception error) {
             TEXTURES.clear();
