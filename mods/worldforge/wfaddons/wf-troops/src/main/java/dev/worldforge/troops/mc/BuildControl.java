@@ -79,9 +79,8 @@ final class BuildControl {
         List<Object> construction = new ArrayList<>();
         List<Object> constructionProgress = new ArrayList<>();
         for (Building building : c.s.buildings) {
-            if (building.state != Building.State.BUILDING) continue;
             Colony.Site site = c.sites.get(building.uid);
-            if (site == null) continue;
+            if (site == null || (building.state != Building.State.BUILDING && !site.physicalPending)) continue;
             Blueprints.Plan plan = Blueprints.get(p.serverLevel(), building.def);
             if (!plan.valid() || plan.blocks().isEmpty()) {
                 m.put("constructionError", plan.error() == null || plan.error().isBlank()
