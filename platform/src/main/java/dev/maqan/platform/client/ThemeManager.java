@@ -105,21 +105,25 @@ public final class ThemeManager {
                     JsonObject extensionRoot = JsonParser.parseReader(extensionReader).getAsJsonObject();
                     if (!extensionRoot.has("schemaVersion")
                             || extensionRoot.get("schemaVersion").getAsInt() != 2)
-                        throw new IllegalStateException("Unsupported skin extension schema: " + extension.getKey());
+                        throw new IllegalStateException("Unsupported skin extension schema");
                     JsonObject extensionViewport = extensionRoot.getAsJsonObject("referenceViewport");
                     if (extensionViewport == null
                             || extensionViewport.get("width").getAsInt() != REFERENCE_WIDTH
                             || extensionViewport.get("height").getAsInt() != REFERENCE_HEIGHT)
-                        throw new IllegalStateException("Invalid skin extension viewport: " + extension.getKey());
+                        throw new IllegalStateException("Invalid skin extension viewport");
                     JsonObject extensionSkins = extensionRoot.getAsJsonObject("skins");
                     if (extensionSkins == null || extensionSkins.size() == 0)
-                        throw new IllegalStateException("Empty skin extension: " + extension.getKey());
+                        throw new IllegalStateException("Empty skin extension");
                     for (Map.Entry<String, com.google.gson.JsonElement> skinEntry : extensionSkins.entrySet()) {
                         String id = normalizeId(skinEntry.getKey());
                         if (id.isEmpty() || !id.equals(skinEntry.getKey()) || skins.has(id))
                             throw new IllegalStateException("Invalid or duplicate extension theme id: " + skinEntry.getKey());
                         skins.add(id, skinEntry.getValue().deepCopy());
                     }
+                } catch (Exception extensionError) {
+                    // A malformed optional pack must not disable the shipped MAQAN skins.
+                    System.err.println("[MAQAN] Ignoring skin extension " + extension.getKey()
+                            + ": " + extensionError.getMessage());
                 }
             }
 
@@ -160,7 +164,15 @@ public final class ThemeManager {
             for (String element : CHROME_ELEMENTS) RECTANGLES.put(element, rectangle(activeSkin, element));
             JsonObject activeNames = activeSkin.has("textureNames")
                     ? activeSkin.getAsJsonObject("textureNames") : names;
-            loadAllTextures(mc, activeNames, selectedTheme);
+            String textureNamespace = activeSkin.has("textureNamespace")
+                    ? activeSkin.get("textureNamespace").getAsString() : "maqan";
+            String textureBasePath = activeSkin.has("textureBasePath")
+                    ? activeSkin.get("textureBasePath").getAsString()
+                    : "textures/gui/" + selectedTheme + "/";
+            if (textureBasePath.startsWith("/") || textureBasePath.contains("..")
+                    || !textureBasePath.startsWith("textures/"))
+                throw new IllegalStateException("Invalid textureBasePath for theme " + selectedTheme);
+            loadAllTextures(mc, activeNames, selectedTheme, textureNamespace, textureBasePath);
             manifestValid = true;
         } catch (Exception error) {
             TEXTURES.clear();
@@ -228,10 +240,15 @@ public final class ThemeManager {
     }
 
     private static void loadAllTextures(Minecraft mc, JsonObject names, String theme) throws Exception {
+        loadAllTextures(mc, names, theme, "maqan", "textures/gui/" + theme + "/");
+    }
+
+    private static void loadAllTextures(Minecraft mc, JsonObject names, String theme,
+                                        String textureNamespace, String textureBasePath) throws Exception {
         for (String element : ALL_ELEMENTS) {
             String filename = names.get(element).getAsString();
-            ResourceLocation location = new ResourceLocation("maqan",
-                    "textures/gui/" + theme + "/" + filename);
+            String relative = textureBasePath + filename;
+            ResourceLocation location = new ResourceLocation(textureNamespace, relative);
             Optional<Resource> resource = mc.getResourceManager().getResource(location);
             if (resource.isEmpty()) throw new IllegalStateException("Missing theme texture " + location);
             int[] dimensions = pngDimensions(resource.get().open());
