@@ -383,16 +383,21 @@ public final class BuildingSite {
     private static double builderWorkCapacity(ServerLevel level, Colony colony, Building building) {
         Colony.Site site = colony.sites.get(building.uid);
         if (site == null) return 0.0D;
-        double capacity = 0.0D;
-        for (Worker worker : colony.s.workers) {
-            if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
-            java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
-            Entity entity = id == null ? null : level.getEntity(id);
-            if (entity instanceof WFWorker body && entity.isAlive()) {
-                BlockPos workPoint = builderWorkPoint(level, colony, building, body);
-                if (entity.distanceToSqr(workPoint.getX() + 0.5, workPoint.getY(), workPoint.getZ() + 0.5) <= 36)
-                    capacity += body.constructionWorkRate();
-            }
+        Blueprints.Plan plan=Blueprints.get(level,building.def);
+        if(plan==null||!plan.valid()||site.placed>=plan.blocks().size())return 0.0D;
+        Blueprints.Entry next=plan.blocks().get(site.placed);
+        BlockPos target=new BlockPos(site.x+next.x(),site.y+next.y(),site.z+next.z());
+        if(!level.hasChunkAt(target))return 0.0D;
+        double capacity=0.0D;
+        // This is a hot simulation path: measure workers against the next block directly.
+        // Do not run A* path creation once per resident on every settlement tick.
+        for(Worker worker:colony.s.workers){
+            if(worker.building!=building.uid||!worker.workRole().equals("builder"))continue;
+            java.util.UUID id=Bodies.LIVE.get(Bodies.key(colony.s.id,worker.id));
+            Entity entity=id==null?null:level.getEntity(id);
+            if(entity instanceof WFWorker body&&body.isAlive()
+                    &&body.distanceToSqr(target.getX()+0.5,target.getY()+0.5,target.getZ()+0.5)<=36)
+                capacity+=body.constructionWorkRate();
         }
         return capacity;
     }
