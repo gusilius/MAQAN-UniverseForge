@@ -47,7 +47,6 @@ public final class CommandScreen extends Screen {
     /** Resource-pack-overridable command-card artwork. Cache is invalidated on pack reload. */
     private static net.minecraft.server.packs.resources.ResourceManager actionIconManager;
     private static final Map<String, ResourceLocation> ACTION_ICONS = new HashMap<>();
-    private static final Set<String> MISSING_ACTION_ICONS = new HashSet<>();
 
     private static ResourceLocation actionIcon(String key) {
         if (key == null || key.isBlank()) return null;
@@ -55,7 +54,6 @@ public final class CommandScreen extends Screen {
         if (actionIconManager != manager) {
             actionIconManager = manager;
             ACTION_ICONS.clear();
-            MISSING_ACTION_ICONS.clear();
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
@@ -73,10 +71,9 @@ public final class CommandScreen extends Screen {
     private static String actionIconForLabel(String label) {
         return switch (label) {
             case "Атака" -> "sword";
-            case "Оборона", "Отступить" -> "shield";
+            case "Оборона" -> "shield";
             case "Стоп", "Отмена" -> "stop";
             case "Строить" -> "hammer";
-            case "Приказ" -> "shovel";
             default -> null;
         };
     }
