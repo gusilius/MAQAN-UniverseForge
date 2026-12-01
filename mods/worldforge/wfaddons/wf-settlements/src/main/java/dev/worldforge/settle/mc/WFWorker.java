@@ -678,7 +678,12 @@ public class WFWorker extends PathfinderMob {
                         continue;
                     }
                     if (workApproachTarget(worker, trunk) == null
-                            && !canPlaceTemporaryStep(worker, colony, trunk)) return null;
+                            && !canPlaceTemporaryStep(worker, colony, trunk)) {
+                        Worker resident=colony.s.worker(worker.workerId);
+                        if(resident!=null)colony.s.updateWorker(resident,current ->
+                                current.status="не может подойти к дереву: нужен свободный проход или безопасная ступень");
+                        return null;
+                    }
                     return trunk;
                 }
                 order.complete = true;
