@@ -153,6 +153,13 @@ public final class ThemeManager {
                 }
             }
 
+            // The Warcraft faction archive also exists in a legacy, folder-only
+            // form (gui/human, gui/orc, gui/undead, gui/nightelf) without a
+            // per-pack manifest. Discover complete folders and apply one shared
+            // Human/royal geometry template; the four shipped themes are never
+            // replaced and are never inferred from these optional folders.
+            discoverLegacyFactionSkins(mc.getResourceManager(), skins, names);
+
             // Keep the shipped catalogue first, then append resource-pack themes
             // in stable order. A pack can add themes without replacing built-ins.
             java.util.ArrayList<String> discoveredThemes = new java.util.ArrayList<>();
@@ -338,6 +345,53 @@ public final class ThemeManager {
         JsonArray rect = skin.getAsJsonArray(element);
         return new int[] {rect.get(0).getAsInt(), rect.get(1).getAsInt(),
                 rect.get(2).getAsInt(), rect.get(3).getAsInt()};
+    }
+
+    private static void discoverLegacyFactionSkins(ResourceManager manager,
+                                                    JsonObject skins, JsonObject textureNames) {
+        if (textureNames == null) return;
+        Map<String, String> folders = Map.of(
+                "human", "human", "orc", "orc",
+                "undead", "undead", "nightelf", "nightelf");
+        java.util.LinkedHashMap<String, String> discovered = new java.util.LinkedHashMap<>();
+        for (Map.Entry<ResourceLocation, Resource> entry : manager.listResources("",
+                id -> id.getPath().endsWith("/top_bar.png")).entrySet()) {
+            String path = entry.getKey().getPath();
+            for (Map.Entry<String, String> faction : folders.entrySet()) {
+                String id = faction.getKey();
+                String legacy = "gui/" + faction.getValue() + "/";
+                String modern = "textures/gui/" + faction.getValue() + "/";
+                if (path.equals(legacy + "top_bar.png")) discovered.putIfAbsent(id, legacy);
+                else if (path.equals(modern + "top_bar.png")) discovered.putIfAbsent(id, modern);
+            }
+        }
+        String templateId = skins.has("human") ? "human" : "royal";
+        if (!skins.has(templateId) || !skins.get(templateId).isJsonObject()) return;
+        JsonObject template = skins.getAsJsonObject(templateId);
+        for (Map.Entry<String, String> faction : discovered.entrySet()) {
+            String id = faction.getKey();
+            if (skins.has(id)) continue;
+            boolean complete = true;
+            for (String element : ALL_ELEMENTS) {
+                if (!textureNames.has(element)) { complete = false; break; }
+                String candidate = faction.getValue() + textureNames.get(element).getAsString();
+                try {
+                    if (manager.getResource(new ResourceLocation("maqan", candidate)).isEmpty()) {
+                        complete = false;
+                        break;
+                    }
+                } catch (RuntimeException invalidPath) {
+                    complete = false;
+                    break;
+                }
+            }
+            if (!complete) continue;
+            JsonObject skin = template.deepCopy();
+            skin.add("textureNames", textureNames.deepCopy());
+            skin.addProperty("textureNamespace", "maqan");
+            skin.addProperty("textureBasePath", faction.getValue());
+            skins.add(id, skin);
+        }
     }
 
     private static void loadAllTextures(Minecraft mc, JsonObject names, String theme) throws Exception {
