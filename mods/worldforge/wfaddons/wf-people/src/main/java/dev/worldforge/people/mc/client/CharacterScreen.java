@@ -125,11 +125,13 @@ public class CharacterScreen extends Screen {
     private Character ch(String id) { return id == null || id.isEmpty() ? null : reg.get(id); }
 
     private List<Character> siblings(Character c) {
+        // Use the canonical indexed kinship projection; never scan/materialize the whole population while rendering a dossier.
         List<Character> out = new ArrayList<>();
-        for (Character o : reg.all()) {
-            if (o == c) continue;
-            boolean sameF = !c.father.isEmpty() && c.father.equals(o.father), sameM = !c.mother.isEmpty() && c.mother.equals(o.mother);
-            if (sameF || sameM) out.add(o);
+        for (Character candidate : reg.kinCandidates(c)) {
+            if (candidate == null || candidate == c) continue;
+            boolean sameF = !c.father.isEmpty() && c.father.equals(candidate.father);
+            boolean sameM = !c.mother.isEmpty() && c.mother.equals(candidate.mother);
+            if (sameF || sameM) out.add(candidate);
         }
         out.sort(java.util.Comparator.comparingInt((Character o) -> o.birthYear).thenComparing(o -> o.id));
         return out;
