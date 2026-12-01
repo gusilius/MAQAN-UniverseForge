@@ -265,12 +265,19 @@ public final class ThemeManager {
     private static void loadTextureModes(JsonObject skin) {
         TEXTURE_MODES.clear();
         JsonObject modes = skin.getAsJsonObject("textureModes");
+        // Faction packs are optional skins, so their minimap and console must not
+        // inherit the old built-in stretch behavior when a legacy manifest omits
+        // explicit fitting metadata. Built-in themes remain byte-for-byte visual.
+        if (!java.util.Arrays.asList(BUILTIN_THEMES).contains(selectedTheme)) {
+            TEXTURE_MODES.put("mm", "contain");
+            TEXTURE_MODES.put("bot", "nine_slice");
+        }
         if (modes == null) return;
         for (Map.Entry<String, com.google.gson.JsonElement> entry : modes.entrySet()) {
             String element = entry.getKey();
             String mode = entry.getValue().getAsString().toLowerCase(Locale.ROOT);
             if (!java.util.Arrays.asList(ALL_ELEMENTS).contains(element)
-                    || !("stretch".equals(mode) || "contain".equals(mode) || "cover".equals(mode)))
+                    || !("stretch".equals(mode) || "contain".equals(mode) || "cover".equals(mode) || "nine_slice".equals(mode)))
                 throw new IllegalStateException("Invalid textureModes entry: " + element + "=" + mode);
             TEXTURE_MODES.put(element, mode);
         }
@@ -668,6 +675,10 @@ public final class ThemeManager {
         String mode = TEXTURE_MODES.getOrDefault(element, "stretch");
         if ("stretch".equals(mode)) {
             drawScaled(graphics, texture, x, y, width, height);
+            return;
+        }
+        if ("nine_slice".equals(mode)) {
+            drawNineSlice(graphics, texture, x, y, width, height, windowBorderPixels);
             return;
         }
         float sx = width / (float) texture.width();
