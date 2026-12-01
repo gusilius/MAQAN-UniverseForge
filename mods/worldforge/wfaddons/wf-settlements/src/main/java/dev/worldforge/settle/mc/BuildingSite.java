@@ -36,7 +36,7 @@ public final class BuildingSite {
     private BuildingSite() {}
 
     public static final double NEAR = 96;
-    private static final int PER_CALL = 400;
+    private static final int PER_CALL = 24; // Bound per-tick block writes to avoid construction spikes on large schematics.
 
     public static boolean playerNear(ServerLevel lv, double x, double z, double r) {
         for (ServerPlayer p : lv.players()) {
@@ -265,12 +265,26 @@ public final class BuildingSite {
                 1.0D/SchemCost.BLOCKS_PER_UNIT);
     }
 
+    /** A builder carries a small practical bundle of the next repeated block type, not one block per warehouse trip. */
+    private static int requiredBundle( List<Blueprints.Entry> blocks,int start,String itemId) {
+        int count=0;
+        for(int i=start;i<blocks.size()&&count<16;i++){
+            RequiredMaterial next=requiredMaterial(blocks.get(i).state());
+            if(next==null||!next.itemId().equals(itemId))break;
+            count++;
+        }
+        return Math.max(1,count);
+    }
+
     private static BlockPos materialPickupPoint(ServerLevel level,Colony colony,Building building,
                                                  Blueprints.Plan plan,WFWorker worker) {
         Colony.Site site=colony.sites.get(building.uid);
         if(colony.s.creativeConstructionBypass()||site==null||site.placed>=plan.blocks().size())return null;
         RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
-        if(required==null||colony.s.amount(required.resource())+1e-9<required.amount())return null;
+        if(required==null)return null;
+        int bundle=requiredBundle(plan.blocks(),site.placed,required.itemId());
+        double bundleCost=required.amount()*bundle;
+        if(colony.s.amount(required.resource())+1e-9<bundleCost)return null;
         boolean carried=SettleMod.withResidentCharacter(worker,
                 person->CharacterInventory.count(person,required.itemId())>0,false);
         if(carried)return null;
@@ -296,6 +310,8 @@ public final class BuildingSite {
         if(site.placed>=plan.blocks().size())return;
         RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
         if(required==null)return;
+        int bundle=requiredBundle(plan.blocks(),site.placed,required.itemId());
+        double bundleCost=required.amount()*bundle;
         for(Worker resident:colony.s.workers){
             if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
             java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
@@ -305,21 +321,21 @@ public final class BuildingSite {
             if(pickup==null||body.distanceToSqr(pickup.getX()+0.5,pickup.getY(),pickup.getZ()+0.5)>6.25)continue;
             boolean delivered=SettleMod.withResidentCharacter(body,person->{
                 if(CharacterInventory.count(person,required.itemId())>0)return true;
-                if(!colony.s.consumeResource(required.resource(),required.amount()))return false;
+                if(!colony.s.consumeResource(required.resource(),bundleCost))return false;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
                 java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
-                CharacterInventory.add(person,required.itemId(),1);
+                CharacterInventory.add(person,required.itemId(),bundle);
                 CharacterRegistry.recordCharacterMutation(person);
                 if(!PeopleMod.persistCharacter(person,level.getServer())){
                     CharacterInventory.replaceSnapshot(person,before,equipment);
                     CharacterRegistry.recordCharacterMutation(person);
-                    colony.s.receiveResource(required.resource(),required.amount());
+                    colony.s.receiveResource(required.resource(),bundleCost);
                     return false;
                 }
                 return true;
             },false);
             if(delivered){
-                resident.status="доставляет на площадку: "+required.itemId();
+                resident.status="доставляет на площадку: "+required.itemId()+" ×"+bundle;
                 site.materialWait="";
                 break;
             }
