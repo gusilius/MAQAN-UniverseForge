@@ -32,6 +32,7 @@ public final class Colony {
         public final Set<Integer> assisted = new LinkedHashSet<>();
         /** Physical block placement phase after the economic work simulation reaches completion. */
         public boolean physicalPending, wasPaused;
+        public String materialWait = "";
         /** Original workplace restored after temporary physical-construction assistance. */
         public record BorrowedAssignment(int building, String role, String status) {}
         public final Map<Integer, BorrowedAssignment> borrowedWorkers = new LinkedHashMap<>();
@@ -269,6 +270,7 @@ public final class Colony {
             o.put("uid", e.getKey()); o.put("def", st.def);
             o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
+            o.put("materialWait",st.materialWait);
             List<Object> borrowed = new ArrayList<>();
             for (Map.Entry<Integer, Site.BorrowedAssignment> assignment : st.borrowedWorkers.entrySet()) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -431,6 +433,7 @@ public final class Colony {
                 st.placed = ((Number) e.get("placed")).intValue();
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
+                st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
                 if (e.get("borrowedWorkers") instanceof List<?> borrowed) for (Object raw : borrowed) {
                     if (!(raw instanceof Map<?, ?> row)
                             || !(row.get("worker") instanceof Number workerId)
