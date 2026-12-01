@@ -628,9 +628,21 @@ public final class ThemeManager {
         // RTS keeps its original lower-left minimap frame and lower command console.
         // The top bar and side chrome remain intentionally hidden in embedded RTS.
         if (showRtsConsole) {
-            drawChromeElement(graphics, "mm", scale, offsetX, offsetY);
+            // Keep the command console behind the provider's unit portraits and
+            // command controls. The minimap frame is deliberately drawn later,
+            // after the live map pixels, so transparent frame edges stay visible.
             drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
         }
+    }
+
+    /** Draw the minimap frame above its live map contents. */
+    public static synchronized void renderMinimapFrame(GuiGraphics graphics, int width, int height) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0) return;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        drawChromeElement(graphics, "mm", scale, offsetX, offsetY);
     }
 
     /** Render the exact concept side-window plate at its manifest coordinates. */

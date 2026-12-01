@@ -888,8 +888,10 @@ public final class PlatformShellScreen extends Screen {
             if (!immersiveRts() && !immersiveMapWorkspace()) WorkspaceMapLayerRegistry.render(g, content.x, content.y, content.w, content.h);
             g.disableScissor();
         }
-        // Non-RTS workspaces do not paint the RTS concept frame.
+        // Draw live minimap pixels first and its transparent Warcraft frame last.
+        // The command console remains behind provider-rendered unit portraits.
         drawRtsMiniMap(g);
+        if (immersiveRts()) ThemeManager.renderMinimapFrame(g, width, height);
         if (!immersiveRts()) {
             drawTopBar(g, mouseX, mouseY);
             drawRail(g, mouseX, mouseY);

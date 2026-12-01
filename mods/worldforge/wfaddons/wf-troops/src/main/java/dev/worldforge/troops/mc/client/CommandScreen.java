@@ -1450,6 +1450,7 @@ public final class CommandScreen extends Screen {
     private int miniMapW() { return Math.max(120,miniMapBounds()[2]-16); }
     private int miniMapH() { return Math.max(84,miniMapBounds()[3]-16); }
     private boolean overThemeButton(double x,double y) {
+        if (!settlementOpen) return false;
         int bx=miniMapX()+miniMapW()-58, by=miniMapY()+2;
         return x>=bx&&x<bx+54&&y>=by&&y<by+16;
     }
@@ -1463,7 +1464,7 @@ public final class CommandScreen extends Screen {
         }
     }
     private boolean overMiniMap(double x, double y) {
-        return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+miniMapW()
+        return embeddedInMaqan && settlementOpen && x >= miniMapX() && x < miniMapX()+miniMapW()
                 && y >= miniMapY() && y < miniMapY()+miniMapH();
     }
 
@@ -2551,7 +2552,7 @@ public final class CommandScreen extends Screen {
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
-        if (embeddedInMaqan) drawMiniMap(g);
+        if (embeddedInMaqan && settlementOpen) drawMiniMap(g);
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
 
