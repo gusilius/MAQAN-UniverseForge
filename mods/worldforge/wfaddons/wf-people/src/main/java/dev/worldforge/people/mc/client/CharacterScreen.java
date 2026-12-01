@@ -5,6 +5,7 @@ import dev.worldforge.mod.client.WFUi;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterActions;
 import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.Role;
@@ -385,9 +386,8 @@ public class CharacterScreen extends Screen {
 
         // профессия и прикладные навыки персонажа
         cy += WFUi.section(g,font,ix,cy,"Профессия и навыки");
-        Object profession=c.props.get("profession");
-        String professionName=profession instanceof String value&&!value.isBlank()?value:"Не назначена";
-        kvLine(g,ix,cy,iw,"Профессия",professionName,profession instanceof String?WFUi.INFO:WFUi.OFF);
+        String professionName=CharacterDevelopment.characterClass(c);
+        kvLine(g,ix,cy,iw,"Класс",professionName,professionName.equals("unassigned")?WFUi.OFF:WFUi.INFO);
         cy+=12;
         String[] skillIds={"construction","logistics","command","leadership","swordsmanship","archery"};
         String[] skillNames={"Строительство","Логистика","Командование","Лидерство","Фехтование","Стрельба"};
