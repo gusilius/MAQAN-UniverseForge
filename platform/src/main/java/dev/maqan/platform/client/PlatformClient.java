@@ -9,6 +9,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -22,6 +23,12 @@ public final class PlatformClient {
 
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) { event.register(OPEN); }
+
+    @SubscribeEvent
+    public static void registerResourceReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
+                ThemeManager::onResourceManagerReload);
+    }
 
     @Mod.EventBusSubscriber(modid = MaqanPlatform.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
     public static final class Ticks {
