@@ -77,11 +77,13 @@ public final class BuildingSite {
                 b.status = "строится: укладка блоков";
             }
             if (site.physicalPending) ensureBuilder(c, b);
-            int buildersHere = buildersAtSite(lv, c, b);
+            double builderCapacity = builderWorkCapacity(lv, c, b);
             int target = done ? total : (int) Math.floor(total * Math.max(0, Math.min(1, b.progress / b.def.work)));
-            int cap = buildersHere > 0 ? Math.min(PER_CALL, buildersHere * 4) : site.assisted.size();
+            int cap = builderCapacity > 0.0D
+                    ? Math.min(PER_CALL, Math.max(1, (int) Math.ceil(builderCapacity * 4.0D)))
+                    : site.assisted.size();
             while (site.placed < target && cap-- > 0) {
-                if (buildersHere == 0 && !site.assisted.contains(site.placed)) break;
+                if (builderCapacity <= 0.0D && !site.assisted.contains(site.placed)) break;
                 Blueprints.Entry en = plan.blocks().get(site.placed);
                 BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
                 if (!lv.hasChunkAt(pos)) break;                                                       // чанк выгружен - ждём
@@ -95,6 +97,8 @@ public final class BuildingSite {
                     break; // Never advance the blueprint cursor past a block that was not placed.
                 }
                 site.placed++;
+                WFWorker contributor = nearestBuilder(lv, c, b, pos);
+                if (contributor != null) contributor.recordConstructionBlocks(1);
             }
             if (site.physicalPending && site.placed >= total) {
                 b.paused = site.wasPaused;
@@ -193,20 +197,37 @@ public final class BuildingSite {
         BlockState floor = level.getBlockState(feet.below());
         return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
     }
-    private static int buildersAtSite(ServerLevel level, Colony colony, Building building) {
+    /** Skill-weighted physical work capacity; generalists contribute, specialists work faster. */
+    private static double builderWorkCapacity(ServerLevel level, Colony colony, Building building) {
         Colony.Site site = colony.sites.get(building.uid);
-        if (site == null) return 0;
-        int count = 0;
+        if (site == null) return 0.0D;
+        double capacity = 0.0D;
         for (Worker worker : colony.s.workers) {
             if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
             java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
             Entity entity = id == null ? null : level.getEntity(id);
             if (entity instanceof WFWorker body && entity.isAlive()) {
                 BlockPos workPoint = builderWorkPoint(level, colony, building, body);
-                if (entity.distanceToSqr(workPoint.getX() + 0.5, workPoint.getY(), workPoint.getZ() + 0.5) <= 36) count++;
+                if (entity.distanceToSqr(workPoint.getX() + 0.5, workPoint.getY(), workPoint.getZ() + 0.5) <= 36)
+                    capacity += body.constructionWorkRate();
             }
         }
-        return count;
+        return capacity;
+    }
+
+    /** Attribute a placed blueprint block to the nearest builder actually working beside it. */
+    private static WFWorker nearestBuilder(ServerLevel level, Colony colony, Building building, BlockPos block) {
+        WFWorker nearest = null;
+        double best = 36.0D;
+        for (Worker worker : colony.s.workers) {
+            if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
+            java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
+            Entity entity = id == null ? null : level.getEntity(id);
+            if (!(entity instanceof WFWorker body) || !body.isAlive()) continue;
+            double distance = body.distanceToSqr(block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
+            if (distance < best) { best = distance; nearest = body; }
+        }
+        return nearest;
     }
 
     private static int buildersNearBlock(ServerLevel level, Colony colony, Building building, BlockPos block) {
