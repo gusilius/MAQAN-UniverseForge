@@ -375,6 +375,11 @@ public final class Colony {
                             o.treeLogs.add(logs);
                         }
                     }
+                    if ("trees".equals(o.shapeType) && o.treeLogs.size() != o.points.size()) {
+                        // Older saves stored only trunk seeds. Keep them loadable, but
+                        // do not trust a partially decoded log snapshot with shifted indices.
+                        o.treeLogs.clear();
+                    }
                     if ("polygon".equals(o.shapeType) && o.points.size() < 3
                             || "trees".equals(o.shapeType) && o.points.isEmpty()) {
                         o.shapeType = "";
