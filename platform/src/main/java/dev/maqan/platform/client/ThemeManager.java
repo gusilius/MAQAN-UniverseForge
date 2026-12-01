@@ -144,11 +144,16 @@ public final class ThemeManager {
     private static void loadRtsButtonLayout(JsonObject skin) {
         RTS_BUTTONS.clear();
         JsonObject groups = skin.getAsJsonObject("rtsButtons");
-        if (groups == null) throw new IllegalStateException("Missing rtsButtons layout");
+        // Geometry is optional: legacy MAQAN skins keep their proven native hitboxes.
+        // A resource pack opts into manifest-driven placement by supplying all groups.
+        if (groups == null) return;
         for (String group : new String[]{"formations", "commands", "groups"}) {
             JsonArray entries = groups.getAsJsonArray(group);
             if (entries == null || entries.size() == 0)
                 throw new IllegalStateException("Missing rtsButtons/" + group);
+            int expected = "formations".equals(group) ? 9 : 10;
+            if (entries.size() != expected)
+                throw new IllegalStateException("Expected " + expected + " rtsButtons/" + group);
             int[][] parsed = new int[entries.size()][4];
             for (int i = 0; i < entries.size(); i++) {
                 JsonArray rect = entries.get(i).getAsJsonArray();
@@ -157,15 +162,11 @@ public final class ThemeManager {
                 int x=rect.get(0).getAsInt(), y=rect.get(1).getAsInt();
                 int w=rect.get(2).getAsInt(), h=rect.get(3).getAsInt();
                 if (x < 0 || y < 0 || w < 1 || h < 1 || x+w > REFERENCE_WIDTH || y+h > REFERENCE_HEIGHT)
-                    throw new IllegalStateException("Out-of-range rtsButtons/" + group + "[" + i + "]");
+                    throw new IllegalStateException("Out-of-range " + group + "[" + i + "]");
                 parsed[i] = new int[]{x,y,w,h};
             }
             RTS_BUTTONS.put(group, parsed);
         }
-        if (RTS_BUTTONS.get("formations").length != 9
-                || RTS_BUTTONS.get("commands").length != 10
-                || RTS_BUTTONS.get("groups").length != 10)
-            throw new IllegalStateException("RTS command card requires 9 formations, 10 commands and 10 groups");
     }
 
     /** The same manifest rectangle drives both drawing and mouse hit-testing. */
@@ -304,9 +305,12 @@ public final class ThemeManager {
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        // RTS presentation deliberately uses the bottom command console only.
-        // Do not paint a top/status bar or other chrome over the game viewport.
-        if (showRtsConsole) drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
+        // RTS keeps its original lower-left minimap frame and lower command console.
+        // The top bar and side chrome remain intentionally hidden in embedded RTS.
+        if (showRtsConsole) {
+            drawChromeElement(graphics, "mm", scale, offsetX, offsetY);
+            drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
+        }
     }
 
     /** Render the exact concept side-window plate at its manifest coordinates. */
@@ -362,6 +366,29 @@ public final class ThemeManager {
         int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
         int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
         return new int[]{x, y, w, h};
+    }
+
+    /** Exact scaled bounds for a frame element such as the lower-left minimap plate. */
+    public static synchronized int[] elementBounds(int width, int height, String element) {
+        initialize();
+        int[] rect = RECTANGLES.get(element);
+        if (!manifestValid || rect == null || width <= 0 || height <= 0) return new int[]{0,0,0,0};
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        int x = Math.round(ox + rect[0] * scale), y = Math.round(oy + rect[1] * scale);
+        return new int[]{x,y,Math.max(1,Math.round((rect[2]-rect[0])*scale)),
+                Math.max(1,Math.round((rect[3]-rect[1])*scale))};
+    }
+
+    public static synchronized String nextTheme() {
+        initialize();
+        if (availableThemes.length == 0) return selectedTheme;
+        int current = 0;
+        for (int i=0;i<availableThemes.length;i++) if (availableThemes[i].equals(selectedTheme)) { current=i; break; }
+        String next = availableThemes[(current+1)%availableThemes.length];
+        setTheme(next);
+        return selectedTheme;
     }
 
     /** Bounds of the ten portrait wells already painted into rts_console.png.
