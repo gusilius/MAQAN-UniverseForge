@@ -85,6 +85,8 @@ public final class BuildingSite {
                 b.status = "строится: укладка блоков";
             }
             if (site.physicalPending) ensureBuilder(c, b);
+            if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")&&!c.s.creativeConstructionBypass())
+                provisionBuilderMaterials(lv,c,b,site,plan);
             double builderCapacity = builderWorkCapacity(lv, c, b);
             int target = done ? total : (int) Math.floor(total * Math.max(0, Math.min(1, b.progress / b.def.work)));
             int cap = builderCapacity > 0.0D
@@ -169,6 +171,9 @@ public final class BuildingSite {
             },null);
             if(payment!=null)return payment;
         }
+        // Item-bearing schematic blocks are delivered to the builder's personal inventory
+        // before placement. Only blocks without an item form use fractional raw stock directly.
+        if(item!=Items.AIR)return null;
         String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         String resource=stoneLike(blockId)?"stone":"wood";
         double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
@@ -249,7 +254,79 @@ public final class BuildingSite {
         }
     }
 
-    /** Returns a reachable standing position beside the next blueprint block, so builders physically walk around the structure. */
+    private record RequiredMaterial(String itemId,String resource,double amount) {}
+
+    private static RequiredMaterial requiredMaterial(BlockState state) {
+        Item item=state.getBlock().asItem();
+        if(item==Items.AIR)return null;
+        String itemId=BuiltInRegistries.ITEM.getKey(item).toString();
+        String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        return new RequiredMaterial(itemId,stoneLike(blockId)?"stone":"wood",
+                1.0D/SchemCost.BLOCKS_PER_UNIT);
+    }
+
+    private static BlockPos materialPickupPoint(ServerLevel level,Colony colony,Building building,
+                                                 Blueprints.Plan plan,WFWorker worker) {
+        Colony.Site site=colony.sites.get(building.uid);
+        if(site==null||site.placed>=plan.blocks().size())return null;
+        RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
+        if(required==null||colony.s.s.amount(required.resource())+1e-9<required.amount())return null;
+        boolean carried=SettleMod.withResidentCharacter(worker,
+                person->CharacterInventory.count(person,required.itemId())>0,false);
+        if(carried)return null;
+        Building warehouse=null;
+        double best=Double.MAX_VALUE;
+        for(Building candidate:colony.s.buildings){
+            if(candidate.state!=Building.State.DONE||candidate.def.storage.getOrDefault(required.resource(),0)<=0)continue;
+            double dx=colony.worldX(candidate)-worker.getX(),dz=colony.worldZ(candidate)-worker.getZ();
+            double distance=dx*dx+dz*dz;
+            if(distance<best){best=distance;warehouse=candidate;}
+        }
+        if(warehouse!=null)return colony.workPoint(level,warehouse);
+        int x=colony.cx,z=colony.cz;
+        BlockPos probe=new BlockPos(x,worker.getBlockY(),z);
+        if(!level.hasChunkAt(probe))return null;
+        int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
+        return new BlockPos(x,y,z);
+    }
+
+    /** Assigned builders physically collect one schematic block from the shared/specialized store. */
+    private static void provisionBuilderMaterials(ServerLevel level,Colony colony,Building building,
+                                                   Colony.Site site,Blueprints.Plan plan) {
+        if(site.placed>=plan.blocks().size())return;
+        RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
+        if(required==null)return;
+        for(Worker resident:colony.s.workers){
+            if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
+            java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
+            Entity entity=entityId==null?null:level.getEntity(entityId);
+            if(!(entity instanceof WFWorker body)||!body.isAlive())continue;
+            BlockPos pickup=materialPickupPoint(level,colony,building,plan,body);
+            if(pickup==null||body.distanceToSqr(pickup.getX()+0.5,pickup.getY(),pickup.getZ()+0.5)>6.25)continue;
+            boolean delivered=SettleMod.withResidentCharacter(body,person->{
+                if(CharacterInventory.count(person,required.itemId())>0)return true;
+                if(!colony.s.consumeResource(required.resource(),required.amount()))return false;
+                java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
+                java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
+                CharacterInventory.add(person,required.itemId(),1);
+                CharacterRegistry.recordCharacterMutation(person);
+                if(!PeopleMod.persistCharacter(person,level.getServer())){
+                    CharacterInventory.replaceSnapshot(person,before,equipment);
+                    CharacterRegistry.recordCharacterMutation(person);
+                    colony.s.receiveResource(required.resource(),required.amount());
+                    return false;
+                }
+                return true;
+            },false);
+            if(delivered){
+                resident.status="доставляет на площадку: "+required.itemId();
+                site.materialWait="";
+                break;
+            }
+        }
+    }
+
+    /** Returns a reachable standing position beside the next blueprint block, or the warehouse pickup point. */
     public static BlockPos builderWorkPoint(ServerLevel level, Colony colony, Building building, WFWorker worker) {
         Colony.Site site = colony.sites.get(building.uid);
         if (site == null) return colony.workPoint(level, building);
@@ -258,6 +335,11 @@ public final class BuildingSite {
         while (index < plan.blocks().size() && site.assisted.contains(index)) index++;
         if (index >= plan.blocks().size()) return colony.workPoint(level, building);
         Blueprints.Entry entry = plan.blocks().get(index);
+        BlockPos pickup=materialPickupPoint(level,colony,building,plan,worker);
+        if(pickup!=null){
+            var path=worker.getNavigation().createPath(pickup,0);
+            if(path!=null&&path.canReach())return pickup;
+        }
         BlockPos block = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
         java.util.List<BlockPos> candidates = new java.util.ArrayList<>();
         BlockPos above = block.above();
