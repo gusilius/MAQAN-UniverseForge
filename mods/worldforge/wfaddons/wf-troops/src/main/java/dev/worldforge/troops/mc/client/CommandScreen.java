@@ -113,6 +113,10 @@ public final class CommandScreen extends Screen {
     private long treePreviewRefresh = Long.MIN_VALUE;
     private List<TreeBounds> treePreviewBounds = List.of();
     private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks) {}
+    /** Explicit forestry targets are trunk seeds; the server expands each to its connected tree. */
+    private final LinkedHashMap<Long, BlockPos> selectedTreeSeeds = new LinkedHashMap<>();
+    /** Shift-clicked polygon vertices retain their individual surface heights. */
+    private final List<Colony.WorkPoint> workPolygonPoints = new ArrayList<>();
 
 
     private Squads.Kind pendingOrderKind;
@@ -226,6 +230,8 @@ public final class CommandScreen extends Screen {
         workMode = mode >= 0 && mode < WORK_LABELS.length ? mode : -1;
         workPaletteOpen = false;
         workAreaDrag = false;
+        selectedTreeSeeds.clear();
+        workPolygonPoints.clear();
         cachedTreeOrigin = null;
         cachedTreeBounds = null;
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
@@ -370,6 +376,77 @@ public final class CommandScreen extends Screen {
                 : mode==5 ? "Сбор урожая" : mode==7 ? "Сбор растений"
                 : mode==8 ? "Снос блока" : WORK_LABELS[mode];
         g.drawString(font,label,bx+20,by+3,color,false);
+    }
+
+    private void sendTreeSelection() {
+        List<String> workers=selectedWorkerIds();
+        if(workers.isEmpty()||selectedTreeSeeds.isEmpty())return;
+        List<BlockPos> seeds=new ArrayList<>(selectedTreeSeeds.values());
+        int minX=seeds.stream().mapToInt(BlockPos::getX).min().orElse(0);
+        int maxX=seeds.stream().mapToInt(BlockPos::getX).max().orElse(0);
+        int minZ=seeds.stream().mapToInt(BlockPos::getZ).min().orElse(0);
+        int maxZ=seeds.stream().mapToInt(BlockPos::getZ).max().orElse(0);
+        int centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
+        int halfX=Math.min(64,(maxX-minX+1)/2),halfZ=Math.min(64,(maxZ-minZ+1)/2);
+        StringBuilder target=new StringBuilder(workOverlay+":0:"+halfX+":"+halfZ+"|trees");
+        for(BlockPos seed:seeds)target.append(';').append(seed.getX()).append(',').append(seed.getY()).append(',').append(seed.getZ());
+        CommandMode.send(new OrderPacket(OrderPacket.WORK_AREA,workers,0,centerX,centerZ,target.toString(),false,Math.max(halfX,halfZ)));
+        CommandMode.marker=new Vec3(centerX,seeds.get(0).getY(),centerZ);
+        CommandMode.markerUntil=System.currentTimeMillis()+1800;
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                Component.literal("Лесной приказ отправлен · деревьев: "+seeds.size()+" · рабочих: "+workers.size()),true);
+        selectedTreeSeeds.clear();
+    }
+
+    private void toggleTreeSeed(BlockPos hit) {
+        BlockPos trunk=nearestTreeLog(hit);
+        if(trunk==null||treeBounds(hit)==null)return;
+        long key=trunk.asLong();
+        if(selectedTreeSeeds.containsKey(key))selectedTreeSeeds.remove(key);
+        else if(selectedTreeSeeds.size()<48)selectedTreeSeeds.put(key,trunk.immutable());
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                Component.literal("Выбрано деревьев: "+selectedTreeSeeds.size()+" · Shift+клик — добавить/убрать · Enter — назначить"),true);
+    }
+
+    private void addPolygonVertex(double x,double y) {
+        Vec3 point=CommandMode.groundAt(minecraft,worldX(x),worldY(y));
+        if(point==null)return;
+        int px=(int)Math.floor(point.x),py=(int)Math.floor(point.y),pz=(int)Math.floor(point.z);
+        if(workPolygonPoints.size()>=48)return;
+        if(!workPolygonPoints.isEmpty()){
+            Colony.WorkPoint last=workPolygonPoints.get(workPolygonPoints.size()-1);
+            if(last.x()==px&&last.z()==pz)return;
+        }
+        workPolygonPoints.add(new Colony.WorkPoint(px,py,pz));
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                Component.literal("Вершин участка: "+workPolygonPoints.size()+" · высота "+py+" · Enter — завершить"),true);
+    }
+
+    private void sendPolygonWorkArea() {
+        if(workPolygonPoints.size()<3||workMode<0)return;
+        List<String> workers=selectedWorkerIds();
+        if(workers.isEmpty()){
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Выделите рабочих поселения"),true);
+            return;
+        }
+        int minX=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::x).min().orElse(0);
+        int maxX=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::x).max().orElse(0);
+        int minZ=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::z).min().orElse(0);
+        int maxZ=workPolygonPoints.stream().mapToInt(Colony.WorkPoint::z).max().orElse(0);
+        int centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
+        int halfX=Math.min(64,(maxX-minX+1)/2),halfZ=Math.min(64,(maxZ-minZ+1)/2);
+        StringBuilder target=new StringBuilder(workOverlay+":0:"+halfX+":"+halfZ+"|polygon");
+        for(Colony.WorkPoint point:workPolygonPoints)
+            target.append(';').append(point.x()).append(',').append(point.y()).append(',').append(point.z());
+        CommandMode.send(new OrderPacket(OrderPacket.WORK_AREA,workers,workMode,centerX,centerZ,
+                target.toString(),false,Math.max(halfX,halfZ)));
+        CommandMode.marker=new Vec3(centerX,workPolygonPoints.get(0).y(),centerZ);
+        CommandMode.markerUntil=System.currentTimeMillis()+1800;
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                Component.literal("Полигональный участок назначен · вершин: "+workPolygonPoints.size()
+                        +" · перепад высот: "+(workPolygonPoints.stream().mapToInt(Colony.WorkPoint::y).max().orElse(0)
+                        -workPolygonPoints.stream().mapToInt(Colony.WorkPoint::y).min().orElse(0))+" бл."),true);
+        workPolygonPoints.clear();
     }
 
     private void sendWorkArea(Vec3 a, Vec3 b, int radius) {
@@ -745,6 +822,8 @@ public final class CommandScreen extends Screen {
         buildOpen = false;
         recruitOpen = false;
         workMode = -1;
+        selectedTreeSeeds.clear();
+        workPolygonPoints.clear();
         dragging = false;
         workAreaDrag = false;
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Текущий режим отменён"), true);
@@ -1394,6 +1473,14 @@ public final class CommandScreen extends Screen {
             // Consume clicks on every remaining UI surface before issuing world orders.
             if (overPanel(x, y)) return true;
             if (picked != null) { place(shift); return true; }
+            if (workMode == 0 && shift) {
+                BlockPos treeHit=CommandMode.blockAt(minecraft,worldX(x),worldY(y));
+                if(treeHit!=null){toggleTreeSeed(treeHit);return true;}
+            }
+            if (workMode > 0 && shift) {
+                addPolygonVertex(x,y);
+                return true;
+            }
             if (workMode >= 0) { workAreaDrag = true; dragging = true; dragX = x; dragY = y; return true; }
             dragging = true; dragX = x; dragY = y;
             selectionAppliedOnPress = false;
@@ -1848,6 +1935,14 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_Y) { toggleWorkPalette(); return true; }
+        if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            if(workMode==0&&!selectedTreeSeeds.isEmpty()){sendTreeSelection();return true;}
+            if(workPolygonPoints.size()>=3){sendPolygonWorkArea();return true;}
+        }
+        if (key == GLFW.GLFW_KEY_BACKSPACE && !workPolygonPoints.isEmpty()) {
+            workPolygonPoints.remove(workPolygonPoints.size()-1);
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_V) {
             showUnitOverlays = !showUnitOverlays;
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
@@ -2537,7 +2632,40 @@ public final class CommandScreen extends Screen {
                 if(center[2]>0)g.drawString(font,WORK_LABELS[workMode]+" · "+sx+"×"+sz,
                         (int)center[0]+6,(int)center[1]-12,color,true);
             }
+        } else if (!workPolygonPoints.isEmpty()) {
+            int color=0xFF79C8E8;
+            for(int i=0;i<workPolygonPoints.size();i++){
+                Colony.WorkPoint a=workPolygonPoints.get(i);
+                double[] pa=projectWorld(a.x()+0.5-CommandMode.cam.x,a.y()+0.12-CommandMode.cam.y,a.z()+0.5-CommandMode.cam.z,w,h);
+                if(pa[2]>0)g.drawString(font,""+(i+1),(int)pa[0]+3,(int)pa[1]-7,color,true);
+                if(i>0){
+                    Colony.WorkPoint b=workPolygonPoints.get(i-1);
+                    double[] pb=projectWorld(b.x()+0.5-CommandMode.cam.x,b.y()+0.12-CommandMode.cam.y,b.z()+0.5-CommandMode.cam.z,w,h);
+                    if(pa[2]>0&&pb[2]>0)line(g,pa[0],pa[1],pb[0],pb[1],color);
+                }
+            }
+            Vec3 cursor=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
+            if(cursor!=null&&!workPolygonPoints.isEmpty()){
+                Colony.WorkPoint last=workPolygonPoints.get(workPolygonPoints.size()-1);
+                double[] a=projectWorld(last.x()+0.5-CommandMode.cam.x,last.y()+0.12-CommandMode.cam.y,last.z()+0.5-CommandMode.cam.z,w,h);
+                double[] b=projectWorld(cursor.x-CommandMode.cam.x,cursor.y-CommandMode.cam.y,cursor.z-CommandMode.cam.z,w,h);
+                if(a[2]>0&&b[2]>0)line(g,a[0],a[1],b[0],b[1],0x8879C8E8);
+            }
+            if(workPolygonPoints.size()>=3){
+                Colony.WorkPoint first=workPolygonPoints.get(0),last=workPolygonPoints.get(workPolygonPoints.size()-1);
+                double[] a=projectWorld(last.x()+0.5-CommandMode.cam.x,last.y()+0.12-CommandMode.cam.y,last.z()+0.5-CommandMode.cam.z,w,h);
+                double[] b=projectWorld(first.x()+0.5-CommandMode.cam.x,first.y()+0.12-CommandMode.cam.y,first.z()+0.5-CommandMode.cam.z,w,h);
+                if(a[2]>0&&b[2]>0)line(g,a[0],a[1],b[0],b[1],0x8879C8E8);
+            }
+            double[] label=projectWorld(workPolygonPoints.get(0).x()-CommandMode.cam.x,
+                    workPolygonPoints.get(0).y()+1-CommandMode.cam.y,workPolygonPoints.get(0).z()-CommandMode.cam.z,w,h);
+            if(label[2]>0)g.drawString(font,"Полигон · "+workPolygonPoints.size()+" вершин · Shift+ЛКМ: точка · Enter: готово",
+                    (int)label[0]+6,(int)label[1]-12,color,true);
         } else if (workMode==0) {
+            for(BlockPos seed:selectedTreeSeeds.values()){
+                TreeBounds selectedTree=treeBounds(seed);
+                if(selectedTree!=null)drawTreeBounds(g,selectedTree,w,h);
+            }
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) {
                 TreeBounds tree=treeBounds(hit);
