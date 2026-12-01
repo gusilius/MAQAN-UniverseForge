@@ -84,7 +84,7 @@ final class WorkerControl {
             String[] encoded = shapeParts[1].split(";", -1);
             if (encoded.length < 2 || encoded.length > 49) return ActionResult.fail("Геометрия участка некорректна");
             shapeType = encoded[0];
-            if (!"polygon".equals(shapeType) && !"trees".equals(shapeType))
+            if (!"polygon".equals(shapeType) && !"trees".equals(shapeType) && !"box".equals(shapeType))
                 return ActionResult.fail("Неизвестная форма рабочего участка");
             for (int i=1;i<encoded.length;i++) {
                 String[] xyz=encoded[i].split(",",-1);
@@ -97,7 +97,8 @@ final class WorkerControl {
                 } catch(NumberFormatException ex) { return ActionResult.fail("Некорректные координаты участка"); }
             }
             if ("polygon".equals(shapeType) && (geometry.size()<3 || geometry.size()>48)
-                    || "trees".equals(shapeType) && (geometry.isEmpty() || geometry.size()>48))
+                    || "trees".equals(shapeType) && (geometry.isEmpty() || geometry.size()>48)
+                    || "box".equals(shapeType) && geometry.size()!=2)
                 return ActionResult.fail("Нужно от 3 до 48 вершин либо от 1 до 48 деревьев");
             if ("trees".equals(shapeType) && !"wood".equals(modes[o.kind()]))
                 return ActionResult.fail("Список деревьев допустим только для лесных работ");
@@ -166,7 +167,16 @@ final class WorkerControl {
             } else {
                 work.points.addAll(geometry);
             }
-            if ("polygon".equals(shapeType)) {
+            if ("box".equals(shapeType)) {
+                Colony.WorkPoint a=geometry.get(0),b=geometry.get(1);
+                work.minY=Math.max(p.serverLevel().getMinBuildHeight(),Math.min(a.y(),b.y()));
+                work.maxY=Math.min(p.serverLevel().getMaxBuildHeight()-1,Math.max(a.y(),b.y()));
+                if(work.minY>work.maxY)return ActionResult.fail("Высота области вне границ мира");
+                work.x=(a.x()+b.x())/2; work.z=(a.z()+b.z())/2;
+                work.halfX=(Math.abs(b.x()-a.x())+1)/2;
+                work.halfZ=(Math.abs(b.z()-a.z())+1)/2;
+                work.level=(work.minY+work.maxY)/2;
+            } else if ("polygon".equals(shapeType)) {
                 int minY=geometry.stream().mapToInt(Colony.WorkPoint::y).min().orElse(level);
                 int maxY=geometry.stream().mapToInt(Colony.WorkPoint::y).max().orElse(level);
                 work.minY=Math.max(p.serverLevel().getMinBuildHeight(),minY-32);
