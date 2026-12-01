@@ -258,9 +258,8 @@ public final class ThemeManager {
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        for (String element : FRAME_ELEMENTS) {
-            drawChromeElement(graphics, element, scale, offsetX, offsetY);
-        }
+        // RTS presentation deliberately uses the bottom command console only.
+        // Do not paint a top/status bar or other chrome over the game viewport.
         if (showRtsConsole) drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
     }
 
