@@ -113,7 +113,7 @@ public final class CommandScreen extends Screen {
     private String treePreviewKey = "";
     private long treePreviewRefresh = Long.MIN_VALUE;
     private List<TreeBounds> treePreviewBounds = List.of();
-    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks, BlockPos trunk) {}
+    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks, BlockPos trunk, Set<TreeEdge> edges) {}
     private record TreeEdge(long a, long b) {}
     /** Explicit forestry targets are trunk seeds; the server expands each to its connected tree. */
     private final LinkedHashMap<Long, BlockPos> selectedTreeSeeds = new LinkedHashMap<>();
@@ -2588,29 +2588,43 @@ public final class CommandScreen extends Screen {
         }
         if (visited == 0) return null;
 
-        // Expand the crown only with leaves near this connected trunk component.
-        // This avoids filling the selection box with foliage from a neighbouring tree.
-        int leafMinX=minX, leafMaxX=maxX, leafMinZ=minZ, leafMaxZ=maxZ, leafMaxY=maxY;
-        java.util.HashSet<Long> leafSeen = new java.util.HashSet<>();
-        // Keep the actual occupied voxel shape. Rendering an AABB falsely marks empty
-        // air between branches and neighbouring crowns as part of the selected tree.
-        for (BlockPos log : trunkLogs)
-            for (int dx=-4;dx<=4;dx++) for (int dy=-4;dy<=4;dy++) for (int dz=-4;dz<=4;dz++) {
-                if (Math.abs(dx)+Math.abs(dy)+Math.abs(dz)>7) continue;
-                BlockPos leaf=log.offset(dx,dy,dz);
-                if (leafSeen.contains(leaf.asLong()) || !minecraft.level.hasChunkAt(leaf)
-                        || !minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES)) continue;
-                leafSeen.add(leaf.asLong());
-                leafMinX=Math.min(leafMinX,leaf.getX()); leafMaxX=Math.max(leafMaxX,leaf.getX());
-                leafMinZ=Math.min(leafMinZ,leaf.getZ()); leafMaxZ=Math.max(leafMaxZ,leaf.getZ());
-                leafMaxY=Math.max(leafMaxY,leaf.getY());
+        // Flood only through real, face/edge-connected leaf voxels starting at this
+        // trunk component. This avoids scanning a 9x9x9 cube for every log and never
+        // includes air, vines, grass or other neighbouring blocks.
+        int leafMinX=minX, leafMaxX=maxX, leafMinZ=minZ, leafMaxZ=maxZ, leafMinY=minY, leafMaxY=maxY;
+        java.util.ArrayDeque<BlockPos> leafQueue=new java.util.ArrayDeque<>();
+        java.util.HashSet<Long> leafSeen=new java.util.HashSet<>();
+        for(BlockPos log:trunkLogs)for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
+            if(dx==0&&dy==0&&dz==0)continue;
+            BlockPos leaf=log.offset(dx,dy,dz);
+            if(!minecraft.level.hasChunkAt(leaf)||!minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES))continue;
+            if(leafSeen.add(leaf.asLong()))leafQueue.addLast(leaf.immutable());
+        }
+        while(!leafQueue.isEmpty()&&leafSeen.size()<512){
+            BlockPos leaf=leafQueue.removeFirst();
+            if(Math.abs(leaf.getX()-seed.getX())>12||Math.abs(leaf.getY()-seed.getY())>28
+                    ||Math.abs(leaf.getZ()-seed.getZ())>12)continue;
+            leafMinX=Math.min(leafMinX,leaf.getX());leafMaxX=Math.max(leafMaxX,leaf.getX());
+            leafMinY=Math.min(leafMinY,leaf.getY());leafMaxY=Math.max(leafMaxY,leaf.getY());
+            leafMinZ=Math.min(leafMinZ,leaf.getZ());leafMaxZ=Math.max(leafMaxZ,leaf.getZ());
+            for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
+                if(dx==0&&dy==0&&dz==0)continue;
+                BlockPos next=leaf.offset(dx,dy,dz);
+                if(leafSeen.contains(next.asLong())||!minecraft.level.hasChunkAt(next)
+                        ||!minecraft.level.getBlockState(next).is(BlockTags.LEAVES))continue;
+                leafSeen.add(next.asLong());
+                if(leafSeen.size()<512)leafQueue.addLast(next.immutable());
             }
-        java.util.LinkedHashSet<Long> occupied = new java.util.LinkedHashSet<>();
-        for (BlockPos log : trunkLogs) occupied.add(log.asLong());
+        }
+        java.util.LinkedHashSet<Long> occupied=new java.util.LinkedHashSet<>();
+        for(BlockPos log:trunkLogs)occupied.add(log.asLong());
         occupied.addAll(leafSeen);
+        Set<Long> immutableVoxels=Set.copyOf(occupied);
+        Set<TreeEdge> edges=buildTreeEdges(immutableVoxels);
         cachedTreeOrigin=clicked.immutable();
-        cachedTreeBounds=new TreeBounds(leafMinX,minY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ,Set.copyOf(occupied),seed.immutable());
-        for (long voxel : occupied) treeBoundsCache.put(voxel, cachedTreeBounds);
+        cachedTreeBounds=new TreeBounds(leafMinX,leafMinY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ,
+                immutableVoxels,seed.immutable(),edges);
+        for(long voxel:occupied)treeBoundsCache.put(voxel,cachedTreeBounds);
         treeBoundsCache.put(seed.asLong(), cachedTreeBounds);
         treeBoundsCache.put(clicked.asLong(), cachedTreeBounds);
         while (treeBoundsCache.size() > 4096) {
@@ -2714,39 +2728,49 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private void drawTreeBounds(GuiGraphics g, TreeBounds tree, int w, int h) {
-        if(tree==null||tree.blocks().isEmpty())return;
-        Set<Long> voxels=tree.blocks();
+    private Set<TreeEdge> buildTreeEdges(Set<Long> voxels) {
         Set<TreeEdge> edges=new HashSet<>();
-        Map<Long,double[]> projected=new HashMap<>();
         int[][] neighbor={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
         int[][][] face={
             {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},{{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
             {{0,0,0},{1,0,0},{1,1,0},{0,1,0}},{{0,0,1},{1,0,1},{1,1,1},{0,1,1}},
             {{0,0,0},{0,0,1},{0,1,1},{0,1,0}},{{1,0,0},{1,0,1},{1,1,1},{1,1,0}}
         };
-        for(long packed:voxels) {
+        for(long packed:voxels){
             BlockPos block=BlockPos.of(packed);
-            for(int side=0;side<6;side++) {
+            for(int side=0;side<6;side++){
                 if(voxels.contains(block.offset(neighbor[side][0],neighbor[side][1],neighbor[side][2]).asLong()))continue;
                 long[] corners=new long[4];
-                for(int i=0;i<4;i++) {
+                for(int i=0;i<4;i++){
                     int[] c=face[side][i];
                     corners[i]=BlockPos.asLong(block.getX()+c[0],block.getY()+c[1],block.getZ()+c[2]);
-                    projected.computeIfAbsent(corners[i],key->{
-                        BlockPos p=BlockPos.of(key);
-                        return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
-                                p.getZ()-CommandMode.cam.z,w,h);
-                    });
                 }
-                for(int i=0;i<4;i++) {
+                for(int i=0;i<4;i++){
                     long a=corners[i],b=corners[(i+1)&3];
                     edges.add(a<b?new TreeEdge(a,b):new TreeEdge(b,a));
                 }
             }
         }
+        return Set.copyOf(edges);
+    }
+
+    private void drawTreeBounds(GuiGraphics g, TreeBounds tree, int w, int h) {
+        if(tree==null||tree.edges().isEmpty())return;
+        Map<Long,double[]> projected=new HashMap<>();
+        for(TreeEdge edge:tree.edges()){
+            projected.computeIfAbsent(edge.a(),key->{
+                BlockPos p=BlockPos.of(key);
+                return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
+                        p.getZ()-CommandMode.cam.z,w,h);
+            });
+            projected.computeIfAbsent(edge.b(),key->{
+                BlockPos p=BlockPos.of(key);
+                return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
+                        p.getZ()-CommandMode.cam.z,w,h);
+            });
+        }
         int budget=1800;
-        for(TreeEdge edge:edges) {
+        for(TreeEdge edge:tree.edges()){
             if(budget--<=0)break;
             double[] a=projected.get(edge.a()),b=projected.get(edge.b());
             if(a!=null&&b!=null&&a[2]>0&&b[2]>0)line(g,a[0],a[1],b[0],b[1],0xCC70DFA0);
