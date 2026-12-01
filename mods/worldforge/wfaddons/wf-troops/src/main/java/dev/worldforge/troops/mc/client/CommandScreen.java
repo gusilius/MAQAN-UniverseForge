@@ -2656,8 +2656,9 @@ public final class CommandScreen extends Screen {
                 int sx=halfX*2+1, sz=halfZ*2+1;
                 double y=Math.floor((a.y+b.y)*0.5D)+0.18D;
                 int color=workMode==8?0xFFFF6655:workMode==0?0xFF70DFA0:0xFFFFD36B;
-                // A single restrained boundary is easier to read than a persistent grid.
-                outline(g,cx,cz,sx,sz,y,color,w,h);
+                // Forestry reuses the exact same screen-space drag frame as unit selection.
+                // Do not add a second world-space rectangle around the trees.
+                if(workMode!=0) outline(g,cx,cz,sx,sz,y,color,w,h);
                 if(workMode==0) {
                     for(BlockPos seed:selectedTreeSeeds.values()) {
                         TreeBounds tree=treeBounds(seed);
