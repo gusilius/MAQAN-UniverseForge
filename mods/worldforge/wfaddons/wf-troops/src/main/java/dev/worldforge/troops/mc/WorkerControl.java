@@ -104,6 +104,7 @@ final class WorkerControl {
         }
         String mode = modes[o.kind()];
         List<List<Colony.WorkPoint>> capturedTreeLogs = new ArrayList<>();
+        List<String> eligibleTreeWorkerIds = new ArrayList<>();
         if ("trees".equals(shapeType)) {
             // Validate and snapshot every tree before mutating any resident order.
             // This also avoids repeating the bounded connected-component scan per worker.
@@ -112,6 +113,18 @@ final class WorkerControl {
                         new BlockPos(seed.x(), seed.y(), seed.z()));
                 if (logs.isEmpty()) return ActionResult.fail("Одно из выбранных деревьев уже недоступно или не содержит брёвен");
                 capturedTreeLogs.add(logs);
+            }
+            // Give disjoint tree subsets to workers. This keeps the persistent order
+            // compact and prevents every worker from independently claiming the same tree.
+            for (String id : o.ids()) {
+                Entity entity;
+                try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
+                catch (IllegalArgumentException ex) { continue; }
+                if (!(entity instanceof WFWorker body)) continue;
+                Colony colony = SettleMod.colony(body.colonyId);
+                Worker resident = body.worker();
+                if (colony != null && resident != null && mayControl(p, colony)
+                        && resident.canPerform(roles[o.kind()])) eligibleTreeWorkerIds.add(id);
             }
         }
         // Demolition accepts both a single exact block (zero extent) and a selected rectangle.
@@ -142,8 +155,17 @@ final class WorkerControl {
             work.level = level;
             work.overlay = overlay;
             work.shapeType = shapeType;
-            work.points.addAll(geometry);
-            work.treeLogs.addAll(capturedTreeLogs);
+            if ("trees".equals(shapeType)) {
+                int workerSlot = eligibleTreeWorkerIds.indexOf(id);
+                if (workerSlot < 0 || eligibleTreeWorkerIds.isEmpty()) continue;
+                for (int treeIndex=workerSlot;treeIndex<geometry.size();treeIndex+=eligibleTreeWorkerIds.size()) {
+                    work.points.add(geometry.get(treeIndex));
+                    work.treeLogs.add(capturedTreeLogs.get(treeIndex));
+                }
+                if (work.points.isEmpty()) continue;
+            } else {
+                work.points.addAll(geometry);
+            }
             if ("polygon".equals(shapeType)) {
                 int minY=geometry.stream().mapToInt(Colony.WorkPoint::y).min().orElse(level);
                 int maxY=geometry.stream().mapToInt(Colony.WorkPoint::y).max().orElse(level);
