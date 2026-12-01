@@ -663,6 +663,10 @@ public final class CommandScreen extends Screen {
 
     private static volatile String cachedSkin = "royal";
     private static volatile long skinCacheUntil;
+    private record FactionCardSlot(String label, String tooltip, String action, String icon,
+                                   String enabledWhen, String selectedWhen) { }
+    private final Map<String, FactionCardSlot> factionCardSlots = new HashMap<>();
+    private String pressedCardAction = "";
 
     private String activeSkin() {
         long now = System.currentTimeMillis();
@@ -884,24 +888,19 @@ public final class CommandScreen extends Screen {
                     () -> setFormationSlot(slot), formationX[col]+fx,formationY[row]+fy,44,40));
         }
 
+        factionCardSlots.clear();
         if (!java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
-            // Warcraft faction resource packs reserve an 4x2 command-card grid
-            // in the lower-right console. Put the seven supplied action tiles
-            // directly into those visual sockets; the eighth socket is Move.
-            String[] factionActions = {
-                    "Атака", "Оборона", "Стоп", "Лесозаготовка",
-                    "Строить", "Добыча", "Расчистка"
-            };
-            String[] factionIcons = {"sword", "shield", "stop", "axe", "hammer", "pickaxe", "shovel"};
-            int[] slotX = {912,978,1044,1110};
-            int[] slotY = {624,700};
-            for (int i = 0; i < factionActions.length; i++) {
-                final int slot = i;
-                int x = slotX[i % 4] + cx;
-                int y = slotY[i / 4] + cy;
-                out.add(dockHotspot(factionActions[i], "commands", i, factionActionActive(i),
-                        () -> runFactionAction(slot, factionIcons[slot]),
-                        x, y, 48, 48));
+            // Every optional faction skin supplies its own command-card geometry
+            // and presentation in layout.json. No hardcoded button coordinates.
+            List<FactionCardSlot> slots = loadFactionCardSlots();
+            for (int i = 0; i < slots.size(); i++) {
+                FactionCardSlot slot = slots.get(i);
+                int[] rect = manifestCommandCardBounds(i);
+                if (rect == null) continue;
+                factionCardSlots.put(slot.label(), slot);
+                out.add(new Btn(slot.label(), rect[0], rect[1], rect[2], rect[3],
+                        factionActionActive(slot.selectedWhen()),
+                        () -> runFactionAction(slot.action())));
             }
         } else {
             // Preserve the four built-in MAQAN command cards and their exact
@@ -955,25 +954,77 @@ public final class CommandScreen extends Screen {
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, troops, 0, 0, 0, "", false, CommandMode.formation));
     }
 
-    private boolean factionActionActive(int slot) {
-        return switch (slot) {
-            case 3 -> workMode == 0;
-            case 4 -> buildOpen;
-            case 5 -> workMode == 1 || workMode == 2;
-            case 6 -> workMode == 3 || workMode == 4 || workMode == 8;
+    private List<FactionCardSlot> loadFactionCardSlots() {
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object raw = themes.getMethod("rtsCommandCardJson").invoke(null);
+            if (!(raw instanceof String json) || json.isBlank()) return List.of();
+            Object parsed = Json.parse(json);
+            if (!(parsed instanceof Map<?, ?> root) || !(root.get("slots") instanceof List<?> rows))
+                return List.of();
+            List<FactionCardSlot> result = new ArrayList<>();
+            for (Object value : rows) {
+                if (!(value instanceof Map<?, ?> slot)) continue;
+                String label = String.valueOf(slot.get("label"));
+                String tooltip = String.valueOf(slot.get("tooltip"));
+                String action = String.valueOf(slot.get("action"));
+                String icon = String.valueOf(slot.get("icon"));
+                String enabled = String.valueOf(slot.getOrDefault("enabledWhen", "always"));
+                String selected = String.valueOf(slot.getOrDefault("selectedWhen", ""));
+                if (!label.isBlank() && !tooltip.isBlank() && !icon.isBlank())
+                    result.add(new FactionCardSlot(label, tooltip, action, icon, enabled, selected));
+            }
+            return result;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+            return List.of();
+        }
+    }
+
+    private int[] manifestCommandCardBounds(int index) {
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("rtsCommandCardBounds", int.class, int.class, int.class)
+                    .invoke(null, width, height, index);
+            if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0)
+                return rect;
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        return null;
+    }
+
+    private boolean factionActionActive(String state) {
+        return switch (state) {
+            case "work_chop" -> workMode == 0;
+            case "build" -> buildOpen;
+            case "work_mine" -> workMode == 2;
+            case "work_clear" -> workMode == 3 || workMode == 4 || workMode == 8;
             default -> false;
         };
     }
 
-    private void runFactionAction(int slot, String icon) {
-        switch (slot) {
-            case 0 -> armOrder(Squads.Kind.ATTACK);
-            case 1 -> sendSelectedOrder(Squads.Kind.GUARD);
-            case 2 -> sendSelectedOrder(Squads.Kind.STOP);
-            case 3 -> chooseWorkMode(0); // supplied axe icon: fell/harvest trees
-            case 4 -> toggleBuild();     // supplied hammer icon: build/repair
-            case 5 -> chooseWorkMode(2); // supplied pickaxe icon: mine ore
-            case 6 -> chooseWorkMode(3); // supplied shovel icon: clear/level
+    private boolean factionActionEnabled(FactionCardSlot slot) {
+        return switch (slot.enabledWhen()) {
+            case "selection" -> !selectedTroopIds().isEmpty();
+            case "workers" -> !CommandMode.selected().isEmpty();
+            default -> true;
+        };
+    }
+
+    private void runFactionAction(String action) {
+        FactionCardSlot slot = factionCardSlots.values().stream()
+                .filter(candidate -> candidate.action().equals(action)).findFirst().orElse(null);
+        if (slot != null && !factionActionEnabled(slot)) {
+            if (minecraft.player != null)
+                minecraft.player.displayClientMessage(Component.literal("Команда недоступна: " + slot.tooltip()), true);
+            return;
+        }
+        switch (action) {
+            case "attack" -> armOrder(Squads.Kind.ATTACK);
+            case "defend" -> sendSelectedOrder(Squads.Kind.GUARD);
+            case "stop" -> sendSelectedOrder(Squads.Kind.STOP);
+            case "chop" -> chooseWorkMode(0);
+            case "build" -> toggleBuild();
+            case "mine" -> chooseWorkMode(2);
+            case "clear" -> chooseWorkMode(3);
             default -> { }
         }
     }
@@ -1129,7 +1180,10 @@ public final class CommandScreen extends Screen {
 
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
-        String icon = actionIconForLabel(b.label);
+        FactionCardSlot cardSlot = factionCardSlots.get(b.label);
+        String icon = cardSlot == null ? actionIconForLabel(b.label) : cardSlot.icon();
+        boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
+        boolean pressed = cardSlot != null && pressedCardAction.equals(cardSlot.action());
         if (icon != null) {
             // Recessed command-card socket: the supplied 128px tile fills the
             // empty Warcraft slot, while the same rectangle remains its hitbox.
@@ -1137,6 +1191,14 @@ public final class CommandScreen extends Screen {
             g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFF596273);
         }
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
+        if (!enabled) {
+            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x9905080D);
+            g.renderOutline(b.x, b.y, b.w, b.h, 0xFF424A57);
+        }
+        if (pressed) {
+            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x55FFFFFF);
+            g.renderOutline(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 0xFFFFFFFF);
+        }
         if (b.on) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x35E6C068);
             g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFD66E);
@@ -1149,7 +1211,7 @@ public final class CommandScreen extends Screen {
                 hoveredTooltipSince = System.currentTimeMillis();
             }
             if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
-                g.renderTooltip(font, Component.literal(b.label), mouseX, mouseY);
+                g.renderTooltip(font, Component.literal(cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
@@ -1698,7 +1760,11 @@ public final class CommandScreen extends Screen {
         if (button == 0) {
             if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
             if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
-            for (Btn b : dockButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
+            for (Btn b : dockButtons()) if (b.hit(x, y)) {
+                FactionCardSlot cardSlot = factionCardSlots.get(b.label());
+                if (cardSlot != null) pressedCardAction = cardSlot.action();
+                b.run().run(); return true;
+            }
             if (!embeddedInMaqan) {
                 for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
                 for (Btn b : buttons()) if (b.hit(x, y)) { b.run().run(); return true; }
@@ -1946,7 +2012,7 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (button == 2) midDrag = false;
-        if (button == 0) zoomDragging = false;
+        if (button == 0) { zoomDragging = false; pressedCardAction = ""; }
         if (button == 0 && dragging) {
             dragging = false;
             if (workAreaDrag) {
