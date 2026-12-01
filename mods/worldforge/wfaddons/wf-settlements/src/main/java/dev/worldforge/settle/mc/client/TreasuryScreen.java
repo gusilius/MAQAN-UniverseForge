@@ -48,7 +48,20 @@ public class TreasuryScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        // Render the authored 780x450 layout in a uniformly fitted logical viewport.
+        // Minecraft's width/height are already GUI-scaled, so this also covers GUI Scale 2-4.
+        float scale = Math.max(0.01F, Math.min(1.0F,
+                Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
+        double offsetX = (width - W * scale) * 0.5D;
+        double offsetY = (height - H * scale) * 0.5D;
+        int logicalWidth = Math.max(W, (int) Math.ceil(width / scale));
+        int logicalHeight = Math.max(H, (int) Math.ceil(height / scale));
+        mx = (int) Math.floor((mx - offsetX) / scale);
+        my = (int) Math.floor((my - offsetY) / scale);
+        g.pose().pushPose();
+        g.pose().translate(offsetX, offsetY, 0);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = (logicalWidth - W) / 2, y = (logicalHeight - H) / 2;
         String realm = str(m, "realm");
         WFUi.panel(g, font, x, y, W, H, "Казна и города  ·  " + realm);
         int top = y + 24, bodyH = H - 34, lw = 300;
@@ -121,13 +134,20 @@ public class TreasuryScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
-            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; }
+            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, logicalWidth, logicalHeight, mx, my, List.of(h.tip)); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
+        float scale = Math.max(0.01F, Math.min(1.0F,
+                Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
+        double offsetX = (width - W * scale) * 0.5D;
+        double offsetY = (height - H * scale) * 0.5D;
+        mx = (mx - offsetX) / scale;
+        my = (my - offsetY) / scale;
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }
