@@ -864,6 +864,7 @@ public final class CommandScreen extends Screen {
         recruitOpen = false;
         workMode = -1;
         selectedTreeSeeds.clear();
+        selectedTreeBounds.clear();
         workPolygonPoints.clear();
         dragging = false;
         workAreaDrag = false;
