@@ -4,6 +4,7 @@ import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.client.WFUi;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterActions;
+import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.Role;
@@ -46,6 +47,13 @@ public class CharacterScreen extends Screen {
     private int famContentH;
     private int famViewH;
     private int famX;
+    private int rosterOffset;
+    private int inventoryScroll;
+    private boolean inventoryOpen;
+    private String inventoryCacheId = "";
+    private List<CharacterInventory.Item> inventoryCache = List.of();
+    private java.util.Map<String, CharacterInventory.Item> equipmentCache = java.util.Map.of();
+    private int inventoryRefreshTicks;
 
     private static final class Hit {
         final int x, y, w, h;
@@ -148,6 +156,10 @@ public class CharacterScreen extends Screen {
             WFUi.button(g, font, bx - 52, y + 4, 48, 12, "< назад", true, false, hb);
             hits.add(new Hit(bx - 52, y + 4, 48, 12, "back", null, null));
         }
+        int invX=bx-126;
+        boolean hi=WFUi.over(mx,my,invX,y+4,68,12);
+        WFUi.button(g,font,invX,y+4,68,12,inventoryOpen?"ДАННЫЕ":"ИНВЕНТАРЬ",true,false,hi);
+        hits.add(new Hit(invX,y+4,68,12,"inventory-toggle",null,null));
         if (c == null) { g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD); return; }
 
         List<String> tip = new ArrayList<>();
@@ -156,9 +168,9 @@ public class CharacterScreen extends Screen {
         int ct = y0 + 80, colH = y + H - 8 - ct;
         int lw = 212, rw = 190, cw = W - 12 - lw - rw - 8;
         int lx = x + 6, cx = lx + lw + 4, rx = cx + cw + 4;
-        family(g, c, lx, ct, lw, colH, mx, my);
+        roster(g, c, lx, ct, lw, colH, mx, my);
         centre(g, c, cx, ct, cw, colH, mx, my, tip);
-        actions(g, c, rx, ct, rw, colH, mx, my, tip);
+        if(inventoryOpen) inventory(g,c,rx,ct,rw,colH,mx,my); else actions(g, c, rx, ct, rw, colH, mx, my, tip);
         if (!tip.isEmpty()) WFUi.tooltip(g, font, width, height, mx, my, tip);
     }
 
@@ -239,41 +251,83 @@ public class CharacterScreen extends Screen {
 
     // ---- семья
 
-    private void family(GuiGraphics g, Character c, int x, int y, int w, int h, int mx, int my) {
-        WFUi.panel(g, font, x, y, w, h, "Семья");
-        List<Character> gp = new ArrayList<>(), par = new ArrayList<>(), self = new ArrayList<>(), kids = kids(c), gk = new ArrayList<>();
-        Character f = ch(c.father), m = ch(c.mother);
-        if (f != null) { addIf(gp, ch(f.father)); addIf(gp, ch(f.mother)); }
-        if (m != null) { addIf(gp, ch(m.father)); addIf(gp, ch(m.mother)); }
-        addIf(par, f); addIf(par, m);
-        self.add(c);
-        addIf(self, ch(c.spouse));
-        for (Character k : kids) for (String gc : k.children) addIf(gk, ch(gc));
-        String[] names = {"Деды и бабки", "Родители", "Супруги", "Братья и сёстры", "Дети", "Внуки"};
-        List<List<Character>> secs = List.of(gp, par, self, siblings(c), kids, gk);
-
-        int vx = x + 6, vy = y + 22, vw = w - 12;
-        famViewH = h - 26;
-        famX = vx;
-        g.enableScissor(vx - 2, vy, vx + vw + 2, vy + famViewH);
-        int cy = vy - famScroll, cardW = (vw - 6) / 2;
-        for (int s = 0; s < secs.size(); s++) {
-            List<Character> list = secs.get(s);
-            if (list.isEmpty()) continue;
-            g.drawString(font, names[s].toUpperCase() + " (" + list.size() + ")", vx, cy, WFUi.GOLD_DIM);
-            cy += 11;
-            int shown = Math.min(list.size(), 8);
-            for (int i = 0; i < shown; i++) {
-                int cx = vx + (i % 2) * (cardW + 4), cyy = cy + (i / 2) * (CARD_H + 2);
-                card(g, list.get(i), c, cx, cyy, cardW, mx, my, vy, vy + famViewH);
-            }
-            cy += (shown + 1) / 2 * (CARD_H + 2);
-            if (list.size() > shown) { g.drawString(font, "и ещё " + (list.size() - shown), vx, cy, WFUi.MUTED); cy += 10; }
-            cy += 4;
+    /** Virtualized world-population browser: only the visible ID page is hydrated. */
+    private void roster(GuiGraphics g,Character selected,int x,int y,int w,int h,int mx,int my) {
+        int total=reg.size(), pageSize=Math.max(1,(h-38)/25);
+        int maxOffset=Math.max(0,total-pageSize);
+        rosterOffset=Math.max(0,Math.min(maxOffset,rosterOffset));
+        WFUi.panel(g,font,x,y,w,h,"Все персонажи · "+total);
+        int vx=x+6,vy=y+22,vw=w-12;
+        famViewH=h-27;
+        g.enableScissor(vx,vy,vx+vw,vy+famViewH);
+        int start=Math.max(0,total-pageSize-rosterOffset);
+        List<String> ids=reg.idPage(start,Math.min(pageSize,total-start));
+        int row=0;
+        for(int i=ids.size()-1;i>=0;i--){
+            Character person=reg.get(ids.get(i));
+            if(person==null)continue;
+            int ry=vy+row++*25;
+            boolean active=person.id.equals(focus),hover=WFUi.over(mx,my,vx,ry,vw,23);
+            WFUi.bevel(g,vx,ry,vw,23,active);
+            if(hover&&!active)g.fill(vx+2,ry+2,vx+vw-2,ry+21,WFUi.HOVER);
+            int tint=person.alive?houseRgb(person.house):0x55555B;
+            g.fill(vx+3,ry+4,vx+6,ry+19,0xFF000000|tint);
+            String name=font.plainSubstrByWidth(person.name,vw-48);
+            g.drawString(font,name,vx+10,ry+3,active?WFUi.GOLD:person.alive?WFUi.TX:WFUi.OFF);
+            String role=person.posts.isEmpty()?"Без должности":person.posts.get(0).role;
+            String meta=CharacterStats.age(person,year)+" л. · "+role;
+            g.drawString(font,font.plainSubstrByWidth(meta,vw-18),vx+10,ry+13,WFUi.MUTED);
+            if(!active)hits.add(new Hit(vx,ry,vw,23,"focus",person.id,null));
         }
         g.disableScissor();
-        famContentH = cy + famScroll - vy;
-        WFUi.scrollbar(g, x + w - 5, vy, famViewH, famContentH, famScroll);
+        WFUi.scrollbar(g,x+w-5,vy,famViewH,total*25/pageSize*pageSize/Math.max(1,total),rosterOffset);
+        g.drawString(font,"Колесо мыши · список",vx,y+h-10,WFUi.OFF);
+    }
+
+    private void refreshInventoryCache(Character c) {
+        String id=c==null?"":c.globalId;
+        if(id.equals(inventoryCacheId)&&inventoryRefreshTicks++<20)return;
+        inventoryCacheId=id;inventoryRefreshTicks=0;
+        inventoryCache=c==null?List.of():CharacterInventory.items(c);
+        equipmentCache=c==null?java.util.Map.of():CharacterInventory.equipment(c);
+        int total=equipmentCache.size()+inventoryCache.size();
+        inventoryScroll=Math.max(0,Math.min(inventoryScroll,Math.max(0,total-8)));
+    }
+
+    /** Character-owned inventory and equipment; rendering is limited to the visible rows. */
+    private void inventory(GuiGraphics g,Character c,int x,int y,int w,int h,int mx,int my) {
+        refreshInventoryCache(c);
+        WFUi.panel(g,font,x,y,w,h,"Экипировка и вещи");
+        int ix=x+7,iy=y+23,iw=w-14,view=Math.max(0,h-29);
+        g.enableScissor(ix,iy,ix+iw,iy+view);
+        int cy=iy-inventoryScroll*12;
+        g.drawString(font,"ЭКИПИРОВКА",ix,cy,WFUi.GOLD_DIM);cy+=13;
+        String[] slots={"mainhand","offhand","head","chest","legs","feet"};
+        String[] labels={"Правая рука","Левая рука","Голова","Корпус","Ноги","Ступни"};
+        for(int i=0;i<slots.length;i++){
+            CharacterInventory.Item item=equipmentCache.get(slots[i]);
+            String value=item==null?"—":shortItem(item.id());
+            g.drawString(font,labels[i],ix,cy,WFUi.MUTED);
+            g.drawString(font,font.plainSubstrByWidth(value,iw-70),ix+70,cy,item==null?WFUi.OFF:WFUi.TX);
+            cy+=12;
+        }
+        cy+=5;g.drawString(font,"ЛИЧНЫЙ ИНВЕНТАРЬ · "+inventoryCache.size(),ix,cy,WFUi.GOLD_DIM);cy+=13;
+        if(inventoryCache.isEmpty()){g.drawString(font,"Нет предметов",ix,cy,WFUi.OFF);cy+=12;}
+        for(CharacterInventory.Item item:inventoryCache){
+            g.fill(ix,cy+1,ix+iw,cy+11,0x33202020);
+            g.drawString(font,font.plainSubstrByWidth(shortItem(item.id()),iw-28),ix+2,cy+2,WFUi.TX);
+            String count="×"+item.count();
+            g.drawString(font,count,ix+iw-font.width(count)-3,cy+2,WFUi.GOLD);
+            cy+=12;
+        }
+        g.disableScissor();
+        int content=Math.max(view,cy-iy+inventoryScroll*12);
+        WFUi.scrollbar(g,x+w-5,iy,view,content,inventoryScroll*12);
+    }
+
+    private static String shortItem(String id) {
+        int split=id.indexOf(':');
+        return split<0?id:id.substring(split+1).replace('_',' ');
     }
 
     private void card(GuiGraphics g, Character o, Character focusC, int x, int y, int w, int mx, int my, int clipTop, int clipBot) {
@@ -511,6 +565,7 @@ public class CharacterScreen extends Screen {
             Character c = ch(focus), actor = ch(actorId);
             switch (h.kind) {
                 case "close" -> onClose();
+                case "inventory-toggle" -> { inventoryOpen=!inventoryOpen; inventoryScroll=0; }
                 case "back" -> { if (!history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; } }
                 case "focus" -> goTo(h.a);
                 case "slot" -> {
@@ -542,8 +597,11 @@ public class CharacterScreen extends Screen {
     public boolean mouseScrolled(double mx, double my, double d) {
         int W = Math.min(W0, width - 8), x = (width - W) / 2;
         if (mx < x + 6 + 212) {
-            int max = Math.max(0, famContentH - famViewH);
-            famScroll = Math.max(0, Math.min(max, famScroll - (int) Math.signum(d) * 24));
+            rosterOffset = Math.max(0,Math.min(Math.max(0,reg.size()-1),rosterOffset-(int)Math.signum(d)*3));
+            return true;
+        }
+        if(inventoryOpen) {
+            inventoryScroll=Math.max(0,inventoryScroll-(int)Math.signum(d)*3);
             return true;
         }
         return super.mouseScrolled(mx, my, d);
