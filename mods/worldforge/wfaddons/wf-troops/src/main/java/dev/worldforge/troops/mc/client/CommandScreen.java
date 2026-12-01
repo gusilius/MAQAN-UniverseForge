@@ -65,7 +65,8 @@ public final class CommandScreen extends Screen {
             ACTION_ICONS.put(key, location);
             return location;
         }
-        MISSING_ACTION_ICONS.add(key);
+        // Do not cache misses: a resource-pack reload may add an icon while the
+        // ResourceManager instance itself remains the same object.
         return null;
     }
 
@@ -87,7 +88,7 @@ public final class CommandScreen extends Screen {
         int side = Math.max(1, Math.min(width - inset * 2, height - inset * 2));
         int drawX = x + (width - side) / 2;
         int drawY = y + (height - side) / 2;
-        g.blit(texture, drawX, drawY, 0, 0, side, side, side, side);
+        g.blit(texture, drawX, drawY, 0, 0, side, side, 128, 128);
     }
 
 
