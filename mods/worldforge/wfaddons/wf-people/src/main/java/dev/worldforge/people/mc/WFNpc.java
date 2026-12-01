@@ -559,8 +559,12 @@ public class WFNpc extends PathfinderMob {
     public void refreshEquipmentFromLedger() {
         if (level().isClientSide) return;
         String globalId = globalCharacterId();
-        Character character = globalId.isBlank() ? null : PeopleMod.authority().getGlobal(globalId);
-        if (character != null) syncEquipment(character);
+        if(globalId.isBlank())return;
+        CharacterRegistry registry=PeopleMod.authority().registryForGlobal(globalId);
+        if(registry==null)return;
+        try(CharacterAccessService.Lease lease=registry.access().acquirePresenceGlobal(globalId)){
+            if(lease!=null&&globalId.equals(lease.get().globalId))syncEquipment(lease.get());
+        }
     }
 
     /** The Character owns equipment; this entity only renders the saved slots. */
