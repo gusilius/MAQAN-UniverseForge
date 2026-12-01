@@ -1,5 +1,7 @@
 package dev.worldforge.settle.mc;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
 import dev.worldforge.mod.api.ActionResult;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
@@ -220,7 +222,7 @@ public final class ResidentEquipment {
                         Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
                         if (item != Items.AIR) stack = new ItemStack(item, 1);
                     }
-                } catch (RuntimeException ignored) { stack = ItemStack.EMPTY; }
+                } catch (CommandSyntaxException | RuntimeException ignored) { stack = ItemStack.EMPTY; }
                 if (!ItemStack.matches(body.getItemBySlot(entry.getValue()), stack))
                     body.setItemSlot(entry.getValue(), stack);
             }
