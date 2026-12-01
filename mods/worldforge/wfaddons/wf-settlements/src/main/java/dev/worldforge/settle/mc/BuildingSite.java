@@ -135,34 +135,47 @@ public final class BuildingSite {
     }
 
     private static void ensureBuilder(Colony colony, Building building) {
-        if (colony.s.workers.stream().anyMatch(w -> w.building == building.uid && w.workRole().equals("builder"))) return;
+        int required = Math.max(1, Math.min(16, building.def.builders));
+        int assigned = (int) colony.s.workers.stream()
+                .filter(w -> w.building == building.uid && w.workRole().equals("builder")).count();
+        if (assigned >= required) return;
+
+        // Fill the entire blueprint crew with idle compatible residents before borrowing
+        // from a completed workplace. A general worker can always help; specialists retain
+        // their permanent profession and only receive a temporary builder assignment.
         for (Worker worker : colony.s.workers) {
+            if (assigned >= required) break;
             if (worker.building != 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
                     || !worker.lifeAction.isBlank() || !worker.canPerform("builder")) continue;
             worker.building = building.uid;
             worker.assignedProfession = "builder";
             worker.status = "идёт укладывать блоки чертежа";
-            return;
+            assigned++;
         }
-        // If every resident has been auto-assigned again, temporarily borrow a builder-capable
-        // specialist from the most staffed completed workplace instead of deadlocking the site.
-        Worker pick = null;
-        int bestStaff = 1;
-        for (Worker worker : colony.s.workers) {
-            if (worker.building == 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
-                    || !worker.lifeAction.isBlank() || !worker.canPerform("builder")) continue;
-            Building from = colony.s.building(worker.building);
-            if (from == null || from.state != Building.State.DONE) continue;
-            int staff = colony.s.assigned(from.uid).size();
-            if (staff > bestStaff || (staff == bestStaff && pick != null && worker.id > pick.id)) {
-                pick = worker;
-                bestStaff = staff;
+        if (assigned >= required) return;
+
+        // If idle residents are exhausted, temporarily borrow one compatible resident
+        // from the most staffed completed workplace. Never take the last worker there.
+        while (assigned < required) {
+            Worker pick = null;
+            int bestStaff = 1;
+            for (Worker worker : colony.s.workers) {
+                if (worker.building == 0 || worker.building == building.uid || worker.manualOrder
+                        || worker.manualFollow || worker.manualHauler || !worker.lifeAction.isBlank()
+                        || !worker.canPerform("builder")) continue;
+                Building from = colony.s.building(worker.building);
+                if (from == null || from.state != Building.State.DONE) continue;
+                int staff = colony.s.assigned(from.uid).size();
+                if (staff > bestStaff || (staff == bestStaff && pick != null && worker.id > pick.id)) {
+                    pick = worker;
+                    bestStaff = staff;
+                }
             }
-        }
-        if (pick != null) {
+            if (pick == null) break;
             pick.building = building.uid;
             pick.assignedProfession = "builder";
             pick.status = "временно помогает завершить стройку";
+            assigned++;
         }
     }
 
