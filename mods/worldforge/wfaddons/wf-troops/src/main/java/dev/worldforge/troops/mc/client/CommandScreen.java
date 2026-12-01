@@ -32,6 +32,8 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
+import java.io.DataInputStream;
+import java.io.InputStream;
 
 /**
  * Экран командного режима: прозрачный, не ставит игру на паузу. Выбор мышкой (клик, рамка, Shift, двойной клик, группы 1-9),
@@ -47,6 +49,7 @@ public final class CommandScreen extends Screen {
     /** Resource-pack-overridable command-card artwork. Cache is invalidated on pack reload. */
     private static net.minecraft.server.packs.resources.ResourceManager actionIconManager;
     private static final Map<String, ResourceLocation> ACTION_ICONS = new HashMap<>();
+    private static final Map<String, int[]> ACTION_ICON_SIZES = new HashMap<>();
 
     private static ResourceLocation actionIcon(String key) {
         if (key == null || key.isBlank()) return null;
@@ -54,13 +57,28 @@ public final class CommandScreen extends Screen {
         if (actionIconManager != manager) {
             actionIconManager = manager;
             ACTION_ICONS.clear();
+            ACTION_ICON_SIZES.clear();
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
         ResourceLocation location = new ResourceLocation("maqan", "textures/gui/actions/" + key + ".png");
-        if (manager.getResource(location).isPresent()) {
-            ACTION_ICONS.put(key, location);
-            return location;
+        var resource = manager.getResource(location);
+        if (resource.isPresent()) {
+            try (InputStream raw = resource.get().open(); DataInputStream input = new DataInputStream(raw)) {
+                byte[] signature = new byte[8];
+                input.readFully(signature);
+                if ((signature[0] & 255) != 137 || signature[1] != 80 || signature[2] != 78 || signature[3] != 71)
+                    return null;
+                input.readInt();
+                if (input.readInt() != 0x49484452) return null;
+                int textureWidth = input.readInt(), textureHeight = input.readInt();
+                if (textureWidth <= 0 || textureHeight <= 0) return null;
+                ACTION_ICONS.put(key, location);
+                ACTION_ICON_SIZES.put(key, new int[]{textureWidth, textureHeight});
+                return location;
+            } catch (Exception invalidIcon) {
+                System.err.println("[MAQAN] Ignoring invalid action icon " + location + ": " + invalidIcon.getMessage());
+            }
         }
         // Do not cache misses: a resource-pack reload may add an icon while the
         // ResourceManager instance itself remains the same object.
@@ -85,11 +103,17 @@ public final class CommandScreen extends Screen {
     private static void drawActionIcon(GuiGraphics g, String key, int x, int y, int width, int height) {
         ResourceLocation texture = actionIcon(key);
         if (texture == null) return;
+        int[] source = ACTION_ICON_SIZES.get(key);
+        if (source == null || source[0] <= 0 || source[1] <= 0) return;
         int inset = Math.max(3, Math.min(width, height) / 7);
-        int side = Math.max(1, Math.min(width - inset * 2, height - inset * 2));
-        int drawX = x + (width - side) / 2;
-        int drawY = y + (height - side) / 2;
-        g.blit(texture, drawX, drawY, 0, 0, side, side, 128, 128);
+        int maxWidth = Math.max(1, width - inset * 2);
+        int maxHeight = Math.max(1, height - inset * 2);
+        float fit = Math.min(maxWidth / (float) source[0], maxHeight / (float) source[1]);
+        int drawWidth = Math.max(1, Math.round(source[0] * fit));
+        int drawHeight = Math.max(1, Math.round(source[1] * fit));
+        int drawX = x + (width - drawWidth) / 2;
+        int drawY = y + (height - drawHeight) / 2;
+        g.blit(texture, drawX, drawY, 0, 0, drawWidth, drawHeight, source[0], source[1]);
     }
 
 
