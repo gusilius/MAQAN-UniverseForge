@@ -364,7 +364,8 @@ public final class Colony {
                 Object soilValue = row.get("soil");
                 o.soil = soilValue instanceof Number n ? Math.max(0, n.intValue()) : 0;
                 o.complete = Boolean.TRUE.equals(row.get("complete"));
-                if (row.get("shapeType") instanceof String shape && (shape.equals("polygon") || shape.equals("trees")))
+                if (row.get("shapeType") instanceof String shape
+                        && (shape.equals("polygon") || shape.equals("trees") || shape.equals("box")))
                     o.shapeType = shape;
                 if (row.get("minY") instanceof Number n) o.minY = n.intValue();
                 if (row.get("maxY") instanceof Number n) o.maxY = n.intValue();
@@ -399,7 +400,8 @@ public final class Colony {
                         o.treeLogs.clear();
                     }
                     if ("polygon".equals(o.shapeType) && o.points.size() < 3
-                            || "trees".equals(o.shapeType) && o.points.isEmpty()) {
+                            || "trees".equals(o.shapeType) && o.points.isEmpty()
+                            || "box".equals(o.shapeType) && o.points.size() != 2) {
                         o.shapeType = "";
                         o.points.clear();
                         o.treeLogs.clear();
