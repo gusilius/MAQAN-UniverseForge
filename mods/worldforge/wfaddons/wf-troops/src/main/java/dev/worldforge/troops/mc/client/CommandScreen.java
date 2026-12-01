@@ -2663,8 +2663,13 @@ public final class CommandScreen extends Screen {
             }
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) {
-                TreeBounds tree=treeBounds(hit);
-                if(tree!=null) drawTreeBounds(g,tree,w,h);
+                BlockPos trunk=nearestTreeLog(hit);
+                TreeBounds tree=trunk==null?null:treeBounds(trunk);
+                if(tree!=null&&!selectedTreeSeeds.containsKey(trunk.asLong())) drawTreeBounds(g,tree,w,h);
+            }
+            if(!selectedTreeSeeds.isEmpty()&&minecraft.player!=null){
+                String label="Выбрано деревьев: "+selectedTreeSeeds.size()+" · Enter: назначить · Backspace не используется";
+                g.drawString(font,label,8,h-28,0xFF9BE8B7,true);
             }
         } else if (workMode==8) {
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
