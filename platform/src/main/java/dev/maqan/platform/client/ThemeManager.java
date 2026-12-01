@@ -37,6 +37,8 @@ public final class ThemeManager {
     private static final Map<String, String> TEXTURE_MODES = new LinkedHashMap<>();
     /** [x,y,width,height] command-card hitboxes in reference-viewport coordinates. */
     private static final Map<String, int[][]> RTS_BUTTONS = new LinkedHashMap<>();
+    /** Validated resource-pack command card for the active optional faction skin. */
+    private static String RTS_COMMAND_CARD_JSON = "";
     private static String selectedTheme = "royal";
     private static String fallbackTheme = "royal";
     private static float sourceScale = 1.6F;
@@ -67,6 +69,7 @@ public final class ThemeManager {
         RECTANGLES.clear();
         TEXTURE_MODES.clear();
         RTS_BUTTONS.clear();
+        RTS_COMMAND_CARD_JSON = "";
         try {
             Minecraft mc = Minecraft.getInstance();
             Resource manifest = mc.getResourceManager()
@@ -199,6 +202,7 @@ public final class ThemeManager {
                     // third-party theme must be skipped without disabling the four
                     // built-in MAQAN themes or the currently selected valid skin.
                     loadRtsButtonLayout(skin);
+                    validateCommandCard(skin);
                     if (skin.has("sourceScale")) {
                         float skinScale = skin.get("sourceScale").getAsFloat();
                         if (!Float.isFinite(skinScale) || skinScale < 0.5F || skinScale > 4.0F)
@@ -243,6 +247,8 @@ public final class ThemeManager {
 
             JsonObject activeSkin = skins.getAsJsonObject(selectedTheme);
             loadRtsButtonLayout(activeSkin);
+            RTS_COMMAND_CARD_JSON = activeSkin.has("commandCard")
+                    ? activeSkin.getAsJsonObject("commandCard").toString() : "";
             selectedAccent = activeSkin.has("accent")
                     ? parseAccent(activeSkin.get("accent").getAsString()) : 0xFFD7B56D;
             if (activeSkin.has("sourceScale")) sourceScale = activeSkin.get("sourceScale").getAsFloat();
@@ -265,6 +271,7 @@ public final class ThemeManager {
             TEXTURES.clear();
             RECTANGLES.clear();
             RTS_BUTTONS.clear();
+            RTS_COMMAND_CARD_JSON = "";
             System.err.println("[MAQAN] Theme loading failed; retaining safe UI fallback: " + error.getMessage());
         }
     }
@@ -330,6 +337,79 @@ public final class ThemeManager {
         int x=Math.round(ox+rect[0]*scale), y=Math.round(oy+rect[1]*scale);
         int w=Math.max(1,Math.round(rect[2]*scale)), h=Math.max(1,Math.round(rect[3]*scale));
         return new int[]{x,y,w,h};
+    }
+
+
+    /**
+     * Validate the resource-pack-owned Warcraft command card. Geometry and
+     * presentation are data; action IDs are deliberately restricted to the
+     * existing RTS command handlers in wf-troops.
+     */
+    private static void validateCommandCard(JsonObject skin) {
+        if (!skin.has("commandCard")) return;
+        JsonObject card = skin.getAsJsonObject("commandCard");
+        if (card == null || !card.has("version") || card.get("version").getAsInt() != 1)
+            throw new IllegalStateException("Unsupported commandCard version");
+        JsonArray slots = card.getAsJsonArray("slots");
+        if (slots == null || slots.size() < 1 || slots.size() > 12)
+            throw new IllegalStateException("commandCard must contain 1..12 slots");
+        java.util.Set<String> actions = java.util.Set.of(
+                "attack", "defend", "stop", "chop", "build", "mine", "clear");
+        for (int i = 0; i < slots.size(); i++) {
+            JsonObject slot = slots.get(i).getAsJsonObject();
+            if (slot == null) throw new IllegalStateException("Invalid commandCard slot " + i);
+            int x = slot.get("x").getAsInt(), y = slot.get("y").getAsInt();
+            int w = slot.get("w").getAsInt(), h = slot.get("h").getAsInt();
+            if (x < 0 || y < 0 || w < 16 || h < 16
+                    || x + w > REFERENCE_WIDTH || y + h > REFERENCE_HEIGHT)
+                throw new IllegalStateException("Out-of-range commandCard slot " + i);
+            String action = slot.get("action").getAsString();
+            String icon = slot.get("icon").getAsString();
+            if (!actions.contains(action))
+                throw new IllegalStateException("Unsupported commandCard action: " + action);
+            if (!icon.matches("[a-z0-9_./-]{1,96}") || icon.contains(".."))
+                throw new IllegalStateException("Invalid commandCard icon: " + icon);
+            if (!slot.has("label") || slot.get("label").getAsString().isBlank()
+                    || !slot.has("tooltip") || slot.get("tooltip").getAsString().isBlank())
+                throw new IllegalStateException("commandCard slot needs label and tooltip");
+            if (slot.has("selectedWhen")) {
+                String state = slot.get("selectedWhen").getAsString();
+                if (!java.util.Set.of("work_chop", "build", "work_mine", "work_clear").contains(state))
+                    throw new IllegalStateException("Unsupported commandCard selectedWhen: " + state);
+            }
+            if (slot.has("enabledWhen")) {
+                String state = slot.get("enabledWhen").getAsString();
+                if (!java.util.Set.of("always", "selection", "workers").contains(state))
+                    throw new IllegalStateException("Unsupported commandCard enabledWhen: " + state);
+            }
+        }
+    }
+
+    /** JSON descriptor consumed by the RTS screen; empty for the four legacy built-ins. */
+    public static synchronized String rtsCommandCardJson() {
+        initialize();
+        return RTS_COMMAND_CARD_JSON;
+    }
+
+    /** Scaled command-card slot bounds. The same manifest coordinates drive draw and hit-test. */
+    public static synchronized int[] rtsCommandCardBounds(int width, int height, int index) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0 || RTS_COMMAND_CARD_JSON.isBlank())
+            return new int[]{0, 0, 0, 0};
+        try {
+            JsonArray slots = JsonParser.parseString(RTS_COMMAND_CARD_JSON).getAsJsonObject().getAsJsonArray("slots");
+            if (index < 0 || index >= slots.size()) return new int[]{0, 0, 0, 0};
+            JsonObject slot = slots.get(index).getAsJsonObject();
+            int[] rect = {slot.get("x").getAsInt(), slot.get("y").getAsInt(),
+                    slot.get("w").getAsInt(), slot.get("h").getAsInt()};
+            float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+            float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
+            float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+            return new int[]{Math.round(ox + rect[0] * scale), Math.round(oy + rect[1] * scale),
+                    Math.max(1, Math.round(rect[2] * scale)), Math.max(1, Math.round(rect[3] * scale))};
+        } catch (RuntimeException malformed) {
+            return new int[]{0, 0, 0, 0};
+        }
     }
 
     private static void validateRectangle(JsonObject skin, String theme, String element) {
