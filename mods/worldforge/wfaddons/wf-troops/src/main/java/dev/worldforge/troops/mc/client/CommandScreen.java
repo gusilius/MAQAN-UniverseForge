@@ -2613,7 +2613,7 @@ public final class CommandScreen extends Screen {
         for (long voxel : occupied) treeBoundsCache.put(voxel, cachedTreeBounds);
         treeBoundsCache.put(seed.asLong(), cachedTreeBounds);
         treeBoundsCache.put(clicked.asLong(), cachedTreeBounds);
-        while (treeBoundsCache.size() > 128) {
+        while (treeBoundsCache.size() > 4096) {
             Long eldest = treeBoundsCache.keySet().iterator().next();
             treeBoundsCache.remove(eldest);
         }
@@ -2634,15 +2634,10 @@ public final class CommandScreen extends Screen {
         LinkedHashMap<Long,BlockPos> found=new LinkedHashMap<>();
         for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) {
             int top=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z)-1;
-            int bottom=Math.max(minecraft.level.getMinBuildHeight(),top-40);
-            for(int y=top;y>=bottom;y--) {
-                BlockPos candidate=new BlockPos(x,y,z);
-                if(!minecraft.level.hasChunkAt(candidate)) break;
-                if(!minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
-                TreeBounds tree=treeBounds(candidate);
-                if(tree!=null) found.putIfAbsent(tree.trunk().asLong(),tree.trunk());
-                break;
-            }
+            BlockPos candidate=new BlockPos(x,top,z);
+            if(!minecraft.level.hasChunkAt(candidate) || !minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+            TreeBounds tree=treeBounds(candidate);
+            if(tree!=null) found.putIfAbsent(tree.trunk().asLong(),tree.trunk());
             if(found.size()>=48) break;
         }
         return List.copyOf(found.values());
