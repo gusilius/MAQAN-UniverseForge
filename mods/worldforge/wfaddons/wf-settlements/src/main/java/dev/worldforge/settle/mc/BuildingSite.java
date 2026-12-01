@@ -87,7 +87,7 @@ public final class BuildingSite {
                 Blueprints.Entry en = plan.blocks().get(site.placed);
                 BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
                 if (!lv.hasChunkAt(pos)) break;                                                       // чанк выгружен - ждём
-                if (buildersHere > 0 && buildersNearBlock(lv, c, b, pos) == 0
+                if (builderCapacity > 0.0D && buildersNearBlock(lv, c, b, pos) == 0
                         && !site.assisted.contains(site.placed)) break;                               // не строить через всю площадку из одной точки
                 if (site.assisted.remove(site.placed)) {
                     if (lv.getBlockState(pos) == en.state()) { site.placed++; continue; }
