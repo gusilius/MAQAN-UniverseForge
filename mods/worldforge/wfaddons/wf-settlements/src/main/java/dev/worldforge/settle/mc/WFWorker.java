@@ -420,18 +420,25 @@ public class WFWorker extends PathfinderMob {
                     });
                 }
                 if (area != null && !area.complete && resourceTarget == null && workScan > 0) {
-                    BlockPos waypoint = workWaypoint(w, area);
-                    if (waypoint == null || w.distanceToSqr(waypoint.getX() + 0.5, w.getY(), waypoint.getZ() + 0.5) < 6.25) {
-                        area.cursor++;
-                        int halfX = Math.max(0, Math.min(64, area.halfX < 0 ? area.radius : area.halfX));
-                        int halfZ = Math.max(0, Math.min(64, area.halfZ < 0 ? area.radius : area.halfZ));
-                        int columns = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfX * 2 + 1 + 11) / 12);
-                        int rows = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfZ * 2 + 1 + 11) / 12);
-                        if (area.cursor >= columns * rows) {
-                            if ("level".equals(area.mode) && area.soil > 0) area.cursor = 0;
-                            else area.complete = true;
-                        }
+                    if ("trees".equals(area.shapeType)) {
+                        // findWorkTarget advances only through the selected seed list.
+                        // A missing target completes this order; never scan its AABB.
+                        if (area.cursor >= area.points.size()) area.complete = true;
                         workScan = 0;
+                    } else {
+                        BlockPos waypoint = workWaypoint(w, area);
+                        if (waypoint == null || w.distanceToSqr(waypoint.getX() + 0.5, w.getY(), waypoint.getZ() + 0.5) < 6.25) {
+                            area.cursor++;
+                            int halfX = Math.max(0, Math.min(64, area.halfX < 0 ? area.radius : area.halfX));
+                            int halfZ = Math.max(0, Math.min(64, area.halfZ < 0 ? area.radius : area.halfZ));
+                            int columns = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfX * 2 + 1 + 11) / 12);
+                            int rows = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfZ * 2 + 1 + 11) / 12);
+                            if (area.cursor >= columns * rows) {
+                                if ("level".equals(area.mode) && area.soil > 0) area.cursor = 0;
+                                else area.complete = true;
+                            }
+                            workScan = 0;
+                        }
                     }
                 }
                 if (area != null && resourceTarget != null) {
@@ -520,7 +527,7 @@ public class WFWorker extends PathfinderMob {
 
         /** Search only inside the assigned footprint; the worker never picks an unrelated distant resource node. */
         private static BlockPos workWaypoint(WFWorker worker, Colony.WorkOrder order) {
-            if (order.complete) return null;
+            if (order.complete || "trees".equals(order.shapeType)) return null;
             int halfX = Math.max(0, Math.min(64, order.halfX < 0 ? order.radius : order.halfX));
             int halfZ = Math.max(0, Math.min(64, order.halfZ < 0 ? order.radius : order.halfZ));
             if (halfX == 0 && halfZ == 0)
@@ -614,18 +621,28 @@ public class WFWorker extends PathfinderMob {
             int halfX = Math.max(0, Math.min(64, order.halfX < 0 ? order.radius : order.halfX));
             int halfZ = Math.max(0, Math.min(64, order.halfZ < 0 ? order.radius : order.halfZ));
             if ("trees".equals(order.shapeType)) {
-                BlockPos best = null;
-                double bestDistance = Double.MAX_VALUE;
-                for (Colony.WorkPoint point : order.points) {
+                // Keep the ordered list authoritative. A tree can span multiple
+                // storage-sized felling batches, so its original trunk seed may be
+                // gone while logs from that same tree remain.
+                while (order.cursor < order.points.size()) {
+                    Colony.WorkPoint point = order.points.get(order.cursor);
                     BlockPos seed = new BlockPos(point.x(), point.y(), point.z());
-                    if (!worker.level().hasChunkAt(seed) || !worker.level().getBlockState(seed).is(BlockTags.LOGS)) continue;
-                    BlockPos trunk = treeBaseTarget(worker, seed);
-                    if (!isWorkTarget(worker.level().getBlockState(trunk), "wood")
-                            || workApproachTarget(worker, trunk) == null && !canPlaceTemporaryStep(worker, colony, trunk)) continue;
-                    double distance = worker.distanceToSqr(trunk.getX()+0.5,trunk.getY()+0.5,trunk.getZ()+0.5);
-                    if (distance < bestDistance) { bestDistance = distance; best = trunk; }
+                    BlockPos remaining = remainingTreeLog(worker, seed);
+                    if (remaining == null) {
+                        order.cursor++;
+                        continue;
+                    }
+                    BlockPos trunk = treeBaseTarget(worker, remaining);
+                    if (!isWorkTarget(worker.level().getBlockState(trunk), "wood")) {
+                        order.cursor++;
+                        continue;
+                    }
+                    if (workApproachTarget(worker, trunk) == null
+                            && !canPlaceTemporaryStep(worker, colony, trunk)) return null;
+                    return trunk;
                 }
-                return best;
+                order.complete = true;
+                return null;
             }
             int scan = halfX == 0 && halfZ == 0 ? 0 : 8;
             int minX = Math.max(order.x - halfX, worker.getBlockX() - scan);
@@ -702,6 +719,29 @@ public class WFWorker extends PathfinderMob {
             nearestWorkDistances[insert] = distance;
             nearestWorkPositions[insert] = BlockPos.asLong(x, y, z);
             return nextCount;
+        }
+
+        /** Reacquire residual logs from one selected tree after its original seed is cut. */
+        private static BlockPos remainingTreeLog(WFWorker worker, BlockPos seed) {
+            if (!worker.level().hasChunkAt(seed)) return null;
+            if (worker.level().getBlockState(seed).is(BlockTags.LOGS)) return seed.immutable();
+            BlockPos best = null;
+            double bestDistance = Double.MAX_VALUE;
+            // This bounded local recovery runs only after the seed was removed;
+            // it never scans the full work-area rectangle or loads distant chunks.
+            for (int dy = -4; dy <= 24; dy++)
+                for (int dx = -8; dx <= 8; dx++)
+                    for (int dz = -8; dz <= 8; dz++) {
+                        BlockPos candidate = seed.offset(dx, dy, dz);
+                        if (!worker.level().hasChunkAt(candidate)
+                                || !worker.level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                        double distance = dx * dx + dy * dy + dz * dz;
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            best = candidate.immutable();
+                        }
+                    }
+            return best;
         }
 
         /** Resolve a clicked upper log to the lowest reachable trunk block so workers do not try to climb the canopy. */
