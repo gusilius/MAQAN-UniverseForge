@@ -103,6 +103,17 @@ final class WorkerControl {
                 return ActionResult.fail("Список деревьев допустим только для лесных работ");
         }
         String mode = modes[o.kind()];
+        List<List<Colony.WorkPoint>> capturedTreeLogs = new ArrayList<>();
+        if ("trees".equals(shapeType)) {
+            // Validate and snapshot every tree before mutating any resident order.
+            // This also avoids repeating the bounded connected-component scan per worker.
+            for (Colony.WorkPoint seed : geometry) {
+                List<Colony.WorkPoint> logs = collectTreeLogs(p.serverLevel(),
+                        new BlockPos(seed.x(), seed.y(), seed.z()));
+                if (logs.isEmpty()) return ActionResult.fail("Одно из выбранных деревьев уже недоступно или не содержит брёвен");
+                capturedTreeLogs.add(logs);
+            }
+        }
         // Demolition accepts both a single exact block (zero extent) and a selected rectangle.
         for (String id : o.ids()) {
             Entity entity;
@@ -132,17 +143,7 @@ final class WorkerControl {
             work.overlay = overlay;
             work.shapeType = shapeType;
             work.points.addAll(geometry);
-            if ("trees".equals(shapeType)) {
-                // Freeze each selected tree's connected log component at order
-                // acceptance. Workers can then finish storage-sized batches without
-                // broad radius scans accidentally adopting a neighbouring tree.
-                for (Colony.WorkPoint seed : geometry) {
-                    List<Colony.WorkPoint> logs = collectTreeLogs(p.serverLevel(),
-                            new BlockPos(seed.x(), seed.y(), seed.z()));
-                    if (logs.isEmpty()) return ActionResult.fail("Одно из выбранных деревьев уже недоступно или не содержит брёвен");
-                    work.treeLogs.add(logs);
-                }
-            }
+            work.treeLogs.addAll(capturedTreeLogs);
             if ("polygon".equals(shapeType)) {
                 int minY=geometry.stream().mapToInt(Colony.WorkPoint::y).min().orElse(level);
                 int maxY=geometry.stream().mapToInt(Colony.WorkPoint::y).max().orElse(level);
