@@ -329,9 +329,10 @@ public final class ResidentEquipment {
         ItemStack held = body.getItemBySlot(EquipmentSlot.MAINHAND);
         if (matches(held, required)) return true;
         Worker worker = body.worker();
-        if (worker != null) worker.status = "не хватает инструмента " + required.name().toLowerCase(Locale.ROOT)
-                + ": ищет материалы для изготовления или ждёт инструмент от правителя";
-        return false;
+        if (worker != null) worker.status = "работает без инструмента: скорость снижена, ожидает подходящий инструмент";
+        // Missing tools reduce productivity; they must never deadlock a new settlement
+        // that needs to gather its first resources before it can craft equipment.
+        return true;
     }
 
     /** Autonomous maintenance: a resident crafts/upgrades a tool from settlement stock when work needs one. */
