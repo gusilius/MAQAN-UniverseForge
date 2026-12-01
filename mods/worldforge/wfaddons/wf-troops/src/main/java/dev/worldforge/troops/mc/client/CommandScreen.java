@@ -113,12 +113,16 @@ public final class CommandScreen extends Screen {
     private String treePreviewKey = "";
     private long treePreviewRefresh = Long.MIN_VALUE;
     private List<TreeBounds> treePreviewBounds = List.of();
-    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks, BlockPos trunk) {}
+    private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks, BlockPos trunk, Set<TreeEdge> edges) {}
+    private record TreeEdge(long a,long b) {}
+    private record TreeFaceEdge(long a,long b,int axis,int plane) {}
+    private record TreeLine(int axis,int fixedA,int fixedB) {}
         /** Explicit forestry targets are trunk seeds; the server expands each to its connected tree. */
     private final LinkedHashMap<Long, BlockPos> selectedTreeSeeds = new LinkedHashMap<>();
+    private final LinkedHashMap<Long, TreeBounds> selectedTreeBounds = new LinkedHashMap<>();
     /** Shift-clicked polygon vertices retain their individual surface heights. */
     private final List<Colony.WorkPoint> workPolygonPoints = new ArrayList<>();
-    private int treeRenderBudget = 900;
+    private int treeRenderBudget = 1200;
     private BlockPos workCornerA, workCornerB;
     private int workBoxMinY, workBoxMaxY;
 
@@ -132,6 +136,7 @@ public final class CommandScreen extends Screen {
     private final List<BuildGhost.Rect> taken = new ArrayList<>();
     private int colX, colZ, scroll, refreshIn;
     private String colName = "", buildError = "", cat = "";
+    private int builderCount, builderSpecialists;
     private BuildGhost.Def picked;
     private int[] ghostAt;
     private String ghostMsg = "";
@@ -174,6 +179,8 @@ public final class CommandScreen extends Screen {
             colName = String.valueOf(m.getOrDefault("colony", ""));
             colX = ((Number) m.getOrDefault("cx", 0)).intValue();
             colZ = ((Number) m.getOrDefault("cz", 0)).intValue();
+            builderCount = ((Number)m.getOrDefault("builderCount",0)).intValue();
+            builderSpecialists = ((Number)m.getOrDefault("builderSpecialists",0)).intValue();
             defs.addAll(BuildGhost.parseDefs(m.get("defs")));
             recruitOptions.clear();
             if(m.get("units") instanceof List<?> unitRows)for(Object rawUnit:unitRows){
@@ -235,6 +242,7 @@ public final class CommandScreen extends Screen {
         workPaletteOpen = false;
         workAreaDrag = false;
         selectedTreeSeeds.clear();
+        selectedTreeBounds.clear();
         workPolygonPoints.clear();
         workCornerA = null; workCornerB = null;
         cachedTreeOrigin = null;
@@ -401,14 +409,15 @@ public final class CommandScreen extends Screen {
         if(minecraft.player!=null)minecraft.player.displayClientMessage(
                 Component.literal("Лесной приказ отправлен · деревьев: "+seeds.size()+" · рабочих: "+workers.size()),true);
         selectedTreeSeeds.clear();
+        selectedTreeBounds.clear();
     }
 
     private void toggleTreeSeed(BlockPos hit) {
         BlockPos trunk=nearestTreeLog(hit);
         if(trunk==null||treeBounds(hit)==null)return;
         long key=trunk.asLong();
-        if(selectedTreeSeeds.containsKey(key))selectedTreeSeeds.remove(key);
-        else if(selectedTreeSeeds.size()<48)selectedTreeSeeds.put(key,trunk.immutable());
+        if(selectedTreeSeeds.containsKey(key)){selectedTreeSeeds.remove(key);selectedTreeBounds.remove(key);}
+        else if(selectedTreeSeeds.size()<48){selectedTreeSeeds.put(key,trunk.immutable());TreeBounds tree=treeBounds(trunk);if(tree!=null)selectedTreeBounds.put(key,tree);}
         if(minecraft.player!=null)minecraft.player.displayClientMessage(
                 Component.literal("Выбрано деревьев: "+selectedTreeSeeds.size()+" · Shift+клик — добавить/убрать · Enter — назначить"),true);
     }
@@ -1712,7 +1721,11 @@ public final class CommandScreen extends Screen {
         int listY = buildListY();
         List<BuildGhost.Def> vis = visibleDefs();
         int i = (int) ((y - listY) / ROW) + scroll;
-        if (y >= listY && i >= 0 && i < vis.size() && (y - listY) / ROW < rowsFit()) picked = vis.get(i);
+        if (y >= listY && i >= 0 && i < vis.size() && (y - listY) / ROW < rowsFit()) {
+            picked = vis.get(i);
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
+                    "Чертёж выбран: "+picked.name()+" · наведите курсор на площадку и нажмите ЛКМ для размещения"),true);
+        }
     }
 
     @Override
@@ -1764,7 +1777,11 @@ public final class CommandScreen extends Screen {
                 if (a != null && b != null) {
                     if(workMode==0&&areaSelection) {
                         selectedTreeSeeds.clear();
-                        for(BlockPos seed:collectTreesInSelection(a,b))selectedTreeSeeds.put(seed.asLong(),seed);
+                        selectedTreeBounds.clear();
+                        for(BlockPos seed:collectTreesInSelection(a,b)) {
+                            TreeBounds tree=treeBounds(seed);
+                            if(tree!=null){selectedTreeSeeds.put(seed.asLong(),seed);selectedTreeBounds.put(seed.asLong(),tree);}
+                        }
                         if(minecraft.player!=null)minecraft.player.displayClientMessage(
                                 Component.literal("В рамке найдено деревьев: "+selectedTreeSeeds.size()+" · Enter — назначить · Shift+клик — добавить/убрать"),true);
                     } else if(workMode==0) {
@@ -2596,7 +2613,9 @@ public final class CommandScreen extends Screen {
         for(BlockPos log:trunkLogs)for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
             if(dx==0&&dy==0&&dz==0)continue;
             BlockPos leaf=log.offset(dx,dy,dz);
-            if(!minecraft.level.hasChunkAt(leaf)||!minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES))continue;
+            if(Math.abs(leaf.getX()-seed.getX())>12||Math.abs(leaf.getY()-seed.getY())>28
+                    ||Math.abs(leaf.getZ()-seed.getZ())>12||!minecraft.level.hasChunkAt(leaf)
+                    ||!minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES))continue;
             if(leafSeen.add(leaf.asLong()))leafQueue.addLast(leaf.immutable());
         }
         while(!leafQueue.isEmpty()&&leafSeen.size()<512){
@@ -2609,8 +2628,9 @@ public final class CommandScreen extends Screen {
             for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
                 if(dx==0&&dy==0&&dz==0)continue;
                 BlockPos next=leaf.offset(dx,dy,dz);
-                if(leafSeen.contains(next.asLong())||!minecraft.level.hasChunkAt(next)
-                        ||!minecraft.level.getBlockState(next).is(BlockTags.LEAVES))continue;
+                if(leafSeen.contains(next.asLong())||Math.abs(next.getX()-seed.getX())>12
+                        ||Math.abs(next.getY()-seed.getY())>28||Math.abs(next.getZ()-seed.getZ())>12
+                        ||!minecraft.level.hasChunkAt(next)||!minecraft.level.getBlockState(next).is(BlockTags.LEAVES))continue;
                 leafSeen.add(next.asLong());
                 if(leafSeen.size()<512)leafQueue.addLast(next.immutable());
             }
@@ -2619,13 +2639,14 @@ public final class CommandScreen extends Screen {
         for(BlockPos log:trunkLogs)occupied.add(log.asLong());
         occupied.addAll(leafSeen);
         Set<Long> immutableVoxels=Set.copyOf(occupied);
+        Set<TreeEdge> edges=buildTreeEdges(immutableVoxels);
         cachedTreeOrigin=clicked.immutable();
         cachedTreeBounds=new TreeBounds(leafMinX,leafMinY,leafMinZ,leafMaxX,leafMaxY,leafMaxZ,
-                immutableVoxels,seed.immutable());
+                immutableVoxels,seed.immutable(),edges);
         for(long voxel:occupied)treeBoundsCache.put(voxel,cachedTreeBounds);
         treeBoundsCache.put(seed.asLong(), cachedTreeBounds);
         treeBoundsCache.put(clicked.asLong(), cachedTreeBounds);
-        while (treeBoundsCache.size() > 4096) {
+        while (treeBoundsCache.size() > 32768) {
             Long eldest = treeBoundsCache.keySet().iterator().next();
             treeBoundsCache.remove(eldest);
         }
@@ -2656,7 +2677,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawWorkSelectionPreview(GuiGraphics g, int w, int h) {
-        treeRenderBudget = 900;
+        treeRenderBudget = 1200;
         if (workMode < 0 || minecraft == null || minecraft.level == null) return;
         if (workAreaDrag) {
             Vec3 a=CommandMode.groundAt(minecraft,worldX(dragX),worldY(dragY));
@@ -2672,10 +2693,7 @@ public final class CommandScreen extends Screen {
                 // Do not add a second world-space rectangle around the trees.
                 if(workMode!=0) outline(g,cx,cz,sx,sz,y,color,w,h);
                 if(workMode==0) {
-                    for(BlockPos seed:selectedTreeSeeds.values()) {
-                        TreeBounds tree=treeBounds(seed);
-                        if(tree!=null) drawTreeBounds(g,tree,w,h);
-                    }
+                    for(TreeBounds tree:selectedTreeBounds.values()) drawTreeBounds(g,tree,w,h);
                 }
                 double[] center=projectWorld(cx-CommandMode.cam.x,y-CommandMode.cam.y,cz-CommandMode.cam.z,w,h);
                 if(center[2]>0)g.drawString(font,WORK_LABELS[workMode]+" · "+sx+"×"+sz,
@@ -2704,10 +2722,7 @@ public final class CommandScreen extends Screen {
             if(label[2]>0)g.drawString(font,font.plainSubstrByWidth(summary,Math.max(80,w-24)),
                     (int)label[0]+5,(int)label[1]-12,color,true);
         } else if (workMode==0) {
-            for(BlockPos seed:selectedTreeSeeds.values()){
-                TreeBounds selectedTree=treeBounds(seed);
-                if(selectedTree!=null)drawTreeBounds(g,selectedTree,w,h);
-            }
+            for(TreeBounds selectedTree:selectedTreeBounds.values())drawTreeBounds(g,selectedTree,w,h);
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) {
                 TreeBounds tree=treeBounds(hit);
@@ -2726,71 +2741,90 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /**
-     * A smooth, restrained holographic tree silhouette. Task membership remains the
-     * exact immutable set of log/leaf voxels; this envelope is presentation only and
-     * deliberately avoids drawing a wireframe cube for every leaf block.
-     */
-    private void drawTreeBounds(GuiGraphics g, TreeBounds tree, int w, int h) {
-        if(tree==null||tree.blocks().isEmpty())return;
-        double height=Math.max(1,tree.maxY()-tree.minY()+1);
-        double cx=(tree.minX()+tree.maxX()+1)*0.5;
-        double cz=(tree.minZ()+tree.maxZ()+1)*0.5;
-        double rx=Math.max(0.65,(tree.maxX()-tree.minX()+1)*0.53);
-        double rz=Math.max(0.65,(tree.maxZ()-tree.minZ()+1)*0.53);
-        double crownBase=tree.minY()+height*0.22;
-        double crownTop=tree.maxY()+0.85;
-        int segments=40;
-        // Three soft horizontal crown contours create a continuous canopy volume.
-        double[] levels={0.16,0.48,0.78,0.98};
-        for(double level:levels){
-            double y=crownBase+(crownTop-crownBase)*level;
-            double fullness=Math.pow(Math.max(0.08,Math.sin(Math.PI*(0.12+level*0.84))),0.72);
-            double levelRx=rx*fullness,levelRz=rz*fullness;
-            double[][] points=new double[segments][];
-            for(int i=0;i<segments;i++){
-                double angle=Math.PI*2*i/segments;
-                double organic=1.0+0.055*Math.sin(angle*3.0+tree.trunk().asLong()%17)
-                        +0.025*Math.sin(angle*7.0);
-                double x=cx+Math.cos(angle)*levelRx*organic;
-                double z=cz+Math.sin(angle)*levelRz*organic;
-                points[i]=projectWorld(x-CommandMode.cam.x,y-CommandMode.cam.y,
-                        z-CommandMode.cam.z,w,h);
-            }
-            for(int i=0;i<segments;i++){
-                double[] a=points[i],b=points[(i+1)%segments];
-                if(a[2]<=0||b[2]<=0)continue;
-                line(g,a[0],a[1],b[0],b[1],0x3655D995);
-                line(g,a[0],a[1],b[0],b[1],0xB98FE9B1);
+    /** Build only the true outer edges of the union of occupied log/leaf cubes. */
+    private Set<TreeEdge> buildTreeEdges(Set<Long> voxels) {
+        Map<TreeFaceEdge,Integer> faceEdges=new HashMap<>();
+        int[][] neighbors={{0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
+        int[][][] faces={
+            {{0,0,0},{1,0,0},{1,0,1},{0,0,1}},{{0,1,0},{1,1,0},{1,1,1},{0,1,1}},
+            {{0,0,0},{1,0,0},{1,1,0},{0,1,0}},{{0,0,1},{1,0,1},{1,1,1},{0,1,1}},
+            {{0,0,0},{0,0,1},{0,1,1},{0,1,0}},{{1,0,0},{1,0,1},{1,1,1},{1,1,0}}
+        };
+        int[] planeAxis={1,1,2,2,0,0};
+        for(long packed:voxels){
+            BlockPos p=BlockPos.of(packed);
+            for(int side=0;side<6;side++){
+                if(voxels.contains(p.offset(neighbors[side][0],neighbors[side][1],neighbors[side][2]).asLong()))continue;
+                int plane=switch(planeAxis[side]){
+                    case 0 -> p.getX()+(side==5?1:0);
+                    case 1 -> p.getY()+(side==1?1:0);
+                    default -> p.getZ()+(side==3?1:0);
+                };
+                long[] corners=new long[4];
+                for(int i=0;i<4;i++){
+                    int[] c=faces[side][i];
+                    corners[i]=BlockPos.asLong(p.getX()+c[0],p.getY()+c[1],p.getZ()+c[2]);
+                }
+                for(int i=0;i<4;i++){
+                    long a=corners[i],b=corners[(i+1)&3];
+                    if(a>b){long t=a;a=b;b=t;}
+                    faceEdges.merge(new TreeFaceEdge(a,b,planeAxis[side],plane),1,Integer::sum);
+                }
             }
         }
-        // Curved meridians visually connect the canopy rings without block seams.
-        for(int meridian=0;meridian<8;meridian++){
-            double angle=Math.PI*2*meridian/8.0;
-            double previousX=0,previousY=0;boolean previous=false;
-            for(int step=0;step<=20;step++){
-                double t=step/20.0;
-                double fullness=Math.pow(Math.max(0.04,Math.sin(Math.PI*(0.12+t*0.84))),0.72);
-                double organic=1.0+0.055*Math.sin(angle*3.0+tree.trunk().asLong()%17)
-                        +0.025*Math.sin(angle*7.0);
-                double x=cx+Math.cos(angle)*rx*fullness*organic;
-                double z=cz+Math.sin(angle)*rz*fullness*organic;
-                double y=crownBase+(crownTop-crownBase)*t;
-                double[] p=projectWorld(x-CommandMode.cam.x,y-CommandMode.cam.y,
-                        z-CommandMode.cam.z,w,h);
-                if(previous&&p[2]>0)line(g,previousX,previousY,p[0],p[1],0x6F8EDFA5);
-                previousX=p[0];previousY=p[1];previous=p[2]>0;
-            }
+        Map<TreeLine,java.util.TreeSet<Integer>> lines=new HashMap<>();
+        for(var entry:faceEdges.entrySet()){
+            if((entry.getValue()&1)==0)continue;
+            BlockPos a=BlockPos.of(entry.getKey().a()),b=BlockPos.of(entry.getKey().b());
+            int axis=a.getX()!=b.getX()?0:a.getY()!=b.getY()?1:2;
+            int from=axis==0?Math.min(a.getX(),b.getX()):axis==1?Math.min(a.getY(),b.getY()):Math.min(a.getZ(),b.getZ());
+            int fixedA=axis==0?a.getY():axis==1?a.getX():a.getX();
+            int fixedB=axis==0?a.getZ():axis==1?a.getZ():a.getY();
+            lines.computeIfAbsent(new TreeLine(axis,fixedA,fixedB),k->new java.util.TreeSet<>()).add(from);
         }
-        // A fine trunk axis makes the tree's actual origin immediately readable.
-        double[] trunkBottom=projectWorld(tree.trunk().getX()+0.5-CommandMode.cam.x,
-                tree.minY()-CommandMode.cam.y,tree.trunk().getZ()+0.5-CommandMode.cam.z,w,h);
-        double[] trunkTop=projectWorld(tree.trunk().getX()+0.5-CommandMode.cam.x,
-                Math.min(tree.maxY()+0.5,crownBase+height*0.25)-CommandMode.cam.y,
-                tree.trunk().getZ()+0.5-CommandMode.cam.z,w,h);
-        if(trunkBottom[2]>0&&trunkTop[2]>0){
-            line(g,trunkBottom[0],trunkBottom[1],trunkTop[0],trunkTop[1],0xAAE4C58A);
-            g.fill((int)trunkTop[0]-2,(int)trunkTop[1]-2,(int)trunkTop[0]+3,(int)trunkTop[1]+3,0xFFDDF4C9);
+        Set<TreeEdge> merged=new java.util.LinkedHashSet<>();
+        for(var entry:lines.entrySet()){
+            TreeLine line=entry.getKey();
+            int runStart=Integer.MIN_VALUE,previous=Integer.MIN_VALUE;
+            for(int value:entry.getValue()){
+                if(runStart==Integer.MIN_VALUE){runStart=previous=value;continue;}
+                if(value==previous+1){previous=value;continue;}
+                merged.add(treeEdge(line,runStart,previous+1));runStart=previous=value;
+            }
+            if(runStart!=Integer.MIN_VALUE)merged.add(treeEdge(line,runStart,previous+1));
+        }
+        return Set.copyOf(merged);
+    }
+
+    private TreeEdge treeEdge(TreeLine line,int from,int to){
+        long a,b;
+        if(line.axis()==0){a=BlockPos.asLong(from,line.fixedA(),line.fixedB());b=BlockPos.asLong(to,line.fixedA(),line.fixedB());}
+        else if(line.axis()==1){a=BlockPos.asLong(line.fixedA(),from,line.fixedB());b=BlockPos.asLong(line.fixedA(),to,line.fixedB());}
+        else {a=BlockPos.asLong(line.fixedA(),line.fixedB(),from);b=BlockPos.asLong(line.fixedA(),line.fixedB(),to);}
+        return new TreeEdge(a,b);
+    }
+
+    /** Render cached true block contours. Only endpoints are projected; no per-frame voxel scan. */
+    private void drawTreeBounds(GuiGraphics g,TreeBounds tree,int w,int h){
+        if(tree==null||tree.edges().isEmpty()||treeRenderBudget<=0)return;
+        Map<Long,double[]> points=new HashMap<>();
+        for(TreeEdge edge:tree.edges()){
+            if(treeRenderBudget<=0)break;
+            double[] a=points.computeIfAbsent(edge.a(),key->{
+                BlockPos p=BlockPos.of(key);
+                return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
+                        p.getZ()-CommandMode.cam.z,w,h);
+            });
+            double[] b=points.computeIfAbsent(edge.b(),key->{
+                BlockPos p=BlockPos.of(key);
+                return projectWorld(p.getX()-CommandMode.cam.x,p.getY()-CommandMode.cam.y,
+                        p.getZ()-CommandMode.cam.z,w,h);
+            });
+            if(a[2]>0&&b[2]>0){
+                line(g,a[0],a[1],b[0],b[1],0x662D744B);
+                line(g,a[0],a[1],b[0],b[1],0xD58FE7A8);
+                treeRenderBudget--;
+            }
         }
     }
 
@@ -2893,7 +2927,8 @@ public final class CommandScreen extends Screen {
         if (!buildError.isEmpty()) { g.disableScissor(); return; }
         StringBuilder st = new StringBuilder();
         for (var e : new TreeMap<>(stock).entrySet()) if (e.getValue() > 0 && st.length() < 60) st.append(st.length() > 0 ? " " : "").append(RES.getOrDefault(e.getKey(), e.getKey())).append(' ').append(e.getValue());
-        g.drawString(font, font.plainSubstrByWidth(st.length() == 0 ? "Склад пуст" : st.toString(), pw - 12), x + 6, y + 16, 0xFFAAAAAA, false);
+        String stockLine=(st.length()==0?"Склад пуст":st.toString())+" · Строители: "+builderCount+" (профи: "+builderSpecialists+")";
+        g.drawString(font,font.plainSubstrByWidth(stockLine,pw-12),x+6,y+16,0xFFAAAAAA,false);
         int px = x + 6, cy = y + 28, cx = px, row = 0;
         List<String> chips = new ArrayList<>();
         chips.add("");
