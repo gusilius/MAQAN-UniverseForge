@@ -1309,7 +1309,8 @@ public final class CommandScreen extends Screen {
         }
     }
     private boolean overMiniMap(double x, double y) {
-        return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+136 && y >= miniMapY() && y < miniMapY()+94;
+        return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+miniMapW()
+                && y >= miniMapY() && y < miniMapY()+miniMapH();
     }
 
     boolean overPanel(double px, double py) {        if (insideWorkPalette(px, py) || overThemeButton(px, py) || overMiniMap(px, py)) return true;
@@ -1911,8 +1912,9 @@ public final class CommandScreen extends Screen {
     private void focusMiniMap(double x, double y) {
         if (settlement == null) return;
         MiniMapBounds bounds = miniMapBounds();
-        double lx = bounds.centerX + (x - (miniMapX()+8) - 60) / bounds.scale;
-        double lz = bounds.centerZ + (y - (miniMapY()+18) - 38) / bounds.scale;
+        double mapScale=Math.min((miniMapW()-16)/136.0,(miniMapH()-24)/94.0);
+        double lx = bounds.centerX + ((x - (miniMapX()+8) - 60) / mapScale) / bounds.scale;
+        double lz = bounds.centerZ + ((y - (miniMapY()+18) - 38) / mapScale) / bounds.scale;
         CommandMode.RIG.focusOn(colX + lx, colZ + lz);
     }
 
