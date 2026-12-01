@@ -283,7 +283,23 @@ public final class CharacterInventoryEvents {
                                 .then(Commands.literal("list")
                                         .then(Commands.argument("target", EntityArgument.entity())
                                                 .executes(context -> listNpcInventory(context.getSource().getPlayerOrException(),
-                                                        EntityArgument.getEntity(context, "target")))))));
+                                                        EntityArgument.getEntity(context, "target")))))
+                        .then(Commands.literal("take")
+                                .then(Commands.argument("target", EntityArgument.entity())
+                                        .then(Commands.argument("item", StringArgumentType.word())
+                                                .then(Commands.argument("amount", IntegerArgumentType.integer(1,64))
+                                                        .executes(context -> takeNpcItem(context.getSource().getPlayerOrException(),
+                                                                EntityArgument.getEntity(context,"target"),
+                                                                StringArgumentType.getString(context,"item"),
+                                                                IntegerArgumentType.getInteger(context,"amount")))))))
+                        .then(Commands.literal("wear")
+                                .then(Commands.argument("target", EntityArgument.entity())
+                                        .then(Commands.argument("slot", StringArgumentType.word())
+                                                .then(Commands.argument("item", StringArgumentType.word())
+                                                        .executes(context -> wearNpcItem(context.getSource().getPlayerOrException(),
+                                                                EntityArgument.getEntity(context,"target"),
+                                                                StringArgumentType.getString(context,"slot"),
+                                                                StringArgumentType.getString(context,"item"))))))));
     }
 
     private static String npcCharacterId(Entity target) {
@@ -380,6 +396,44 @@ public final class CharacterInventoryEvents {
         }
         refreshNpcEquipment(target);
         player.sendSystemMessage(Component.literal("Предмет снят со слота " + slot + " и помещён в личный инвентарь NPC."));
+        return 1;
+    }
+
+
+    private static int takeNpcItem(ServerPlayer player,Entity target,String itemId,int amount) {
+        Character npc=authorizedNpcCharacter(player,target);
+        Character actor=PeopleMod.playerCharacter(player.getUUID());
+        if(npc==null||actor==null||!PlayerInventoryBridge.syncNow(player))return 0;
+        if(!CharacterInventory.transferByGlobalId(PeopleMod.authority(),npc.globalId,actor.globalId,itemId,amount)){
+            player.sendSystemMessage(Component.literal("У NPC нет такого количества предметов."));
+            return 0;
+        }
+        Character updatedNpc=PeopleMod.authority().getGlobal(npc.globalId);
+        boolean saved=PeopleMod.persistCharacter(updatedNpc,player.getServer());
+        boolean projected=PlayerInventoryBridge.projectNow(player);
+        if(!saved||!projected){
+            player.sendSystemMessage(Component.literal("Передача применена, но сохранение не подтверждено; проверьте оба инвентаря."));
+            return 0;
+        }
+        refreshNpcEquipment(target);
+        player.sendSystemMessage(Component.literal("Получено из инвентаря NPC: "+itemId+" ×"+amount));
+        return 1;
+    }
+
+    private static int wearNpcItem(ServerPlayer player,Entity target,String slot,String itemId) {
+        Character npc=authorizedNpcCharacter(player,target);
+        if(npc==null)return 0;
+        if(!List.of("mainhand","offhand","head","chest","legs","feet").contains(slot)
+                ||!CharacterInventory.equip(npc,slot,itemId)){
+            player.sendSystemMessage(Component.literal("Не удалось экипировать предмет: проверьте слот и наличие предмета в инвентаре NPC."));
+            return 0;
+        }
+        if(!PeopleMod.persistCharacter(npc,player.getServer())){
+            player.sendSystemMessage(Component.literal("Экипировка изменена в памяти, но сохранение не подтверждено."));
+            return 0;
+        }
+        refreshNpcEquipment(target);
+        player.sendSystemMessage(Component.literal("NPC экипирован: "+itemId+" → "+slot));
         return 1;
     }
 
