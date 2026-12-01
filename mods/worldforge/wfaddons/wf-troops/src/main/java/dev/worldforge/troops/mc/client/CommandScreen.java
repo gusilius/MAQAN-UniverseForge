@@ -74,8 +74,6 @@ public final class CommandScreen extends Screen {
             case "Стоп", "Отмена" -> "stop";
             case "Строить" -> "hammer";
             case "Приказ" -> "shovel";
-            case "Разведка" -> "pickaxe";
-            case "Сигнал" -> "axe";
             default -> null;
         };
     }
@@ -2945,7 +2943,18 @@ public final class CommandScreen extends Screen {
             g.fill(bx,by,bx+84,by+22,active?0xFFE6C068:0xFF202938);
             g.renderOutline(bx,by,84,22,active?0xFFFFE6A0:0xFF68758A);
             int glyphColor=active?0xFF111318:(i==0?0xFF78E0A0:i==8?0xFFFF7068:0xFFFFD36B);
-            drawWorkToolGlyph(g,bx+5,by+4,i,glyphColor);
+            String toolIcon = switch (i) {
+                case 0 -> "axe";
+                case 1, 2 -> "pickaxe";
+                case 3, 4, 8 -> "shovel";
+                default -> null;
+            };
+            ResourceLocation toolTexture = actionIcon(toolIcon);
+            if (toolTexture != null) {
+                g.blit(toolTexture, bx + 4, by + 3, 0, 0, 16, 16, 128, 128);
+            } else {
+                drawWorkToolGlyph(g,bx+5,by+4,i,glyphColor);
+            }
             String label=font.plainSubstrByWidth(WORK_LABELS[i],62);
             g.drawString(font,label,bx+24,by+7,active?0xFF111318:0xFFEADCB8,false);
         }
