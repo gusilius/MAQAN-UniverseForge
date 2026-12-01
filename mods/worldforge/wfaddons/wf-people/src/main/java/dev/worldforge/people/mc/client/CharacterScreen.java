@@ -13,6 +13,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -280,7 +284,7 @@ public class CharacterScreen extends Screen {
             if(!active)hits.add(new Hit(vx,ry,vw,23,"focus",person.id,null));
         }
         g.disableScissor();
-        WFUi.scrollbar(g,x+w-5,vy,famViewH,total*25/pageSize*pageSize/Math.max(1,total),rosterOffset);
+        WFUi.scrollbar(g,x+w-5,vy,famViewH,Math.max(famViewH,total*25),rosterOffset*25);
         g.drawString(font,"Колесо мыши · список",vx,y+h-10,WFUi.OFF);
     }
 
@@ -307,6 +311,7 @@ public class CharacterScreen extends Screen {
         for(int i=0;i<slots.length;i++){
             CharacterInventory.Item item=equipmentCache.get(slots[i]);
             String value=item==null?"—":shortItem(item.id());
+            if(item!=null)drawItemIcon(g,item.id(),ix,cy-3);
             g.drawString(font,labels[i],ix,cy,WFUi.MUTED);
             g.drawString(font,font.plainSubstrByWidth(value,iw-70),ix+70,cy,item==null?WFUi.OFF:WFUi.TX);
             cy+=12;
@@ -314,15 +319,24 @@ public class CharacterScreen extends Screen {
         cy+=5;g.drawString(font,"ЛИЧНЫЙ ИНВЕНТАРЬ · "+inventoryCache.size(),ix,cy,WFUi.GOLD_DIM);cy+=13;
         if(inventoryCache.isEmpty()){g.drawString(font,"Нет предметов",ix,cy,WFUi.OFF);cy+=12;}
         for(CharacterInventory.Item item:inventoryCache){
-            g.fill(ix,cy+1,ix+iw,cy+11,0x33202020);
-            g.drawString(font,font.plainSubstrByWidth(shortItem(item.id()),iw-28),ix+2,cy+2,WFUi.TX);
+            g.fill(ix,cy+1,ix+iw,cy+17,0x33202020);
+            drawItemIcon(g,item.id(),ix+1,cy);
+            g.drawString(font,font.plainSubstrByWidth(shortItem(item.id()),iw-48),ix+21,cy+5,WFUi.TX);
             String count="×"+item.count();
-            g.drawString(font,count,ix+iw-font.width(count)-3,cy+2,WFUi.GOLD);
-            cy+=12;
+            g.drawString(font,count,ix+iw-font.width(count)-3,cy+5,WFUi.GOLD);
+            cy+=18;
         }
         g.disableScissor();
         int content=Math.max(view,cy-iy+inventoryScroll*12);
         WFUi.scrollbar(g,x+w-5,iy,view,content,inventoryScroll*12);
+    }
+
+    private void drawItemIcon(GuiGraphics g,String id,int x,int y) {
+        ResourceLocation key=ResourceLocation.tryParse(id);
+        if(key==null)return;
+        Item item=BuiltInRegistries.ITEM.get(key);
+        if(item==null||item==net.minecraft.world.item.Items.AIR)return;
+        g.renderItem(new ItemStack(item),x,y);
     }
 
     private static String shortItem(String id) {
@@ -368,6 +382,28 @@ public class CharacterScreen extends Screen {
             }
         }
         cy += 3 * 12 + 4;
+
+        // профессия и прикладные навыки персонажа
+        cy += WFUi.section(g,font,ix,cy,"Профессия и навыки");
+        Object profession=c.props.get("profession");
+        String professionName=profession instanceof String value&&!value.isBlank()?value:"Не назначена";
+        kvLine(g,ix,cy,iw,"Профессия",professionName,profession instanceof String?WFUi.INFO:WFUi.OFF);
+        cy+=12;
+        String[] skillIds={"construction","logistics","command","leadership","swordsmanship","archery"};
+        String[] skillNames={"Строительство","Логистика","Командование","Лидерство","Фехтование","Стрельба"};
+        int skillW=(iw-8)/2;
+        for(int i=0;i<skillIds.length;i++){
+            int rank=CharacterStats.skillRank(c,skillIds[i]);
+            int sx=ix+(i%2)*(skillW+8),sy=cy+(i/2)*11;
+            g.drawString(font,skillNames[i],sx,sy,WFUi.MUTED);
+            String level=""+rank;
+            g.drawString(font,level,sx+skillW-font.width(level),sy,rank>=8?WFUi.GOOD:WFUi.TX);
+        }
+        cy+=3*11+4;
+        Object lifeStage=c.props.get("population.life_stage");
+        if(lifeStage instanceof String stage&&!stage.isBlank()){
+            kvLine(g,ix,cy,iw,"Этап жизни",stage,WFUi.MUTED);cy+=11;
+        }
 
         // черты
         cy += WFUi.section(g, font, ix, cy, "Черты");
