@@ -8,10 +8,16 @@ import dev.worldforge.settle.mc.SettleMod;
 import dev.worldforge.settle.mc.WFWorker;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 
 import java.util.UUID;
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Управление рабочими и ремесленниками из командного режима. Загружается только если есть wf_settle. */
 final class WorkerControl {
@@ -30,6 +36,27 @@ final class WorkerControl {
     static boolean mayControl(ServerPlayer p, Colony colony) {
         return p.hasPermissions(2) || p.server.isSingleplayerOwner(p.getGameProfile())
                 || (colony != null && p.getUUID().toString().equals(colony.owner));
+    }
+
+    private static List<Colony.WorkPoint> collectTreeLogs(ServerLevel level, BlockPos seed) {
+        List<Colony.WorkPoint> logs = new ArrayList<>();
+        if (!level.hasChunkAt(seed) || !level.getBlockState(seed).is(BlockTags.LOGS)) return logs;
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Set<Long> seen = new HashSet<>();
+        queue.add(seed.immutable());
+        while (!queue.isEmpty() && logs.size() < 256) {
+            BlockPos current = queue.removeFirst();
+            if (!seen.add(current.asLong()) || !level.hasChunkAt(current)
+                    || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
+            logs.add(new Colony.WorkPoint(current.getX(), current.getY(), current.getZ()));
+            for (int dx=-1;dx<=1;dx++) for (int dy=-1;dy<=1;dy++) for (int dz=-1;dz<=1;dz++) {
+                if (dx==0&&dy==0&&dz==0) continue;
+                BlockPos next=current.offset(dx,dy,dz);
+                if (!seen.contains(next.asLong()) && level.hasChunkAt(next)
+                        && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
+            }
+        }
+        return logs;
     }
 
     static ActionResult workArea(ServerPlayer p, OrderPacket o) {
@@ -105,6 +132,17 @@ final class WorkerControl {
             work.overlay = overlay;
             work.shapeType = shapeType;
             work.points.addAll(geometry);
+            if ("trees".equals(shapeType)) {
+                // Freeze each selected tree's connected log component at order
+                // acceptance. Workers can then finish storage-sized batches without
+                // broad radius scans accidentally adopting a neighbouring tree.
+                for (Colony.WorkPoint seed : geometry) {
+                    List<Colony.WorkPoint> logs = collectTreeLogs(p.serverLevel(),
+                            new BlockPos(seed.x(), seed.y(), seed.z()));
+                    if (logs.isEmpty()) return ActionResult.fail("Одно из выбранных деревьев уже недоступно или не содержит брёвен");
+                    work.treeLogs.add(logs);
+                }
+            }
             if ("polygon".equals(shapeType)) {
                 int minY=geometry.stream().mapToInt(Colony.WorkPoint::y).min().orElse(level);
                 int maxY=geometry.stream().mapToInt(Colony.WorkPoint::y).max().orElse(level);
