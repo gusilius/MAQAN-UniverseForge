@@ -528,6 +528,31 @@ public final class CharacterAuthority {
     }
 
     /**
+     * Bounded, deterministic world-wide catalogue page. The returned values are compact
+     * identities only: no Character is hydrated and no population-sized result is copied.
+     * Resolve a selected row through acquireGlobal() and close its lease after the request.
+     */
+    public synchronized List<CharacterIdentity> identityPage(int offset, int limit) {
+        if (offset < 0 || limit < 0) throw new IllegalArgumentException("offset and limit must be non-negative");
+        if (limit == 0) return List.of();
+        Collection<CharacterIdentity> snapshot = identities();
+        if (offset >= snapshot.size()) return List.of();
+        int end = (int) Math.min((long) snapshot.size(), (long) offset + limit);
+        if (snapshot instanceof List<?> list) {
+            @SuppressWarnings("unchecked")
+            List<CharacterIdentity> ordered = (List<CharacterIdentity>) list;
+            return List.copyOf(ordered.subList(offset, end));
+        }
+        return snapshot.stream().skip(offset).limit(limit).toList();
+    }
+
+    /** Current world-wide identity count without materializing Character objects. */
+    public synchronized int identityCount() {
+        refreshIndex();
+        return byGlobalId.size();
+    }
+
+    /**
      * Refreshes family edges once before a yearly lifecycle pass. Family links can be updated
      * directly by legacy-compatible systems, so membership revisions alone are not sufficient
      * to keep this projection current. Never call this from an individual death/estate lookup.
