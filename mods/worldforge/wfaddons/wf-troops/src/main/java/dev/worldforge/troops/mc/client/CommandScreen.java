@@ -105,7 +105,9 @@ public final class CommandScreen extends Screen {
         if (texture == null) return;
         int[] source = ACTION_ICON_SIZES.get(key);
         if (source == null || source[0] <= 0 || source[1] <= 0) return;
-        int inset = Math.max(3, Math.min(width, height) / 7);
+        // These PNGs are complete framed command tiles, not tiny transparent
+        // glyphs. Keep almost the whole slot so the frame and artwork remain legible.
+        int inset = Math.max(1, Math.min(width, height) / 24);
         int maxWidth = Math.max(1, width - inset * 2);
         int maxHeight = Math.max(1, height - inset * 2);
         float fit = Math.min(maxWidth / (float) source[0], maxHeight / (float) source[1]);
@@ -679,14 +681,20 @@ public final class CommandScreen extends Screen {
 
     /** Hitboxes use the exact concept coordinates and are clipped to the visible viewport without being shifted over neighbouring icons. */
     private Btn hotspot(String label, int x, int y, int w, int h, boolean on, Runnable action) {
-        int left = Math.max(0, Math.min(1368, x));
-        int top = Math.max(0, Math.min(760, y));
-        int right = Math.max(left, Math.min(1368, x + w));
-        int bottom = Math.max(top, Math.min(760, y + h));
+        int left = Math.max(0, Math.min(1368, x - w / 2));
+        int top = Math.max(0, Math.min(760, y - h / 2));
+        int right = Math.max(left, Math.min(1368, x + (w + 1) / 2));
+        int bottom = Math.max(top, Math.min(760, y + (h + 1) / 2));
         int visibleW = right - left, visibleH = bottom - top;
-        // Authored icon coordinates are centers, not top-left corners.
-        return new Btn(label, ux(x) - us(w) / 2, uy(y) - us(h) / 2,
-                us(w), us(h), on, action);
+        if (visibleW <= 0 || visibleH <= 0) return new Btn(label, 0, 0, 0, 0, on, action);
+        // Authored icon coordinates are centers, not top-left corners. Clip the
+        // rectangle in reference space before applying the same uniform transform
+        // used by the artwork; this prevents hitboxes and icons escaping the viewport.
+        int scaledW = Math.max(1, us(visibleW));
+        int scaledH = Math.max(1, us(visibleH));
+        int scaledX = ux(left) + Math.max(0, (scaledW - us(visibleW)) / 2);
+        int scaledY = uy(top) + Math.max(0, (scaledH - us(visibleH)) / 2);
+        return new Btn(label, scaledX, scaledY, scaledW, scaledH, on, action);
     }
 
     // wf-rts owns the shared icon glyphs. Resolve it softly so wf-troops still runs
@@ -2977,7 +2985,7 @@ public final class CommandScreen extends Screen {
         if (icon != null) {
             ResourceLocation texture = actionIcon(icon);
             if (texture != null) {
-                g.blit(texture, x, y, 0, 0, 16, 16, 16, 16);
+                drawActionIcon(g, icon, x, y, 16, 16);
                 return;
             }
         }
@@ -3013,7 +3021,7 @@ public final class CommandScreen extends Screen {
             };
             ResourceLocation toolTexture = actionIcon(toolIcon);
             if (toolTexture != null) {
-                g.blit(toolTexture, bx + 4, by + 3, 0, 0, 16, 16, 128, 128);
+                drawActionIcon(g, toolIcon, bx + 4, by + 3, 16, 16);
             } else {
                 drawWorkToolGlyph(g,bx+5,by+4,i,glyphColor);
             }
