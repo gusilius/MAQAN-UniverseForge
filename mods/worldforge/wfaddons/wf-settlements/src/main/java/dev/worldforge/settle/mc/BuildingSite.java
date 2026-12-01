@@ -270,7 +270,7 @@ public final class BuildingSite {
         Colony.Site site=colony.sites.get(building.uid);
         if(site==null||site.placed>=plan.blocks().size())return null;
         RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
-        if(required==null||colony.s.s.amount(required.resource())+1e-9<required.amount())return null;
+        if(required==null||colony.s.amount(required.resource())+1e-9<required.amount())return null;
         boolean carried=SettleMod.withResidentCharacter(worker,
                 person->CharacterInventory.count(person,required.itemId())>0,false);
         if(carried)return null;
