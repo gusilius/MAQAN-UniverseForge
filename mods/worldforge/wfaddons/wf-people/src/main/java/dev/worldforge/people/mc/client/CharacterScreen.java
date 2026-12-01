@@ -290,16 +290,21 @@ public class CharacterScreen extends Screen {
         g.drawString(font,filterLabel,filterX,y+7,WFUi.INFO);
         hits.add(new Hit(filterX,y+3,60,13,"roster-filter",null,null));
         int vx=x+6,vy=y+22,vw=w-12;
-        famViewH=h-27;
+        famViewH=Math.max(1,h-39);
         g.enableScissor(vx,vy,vx+vw,vy+famViewH);
-        int start=Math.max(0,total-pageSize-rosterOffset);
-        List<String> ids=reg.idPage(start,Math.min(pageSize,total-start));
-        int row=0;
-        for(int i=ids.size()-1;i>=0;i--){
-            Character person=reg.get(ids.get(i));
-            if(person==null)continue;
-            if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
-            int ry=vy+row++*25;
+        // Walk backwards in bounded ID pages until the visible page is filled. Filtering
+        // after taking a single page created blank rows whenever that page had few matches.
+        // At most 8 pages are inspected per render; the cursor resumes on the next frame.
+        int row=0, cursor=Math.max(0,total-1-rosterOffset), pages=0;
+        while(cursor>=0 && row<pageSize && pages<8){
+            int pageStart=Math.max(0,cursor-63);
+            List<String> ids=reg.idPage(pageStart,cursor-pageStart+1);
+            pages++;
+            for(int i=ids.size()-1;i>=0 && row<pageSize;i--){
+                Character person=reg.get(ids.get(i));
+                if(person==null)continue;
+                if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
+                int ry=vy+row++*25;
             boolean active=person.id.equals(focus),hover=WFUi.over(mx,my,vx,ry,vw,23);
             WFUi.bevel(g,vx,ry,vw,23,active);
             if(hover&&!active)g.fill(vx+2,ry+2,vx+vw-2,ry+21,WFUi.HOVER);
@@ -311,7 +316,10 @@ public class CharacterScreen extends Screen {
             String meta=CharacterStats.age(person,year)+" л. · "+role;
             g.drawString(font,font.plainSubstrByWidth(meta,vw-18),vx+10,ry+13,WFUi.MUTED);
             if(!active)hits.add(new Hit(vx,ry,vw,23,"focus",person.id,null));
+            }
+            cursor=pageStart-1;
         }
+        if(row==0)g.drawString(font,"Нет персонажей в этой категории",vx+3,vy+4,WFUi.OFF);
         g.disableScissor();
         WFUi.scrollbar(g,x+w-5,vy,famViewH,Math.max(famViewH,total*25),rosterOffset*25);
         g.drawString(font,"Колесо мыши · список",vx,y+h-10,WFUi.OFF);
