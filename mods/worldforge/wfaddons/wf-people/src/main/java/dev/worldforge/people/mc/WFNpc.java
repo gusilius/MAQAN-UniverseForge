@@ -6,6 +6,7 @@ import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.mod.api.SimulationLod;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.CharacterStats;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.nbt.CompoundTag;
