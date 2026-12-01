@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
 import java.util.UUID;
+import java.util.List;
 
 /** Управление рабочими и ремесленниками из командного режима. Загружается только если есть wf_settle. */
 final class WorkerControl {
