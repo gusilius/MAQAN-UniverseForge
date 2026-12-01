@@ -55,6 +55,9 @@ final class BuildControl {
         m.put("colony", c.s.name);
         m.put("cx", c.cx);
         m.put("cz", c.cz);
+        m.put("builderCount", c.s.workers.stream().filter(w -> w.canPerform("builder")).count());
+        m.put("builderSpecialists", c.s.workers.stream()
+                .filter(w -> "builder".equals(w.permanentProfession())).count());
         List<Object> defs = new ArrayList<>();
         for (Defs.Building d : SettleMod.DEFS.buildings.values()) {
             Map<String, Object> e = new LinkedHashMap<>();
