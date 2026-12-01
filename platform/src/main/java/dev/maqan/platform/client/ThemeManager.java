@@ -185,6 +185,20 @@ public final class ThemeManager {
                             throw new IllegalStateException("Missing " + element + " texture name");
                     }
                     for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
+                    // Validate optional command-slot geometry per skin. A malformed
+                    // third-party theme must be skipped without disabling the four
+                    // built-in MAQAN themes or the currently selected valid skin.
+                    loadRtsButtonLayout(skin);
+                    if (skin.has("sourceScale")) {
+                        float skinScale = skin.get("sourceScale").getAsFloat();
+                        if (!Float.isFinite(skinScale) || skinScale < 0.5F || skinScale > 4.0F)
+                            throw new IllegalStateException("Invalid skin sourceScale");
+                    }
+                    if (skin.has("windowBorderPixels")) {
+                        int skinBorder = skin.get("windowBorderPixels").getAsInt();
+                        if (skinBorder < 8 || skinBorder > 160)
+                            throw new IllegalStateException("Invalid skin nine-slice border");
+                    }
                     // Do not advertise a theme that has no actual artwork. Validate
                     // all layers at resource reload time, not only after the user selects it.
                     String namespace = skin.has("textureNamespace")
@@ -207,6 +221,7 @@ public final class ThemeManager {
                     System.err.println("[MAQAN] Ignoring invalid theme " + theme + ": " + invalidSkin.getMessage());
                 }
             }
+            RTS_BUTTONS.clear();
             availableThemes = validThemes.toArray(String[]::new);
             if (availableThemes.length == 0) throw new IllegalStateException("No valid interface themes found");
             // A previously selected optional theme may have been removed or become
