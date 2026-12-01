@@ -293,6 +293,91 @@
         "cor": "corner.png",
         "lw": "window_left_blank.png",
         "rw": "window_right_blank.png"
+      },
+      "commandCard": {
+        "version": 1,
+        "slots": [
+          {
+            "x": 912,
+            "y": 616,
+            "w": 52,
+            "h": 52,
+            "action": "attack",
+            "icon": "sword",
+            "label": "Атака",
+            "tooltip": "Атаковать выбранную цель",
+            "enabledWhen": "selection"
+          },
+          {
+            "x": 970,
+            "y": 616,
+            "w": 52,
+            "h": 52,
+            "action": "defend",
+            "icon": "shield",
+            "label": "Оборона",
+            "tooltip": "Охранять текущую позицию",
+            "enabledWhen": "selection"
+          },
+          {
+            "x": 1028,
+            "y": 616,
+            "w": 52,
+            "h": 52,
+            "action": "stop",
+            "icon": "stop",
+            "label": "Стоп",
+            "tooltip": "Остановить выбранные подразделения",
+            "enabledWhen": "selection"
+          },
+          {
+            "x": 1086,
+            "y": 616,
+            "w": 52,
+            "h": 52,
+            "action": "chop",
+            "icon": "axe",
+            "label": "Лесозаготовка",
+            "tooltip": "Назначить рубку и заготовку древесины",
+            "selectedWhen": "work_chop",
+            "enabledWhen": "workers"
+          },
+          {
+            "x": 912,
+            "y": 680,
+            "w": 52,
+            "h": 52,
+            "action": "build",
+            "icon": "hammer",
+            "label": "Строить",
+            "tooltip": "Открыть строительство и ремонт",
+            "selectedWhen": "build"
+          },
+          {
+            "x": 970,
+            "y": 680,
+            "w": 52,
+            "h": 52,
+            "action": "mine",
+            "icon": "pickaxe",
+            "label": "Добыча",
+            "tooltip": "Назначить добычу камня и руды",
+            "selectedWhen": "work_mine",
+            "enabledWhen": "workers"
+          },
+          {
+            "x": 1028,
+            "y": 680,
+            "w": 52,
+            "h": 52,
+            "action": "clear",
+            "icon": "shovel",
+            "label": "Расчистка",
+            "tooltip": "Назначить расчистку и земляные работы",
+            "selectedWhen": "work_clear",
+            "enabledWhen": "workers"
+          }
+        ]
       }
     }
   }
