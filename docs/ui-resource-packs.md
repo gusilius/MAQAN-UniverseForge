@@ -1,17 +1,54 @@
 # MAQAN UI resource packs
 
-MAQAN reads its UI skin manifest from `assets/maqan/gui/layout.json`. A normal Minecraft resource pack can override the manifest and referenced textures; no mod JAR rebuild is required.
+MAQAN ships four built-in themes (`royal`, `iron`, `grim`, `elf`). A resource pack can add themes without replacing them; no mod JAR rebuild is required. Resource packs are discovered again whenever Minecraft reloads resources (F3+T or changing the enabled pack list).
 
 ## Install
 
 1. Create a resource-pack directory or ZIP.
 2. Put `pack.mcmeta` at its root (Minecraft 1.20.1 uses pack format 15).
-3. Put the manifest at `assets/maqan/gui/layout.json`.
-4. Put each referenced PNG under `assets/maqan/textures/gui/<theme-id>/`.
+3. For an additive pack, put a skin extension at `assets/maqan/gui/skins/<pack-name>.json` (do not copy or replace the mod's `layout.json`).
+4. Put each referenced PNG under `assets/maqan/textures/gui/<theme-id>/`, or set a custom `textureNamespace` and `textureBasePath` in each skin.
 5. Put action icons under `assets/maqan/textures/gui/actions/<icon-id>.png`.
 6. Enable the pack in Options → Resource Packs. Select a skin in MAQAN's Interface theme setting. F3+T reloads changed assets and the manifest.
 
-There is no hard-coded faction/theme catalogue. Every key under `skins` is discovered at reload. A pack can replace the entire catalogue and use its own IDs.
+The built-in catalogue is always retained. Every new key under `skins` in an additive extension is discovered at reload and appears in the same in-game theme selector. Additional IDs are sorted alphabetically after the four built-in themes. A malformed optional theme is skipped by itself; it does not disable the other skins. A legacy pack may still override `layout.json`, but additive extensions are the recommended format.
+
+## Additive Warcraft / RTS theme format
+
+Use one JSON file per resource pack under `assets/maqan/gui/skins/`. The extension uses the same 1368×760 logical canvas and ten texture layers as the built-in MAQAN UI. Each theme is a complete skin: all ten PNG layers must be present. The `mm` and `bot` rectangles describe the minimap frame and bottom RTS console. Embedded RTS draws the minimap and bottom console, not the top bar.
+
+Minimal extension structure (replace sample coordinates with measurements from the actual artwork):
+
+```json
+{
+  "schemaVersion": 2,
+  "referenceViewport": { "width": 1368, "height": 760 },
+  "skins": {
+    "human_reforged": {
+      "top": [0, 0, 1368, 62],
+      "lcol": [0, 46, 58, 480],
+      "lp": [58, 60, 336, 522],
+      "rp": [1028, 60, 1328, 522],
+      "rcol": [1326, 46, 1368, 524],
+      "mm": [0, 534, 292, 760],
+      "bot": [304, 584, 1150, 760],
+      "cor": [0, 0, 136, 94],
+      "accent": "#D7B56D",
+      "textureNamespace": "maqan",
+      "textureBasePath": "textures/gui/human_reforged/",
+      "textureNames": {
+        "top": "top_bar.png", "lcol": "left_column.png",
+        "lp": "window_state.png", "rp": "window_diplomacy.png",
+        "rcol": "right_column.png", "mm": "minimap.png",
+        "bot": "rts_console.png", "cor": "corner.png",
+        "lw": "window_left_blank.png", "rw": "window_right_blank.png"
+      }
+    }
+  }
+}
+```
+
+Optional `rtsButtons` defines measured `[x,y,width,height]` hitboxes for `formations` (9), `commands` (10), and `groups` (10). Omit it to retain MAQAN's existing proven command hitboxes. Do not guess these rectangles from the overall texture size: they must match the actual wells in the art. Art and hitboxes use the same centered viewport transform, so resizing cannot independently shift clickable regions.
 
 ## Texture layers
 
