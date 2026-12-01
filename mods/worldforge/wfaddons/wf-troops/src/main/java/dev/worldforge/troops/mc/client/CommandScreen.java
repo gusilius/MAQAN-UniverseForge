@@ -1271,7 +1271,7 @@ public final class CommandScreen extends Screen {
         return rows + 1;
     }
 
-    private int buildListY() { return panelY() + 28 + categoryRowCount() * 12 + 4; }
+    private int buildListY() { return panelY() + 40 + categoryRowCount() * 12 + 4; }
 
     private int rowsFit() {
         return Math.max(0, (panelY() + panelH() - buildListY() - 20) / ROW);
@@ -2924,6 +2924,7 @@ public final class CommandScreen extends Screen {
         }
         g.enableScissor(x + 8, y + 26, x + pw - 8, y + ph - 8);
         g.drawString(font, buildError.isEmpty() ? "Стройка: " + (colName.isEmpty() ? "…" : colName) : buildError, x + 6, y + 5, buildError.isEmpty() ? 0xFFE6C875 : 0xFFFF8888, false);
+        if(buildError.isEmpty())g.drawString(font,"B: открыть · выбери чертёж → наведи на землю → ЛКМ",x+6,y+26,0xFF9DB7C8,false);
         if (!buildError.isEmpty()) { g.disableScissor(); return; }
         StringBuilder st = new StringBuilder();
         for (var e : new TreeMap<>(stock).entrySet()) if (e.getValue() > 0 && st.length() < 60) st.append(st.length() > 0 ? " " : "").append(RES.getOrDefault(e.getKey(), e.getKey())).append(' ').append(e.getValue());
