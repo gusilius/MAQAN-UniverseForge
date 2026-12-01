@@ -626,8 +626,9 @@ public class WFWorker extends PathfinderMob {
                 // gone while logs from that same tree remain.
                 while (order.cursor < order.points.size()) {
                     Colony.WorkPoint point = order.points.get(order.cursor);
-                    BlockPos seed = new BlockPos(point.x(), point.y(), point.z());
-                    BlockPos remaining = remainingTreeLog(worker, seed);
+                    List<Colony.WorkPoint> capturedLogs = order.cursor < order.treeLogs.size()
+                            ? order.treeLogs.get(order.cursor) : List.of(point);
+                    BlockPos remaining = remainingTreeLog(worker, capturedLogs);
                     if (remaining == null) {
                         order.cursor++;
                         continue;
@@ -653,9 +654,12 @@ public class WFWorker extends PathfinderMob {
             int yCenter = order.level >= worker.level().getMinBuildHeight() && order.level < worker.level().getMaxBuildHeight()
                     ? order.level : worker.getBlockY();
             boolean exactBlock = halfX == 0 && halfZ == 0;
+            int polygonRelief = "polygon".equals(order.shapeType)
+                    ? order.points.stream().mapToInt(point -> Math.abs(point.y() - order.level)).max().orElse(0) : 0;
             int yRange = exactBlock ? 0
-                    : ("ore".equals(order.mode) || "wood".equals(order.mode) || "demolish".equals(order.mode)) ? 32
-                    : "stone".equals(order.mode) ? 20 : 10;
+                    : Math.max(polygonRelief + 2,
+                        ("ore".equals(order.mode) || "wood".equals(order.mode) || "demolish".equals(order.mode)) ? 32
+                        : "stone".equals(order.mode) ? 20 : 10);
             int fromY = exactBlock ? yCenter : Math.max(worker.level().getMinBuildHeight(), yCenter - yRange);
             int toY = exactBlock ? yCenter : Math.min(worker.level().getMaxBuildHeight() - 1, yCenter + yRange);
             java.util.Arrays.fill(nearestWorkDistances, Double.POSITIVE_INFINITY);
@@ -721,26 +725,19 @@ public class WFWorker extends PathfinderMob {
             return nextCount;
         }
 
-        /** Reacquire residual logs from one selected tree after its original seed is cut. */
-        private static BlockPos remainingTreeLog(WFWorker worker, BlockPos seed) {
-            if (!worker.level().hasChunkAt(seed)) return null;
-            if (worker.level().getBlockState(seed).is(BlockTags.LOGS)) return seed.immutable();
+        /** Select only the still-present logs captured for this exact tree at assignment time. */
+        private static BlockPos remainingTreeLog(WFWorker worker, List<Colony.WorkPoint> capturedLogs) {
             BlockPos best = null;
-            double bestDistance = Double.MAX_VALUE;
-            // This bounded local recovery runs only after the seed was removed;
-            // it never scans the full work-area rectangle or loads distant chunks.
-            for (int dy = -4; dy <= 24; dy++)
-                for (int dx = -8; dx <= 8; dx++)
-                    for (int dz = -8; dz <= 8; dz++) {
-                        BlockPos candidate = seed.offset(dx, dy, dz);
-                        if (!worker.level().hasChunkAt(candidate)
-                                || !worker.level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
-                        double distance = dx * dx + dy * dy + dz * dz;
-                        if (distance < bestDistance) {
-                            bestDistance = distance;
-                            best = candidate.immutable();
-                        }
-                    }
+            for (Colony.WorkPoint point : capturedLogs) {
+                BlockPos candidate = new BlockPos(point.x(), point.y(), point.z());
+                if (!worker.level().hasChunkAt(candidate)
+                        || !worker.level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                if (best == null || candidate.getY() < best.getY()
+                        || candidate.getY() == best.getY()
+                        && worker.distanceToSqr(candidate.getX()+0.5,candidate.getY()+0.5,candidate.getZ()+0.5)
+                        < worker.distanceToSqr(best.getX()+0.5,best.getY()+0.5,best.getZ()+0.5))
+                    best = candidate.immutable();
+            }
             return best;
         }
 
