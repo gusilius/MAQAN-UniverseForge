@@ -1205,6 +1205,38 @@ public final class Settlement {
         say((b.state == Building.State.DONE ? "Снесено: " : "Отменено: ") + b.def.name);
     }
 
+    /** Explicit RTS builder assignment can exceed the recommended crew size; hard cap prevents accidental runaway staffing. */
+    public void assignBuilderCrew(int uid, Collection<Integer> workerIds) {
+        if(workerIds==null||workerIds.isEmpty()||workerIds.size()>32)
+            throw new OrderException("Выберите от 1 до 32 строителей");
+        mutate(() -> {
+            Building building=building(uid);
+            if(building==null||building.state==Building.State.DONE)
+                throw new OrderException("Строительная площадка больше недоступна");
+            LinkedHashSet<Integer> unique=new LinkedHashSet<>(workerIds);
+            if(unique.size()>32)throw new OrderException("В одной бригаде максимум 32 строителя");
+            for(int workerId:unique){
+                Worker worker=worker(workerId);
+                if(worker==null)throw new OrderException("Нет рабочего "+workerId);
+                if(!worker.canPerform("builder"))throw new OrderException(worker.name+" не может выполнять обычные строительные работы");
+            }
+            for(int workerId:unique){
+                Worker worker=worker(workerId);
+                worker.building=uid;
+                worker.assignedProfession="builder";
+                worker.manualHauler=false;
+                clearLifeAction(worker);
+                worker.manualFollow=false;
+                worker.manualFollowOwner="";
+                worker.manualOrder=false;
+                worker.orderQueue.clear();
+                worker.status="назначен в строительную бригаду";
+            }
+            markMutation();
+            return null;
+        });
+    }
+
     public void assign(int workerId, int uid) { assign(workerId, uid, null); }
 
     /** Assigns a resident to one exact role when requested by a direct dialogue/RTS order. */
@@ -1479,12 +1511,13 @@ public final class Settlement {
 
     private void startConstruction() {
         for (Building b : byPriority(x -> x.state == Building.State.PLANNED)) {
-            if (!creativeConstructionBypass) {
+            boolean physicalSchematic=b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:");
+            if (!creativeConstructionBypass && !physicalSchematic) {
                 if (!canPay(b.def.cost)) { b.status = "ждёт материалов"; continue; }
                 if (!pay(b.def.cost, "construction", "building:" + b.uid)) { b.status = "ждёт материалов"; continue; }
                 for (Map.Entry<String,Integer> cost : b.def.cost.entrySet())
                     taskGraph.consume(ResidentTaskGraph.Stage.CONSTRUCTION, b.uid, 0, cost.getKey(), cost.getValue(), time);
-            } else {
+            } else if(creativeConstructionBypass) {
                 b.status = "Creative: материалы не расходуются";
             }
             b.state = Building.State.BUILDING;
