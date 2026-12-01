@@ -77,7 +77,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class TroopsMod {
     public static final String MOD_ID = "wf_troops";
     public static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTO = "2";
+    private static final String PROTO = "3";
     public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(new ResourceLocation(MOD_ID, "main"), () -> PROTO,
             PROTO::equals, PROTO::equals);
 
