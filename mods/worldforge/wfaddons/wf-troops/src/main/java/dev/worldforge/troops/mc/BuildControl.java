@@ -77,6 +77,7 @@ final class BuildControl {
         for (Building b : c.s.buildings) taken.add(Map.of("x", c.worldX(b), "z", c.worldZ(b), "sx", b.def.sizeX, "sz", b.def.sizeZ));
         m.put("taken", taken);
         List<Object> construction = new ArrayList<>();
+        List<Object> constructionProgress = new ArrayList<>();
         for (Building building : c.s.buildings) {
             if (building.state != Building.State.BUILDING) continue;
             Colony.Site site = c.sites.get(building.uid);
@@ -87,6 +88,14 @@ final class BuildControl {
                         ? "Чертёж не содержит доступных блоков" : plan.error());
                 continue;
             }
+            Map<String,Object> progressRow=new LinkedHashMap<>();
+            progressRow.put("name",building.def.name);
+            progressRow.put("placed",site.placed);
+            progressRow.put("total",plan.blocks().size());
+            progressRow.put("percent",plan.blocks().isEmpty()?100:(int)(100L*site.placed/plan.blocks().size()));
+            progressRow.put("wait",site.materialWait);
+            progressRow.put("builders",c.s.workers.stream().filter(w->w.building==building.uid&&w.workRole().equals("builder")).count());
+            constructionProgress.add(progressRow);
             for (int i = Math.max(0, site.placed); i < plan.blocks().size(); i++) {
                 Blueprints.Entry entry = plan.blocks().get(i);
                 BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
@@ -98,6 +107,7 @@ final class BuildControl {
             }
         }
         m.put("construction", construction);
+        m.put("constructionProgress",constructionProgress);
         WFNet.sendView(p, VIEW, Json.write(m));
     }
 
@@ -122,9 +132,12 @@ final class BuildControl {
                 // A worker moved from a manual resource zone must not keep the old
                 // WorkOrder: WorkGoal gives that order precedence over the building.
                 c.workOrders.remove(body.workerId);
-                c.s.assign(body.workerId, b.uid);
                 if (assigned.add(body.workerId)) builders++;
             } catch (RuntimeException ignored) {}
+        }
+        if(!assigned.isEmpty()) {
+            try { c.s.assignBuilderCrew(b.uid,assigned); }
+            catch(RuntimeException ex){return ActionResult.fail("Чертёж заложен, но выбранная бригада не назначена: "+ex.getMessage());}
         }
         // A blueprint must not remain permanently PLANNED just because the player
         // placed it without preselecting workers. Recruit a small crew from idle
