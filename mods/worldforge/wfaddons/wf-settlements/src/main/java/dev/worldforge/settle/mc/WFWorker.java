@@ -89,6 +89,45 @@ public class WFWorker extends PathfinderMob {
         return true;
     }
 
+    /** Construction speed is derived from the canonical Character, not a second worker-side skill store. */
+    public double constructionWorkRate() {
+        Worker resident = worker();
+        if (resident == null || !resident.canPerform("builder")) return 0.0D;
+        double rate = resident.productivity("builder");
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return rate;
+        try {
+            Character person = lease.get();
+            int construction = CharacterStats.skillRank(person, "construction");
+            int engineering = CharacterStats.skillRank(person, "engineering");
+            rate *= 1.0D + Math.min(0.75D, construction * 0.035D)
+                    + Math.min(0.25D, engineering * 0.02D);
+            if (person.traits.contains("diligent") || person.traits.contains("perfectionist")) rate *= 1.05D;
+            if (person.traits.contains("lazy")) rate *= 0.88D;
+            String archetype = CharacterDevelopment.characterClass(person).toLowerCase(java.util.Locale.ROOT);
+            if (archetype.contains("architect") || archetype.contains("engineer") || archetype.contains("builder"))
+                rate *= 1.08D;
+        } catch (RuntimeException ignored) {
+            // A missing/evicted optional profile must never stop an otherwise valid build.
+        }
+        return Math.max(0.65D, Math.min(2.5D, rate));
+    }
+
+    /** Credit only a permanent builder; general workers can build but never gain specialist ranks. */
+    public void recordConstructionBlocks(int blocks) {
+        if (blocks <= 0) return;
+        Worker resident = worker();
+        if (resident == null || resident.generalist()
+                || !"builder".equals(resident.permanentProfession())) return;
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return;
+        try {
+            CharacterStats.trainSkill(lease.get(), "construction", blocks);
+        } catch (IllegalStateException ignored) {
+            // Legacy/generalist Character professions remain valid; they simply do not train specialist skills.
+        }
+    }
+
     public void releaseCanonicalCharacter() {
         CharacterAccessService.Lease lease = canonicalCharacterLease;
         canonicalCharacterLease = null;
