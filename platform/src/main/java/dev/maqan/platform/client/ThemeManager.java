@@ -33,6 +33,8 @@ public final class ThemeManager {
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
+    /** Optional per-element texture fitting; absent entries retain legacy stretching. */
+    private static final Map<String, String> TEXTURE_MODES = new LinkedHashMap<>();
     /** [x,y,width,height] command-card hitboxes in reference-viewport coordinates. */
     private static final Map<String, int[][]> RTS_BUTTONS = new LinkedHashMap<>();
     private static String selectedTheme = "royal";
@@ -63,6 +65,7 @@ public final class ThemeManager {
         manifestValid = false;
         TEXTURES.clear();
         RECTANGLES.clear();
+        TEXTURE_MODES.clear();
         RTS_BUTTONS.clear();
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -238,6 +241,7 @@ public final class ThemeManager {
             if (activeSkin.has("sourceScale")) sourceScale = activeSkin.get("sourceScale").getAsFloat();
             if (activeSkin.has("windowBorderPixels")) windowBorderPixels = activeSkin.get("windowBorderPixels").getAsInt();
             for (String element : CHROME_ELEMENTS) RECTANGLES.put(element, rectangle(activeSkin, element));
+            loadTextureModes(activeSkin);
             JsonObject activeNames = activeSkin.has("textureNames")
                     ? activeSkin.getAsJsonObject("textureNames") : names;
             String textureNamespace = activeSkin.has("textureNamespace")
@@ -255,6 +259,20 @@ public final class ThemeManager {
             RECTANGLES.clear();
             RTS_BUTTONS.clear();
             System.err.println("[MAQAN] Theme loading failed; retaining safe UI fallback: " + error.getMessage());
+        }
+    }
+
+    private static void loadTextureModes(JsonObject skin) {
+        TEXTURE_MODES.clear();
+        JsonObject modes = skin.getAsJsonObject("textureModes");
+        if (modes == null) return;
+        for (Map.Entry<String, com.google.gson.JsonElement> entry : modes.entrySet()) {
+            String element = entry.getKey();
+            String mode = entry.getValue().getAsString().toLowerCase(Locale.ROOT);
+            if (!java.util.Arrays.asList(ALL_ELEMENTS).contains(element)
+                    || !("stretch".equals(mode) || "contain".equals(mode) || "cover".equals(mode)))
+                throw new IllegalStateException("Invalid textureModes entry: " + element + "=" + mode);
+            TEXTURE_MODES.put(element, mode);
         }
     }
 
@@ -601,7 +619,7 @@ public final class ThemeManager {
         int y = Math.round(offsetY + rect[1] * scale);
         int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
         int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
-        drawScaled(graphics, texture, x, y, w, h);
+        drawTextureElement(graphics, texture, element, x, y, w, h);
     }
 
     public static synchronized void renderWindow(GuiGraphics graphics, int x, int y,
@@ -642,6 +660,26 @@ public final class ThemeManager {
                 graphics.pose().popPose();
             }
         }
+    }
+
+    /** Draw one optional theme layer using its manifest fitting mode. */
+    private static void drawTextureElement(GuiGraphics graphics, Texture texture, String element,
+                                           int x, int y, int width, int height) {
+        String mode = TEXTURE_MODES.getOrDefault(element, "stretch");
+        if ("stretch".equals(mode)) {
+            drawScaled(graphics, texture, x, y, width, height);
+            return;
+        }
+        float sx = width / (float) texture.width();
+        float sy = height / (float) texture.height();
+        float scale = "cover".equals(mode) ? Math.max(sx, sy) : Math.min(sx, sy);
+        int drawWidth = Math.max(1, Math.round(texture.width() * scale));
+        int drawHeight = Math.max(1, Math.round(texture.height() * scale));
+        int drawX = x + (width - drawWidth) / 2;
+        int drawY = y + (height - drawHeight) / 2;
+        graphics.enableScissor(x, y, x + width, y + height);
+        drawScaled(graphics, texture, drawX, drawY, drawWidth, drawHeight);
+        graphics.disableScissor();
     }
 
     private static void drawScaled(GuiGraphics graphics, Texture texture,
