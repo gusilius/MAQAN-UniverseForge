@@ -141,13 +141,6 @@ public final class BuildingSite {
                 :BuiltInRegistries.ITEM.getKey(item).toString();
     }
 
-    private static boolean stoneLike(String id) {
-        for(String token:new String[]{"stone","brick","cobble","deepslate","granite","diorite","andesite",
-                "concrete","terracotta","sandstone","tuff","basalt","obsidian"})
-            if(id.contains(token))return true;
-        return false;
-    }
-
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
                                                               Building building,BlockState state) {
         Item item=state.getBlock().asItem();
@@ -176,7 +169,7 @@ public final class BuildingSite {
         // before placement. Only blocks without an item form use fractional raw stock directly.
         if(item!=Items.AIR)return null;
         String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        String resource=stoneLike(blockId)?"stone":"wood";
+        String resource=SchemCost.resourceForBlock(blockId);
         double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
         if(colony.s.consumeResource(resource,amount))return new MaterialPayment(null,"",resource,amount);
         return null;
