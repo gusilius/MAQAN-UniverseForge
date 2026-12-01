@@ -201,9 +201,28 @@ public final class ResidentEquipment {
 
     public static void sync(WFWorker body) {
         SettleMod.withResidentCharacter(body, person -> {
-            ItemStack stored = load(person);
-            if (!ItemStack.matches(body.getItemBySlot(EquipmentSlot.MAINHAND), stored))
-                body.setItemSlot(EquipmentSlot.MAINHAND, stored.copy());
+            ItemStack mainHand = load(person);
+            if (!ItemStack.matches(body.getItemBySlot(EquipmentSlot.MAINHAND), mainHand))
+                body.setItemSlot(EquipmentSlot.MAINHAND, mainHand.copy());
+            Map<String, EquipmentSlot> slots = Map.of(
+                    "head", EquipmentSlot.HEAD, "chest", EquipmentSlot.CHEST,
+                    "legs", EquipmentSlot.LEGS, "feet", EquipmentSlot.FEET,
+                    "offhand", EquipmentSlot.OFFHAND);
+            Map<String, CharacterInventory.Item> equipment = CharacterInventory.equipment(person);
+            for (Map.Entry<String, EquipmentSlot> entry : slots.entrySet()) {
+                CharacterInventory.Item saved = equipment.get(entry.getKey());
+                ItemStack stack = ItemStack.EMPTY;
+                if (saved != null) try {
+                    if (!saved.data().isBlank()) stack = ItemStack.of(TagParser.parseTag(saved.data()));
+                    if (stack.isEmpty()) {
+                        ResourceLocation id = ResourceLocation.tryParse(saved.id());
+                        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+                        if (item != Items.AIR) stack = new ItemStack(item, 1);
+                    }
+                } catch (RuntimeException ignored) { stack = ItemStack.EMPTY; }
+                if (!ItemStack.matches(body.getItemBySlot(entry.getValue()), stack))
+                    body.setItemSlot(entry.getValue(), stack);
+            }
             return null;
         }, null);
     }
