@@ -119,6 +119,9 @@ final class BuildControl {
                 Entity e = p.serverLevel().getEntity(UUID.fromString(id));
                 if (!(e instanceof WFWorker body) || body.worker() == null
                         || !body.colonyId.equals(c.s.id) || !WorkerControl.mayControl(p, body.colony())) continue;
+                // A worker moved from a manual resource zone must not keep the old
+                // WorkOrder: WorkGoal gives that order precedence over the building.
+                c.workOrders.remove(body.workerId);
                 c.s.assign(body.workerId, b.uid);
                 if (assigned.add(body.workerId)) builders++;
             } catch (RuntimeException ignored) {}
@@ -130,7 +133,8 @@ final class BuildControl {
         if(builders<crewTarget){
             for(Worker idle:c.s.idleWorkers()){
                 if(builders>=crewTarget)break;
-                if(assigned.contains(idle.id)||!idle.canPerform("builder")||idle.manualOrder
+                if(assigned.contains(idle.id)||c.workOrders.containsKey(idle.id)
+                        ||!idle.canPerform("builder")||idle.manualOrder
                         ||idle.manualFollow||idle.manualHauler||!idle.lifeAction.isBlank())continue;
                 try{
                     c.s.assign(idle.id,b.uid);
