@@ -40,6 +40,8 @@ public final class Colony {
         /** "polygon" constrains a footprint; "trees" is an ordered list of exact trunk seeds. */
         public String shapeType = "";
         public final List<WorkPoint> points = new ArrayList<>();
+        /** Exact connected log voxels captured when a multi-tree order is accepted; survives partial felling and reloads. */
+        public final List<List<WorkPoint>> treeLogs = new ArrayList<>();
         public int x, z, radius = 8, level, cursor, soil, halfX = -1, halfZ = -1;
         public boolean complete;
         /** 0=hidden, 1=subtle, 2=strong. */
@@ -272,6 +274,13 @@ public final class Colony {
             List<Object> points = new ArrayList<>();
             for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
             row.put("points", points);
+            List<Object> treeLogs = new ArrayList<>();
+            for (List<WorkPoint> tree : o.treeLogs) {
+                List<Object> logs = new ArrayList<>();
+                for (WorkPoint point : tree) logs.add(List.of(point.x(), point.y(), point.z()));
+                treeLogs.add(logs);
+            }
+            row.put("treeLogs", treeLogs);
             orders.add(row);
         }
         m.put("workOrders", orders);
@@ -350,10 +359,27 @@ public final class Colony {
                         if (Math.abs(bx)<=30_000_000 && Math.abs(bz)<=30_000_000 && by>=-2048 && by<=4096)
                             o.points.add(new WorkPoint(bx,by,bz));
                     }
+                    if ("trees".equals(o.shapeType) && row.get("treeLogs") instanceof List<?> rawTrees
+                            && rawTrees.size() <= 48) {
+                        for (Object rawTree : rawTrees) {
+                            if (!(rawTree instanceof List<?> rawLogs) || rawLogs.size() > 256) continue;
+                            List<WorkPoint> logs = new ArrayList<>();
+                            for (Object rawLog : rawLogs) {
+                                if (!(rawLog instanceof List<?> tuple) || tuple.size() != 3
+                                        || !(tuple.get(0) instanceof Number px) || !(tuple.get(1) instanceof Number py)
+                                        || !(tuple.get(2) instanceof Number pz)) continue;
+                                int bx=px.intValue(), by=py.intValue(), bz=pz.intValue();
+                                if (Math.abs(bx)<=30_000_000 && Math.abs(bz)<=30_000_000 && by>=-2048 && by<=4096)
+                                    logs.add(new WorkPoint(bx,by,bz));
+                            }
+                            o.treeLogs.add(logs);
+                        }
+                    }
                     if ("polygon".equals(o.shapeType) && o.points.size() < 3
                             || "trees".equals(o.shapeType) && o.points.isEmpty()) {
                         o.shapeType = "";
                         o.points.clear();
+                        o.treeLogs.clear();
                     }
                 }
                 c.workOrders.put(workerId, o);
