@@ -1282,13 +1282,37 @@ public final class CommandScreen extends Screen {
 
     private boolean inSelPanel(double px, double py) { return !embeddedInMaqan && px < 192 && py > height - 90; }
 
-    private int miniMapX() { return width - 146; }
-    private int miniMapY() { return height - 104; }
+    private int[] miniMapBounds() {
+        try {
+            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=themes.getMethod("elementBounds",int.class,int.class,String.class)
+                    .invoke(null,width,height,"mm");
+            if(value instanceof int[] r && r.length==4 && r[2]>40 && r[3]>40) return r;
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+        return new int[]{8,height-104,146,96};
+    }
+    private int miniMapX() { return miniMapBounds()[0]+8; }
+    private int miniMapY() { return miniMapBounds()[1]+8; }
+    private int miniMapW() { return Math.max(120,miniMapBounds()[2]-16); }
+    private int miniMapH() { return Math.max(84,miniMapBounds()[3]-16); }
+    private boolean overThemeButton(double x,double y) {
+        int bx=miniMapX()+miniMapW()-58, by=miniMapY()+2;
+        return x>=bx&&x<bx+54&&y>=by&&y<by+16;
+    }
+    private void cycleInterfaceTheme() {
+        try {
+            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            themes.getMethod("nextTheme").invoke(null);
+            cachedSkin=""; skinCacheUntil=0;
+        } catch(ReflectiveOperationException | LinkageError error) {
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Не удалось переключить тему интерфейса"),true);
+        }
+    }
     private boolean overMiniMap(double x, double y) {
         return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+136 && y >= miniMapY() && y < miniMapY()+94;
     }
 
-    boolean overPanel(double px, double py) {        if (insideWorkPalette(px, py)) return true;
+    boolean overPanel(double px, double py) {        if (insideWorkPalette(px, py) || overThemeButton(px, py) || overMiniMap(px, py)) return true;
 
         if (!embeddedInMaqan) {
             for (Btn button : buttons()) if (button.hit(px, py)) return true;
@@ -1579,6 +1603,8 @@ public final class CommandScreen extends Screen {
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
         if(button==0&&inspectAt(x,y))return true;
         if (button == 0) {
+            if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
+            if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
             for (Btn b : dockButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
             if (!embeddedInMaqan) {
                 for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
@@ -1922,18 +1948,23 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawMiniMap(GuiGraphics g) {
-        int x=miniMapX(),y=miniMapY(),w=136,h=94;
+        int x=miniMapX(),y=miniMapY(),w=miniMapW(),h=miniMapH();
         g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
         g.fill(x,y,x+w,y+h,0xFF101820);
         g.renderOutline(x,y,w,h,0xFF668091);
         g.drawString(font,"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
+        int themeX=x+w-58, themeY=y+2;
+        g.fill(themeX,themeY,themeX+54,themeY+16,0xCC263342);
+        g.renderOutline(themeX,themeY,54,16,0xFF9AAFC0);
+        g.drawCenteredString(font,"ТЕМА",themeX+27,themeY+4,0xFFFFD88B);
         if(settlement==null){g.drawCenteredString(font,"NO DATA",x+w/2,y+43,0xFF788A98);return;}
         MiniMapBounds bounds=miniMapBounds();
         int ox=x+8,oy=y+18;
+        double mapScale=Math.min((w-16)/136.0,(h-24)/94.0);
         g.enableScissor(x+2,y+18,x+w-2,y+h-2);
         for(Building building:settlement.buildings) {
-            int bx=ox+60+(int)Math.round((building.x-bounds.centerX)*bounds.scale);
-            int bz=oy+38+(int)Math.round((building.z-bounds.centerZ)*bounds.scale);
+            int bx=ox+60+(int)Math.round((building.x-bounds.centerX)*bounds.scale*mapScale);
+            int bz=oy+38+(int)Math.round((building.z-bounds.centerZ)*bounds.scale*mapScale);
             int bw=Math.max(2,(int)Math.round(building.def.sizeX*bounds.scale));
             int bh=Math.max(2,(int)Math.round(building.def.sizeZ*bounds.scale));
             g.fill(bx-bw/2-1,bz-bh/2-1,bx+bw/2+2,bz+bh/2+2,0xC8081018);
@@ -1957,12 +1988,12 @@ public final class CommandScreen extends Screen {
                 g.renderOutline(bx-bw/2-1,bz-bh/2-1,Math.max(3,bw+2),Math.max(3,bh+2),0xFF79C9F2);
         }
         for(var worker:settlement.workers) {
-            int wx=ox+60+(int)Math.round((worker.x-bounds.centerX)*bounds.scale);
-            int wz=oy+38+(int)Math.round((worker.z-bounds.centerZ)*bounds.scale);
+            int wx=ox+60+(int)Math.round((worker.x-bounds.centerX)*bounds.scale*mapScale);
+            int wz=oy+38+(int)Math.round((worker.z-bounds.centerZ)*bounds.scale*mapScale);
             g.fill(wx-1,wz-1,wx+2,wz+2,0xFF65D69A);
         }
-        int cx=ox+60+(int)Math.round((CommandMode.RIG.fx-colX-bounds.centerX)*bounds.scale);
-        int cz=oy+38+(int)Math.round((CommandMode.RIG.fz-colZ-bounds.centerZ)*bounds.scale);
+        int cx=ox+60+(int)Math.round((CommandMode.RIG.fx-colX-bounds.centerX)*bounds.scale*mapScale);
+        int cz=oy+38+(int)Math.round((CommandMode.RIG.fz-colZ-bounds.centerZ)*bounds.scale*mapScale);
         g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
         g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
         g.disableScissor();
@@ -2360,6 +2391,7 @@ public final class CommandScreen extends Screen {
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
+        if (embeddedInMaqan) drawMiniMap(g);
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
 
