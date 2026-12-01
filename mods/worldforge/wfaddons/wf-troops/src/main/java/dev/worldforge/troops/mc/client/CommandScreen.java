@@ -137,6 +137,7 @@ public final class CommandScreen extends Screen {
     private int colX, colZ, scroll, refreshIn;
     private String colName = "", buildError = "", cat = "";
     private int builderCount, builderSpecialists;
+    private List<Map<String,Object>> constructionProgress=List.of();
     private BuildGhost.Def picked;
     private int[] ghostAt;
     private String ghostMsg = "";
@@ -181,6 +182,9 @@ public final class CommandScreen extends Screen {
             colZ = ((Number) m.getOrDefault("cz", 0)).intValue();
             builderCount = ((Number)m.getOrDefault("builderCount",0)).intValue();
             builderSpecialists = ((Number)m.getOrDefault("builderSpecialists",0)).intValue();
+            constructionProgress=new ArrayList<>();
+            if(m.get("constructionProgress") instanceof List<?> rows)for(Object row:rows)
+                if(row instanceof Map<?,?> values){Map<String,Object> copy=new LinkedHashMap<>();for(var entry:values.entrySet())if(entry.getKey() instanceof String key)copy.put(key,entry.getValue());constructionProgress.add(copy);}
             defs.addAll(BuildGhost.parseDefs(m.get("defs")));
             recruitOptions.clear();
             if(m.get("units") instanceof List<?> unitRows)for(Object rawUnit:unitRows){
@@ -2963,7 +2967,16 @@ public final class CommandScreen extends Screen {
             g.drawString(font, sz, x + pw - 6 - font.width(sz), yy + 2, 0xFF888899, false);
         }
         BuildGhost.Def info = hover != null ? hover : picked;
-        if (info != null) {
+        if(!constructionProgress.isEmpty()){
+            Map<String,Object> current=constructionProgress.get(0);
+            String progressText=String.valueOf(current.getOrDefault("name","Стройка"))+" "
+                    +current.getOrDefault("percent",0)+"% · "+current.getOrDefault("placed",0)+"/"+current.getOrDefault("total",0)
+                    +" блоков · бригада "+current.getOrDefault("builders",0);
+            g.drawString(font,font.plainSubstrByWidth(progressText,pw-12),x+6,y+ph-24,0xFF9FD3A4,false);
+            Object wait=current.get("wait");
+            if(wait instanceof String value&&!value.isBlank())
+                g.drawString(font,font.plainSubstrByWidth("Материал: "+value,pw-12),x+6,y+ph-12,0xFFE6C875,false);
+        } else if (info != null) {
             StringBuilder c = new StringBuilder("Цена: ");
             for (var e : info.cost().entrySet()) c.append(RES.getOrDefault(e.getKey(), e.getKey())).append(' ').append(e.getValue()).append("  ");
             g.drawString(font, font.plainSubstrByWidth(c.toString(), pw - 12), x + 6, y + ph - 12, 0xFFE6C875, false);
