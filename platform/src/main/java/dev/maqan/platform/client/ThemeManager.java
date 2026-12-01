@@ -511,7 +511,7 @@ public final class ThemeManager {
         int y = Math.round(offsetY + rect[1] * scale);
         int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
         int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
-        drawScaled(graphics, texture, x, y, w, h);
+        drawTextureElement(graphics, texture, textureKey, x, y, w, h);
     }
 
     /** Exact scaled bounds of the same manifest rectangle used by renderConceptPanel. */
