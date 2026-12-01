@@ -127,33 +127,48 @@ public final class ThemeManager {
                 }
             }
 
-            // A resource pack may replace the complete skin catalogue. Do not
-            // require built-in IDs: pack authors can provide only their own themes.
+            // Keep the shipped catalogue first, then append resource-pack themes
+            // in stable order. A pack can add themes without replacing built-ins.
             java.util.ArrayList<String> discoveredThemes = new java.util.ArrayList<>();
+            for (String builtin : BUILTIN_THEMES) if (skins.has(builtin)) discoveredThemes.add(builtin);
+            java.util.ArrayList<String> additionalThemes = new java.util.ArrayList<>();
             for (Map.Entry<String, com.google.gson.JsonElement> entry : skins.entrySet()) {
                 String id = normalizeId(entry.getKey());
-                if (id.isEmpty() || !id.equals(entry.getKey()))
-                    throw new IllegalStateException("Invalid theme id " + entry.getKey());
-                if (!entry.getValue().isJsonObject())
-                    throw new IllegalStateException("Invalid theme definition " + id);
-                discoveredThemes.add(id);
+                if (id.isEmpty() || !id.equals(entry.getKey()) || !entry.getValue().isJsonObject()) {
+                    System.err.println("[MAQAN] Ignoring invalid theme entry: " + entry.getKey());
+                    continue;
+                }
+                if (!discoveredThemes.contains(id)) additionalThemes.add(id);
             }
+            java.util.Collections.sort(additionalThemes);
+            discoveredThemes.addAll(additionalThemes);
+            if (discoveredThemes.isEmpty()) throw new IllegalStateException("No valid interface themes found");
             availableThemes = discoveredThemes.toArray(String[]::new);
             String requestedDefault = root.has("defaultTheme")
                     ? normalizeId(root.get("defaultTheme").getAsString()) : availableThemes[0];
             fallbackTheme = isSupported(requestedDefault) ? requestedDefault : availableThemes[0];
             if (!isSupported(selectedTheme)) selectedTheme = fallbackTheme;
 
+            // Validate each theme independently. One broken optional resource-pack
+            // skin must never make the built-in themes disappear.
+            java.util.ArrayList<String> validThemes = new java.util.ArrayList<>();
             for (String theme : availableThemes) {
-                JsonObject skin = skins.getAsJsonObject(theme);
-                JsonObject skinNames = skin.has("textureNames") ? skin.getAsJsonObject("textureNames") : names;
-                if (skinNames == null) throw new IllegalStateException("Missing textureNames for theme " + theme);
-                for (String element : ALL_ELEMENTS) {
-                    if (!skinNames.has(element))
-                        throw new IllegalStateException("Missing " + element + " texture name for theme " + theme);
+                try {
+                    JsonObject skin = skins.getAsJsonObject(theme);
+                    JsonObject skinNames = skin.has("textureNames") ? skin.getAsJsonObject("textureNames") : names;
+                    if (skinNames == null) throw new IllegalStateException("Missing textureNames");
+                    for (String element : ALL_ELEMENTS) {
+                        if (!skinNames.has(element) || skinNames.get(element).getAsString().isBlank())
+                            throw new IllegalStateException("Missing " + element + " texture name");
+                    }
+                    for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
+                    validThemes.add(theme);
+                } catch (Exception invalidSkin) {
+                    System.err.println("[MAQAN] Ignoring invalid theme " + theme + ": " + invalidSkin.getMessage());
                 }
-                for (String element : CHROME_ELEMENTS) validateRectangle(skin, theme, element);
             }
+            availableThemes = validThemes.toArray(String[]::new);
+            if (availableThemes.length == 0) throw new IllegalStateException("No valid interface themes found");
 
             JsonObject activeSkin = skins.getAsJsonObject(selectedTheme);
             loadRtsButtonLayout(activeSkin);
