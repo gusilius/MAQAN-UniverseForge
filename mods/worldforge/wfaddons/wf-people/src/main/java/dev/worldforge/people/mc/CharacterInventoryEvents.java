@@ -251,55 +251,54 @@ public final class CharacterInventoryEvents {
 
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(
-                Commands.literal("wfinventory")
-                        .then(Commands.literal("share")
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> changeAccess(
-                                                context.getSource().getPlayerOrException(),
-                                                EntityArgument.getPlayer(context, "player"), true))))
-                        .then(Commands.literal("unshare")
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> changeAccess(
-                                                context.getSource().getPlayerOrException(),
-                                                EntityArgument.getPlayer(context, "player"), false))))
-                        .then(Commands.literal("npc")
-                                .then(Commands.literal("give")
-                                        .then(Commands.argument("target", EntityArgument.entity())
-                                                .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
-                                                        EntityArgument.getEntity(context, "target"), 0, ""))))
-                                .then(Commands.literal("equip")
-                                        .then(Commands.argument("target", EntityArgument.entity())
-                                                .then(Commands.argument("slot", StringArgumentType.word())
-                                                        .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
-                                                                EntityArgument.getEntity(context, "target"), 1,
-                                                                StringArgumentType.getString(context, "slot"))))))
-                                .then(Commands.literal("unequip")
-                                        .then(Commands.argument("target", EntityArgument.entity())
-                                                .then(Commands.argument("slot", StringArgumentType.word())
-                                                        .executes(context -> changeNpcEquipment(context.getSource().getPlayerOrException(),
-                                                                EntityArgument.getEntity(context, "target"),
-                                                                StringArgumentType.getString(context, "slot"), false)))))
-                                .then(Commands.literal("list")
-                                        .then(Commands.argument("target", EntityArgument.entity())
-                                                .executes(context -> listNpcInventory(context.getSource().getPlayerOrException(),
-                                                        EntityArgument.getEntity(context, "target")))))
-                        .then(Commands.literal("take")
-                                .then(Commands.argument("target", EntityArgument.entity())
-                                        .then(Commands.argument("item", StringArgumentType.word())
-                                                .then(Commands.argument("amount", IntegerArgumentType.integer(1,64))
-                                                        .executes(context -> takeNpcItem(context.getSource().getPlayerOrException(),
-                                                                EntityArgument.getEntity(context,"target"),
-                                                                StringArgumentType.getString(context,"item"),
-                                                                IntegerArgumentType.getInteger(context,"amount")))))))
-                        .then(Commands.literal("wear")
-                                .then(Commands.argument("target", EntityArgument.entity())
-                                        .then(Commands.argument("slot", StringArgumentType.word())
-                                                .then(Commands.argument("item", StringArgumentType.word())
-                                                        .executes(context -> wearNpcItem(context.getSource().getPlayerOrException(),
-                                                                EntityArgument.getEntity(context,"target"),
-                                                                StringArgumentType.getString(context,"slot"),
-                                                                StringArgumentType.getString(context,"item"))))))));
+        var npc = Commands.literal("npc");
+        npc.then(Commands.literal("give")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                EntityArgument.getEntity(context, "target"), 0, ""))));
+        npc.then(Commands.literal("equip")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                        EntityArgument.getEntity(context, "target"), 1,
+                                        StringArgumentType.getString(context, "slot"))))));
+        npc.then(Commands.literal("unequip")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .executes(context -> changeNpcEquipment(context.getSource().getPlayerOrException(),
+                                        EntityArgument.getEntity(context, "target"),
+                                        StringArgumentType.getString(context, "slot"), false)))));
+        npc.then(Commands.literal("list")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .executes(context -> listNpcInventory(context.getSource().getPlayerOrException(),
+                                EntityArgument.getEntity(context, "target")))));
+        npc.then(Commands.literal("take")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(1,64))
+                                        .executes(context -> takeNpcItem(context.getSource().getPlayerOrException(),
+                                                EntityArgument.getEntity(context,"target"),
+                                                StringArgumentType.getString(context,"item"),
+                                                IntegerArgumentType.getInteger(context,"amount"))))));
+        npc.then(Commands.literal("wear")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .then(Commands.argument("item", StringArgumentType.word())
+                                        .executes(context -> wearNpcItem(context.getSource().getPlayerOrException(),
+                                                EntityArgument.getEntity(context,"target"),
+                                                StringArgumentType.getString(context,"slot"),
+                                                StringArgumentType.getString(context,"item"))))));
+        var root = Commands.literal("wfinventory");
+        root.then(Commands.literal("share")
+                .then(Commands.argument("player", EntityArgument.player())
+                        .executes(context -> changeAccess(context.getSource().getPlayerOrException(),
+                                EntityArgument.getPlayer(context, "player"), true))));
+        root.then(Commands.literal("unshare")
+                .then(Commands.argument("player", EntityArgument.player())
+                        .executes(context -> changeAccess(context.getSource().getPlayerOrException(),
+                                EntityArgument.getPlayer(context, "player"), false))));
+        root.then(npc);
+        event.getDispatcher().register(root);
     }
 
     private static String npcCharacterId(Entity target) {
