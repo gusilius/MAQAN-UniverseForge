@@ -172,6 +172,9 @@ public final class BuildingSite {
                 }
             }
             if (pick == null) break;
+            Colony.Site site = colony.sites.get(building.uid);
+            if (site != null) site.borrowedWorkers.putIfAbsent(pick.id,
+                    new Colony.Site.BorrowedAssignment(pick.building, pick.assignedProfession, pick.status));
             pick.building = building.uid;
             pick.assignedProfession = "builder";
             pick.status = "временно помогает завершить стройку";
@@ -256,11 +259,20 @@ public final class BuildingSite {
     }
 
     private static void releaseBuilderCrew(Colony colony, Building building) {
+        Colony.Site site = colony.sites.get(building.uid);
         for (Worker worker : colony.s.workers) if (worker.building == building.uid && worker.workRole().equals("builder")) {
-            worker.building = 0;
-            worker.assignedProfession = "";
-            worker.status = "свободен";
+            Colony.Site.BorrowedAssignment previous = site == null ? null : site.borrowedWorkers.remove(worker.id);
+            if (previous != null) {
+                worker.building = previous.building();
+                worker.assignedProfession = previous.role();
+                worker.status = previous.status();
+            } else {
+                worker.building = 0;
+                worker.assignedProfession = "";
+                worker.status = "свободен";
+            }
         }
+        if (site != null) site.borrowedWorkers.clear();
     }
 
     /** Player placement that matches a blueprint block contributes through the shared action journal. */
