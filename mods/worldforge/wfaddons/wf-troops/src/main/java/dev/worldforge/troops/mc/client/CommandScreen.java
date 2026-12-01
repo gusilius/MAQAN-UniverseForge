@@ -113,6 +113,10 @@ public final class CommandScreen extends Screen {
     private long treePreviewRefresh = Long.MIN_VALUE;
     private List<TreeBounds> treePreviewBounds = List.of();
     private record TreeBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, Set<Long> blocks) {}
+    /** Forestry selection persists for the duration of the work-mode session. */
+    private final LinkedHashMap<String, TreeBounds> selectedTrees = new LinkedHashMap<>();
+    private BlockPos hoveredTreeSeed;
+
 
     private Squads.Kind pendingOrderKind;
     private static final Map<Integer, List<String>> CONTROL_GROUPS = new HashMap<>();
@@ -369,6 +373,42 @@ public final class CommandScreen extends Screen {
                 : mode==5 ? "Сбор урожая" : mode==7 ? "Сбор растений"
                 : mode==8 ? "Снос блока" : WORK_LABELS[mode];
         g.drawString(font,label,bx+20,by+3,color,false);
+    }
+
+    private void sendSelectedTreeWork() {
+        List<String> workers = selectedWorkerIds();
+        if (workers.isEmpty() || selectedTrees.isEmpty()) return;
+        List<String> seeds = new ArrayList<>();
+        for (TreeBounds tree : selectedTrees.values()) {
+            int x=(tree.minX()+tree.maxX())/2, z=(tree.minZ()+tree.maxZ())/2;
+            int y=tree.minY();
+            // Find a real log in this tree's footprint, never use its canopy center as a seed.
+            BlockPos found=null;
+            for (int dx=tree.minX();dx<=tree.maxX()&&found==null;dx++)
+                for (int dz=tree.minZ();dz<=tree.maxZ()&&found==null;dz++) {
+                    BlockPos candidate=new BlockPos(dx,y,dz);
+                    if (minecraft.level.hasChunkAt(candidate)
+                            && minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) found=candidate;
+                }
+            if(found==null) continue;
+            seeds.add(found.getX()+","+found.getY()+","+found.getZ());
+        }
+        if(seeds.isEmpty()) return;
+        // The existing WORK_AREA packet stores one seed only. Do not silently drop
+        // all but the first selected tree: queue one authoritative work order per tree
+        // by issuing one request per seed to the currently selected worker group.
+        for(String seed:seeds) {
+            String[] p=seed.split(",");
+            BlockPos pos=new BlockPos(Integer.parseInt(p[0]),Integer.parseInt(p[1]),Integer.parseInt(p[2]));
+            int previous=workMode;
+            workMode=0;
+            sendWorkArea(new Vec3(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5),
+                    new Vec3(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5),0);
+            workMode=previous;
+        }
+        if(minecraft.player!=null) minecraft.player.displayClientMessage(
+                Component.literal("Лесная задача отправлена · деревьев: "+seeds.size()),true);
+        selectedTrees.clear();
     }
 
     private void sendWorkArea(Vec3 a, Vec3 b, int radius) {
@@ -1393,6 +1433,13 @@ public final class CommandScreen extends Screen {
             // Consume clicks on every remaining UI surface before issuing world orders.
             if (overPanel(x, y)) return true;
             if (picked != null) { place(shift); return true; }
+            if (workMode == 0 && shift) {
+                BlockPos treeHit = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
+                if (treeHit != null && treeBounds(treeHit) != null) {
+                    BlockPos trunk = nearestTreeLog(treeHit);
+                    if (trunk != null) { hoveredTreeSeed = trunk.immutable(); toggleHoveredTree(); return true; }
+                }
+            }
             if (workMode >= 0) { workAreaDrag = true; dragging = true; dragX = x; dragY = y; return true; }
             dragging = true; dragX = x; dragY = y;
             selectionAppliedOnPress = false;
@@ -1612,6 +1659,13 @@ public final class CommandScreen extends Screen {
                 workAreaDrag = false;
                 boolean areaSelection = UnitSelection.isBox(dragX, dragY, x, y);
                 if (!areaSelection) {
+                    if (workMode == 0 && !selectedTrees.isEmpty()) {
+                        if (!hasShiftDown() && hoveredTreeSeed != null) toggleHoveredTree();
+                        if (!selectedTrees.isEmpty()) {
+                            sendSelectedTreeWork();
+                            return true;
+                        }
+                    }
                     BlockPos block = CommandMode.blockAt(minecraft, worldX(x), worldY(y));
                     if (block != null) {
                         if (workMode == 0) {
@@ -2537,11 +2591,15 @@ public final class CommandScreen extends Screen {
                         (int)center[0]+6,(int)center[1]-12,color,true);
             }
         } else if (workMode==0) {
+            for (TreeBounds selectedTree : selectedTrees.values()) drawTreeBounds(g, selectedTree, w, h);
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) {
                 TreeBounds tree=treeBounds(hit);
-                if(tree!=null) drawTreeBounds(g,tree,w,h);
-            }
+                BlockPos trunk=nearestTreeLog(hit);
+                hoveredTreeSeed=trunk==null?null:trunk.immutable();
+                if(tree!=null && (trunk==null || !selectedTrees.containsKey(treeKey(tree))))
+                    drawTreeBounds(g,tree,w,h);
+            } else hoveredTreeSeed=null;
         } else if (workMode==8) {
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) drawExactBlockTarget(g,hit,0xFFFF6655,w,h);
@@ -2549,6 +2607,22 @@ public final class CommandScreen extends Screen {
             BlockPos hit=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(hit!=null) drawExactBlockTarget(g,hit,0xFFFFD36B,w,h);
         }
+    }
+
+    private static String treeKey(TreeBounds tree) {
+        return tree.minX()+":"+tree.minY()+":"+tree.minZ()+":"+tree.maxX()+":"+tree.maxY()+":"+tree.maxZ();
+    }
+
+    private void toggleHoveredTree() {
+        if (workMode != 0 || hoveredTreeSeed == null) return;
+        TreeBounds tree = treeBounds(hoveredTreeSeed);
+        if (tree == null) return;
+        String key = treeKey(tree);
+        if (selectedTrees.containsKey(key)) selectedTrees.remove(key);
+        else if (selectedTrees.size() < 48) selectedTrees.put(key, tree);
+        if (minecraft != null && minecraft.player != null)
+            minecraft.player.displayClientMessage(Component.literal(
+                    "Выбрано деревьев: " + selectedTrees.size() + " · Shift+клик — добавить/убрать"), true);
     }
 
     private void drawTreeBounds(GuiGraphics g, TreeBounds t, int w, int h) {
