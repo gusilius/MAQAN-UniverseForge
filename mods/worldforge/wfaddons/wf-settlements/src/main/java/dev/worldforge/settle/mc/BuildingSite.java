@@ -3,6 +3,14 @@ package dev.worldforge.settle.mc;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.Defs;
+import dev.worldforge.settle.SchemCost;
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.mc.PeopleMod;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import dev.worldforge.mod.api.SimulationLod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -92,9 +100,20 @@ public final class BuildingSite {
                 if (site.assisted.remove(site.placed)) {
                     if (lv.getBlockState(pos) == en.state()) { site.placed++; continue; }
                 }
+                BlockState previous=lv.getBlockState(pos);
                 if (!place(lv, pos, en.state())) {
                     b.status = "препятствие на чертеже: расчистите блоки";
-                    break; // Never advance the blueprint cursor past a block that was not placed.
+                    break;
+                }
+                if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")){
+                    MaterialPayment payment=consumeSchematicMaterial(lv,c,b,en.state());
+                    if(payment==null){
+                        lv.setBlock(pos,previous,3);
+                        site.materialWait=materialName(en.state())+" · доставьте блок строителю или пополните склад";
+                        b.status="ожидает материал: "+site.materialWait;
+                        break;
+                    }
+                    site.materialWait="";
                 }
                 site.placed++;
                 WFWorker contributor = nearestBuilder(lv, c, b, pos);
@@ -107,6 +126,53 @@ public final class BuildingSite {
                 releaseBuilderCrew(c, b);
             }
         }
+    }
+
+
+    private record MaterialPayment(WFWorker worker,String itemId,String resource,double amount) {}
+
+    private static String materialName(BlockState state) {
+        Item item=state.getBlock().asItem();
+        return item==Items.AIR?BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()
+                :BuiltInRegistries.ITEM.getKey(item).toString();
+    }
+
+    private static boolean stoneLike(String id) {
+        for(String token:new String[]{"stone","brick","cobble","deepslate","granite","diorite","andesite",
+                "concrete","terracotta","sandstone","tuff","basalt","obsidian"})
+            if(id.contains(token))return true;
+        return false;
+    }
+
+    private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
+                                                              Building building,BlockState state) {
+        Item item=state.getBlock().asItem();
+        String itemId=item==Items.AIR?"":BuiltInRegistries.ITEM.getKey(item).toString();
+        for(Worker resident:colony.s.workers){
+            if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
+            java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
+            Entity entity=entityId==null?null:level.getEntity(entityId);
+            if(!(entity instanceof WFWorker body)||!body.isAlive()||itemId.isBlank())continue;
+            MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
+                if(CharacterInventory.count(person,itemId)<1)return null;
+                java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
+                java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
+                if(!CharacterInventory.remove(person,itemId,1))return null;
+                CharacterRegistry.recordCharacterMutation(person);
+                if(!PeopleMod.persistCharacter(person,level.getServer())){
+                    CharacterInventory.replaceSnapshot(person,before,equipment);
+                    CharacterRegistry.recordCharacterMutation(person);
+                    return null;
+                }
+                return new MaterialPayment(body,itemId,"",0);
+            },null);
+            if(payment!=null)return payment;
+        }
+        String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        String resource=stoneLike(blockId)?"stone":"wood";
+        double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
+        if(colony.s.consumeResource(resource,amount))return new MaterialPayment(null,"",resource,amount);
+        return null;
     }
 
     /** Clean persisted worker scaffolds after the last worker has left the access area. */
@@ -135,7 +201,7 @@ public final class BuildingSite {
     }
 
     private static void ensureBuilder(Colony colony, Building building) {
-        int required = Math.max(1, Math.min(16, building.def.builders));
+        int required = Math.max(1, Math.min(32, building.def.builders));
         int assigned = (int) colony.s.workers.stream()
                 .filter(w -> w.building == building.uid && w.workRole().equals("builder")).count();
         if (assigned >= required) return;
