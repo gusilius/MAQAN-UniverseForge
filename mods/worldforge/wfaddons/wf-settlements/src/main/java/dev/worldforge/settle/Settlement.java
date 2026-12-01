@@ -82,6 +82,11 @@ public final class Settlement {
     private double growTimer, starveTimer, leaveTimer;
     /** -1 keeps legacy worker-count semantics; >=0 is the authoritative canonical resident count. */
     private int canonicalPopulation = -1;
+    /** Temporary, owner-authorized Creative construction bypass; never persisted. */
+    private boolean creativeConstructionBypass;
+    public void setCreativeConstructionBypass(boolean enabled) { creativeConstructionBypass = enabled; }
+    public boolean creativeConstructionBypass() { return creativeConstructionBypass; }
+
 
     private static final ThreadLocal<IdentityHashMap<Settlement, MutationState>> ACTIVE_MUTATIONS =
             ThreadLocal.withInitial(IdentityHashMap::new);
@@ -1474,10 +1479,14 @@ public final class Settlement {
 
     private void startConstruction() {
         for (Building b : byPriority(x -> x.state == Building.State.PLANNED)) {
-            if (!canPay(b.def.cost)) { b.status = "ждёт материалов"; continue; }
-            if (!pay(b.def.cost, "construction", "building:" + b.uid)) { b.status = "ждёт материалов"; continue; }
-            for (Map.Entry<String,Integer> cost : b.def.cost.entrySet())
-                taskGraph.consume(ResidentTaskGraph.Stage.CONSTRUCTION, b.uid, 0, cost.getKey(), cost.getValue(), time);
+            if (!creativeConstructionBypass) {
+                if (!canPay(b.def.cost)) { b.status = "ждёт материалов"; continue; }
+                if (!pay(b.def.cost, "construction", "building:" + b.uid)) { b.status = "ждёт материалов"; continue; }
+                for (Map.Entry<String,Integer> cost : b.def.cost.entrySet())
+                    taskGraph.consume(ResidentTaskGraph.Stage.CONSTRUCTION, b.uid, 0, cost.getKey(), cost.getValue(), time);
+            } else {
+                b.status = "Creative: материалы не расходуются";
+            }
             b.state = Building.State.BUILDING;
             b.status = "строится";
             say("Начата стройка: " + b.def.name);
