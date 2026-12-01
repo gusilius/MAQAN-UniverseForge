@@ -1179,9 +1179,13 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
+        // Embedded MAQAN RTS intentionally exposes only the bottom command card.
+        // Camera/body controls remain available through their existing keyboard bindings.
         for (Btn button : dockButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
-        for (Btn button : chromeButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
-        drawModeControl(g, mouseX, mouseY);
+        if (!embeddedInMaqan) {
+            for (Btn button : chromeButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
+            drawModeControl(g, mouseX, mouseY);
+        }
     }
 
     private void toggleRecruit(){
@@ -1288,8 +1292,10 @@ public final class CommandScreen extends Screen {
 
     boolean overPanel(double px, double py) {        if (insideWorkPalette(px, py)) return true;
 
-        for (Btn button : buttons()) if (button.hit(px, py)) return true;
-        for (Btn button : chromeButtons()) if (button.hit(px, py)) return true;
+        if (!embeddedInMaqan) {
+            for (Btn button : buttons()) if (button.hit(px, py)) return true;
+            for (Btn button : chromeButtons()) if (button.hit(px, py)) return true;
+        }
         for (Btn button : dockButtons()) if (button.hit(px, py)) return true;
         if (!embeddedInMaqan && overHeightWidget(px, py)) return true;
         if (!embeddedInMaqan && py >= height - 28 && py < height - 2) return true;
@@ -1576,8 +1582,10 @@ public final class CommandScreen extends Screen {
         if(button==0&&inspectAt(x,y))return true;
         if (button == 0) {
             for (Btn b : dockButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
-            for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
-            for (Btn b : buttons()) if (b.hit(x, y)) { b.run().run(); return true; }
+            if (!embeddedInMaqan) {
+                for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
+                for (Btn b : buttons()) if (b.hit(x, y)) { b.run().run(); return true; }
+            }
             if (recruitOpen && inRecruitPanel(x,y)) { recruitPanelClick(x,y); return true; }
             if (buildOpen && inBuildPanel(x, y)) { panelClick(x, y); return true; }
             if (inSelPanel(x, y)) return true;
