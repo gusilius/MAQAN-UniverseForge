@@ -2607,52 +2607,38 @@ public final class CommandScreen extends Screen {
             Vec3 a=CommandMode.groundAt(minecraft,worldX(dragX),worldY(dragY));
             Vec3 b=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
             if(a!=null&&b!=null) {
-                // Mirror the exact center/half-extents sent to WorkerControl and stored
-                // in Colony.WorkOrder. The preview must not promise a smaller or larger
-                // footprint than the server will actually scan.
                 int cx=(int)Math.floor((a.x+b.x)*0.5D), cz=(int)Math.floor((a.z+b.z)*0.5D);
                 int halfX=Math.min(64,(int)Math.ceil(Math.abs(b.x-a.x)*0.5D));
                 int halfZ=Math.min(64,(int)Math.ceil(Math.abs(b.z-a.z)*0.5D));
                 int sx=halfX*2+1, sz=halfZ*2+1;
                 double y=Math.floor((a.y+b.y)*0.5D)+0.18D;
                 int color=workMode==8?0xFFFF6655:workMode==0?0xFF70DFA0:0xFFFFD36B;
+                // A single restrained boundary is easier to read than a persistent grid.
                 outline(g,cx,cz,sx,sz,y,color,w,h);
                 if(workMode==0) drawTreesInWorkArea(g,a,b,w,h);
-                // Internal cross-lines make a large area read as a selected work grid.
-                for(int gx=12;gx<sx;gx+=12) {
-                    double wx=cx-halfX+gx;
-                    double[][] edge={{wx-CommandMode.cam.x,y-CommandMode.cam.y,cz-halfZ-CommandMode.cam.z},
-                            {wx-CommandMode.cam.x,y-CommandMode.cam.y,cz+halfZ+1.0D-CommandMode.cam.z}};
-                    double[] p0=projectWorld(edge[0][0],edge[0][1],edge[0][2],w,h);
-                    double[] p1=projectWorld(edge[1][0],edge[1][1],edge[1][2],w,h);
-                    if(p0[2]>0&&p1[2]>0)line(g,p0[0],p0[1],p1[0],p1[1],0x5578DCA8);
-                }
-                for(int gz=12;gz<sz;gz+=12) {
-                    double wz=cz-halfZ+gz;
-                    double[][] edge={{cx-halfX-CommandMode.cam.x,y-CommandMode.cam.y,wz-CommandMode.cam.z},
-                            {cx+halfX+1.0D-CommandMode.cam.x,y-CommandMode.cam.y,wz-CommandMode.cam.z}};
-                    double[] p0=projectWorld(edge[0][0],edge[0][1],edge[0][2],w,h);
-                    double[] p1=projectWorld(edge[1][0],edge[1][1],edge[1][2],w,h);
-                    if(p0[2]>0&&p1[2]>0)line(g,p0[0],p0[1],p1[0],p1[1],0x5578DCA8);
-                }
                 double[] center=projectWorld(cx-CommandMode.cam.x,y-CommandMode.cam.y,cz-CommandMode.cam.z,w,h);
                 if(center[2]>0)g.drawString(font,WORK_LABELS[workMode]+" · "+sx+"×"+sz,
                         (int)center[0]+6,(int)center[1]-12,color,true);
             }
         } else if (!workPolygonPoints.isEmpty()) {
             int color=0xFF79C8E8;
+            int minX=Integer.MAX_VALUE,maxX=Integer.MIN_VALUE,minZ=Integer.MAX_VALUE,maxZ=Integer.MIN_VALUE;
+            int minY=Integer.MAX_VALUE,maxY=Integer.MIN_VALUE;
             for(int i=0;i<workPolygonPoints.size();i++){
                 Colony.WorkPoint a=workPolygonPoints.get(i);
+                minX=Math.min(minX,a.x());maxX=Math.max(maxX,a.x());
+                minZ=Math.min(minZ,a.z());maxZ=Math.max(maxZ,a.z());
+                minY=Math.min(minY,a.y());maxY=Math.max(maxY,a.y());
                 double[] pa=projectWorld(a.x()+0.5-CommandMode.cam.x,a.y()+0.12-CommandMode.cam.y,a.z()+0.5-CommandMode.cam.z,w,h);
-                if(pa[2]>0)g.drawString(font,""+(i+1),(int)pa[0]+3,(int)pa[1]-7,color,true);
+                if(pa[2]>0)g.drawString(font,(i+1)+" · Y"+a.y(),(int)pa[0]+3,(int)pa[1]-7,color,true);
                 if(i>0){
-                    Colony.WorkPoint b=workPolygonPoints.get(i-1);
-                    double[] pb=projectWorld(b.x()+0.5-CommandMode.cam.x,b.y()+0.12-CommandMode.cam.y,b.z()+0.5-CommandMode.cam.z,w,h);
+                    Colony.WorkPoint previous=workPolygonPoints.get(i-1);
+                    double[] pb=projectWorld(previous.x()+0.5-CommandMode.cam.x,previous.y()+0.12-CommandMode.cam.y,previous.z()+0.5-CommandMode.cam.z,w,h);
                     if(pa[2]>0&&pb[2]>0)line(g,pa[0],pa[1],pb[0],pb[1],color);
                 }
             }
             Vec3 cursor=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
-            if(cursor!=null&&!workPolygonPoints.isEmpty()){
+            if(cursor!=null){
                 Colony.WorkPoint last=workPolygonPoints.get(workPolygonPoints.size()-1);
                 double[] a=projectWorld(last.x()+0.5-CommandMode.cam.x,last.y()+0.12-CommandMode.cam.y,last.z()+0.5-CommandMode.cam.z,w,h);
                 double[] b=projectWorld(cursor.x-CommandMode.cam.x,cursor.y-CommandMode.cam.y,cursor.z-CommandMode.cam.z,w,h);
@@ -2666,7 +2652,9 @@ public final class CommandScreen extends Screen {
             }
             double[] label=projectWorld(workPolygonPoints.get(0).x()-CommandMode.cam.x,
                     workPolygonPoints.get(0).y()+1-CommandMode.cam.y,workPolygonPoints.get(0).z()-CommandMode.cam.z,w,h);
-            if(label[2]>0)g.drawString(font,"Полигон · "+workPolygonPoints.size()+" вершин · Shift+ЛКМ: точка · Enter: готово",
+            String summary="Полигон "+workPolygonPoints.size()+" вершин · "+(maxX-minX+1)+"×"+(maxZ-minZ+1)
+                    +" · высоты "+minY+"…"+maxY+(workPolygonPoints.size()>=3?" · Enter: назначить":" · Shift+ЛКМ: вершина");
+            if(label[2]>0)g.drawString(font,font.plainSubstrByWidth(summary,Math.max(80,w-24)),
                     (int)label[0]+6,(int)label[1]-12,color,true);
         } else if (workMode==0) {
             for(BlockPos seed:selectedTreeSeeds.values()){
