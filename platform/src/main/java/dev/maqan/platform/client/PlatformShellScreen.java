@@ -260,9 +260,21 @@ public final class PlatformShellScreen extends Screen {
                                 new WorkspaceDockTree.Panel("tools")), 0)));
     }
 
-    /** Convert reference-skin coordinates to the current Minecraft GUI-scaled viewport. */
-    private int ux(double logicalX) { return (int) Math.round(logicalX * width / 1368); }
-    private int uy(double logicalY) { return (int) Math.round(logicalY * height / 760); }
+    /** Use the same centered, aspect-preserving 1368x760 transform as the skin renderer. */
+    private float uiScale() {
+        return Math.min(width / (float) ThemeManager.REFERENCE_WIDTH,
+                height / (float) ThemeManager.REFERENCE_HEIGHT);
+    }
+    private int ux(double logicalX) {
+        float scale = uiScale();
+        float offset = (width - ThemeManager.REFERENCE_WIDTH * scale) * 0.5F;
+        return Math.round(offset + (float) logicalX * scale);
+    }
+    private int uy(double logicalY) {
+        float scale = uiScale();
+        float offset = (height - ThemeManager.REFERENCE_HEIGHT * scale) * 0.5F;
+        return Math.round(offset + (float) logicalY * scale);
+    }
     private int railTop(int index) { return uy(46 + index * 61); }
     private int railBottom(int index) { return uy(46 + index * 61 + 56); }
     private boolean railHit(double mouseX, double mouseY, int index) {
@@ -341,9 +353,14 @@ public final class PlatformShellScreen extends Screen {
                 content.x = 0; content.y = 0; content.w = Math.max(1, width); content.h = Math.max(1, height);
                 content.visible = true;
             }
+            if (immersiveMap) layoutPoliticalMapOverlays();
             for (Panel panel : panels.values()) {
                 if (panel.id.equals("content")) continue;
-                panel.visible = !immersiveMap && rtsOverlayPanels.contains(panel.id) && !hiddenPanels.contains(panel.id);
+                panel.visible = immersiveMap
+                        ? (List.of("navigation", "inspector", "timeline").contains(panel.id)
+                            && !hiddenPanels.contains(panel.id)
+                            && (!compactViewport() || "navigation".equals(panel.id)))
+                        : rtsOverlayPanels.contains(panel.id) && !hiddenPanels.contains(panel.id);
                 if (panel.visible && immersiveRts()) {
                     // Every RTS overlay is a floating, independently movable window.
                     // Docked rectangles from the non-RTS workspace are not valid once
@@ -388,6 +405,36 @@ public final class PlatformShellScreen extends Screen {
             if (politicalCameraWorkspace() && "timeline".equals(id)) panel.visible = false;
         }
         clampPanels();
+    }
+
+    /** Political maps remain full-screen, with MAQAN navigation and inspection as overlays. */
+    private void layoutPoliticalMapOverlays() {
+        Panel navigation = panels.get("navigation");
+        Panel inspector = panels.get("inspector");
+        Panel timeline = panels.get("timeline");
+        Panel tools = panels.get("tools");
+        int margin = Math.max(6, ux(8) - ux(0));
+        int top = Math.max(30, uy(38));
+        int navWidth = Math.min(Math.max(132, ux(230) - ux(0)), Math.max(1, width / 3));
+        if (navigation != null) {
+            navigation.x = margin;
+            navigation.y = top;
+            navigation.w = navWidth;
+            navigation.h = Math.max(1, Math.min(Math.max(1, height - top - margin), uy(500) - uy(0)));
+        }
+        if (inspector != null) {
+            inspector.w = Math.min(Math.max(160, ux(236) - ux(0)), Math.max(1, width / 3));
+            inspector.x = Math.max(margin, width - inspector.w - margin);
+            inspector.y = top;
+            inspector.h = Math.max(1, Math.min(Math.max(1, height - top - margin), uy(420) - uy(0)));
+        }
+        if (timeline != null) {
+            timeline.w = Math.min(Math.max(240, ux(420) - ux(0)), Math.max(1, width - navWidth - margin * 4));
+            timeline.h = Math.max(64, uy(92) - uy(0));
+            timeline.x = Math.max(margin + navWidth + margin, (width - timeline.w) / 2);
+            timeline.y = Math.max(top, height - timeline.h - margin);
+        }
+        if (tools != null) tools.visible = false;
     }
 
     private Preferences workspacePreferences() {
@@ -843,12 +890,12 @@ public final class PlatformShellScreen extends Screen {
         }
         // Non-RTS workspaces do not paint the RTS concept frame.
         drawRtsMiniMap(g);
-        if (!immersive) {
+        if (!immersiveRts()) {
             drawTopBar(g, mouseX, mouseY);
             drawRail(g, mouseX, mouseY);
-            drawDockSplitters(g, mouseX, mouseY);
+            if (!immersiveMapWorkspace()) drawDockSplitters(g, mouseX, mouseY);
         }
-        if(!immersiveMapWorkspace()) for (Panel p : panels.values())
+        for (Panel p : panels.values())
             if (p.visible && !p.id.equals("content")) drawPanel(g, p, mouseX, mouseY);
         if (settingsVisible) drawSettings(g, mouseX, mouseY);
         if (searchVisible) drawSearchOverlay(g, mouseX, mouseY);
