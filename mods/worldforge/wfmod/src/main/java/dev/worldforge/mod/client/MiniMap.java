@@ -38,20 +38,15 @@ public final class MiniMap implements IGuiOverlay {
         int px=(int)Math.floor((mc.player.getX()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginX:0.0))/d.bpp+d.w/2.0);
         int pz=(int)Math.floor((mc.player.getZ()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginZ:0.0))/d.bpp+d.h/2.0);
 
-        // The MAQAN concept's minimap is a bottom-left framed module. These are
-        // the transparent viewport centers measured from each supplied mm texture.
-        String skin = "royal";
-        try {
-            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
-            Object value = themes.getMethod("selectedTheme").invoke(null);
-            if (value instanceof String selected) skin = selected;
-        } catch (ReflectiveOperationException | LinkageError ignored) { }
-        int logicalX = switch (skin) { case "iron" -> 52; case "grim" -> 46; case "elf" -> 44; default -> 43; };
-        int logicalY = switch (skin) { case "iron" -> 573; case "grim" -> 570; case "elf" -> 568; default -> 568; };
+        // The map viewport is measured inside the supplied 292x226 minimap
+        // plate: 160x160 at +43,+34 in the 1368x760 human/faction composition.
+        // Resolve the plate from the manifest, then apply the exact same transform
+        // used by the frame; do not stretch the map to fill the decorative texture.
         float scale = Math.min(sw / 1368.0f, sh / 760.0f);
         float offsetX = (sw - 1368.0f * scale) * 0.5f;
         float offsetY = (sh - 760.0f * scale) * 0.5f;
-        int[] frame = new int[]{0,0,292,226};
+        int[] frame = new int[]{Math.round(offsetX), Math.round(offsetY + 534 * scale),
+                Math.round(292 * scale), Math.round(226 * scale)};
         try {
             Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
             Object value = themes.getMethod("elementBounds",int.class,int.class,String.class)
@@ -59,12 +54,9 @@ public final class MiniMap implements IGuiOverlay {
             if(value instanceof int[] rect && rect.length==4 && rect[2]>0 && rect[3]>0) frame=rect;
         } catch (ReflectiveOperationException | LinkageError ignored) { }
         int mapSize = Math.max(1, Math.round(160 * scale));
-        int x = Math.round(offsetX + logicalX * scale);
-        int y = Math.round(offsetY + logicalY * scale);
-        // Clip map pixels to the actual minimap plate; its transparent ornamental
-        // border is rendered by ThemeManager after this method returns.
-        g.enableScissor(frame[0] + Math.round(5 * scale), frame[1] + Math.round(5 * scale),
-                frame[0] + frame[2] - Math.round(5 * scale), frame[1] + frame[3] - Math.round(5 * scale));
+        int x = frame[0] + Math.round(43 * scale);
+        int y = frame[1] + Math.round(34 * scale);
+        g.enableScissor(x, y, x + mapSize, y + mapSize);
         drawMap(g,x,y,mapSize,px,pz,d);
         g.disableScissor();
     }

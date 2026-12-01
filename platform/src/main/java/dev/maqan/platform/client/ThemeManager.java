@@ -625,12 +625,16 @@ public final class ThemeManager {
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        // RTS keeps its original lower-left minimap frame and lower command console.
-        // The top bar and side chrome remain intentionally hidden in embedded RTS.
+        // Warcraft RTS is one composed frame, not a collection of independently
+        // positioned widgets. Every plate is drawn from the same 1368x760 manifest
+        // coordinate system and the same aspect-preserving transform.
         if (showRtsConsole) {
-            // Keep the command console behind the provider's unit portraits and
-            // command controls. The minimap frame is deliberately drawn later,
-            // after the live map pixels, so transparent frame edges stay visible.
+            drawChromeElement(graphics, "top", scale, offsetX, offsetY);
+            drawChromeElement(graphics, "cor", scale, offsetX, offsetY);
+            drawChromeElement(graphics, "lcol", scale, offsetX, offsetY);
+            drawChromeElement(graphics, "rcol", scale, offsetX, offsetY);
+            // The console is the backing plate for unit portraits, group slots,
+            // formation controls and the Warcraft command card.
             drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
         }
     }
