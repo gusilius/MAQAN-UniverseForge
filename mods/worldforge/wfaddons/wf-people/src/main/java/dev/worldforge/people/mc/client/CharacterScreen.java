@@ -53,6 +53,11 @@ public class CharacterScreen extends Screen {
     private int famViewH;
     private int famX;
     private int rosterOffset;
+    private int rosterCacheOffset = Integer.MIN_VALUE;
+    private int rosterCacheFilter = -1;
+    private int rosterCachePageSize = -1;
+    private long rosterCacheRevision = Long.MIN_VALUE;
+    private List<Character> rosterCache = List.of();
     private int inventoryScroll;
     private boolean inventoryOpen;
     private String inventoryCacheId = "";
@@ -292,18 +297,32 @@ public class CharacterScreen extends Screen {
         int vx=x+6,vy=y+22,vw=w-12;
         famViewH=Math.max(1,h-39);
         g.enableScissor(vx,vy,vx+vw,vy+famViewH);
-        // Walk backwards in bounded ID pages until the visible page is filled. Filtering
-        // after taking a single page created blank rows whenever that page had few matches.
-        // At most 8 pages are inspected per render; the cursor resumes on the next frame.
-        int row=0, cursor=Math.max(0,total-1-rosterOffset), pages=0;
-        while(cursor>=0 && row<pageSize && pages<8){
-            int pageStart=Math.max(0,cursor-63);
-            List<String> ids=reg.idPage(pageStart,cursor-pageStart+1);
-            pages++;
-            for(int i=ids.size()-1;i>=0 && row<pageSize;i--){
-                Character person=reg.get(ids.get(i));
-                if(person==null)continue;
-                if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
+        // Resolve at most eight compact ID pages only when the requested view changes.
+        // Rendering subsequent frames reuses this bounded page and never rehydrates the population.
+        if(rosterCacheOffset!=rosterOffset||rosterCacheFilter!=rosterFilter
+                ||rosterCachePageSize!=pageSize||rosterCacheRevision!=reg.revision()){
+            List<Character> nextPage=new ArrayList<>(pageSize);
+            int cursor=Math.max(0,total-1-rosterOffset), pages=0;
+            while(cursor>=0 && nextPage.size()<pageSize && pages<8){
+                int pageStart=Math.max(0,cursor-63);
+                List<String> ids=reg.idPage(pageStart,cursor-pageStart+1);
+                pages++;
+                for(int i=ids.size()-1;i>=0 && nextPage.size()<pageSize;i--){
+                    Character person=reg.get(ids.get(i));
+                    if(person==null)continue;
+                    if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
+                    nextPage.add(person);
+                }
+                cursor=pageStart-1;
+            }
+            rosterCache=List.copyOf(nextPage);
+            rosterCacheOffset=rosterOffset;
+            rosterCacheFilter=rosterFilter;
+            rosterCachePageSize=pageSize;
+            rosterCacheRevision=reg.revision();
+        }
+        int row=0;
+        for(Character person:rosterCache){
                 int ry=vy+row++*25;
             boolean active=person.id.equals(focus),hover=WFUi.over(mx,my,vx,ry,vw,23);
             WFUi.bevel(g,vx,ry,vw,23,active);
@@ -316,8 +335,6 @@ public class CharacterScreen extends Screen {
             String meta=CharacterStats.age(person,year)+" л. · "+role;
             g.drawString(font,font.plainSubstrByWidth(meta,vw-18),vx+10,ry+13,WFUi.MUTED);
             if(!active)hits.add(new Hit(vx,ry,vw,23,"focus",person.id,null));
-            }
-            cursor=pageStart-1;
         }
         if(row==0)g.drawString(font,"Нет персонажей в этой категории",vx+3,vy+4,WFUi.OFF);
         g.disableScissor();
