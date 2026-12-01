@@ -38,7 +38,8 @@ final class WorkerControl {
         String[] modes = {"wood", "stone", "ore", "clear", "level", "harvest", "honey", "herbs", "demolish"};
         String[] roles = {"lumberjack", "stonemason", "miner", "builder", "builder", "farmer", "beekeeper", "herbalist", "builder"};
         String[] labels = {"вырубать целые деревья", "добывать камень", "добывать руду", "расчищать растительность", "выравнивать участок", "собирать зрелые культуры", "собирать мёд", "собирать лекарственные растения", "сносить блоки в выделенной области"};
-        String[] params = o.target().split(":", 4);
+        String[] shapeParts = o.target().split("\\|", 2);
+        String[] params = shapeParts[0].split(":", 4);
         int overlay = 2, level = 0;
         try { if (params.length > 0) overlay = Math.max(0, Math.min(2, Integer.parseInt(params[0]))); }
         catch (NumberFormatException ignored) {}
@@ -49,6 +50,30 @@ final class WorkerControl {
         catch (NumberFormatException ignored) {}
         try { if (params.length > 3) halfZ = Math.max(0, Math.min(64, Integer.parseInt(params[3]))); }
         catch (NumberFormatException ignored) {}
+        String shapeType = "";
+        List<Colony.WorkPoint> geometry = new java.util.ArrayList<>();
+        if (shapeParts.length == 2) {
+            String[] encoded = shapeParts[1].split(";", -1);
+            if (encoded.length < 2 || encoded.length > 49) return ActionResult.fail("Геометрия участка некорректна");
+            shapeType = encoded[0];
+            if (!"polygon".equals(shapeType) && !"trees".equals(shapeType))
+                return ActionResult.fail("Неизвестная форма рабочего участка");
+            for (int i=1;i<encoded.length;i++) {
+                String[] xyz=encoded[i].split(",",-1);
+                if(xyz.length!=3)return ActionResult.fail("Некорректная точка рабочего участка");
+                try {
+                    int px=Integer.parseInt(xyz[0]),py=Integer.parseInt(xyz[1]),pz=Integer.parseInt(xyz[2]);
+                    if(Math.abs(px)>30_000_000||Math.abs(pz)>30_000_000||py< -2048||py>4096)
+                        return ActionResult.fail("Точка рабочего участка вне допустимых координат");
+                    geometry.add(new Colony.WorkPoint(px,py,pz));
+                } catch(NumberFormatException ex) { return ActionResult.fail("Некорректные координаты участка"); }
+            }
+            if ("polygon".equals(shapeType) && (geometry.size()<3 || geometry.size()>48)
+                    || "trees".equals(shapeType) && (geometry.isEmpty() || geometry.size()>48))
+                return ActionResult.fail("Нужно от 3 до 48 вершин либо от 1 до 48 деревьев");
+            if ("trees".equals(shapeType) && !"wood".equals(modes[o.kind()]))
+                return ActionResult.fail("Список деревьев допустим только для лесных работ");
+        }
         String mode = modes[o.kind()];
         // Demolition accepts both a single exact block (zero extent) and a selected rectangle.
         for (String id : o.ids()) {
@@ -77,6 +102,15 @@ final class WorkerControl {
             work.halfZ = halfZ;
             work.level = level;
             work.overlay = overlay;
+            work.shapeType = shapeType;
+            work.points.addAll(geometry);
+            if ("polygon".equals(shapeType)) {
+                int minY=geometry.stream().mapToInt(Colony.WorkPoint::y).min().orElse(level);
+                int maxY=geometry.stream().mapToInt(Colony.WorkPoint::y).max().orElse(level);
+                work.minY=Math.max(p.serverLevel().getMinBuildHeight(),minY-32);
+                work.maxY=Math.min(p.serverLevel().getMaxBuildHeight()-1,maxY+32);
+                work.level=geometry.stream().mapToInt(Colony.WorkPoint::y).sum()/geometry.size();
+            }
             colony.workOrders.put(resident.id, work);
             resident.manualFollow = false;
             resident.manualOrder = false;
@@ -94,7 +128,10 @@ final class WorkerControl {
                     + " · рабочих: " + accepted
                 : "Участок назначен: " + labels[o.kind()] + " · рабочих: " + accepted
                     + (incompatible > 0 ? " · не подходят по профессии: " + incompatible : "")
-                    + " · радиус: " + o.arg() + " · отображение: " + (overlay == 0 ? "выкл." : overlay == 1 ? "слабое" : "яркое");
+                    + ("polygon".equals(shapeType) ? " · многоугольник · вершин: " + geometry.size()
+                        : "trees".equals(shapeType) ? " · деревьев: " + geometry.size()
+                        : " · радиус: " + o.arg())
+                    + " · отображение: " + (overlay == 0 ? "выкл." : overlay == 1 ? "слабое" : "яркое");
         return ActionResult.ok(message);
     }
 
