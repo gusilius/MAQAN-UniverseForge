@@ -34,12 +34,46 @@ public final class Colony {
         public boolean physicalPending, wasPaused;
     }
     /** Persistent, exact work-area order assigned to one resident. Coordinates are world block coordinates. */
+    public record WorkPoint(int x, int y, int z) {}
     public static final class WorkOrder {
         public String mode = "wood";
+        /** "polygon" constrains a footprint; "trees" is an ordered list of exact trunk seeds. */
+        public String shapeType = "";
+        public final List<WorkPoint> points = new ArrayList<>();
         public int x, z, radius = 8, level, cursor, soil, halfX = -1, halfZ = -1;
         public boolean complete;
         /** 0=hidden, 1=subtle, 2=strong. */
         public int overlay = 2;
+        public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
+
+        public boolean containsColumn(int blockX, int blockZ) {
+            if (!"polygon".equals(shapeType) || points.size() < 3) return true;
+            boolean inside = false;
+            for (int i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+                WorkPoint a = points.get(i), b = points.get(j);
+                if ((a.z() > blockZ) != (b.z() > blockZ)
+                        && blockX < (double) (b.x() - a.x()) * (blockZ - a.z())
+                                / (double) (b.z() - a.z()) + a.x()) inside = !inside;
+            }
+            return inside;
+        }
+
+        /** Interpolate the requested surface height along the nearest polygon edge. */
+        public int heightAt(int blockX, int blockZ, int fallback) {
+            if (!"polygon".equals(shapeType) || points.size() < 3) return fallback;
+            double best = Double.MAX_VALUE, height = fallback;
+            for (int i = 0; i < points.size(); i++) {
+                WorkPoint a = points.get(i), b = points.get((i + 1) % points.size());
+                double dx = b.x() - a.x(), dz = b.z() - a.z();
+                double length = dx * dx + dz * dz;
+                double t = length < 1.0e-6 ? 0.0
+                        : Math.max(0.0, Math.min(1.0, ((blockX-a.x())*dx+(blockZ-a.z())*dz)/length));
+                double px = a.x() + t * dx, pz = a.z() + t * dz;
+                double distance = (blockX-px)*(blockX-px) + (blockZ-pz)*(blockZ-pz);
+                if (distance < best) { best = distance; height = a.y() + t * (b.y()-a.y()); }
+            }
+            return (int) Math.round(height);
+        }
     }
     public final Map<Integer, WorkOrder> workOrders = new LinkedHashMap<>();
     /** Canonical wf-people global UUIDs residing in this settlement; Workers are only job projections. */
@@ -234,6 +268,10 @@ public final class Colony {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("worker", e.getKey()); row.put("mode", o.mode); row.put("x", o.x); row.put("z", o.z);
             row.put("radius", o.radius); row.put("halfX", o.halfX); row.put("halfZ", o.halfZ); row.put("level", o.level); row.put("overlay", o.overlay); row.put("cursor", o.cursor); row.put("soil", o.soil); row.put("complete", o.complete);
+            row.put("shapeType", o.shapeType); row.put("minY", o.minY); row.put("maxY", o.maxY);
+            List<Object> points = new ArrayList<>();
+            for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
+            row.put("points", points);
             orders.add(row);
         }
         m.put("workOrders", orders);
@@ -299,6 +337,25 @@ public final class Colony {
                 Object soilValue = row.get("soil");
                 o.soil = soilValue instanceof Number n ? Math.max(0, n.intValue()) : 0;
                 o.complete = Boolean.TRUE.equals(row.get("complete"));
+                if (row.get("shapeType") instanceof String shape && (shape.equals("polygon") || shape.equals("trees")))
+                    o.shapeType = shape;
+                if (row.get("minY") instanceof Number n) o.minY = n.intValue();
+                if (row.get("maxY") instanceof Number n) o.maxY = n.intValue();
+                if (row.get("points") instanceof List<?> rawPoints && rawPoints.size() <= 48) {
+                    for (Object rawPoint : rawPoints) {
+                        if (!(rawPoint instanceof List<?> tuple) || tuple.size() != 3
+                                || !(tuple.get(0) instanceof Number px) || !(tuple.get(1) instanceof Number py)
+                                || !(tuple.get(2) instanceof Number pz)) continue;
+                        int bx=px.intValue(), by=py.intValue(), bz=pz.intValue();
+                        if (Math.abs(bx)<=30_000_000 && Math.abs(bz)<=30_000_000 && by>=-2048 && by<=4096)
+                            o.points.add(new WorkPoint(bx,by,bz));
+                    }
+                    if ("polygon".equals(o.shapeType) && o.points.size() < 3
+                            || "trees".equals(o.shapeType) && o.points.isEmpty()) {
+                        o.shapeType = "";
+                        o.points.clear();
+                    }
+                }
                 c.workOrders.put(workerId, o);
             }
         }
