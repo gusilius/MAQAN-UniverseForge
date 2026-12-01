@@ -105,7 +105,8 @@ public final class BuildingSite {
                     b.status = "препятствие на чертеже: расчистите блоки";
                     break;
                 }
-                if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")){
+                if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")
+                        &&!c.s.creativeConstructionBypass()){
                     MaterialPayment payment=consumeSchematicMaterial(lv,c,b,en.state());
                     if(payment==null){
                         lv.setBlock(pos,previous,3);
