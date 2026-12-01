@@ -2668,7 +2668,7 @@ public final class CommandScreen extends Screen {
                 if(tree!=null&&!selectedTreeSeeds.containsKey(trunk.asLong())) drawTreeBounds(g,tree,w,h);
             }
             if(!selectedTreeSeeds.isEmpty()&&minecraft.player!=null){
-                String label="Выбрано деревьев: "+selectedTreeSeeds.size()+" · Enter: назначить · Backspace не используется";
+                String label="Выбрано деревьев: "+selectedTreeSeeds.size()+" · Enter: назначить";
                 g.drawString(font,label,8,h-28,0xFF9BE8B7,true);
             }
         } else if (workMode==8) {
