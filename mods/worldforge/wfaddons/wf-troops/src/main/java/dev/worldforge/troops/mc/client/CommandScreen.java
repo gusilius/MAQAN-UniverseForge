@@ -1947,7 +1947,7 @@ public final class CommandScreen extends Screen {
 
     private void focusMiniMap(double x, double y) {
         if (settlement == null) return;
-        MiniMapBounds bounds = miniMapBounds();
+        MiniMapBounds bounds = settlementMiniMapBounds();
         double mapScale=Math.min((miniMapW()-16)/136.0,(miniMapH()-24)/94.0);
         double lx = bounds.centerX + ((x - (miniMapX()+8) - 60) / mapScale) / bounds.scale;
         double lz = bounds.centerZ + ((y - (miniMapY()+18) - 38) / mapScale) / bounds.scale;
@@ -1955,7 +1955,7 @@ public final class CommandScreen extends Screen {
     }
 
     private record MiniMapBounds(double centerX, double centerZ, double scale) {}
-    private MiniMapBounds miniMapBounds() {
+    private MiniMapBounds settlementMiniMapBounds() {
         double minX=-24,maxX=24,minZ=-24,maxZ=24;
         if (settlement != null) {
             for (Building building : settlement.buildings) {
@@ -1996,7 +1996,7 @@ public final class CommandScreen extends Screen {
         g.renderOutline(themeX,themeY,54,16,0xFF9AAFC0);
         g.drawCenteredString(font,"ТЕМА",themeX+27,themeY+4,0xFFFFD88B);
         if(settlement==null){g.drawCenteredString(font,"NO DATA",x+w/2,y+43,0xFF788A98);return;}
-        MiniMapBounds bounds=miniMapBounds();
+        MiniMapBounds bounds=settlementMiniMapBounds();
         int ox=x+8,oy=y+18;
         double mapScale=Math.min((w-16)/136.0,(h-24)/94.0);
         g.enableScissor(x+2,y+18,x+w-2,y+h-2);
