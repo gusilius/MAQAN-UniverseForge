@@ -32,7 +32,21 @@ public final class PlatformClient {
 
     @Mod.EventBusSubscriber(modid = MaqanPlatform.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
     public static final class Ticks {
+        private static boolean legacyPackPreferenceCleaned;
         private Ticks() { }
+
+        /**
+         * One-time migration of the obsolete external Warcraft faction archive.
+         * All MAQAN UI assets are now bundled in the mod JAR; remove the stale
+         * options.txt entry so Minecraft no longer reports the missing ZIP.
+         */
+        private static void removeObsoleteFactionPackPreference(Minecraft minecraft) {
+            if (legacyPackPreferenceCleaned) return;
+            legacyPackPreferenceCleaned = true;
+            if (minecraft.options.resourcePacks.remove("file/MAQAN-Warcraft-Faction-Interfaces.zip")) {
+                minecraft.options.save();
+            }
+        }
         /**
          * Intercept legacy WorldForge screens before Minecraft installs them.
          * Their existing rendering, input and domain actions are hosted by the
@@ -61,6 +75,7 @@ public final class PlatformClient {
             if (event.phase != TickEvent.Phase.END) return;
             ProviderInspectorBootstrap.ensureRegistered();
             Minecraft mc = Minecraft.getInstance();
+            removeObsoleteFactionPackPreference(mc);
             while (OPEN.consumeClick()) {
                 if (mc.screen instanceof PlatformShellScreen) mc.setScreen(null);
                 else mc.setScreen(new PlatformShellScreen());
