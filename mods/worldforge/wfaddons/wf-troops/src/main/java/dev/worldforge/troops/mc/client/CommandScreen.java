@@ -1550,7 +1550,7 @@ public final class CommandScreen extends Screen {
         }
     }
     private boolean overMiniMap(double x, double y) {
-        return embeddedInMaqan && settlementOpen && x >= miniMapX() && x < miniMapX()+miniMapW()
+        return embeddedInMaqan && x >= miniMapX() && x < miniMapX()+miniMapW()
                 && y >= miniMapY() && y < miniMapY()+miniMapH();
     }
 
@@ -2155,9 +2155,18 @@ public final class CommandScreen extends Screen {
     }
 
     private void focusMiniMap(double x, double y) {
-        if (settlement == null) return;
+        double mapScale = Math.min((miniMapW()-16)/128.0,(miniMapH()-24)/88.0);
+        if (settlement == null) {
+            if (minecraft.player == null) return;
+            double centerX = CommandMode.RIG.fx;
+            double centerZ = CommandMode.RIG.fz;
+            double targetX = centerX + (x - (miniMapX()+miniMapW()*0.5)) / Math.max(0.01, mapScale);
+            double targetZ = centerZ + (y - (miniMapY()+miniMapH()*0.5)) / Math.max(0.01, mapScale);
+            CommandMode.RIG.focusOn(targetX, targetZ);
+            return;
+        }
         MiniMapBounds bounds = settlementMiniMapBounds();
-        double mapScale=Math.min((miniMapW()-16)/136.0,(miniMapH()-24)/94.0);
+        mapScale=Math.min((miniMapW()-16)/136.0,(miniMapH()-24)/94.0);
         double lx = bounds.centerX + ((x - (miniMapX()+8) - 60) / mapScale) / bounds.scale;
         double lz = bounds.centerZ + ((y - (miniMapY()+18) - 38) / mapScale) / bounds.scale;
         CommandMode.RIG.focusOn(colX + lx, colZ + lz);
@@ -2199,12 +2208,33 @@ public final class CommandScreen extends Screen {
         g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
         g.fill(x,y,x+w,y+h,0xFF101820);
         g.renderOutline(x,y,w,h,0xFF668091);
-        g.drawString(font,"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
-        int themeX=x+w-58, themeY=y+2;
-        g.fill(themeX,themeY,themeX+54,themeY+16,0xCC263342);
-        g.renderOutline(themeX,themeY,54,16,0xFF9AAFC0);
-        g.drawCenteredString(font,"ТЕМА",themeX+27,themeY+4,0xFFFFD88B);
-        if(settlement==null){g.drawCenteredString(font,"NO DATA",x+w/2,y+43,0xFF788A98);return;}
+        g.drawString(font,settlement==null?"МИНИКАРТА":"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
+        if(settlement==null){
+            if(minecraft.level!=null){
+                int cols=32, rows=20, mapX=x+8, mapY=y+20;
+                int cellW=Math.max(1,(w-16)/cols), cellH=Math.max(1,(h-26)/rows);
+                double centerX=CommandMode.RIG.fx, centerZ=CommandMode.RIG.fz;
+                for(int row=0;row<rows;row++) for(int col=0;col<cols;col++){
+                    int bx=(int)Math.floor(centerX+(col-cols/2)*4.0D);
+                    int bz=(int)Math.floor(centerZ+(row-rows/2)*4.0D);
+                    int surfaceY=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,bx,bz);
+                    BlockPos surfacePos=new BlockPos(bx,surfaceY-1,bz);
+                    BlockState surface=minecraft.level.getBlockState(surfacePos);
+                    int color;
+                    if(!surface.getFluidState().isEmpty()) color=0xFF315F82;
+                    else if(surface.is(BlockTags.LEAVES)) color=0xFF315B3C;
+                    else if(surface.is(BlockTags.BASE_STONE_OVERWORLD)) color=0xFF77766D;
+                    else color=0xFF587A45;
+                    g.fill(mapX+col*cellW,mapY+row*cellH,
+                            mapX+(col+1)*cellW,mapY+(row+1)*cellH,color);
+                }
+                int cx=mapX+(cols/2)*cellW, cz=mapY+(rows/2)*cellH;
+                g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
+                g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
+            } else g.drawCenteredString(font,"МИР НЕ ЗАГРУЖЕН",x+w/2,y+h/2,0xFF788A98);
+            g.renderOutline(x,y,w,h,0xFF668091);
+            return;
+        }
         MiniMapBounds bounds=settlementMiniMapBounds();
         int ox=x+8,oy=y+18;
         double mapScale=Math.min((w-16)/136.0,(h-24)/94.0);
@@ -2244,6 +2274,11 @@ public final class CommandScreen extends Screen {
         g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
         g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
         g.disableScissor();
+        try {
+            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            themes.getMethod("renderMinimapFrame",GuiGraphics.class,int.class,int.class)
+                    .invoke(null,g,width,height);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
     }
 
     @Override
@@ -2638,7 +2673,7 @@ public final class CommandScreen extends Screen {
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
-        if (embeddedInMaqan && settlementOpen) drawMiniMap(g);
+        if (embeddedInMaqan) drawMiniMap(g);
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
 
