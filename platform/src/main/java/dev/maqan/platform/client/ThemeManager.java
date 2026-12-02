@@ -286,7 +286,7 @@ public final class ThemeManager {
      * without distortion; all hitboxes are mapped from the same source pixels.
      */
     private static void loadOrkConsole(ResourceManager manager) {
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/ork.png");
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/Ork-theme.png");
         Optional<Resource> resource = manager.getResource(location);
         if (resource.isEmpty()) return;
         try (InputStream stream = resource.get().open()) {
@@ -700,23 +700,14 @@ public final class ThemeManager {
         // positioned widgets. Every plate is drawn from the same 1368x760 manifest
         // coordinate system and the same aspect-preserving transform.
         if (showRtsConsole) {
-            drawChromeElement(graphics, "top", scale, offsetX, offsetY);
-            drawChromeElement(graphics, "cor", scale, offsetX, offsetY);
-            drawChromeElement(graphics, "lcol", scale, offsetX, offsetY);
-            drawChromeElement(graphics, "rcol", scale, offsetX, offsetY);
-            // Ork is the one canonical backing plate for portraits, groups,
-            // formations and the 4x3 Warcraft command card. All hitboxes are
-            // transformed from the same bot rectangle below, so the art and
-            // interactive controls remain registered at every GUI scale/resolution.
+            // The Ork command console is a self-contained skin. Never layer
+            // legacy top/left/right chrome from the four older MAQAN themes.
             int[] consoleRect = RECTANGLES.get("bot");
             if (ORK_CONSOLE != null && consoleRect != null) {
                 int x = Math.round(offsetX + consoleRect[0] * scale);
                 int y = Math.round(offsetY + consoleRect[1] * scale);
                 int w = Math.max(1, Math.round((consoleRect[2] - consoleRect[0]) * scale));
                 int h = Math.max(1, Math.round((consoleRect[3] - consoleRect[1]) * scale));
-                // Keep the Ork artwork's authored proportions. The logical
-                // console rectangle is a placement viewport, not permission to
-                // stretch the source art independently on X and Y.
                 float fit = Math.min(w / (float) ORK_CONSOLE.width(),
                         h / (float) ORK_CONSOLE.height());
                 int drawW = Math.max(1, Math.round(ORK_CONSOLE.width() * fit));
@@ -725,8 +716,6 @@ public final class ThemeManager {
                 drawScaled(graphics, ORK_CONSOLE, x + (w - drawW) / 2,
                         y + (h - drawH) / 2, drawW, drawH);
                 graphics.disableScissor();
-            } else {
-                drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
             }
         }
     }
