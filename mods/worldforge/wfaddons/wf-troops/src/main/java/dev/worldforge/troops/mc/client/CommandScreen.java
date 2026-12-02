@@ -182,6 +182,8 @@ public final class CommandScreen extends Screen {
     private int workOverlay = 2;    private boolean workPaletteOpen;
     /** The '+' command-card slot switches between unit orders and commander abilities. */
     private boolean commanderCommandPage;
+    /** Third Ork command-card page exposes all ten selectable control groups. */
+    private boolean controlGroupCommandPage;
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
     private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
@@ -938,18 +940,33 @@ public final class CommandScreen extends Screen {
                     "Строить","Ремонт","","+",
                     "Кирка","Лопата","Топор","Молот"};
             String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
-                    "Следовать","Отступить","","−",
+                    "Следовать","Отступить","","Группы →",
                     "Одиночный строй","Линия","Клин","Каре"};
             for (int i = 0; i < 12; i++) {
                 if (i == 6) continue; // The third middle slot is intentionally empty.
                 final int slot = i;
-                String label = commanderCommandPage ? abilityNames[i] : primaryNames[i];
+                int group = slot <= 5 ? slot : slot - 2;
+                String label = controlGroupCommandPage
+                        ? (slot == 7 ? "Команды →" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
+                        : commanderCommandPage ? abilityNames[i] : primaryNames[i];
+                boolean active = controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
-                    if (slot == 7) { commanderCommandPage = !commanderCommandPage; return; }
-                    if (commanderCommandPage) runCommanderCardAction(slot);
+                    if (slot == 7) {
+                        if (controlGroupCommandPage) {
+                            controlGroupCommandPage = false;
+                            commanderCommandPage = false;
+                        } else if (commanderCommandPage) {
+                            controlGroupCommandPage = true;
+                        } else {
+                            commanderCommandPage = true;
+                        }
+                        return;
+                    }
+                    if (controlGroupCommandPage) handleControlGroup(group);
+                    else if (commanderCommandPage) runCommanderCardAction(slot);
                     else runLiveCommandCardAction(slot);
                 };
-                out.add(dockHotspot(label,"commands",i,false,action,
+                out.add(dockHotspot(label,"commands",i,active,action,
                         slotX[i % 4] + cx,slotY[i / 4] + cy,44,40));
             }
         }
@@ -1066,7 +1083,7 @@ public final class CommandScreen extends Screen {
                 conceptRightPanel = 3;
                 requestBuilds();
             }
-            case "page" -> commanderCommandPage = !commanderCommandPage;
+            case "page" -> { commanderCommandPage = !commanderCommandPage; controlGroupCommandPage = false; }
             case "chop" -> chooseWorkMode(0);
             case "build" -> toggleBuild();
             case "mine" -> chooseWorkMode(2);
@@ -1266,7 +1283,8 @@ public final class CommandScreen extends Screen {
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
-        String icon = cardSlot == null || commanderCommandPage ? actionIconForLabel(b.label) : cardSlot.icon();
+        String icon = cardSlot == null || commanderCommandPage || controlGroupCommandPage
+                ? actionIconForLabel(b.label) : cardSlot.icon();
         boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
         boolean pressed = (cardSlot != null && pressedCardAction.equals(cardSlot.action()))
                 || (b.label.equals(pressedDockLabel) && System.currentTimeMillis() - pressedDockAt < 150L);
