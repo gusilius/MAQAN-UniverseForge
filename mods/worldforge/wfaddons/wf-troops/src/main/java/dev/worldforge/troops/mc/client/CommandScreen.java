@@ -848,7 +848,7 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) return null;
         try {
             Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
-            Object value=themes.getMethod("rtsDockButtonBounds",int.class,int.class,String.class,int.class)
+            Object value=themes.getMethod("rtsWolfDockButtonBounds",int.class,int.class,String.class,int.class)
                     .invoke(null,width,height,group,index);
             if(value instanceof int[] r && r.length==4 && r[2]>0 && r[3]>0) return r;
         } catch(ReflectiveOperationException | LinkageError ignored) { }
