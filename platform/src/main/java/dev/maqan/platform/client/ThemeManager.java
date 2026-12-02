@@ -816,11 +816,11 @@ public final class ThemeManager {
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
         int col = index % 10, row = index / 10;
-        int sx = 320 + col * 96, sy = 116 + row * 108;
+        int sx = 320 + col * 96, sy = 126 + row * 104;
         int x = Math.round(art[0] + sx / 2039.0F * art[2]);
         int y = Math.round(art[1] + sy / 446.0F * art[3]);
         int w = Math.max(1, Math.round(88 / 2039.0F * art[2]));
-        int h = Math.max(1, Math.round(96 / 446.0F * art[3]));
+        int h = Math.max(1, Math.round(88 / 446.0F * art[3]));
         return new int[]{x, y, w, h};
     }
 
@@ -830,7 +830,7 @@ public final class ThemeManager {
         if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || row < 0 || row > 1)
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
-        int sx = 1290, sy = 148 + row * 108;
+        int sx = 1290, sy = 148 + row * 104;
         return new int[]{Math.round(art[0] + sx / 2039.0F * art[2]),
                 Math.round(art[1] + sy / 446.0F * art[3]),
                 Math.max(1, Math.round(42 / 2039.0F * art[2])),
