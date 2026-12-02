@@ -286,7 +286,7 @@ public final class ThemeManager {
      * without distortion; all hitboxes are mapped from the same source pixels.
      */
     private static void loadOrkConsole(ResourceManager manager) {
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/Ork-theme.png");
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/ork-theme.png");
         Optional<Resource> resource = manager.getResource(location);
         if (resource.isEmpty()) return;
         try (InputStream stream = resource.get().open()) {

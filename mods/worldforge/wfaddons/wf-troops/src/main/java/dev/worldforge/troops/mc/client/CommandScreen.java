@@ -63,13 +63,13 @@ public final class CommandScreen extends Screen {
         if (cached != null) return cached;
         // Canonical Ork faction icons are framed 128x128 PNG tiles with alpha.
         String relative = switch (key) {
-            case "sword" -> "combat/Ork-Sword.png";
-            case "shield" -> "combat/Ork-shield.png";
+            case "sword" -> "combat/ork-sword.png";
+            case "shield" -> "combat/ork-shield.png";
             case "stop" -> "combat/ork-stop.png";
-            case "hammer" -> "construction/Ork-Hammer.png";
-            case "axe" -> "construction/Ork-Axe.png";
-            case "shovel" -> "construction/Ork-Shovel.png";
-            case "pickaxe" -> "construction/Ork-Pickaxe.png";
+            case "hammer" -> "construction/ork-hammer.png";
+            case "axe" -> "construction/ork-axe.png";
+            case "shovel" -> "construction/ork-shovel.png";
+            case "pickaxe" -> "construction/ork-pickaxe.png";
             default -> null;
         };
         if (relative == null) return null;
@@ -1667,7 +1667,7 @@ public final class CommandScreen extends Screen {
         }
         if (unitFrameTexture != null) return unitFrameTexture;
         ResourceLocation candidate = new ResourceLocation("maqan",
-                "textures/gui/rts/icons/unit/Ork-Unit.png");
+                "textures/gui/rts/icons/unit/ork-unit.png");
         if (manager.getResource(candidate).isEmpty()) return null;
         unitFrameTexture = candidate;
         return unitFrameTexture;
