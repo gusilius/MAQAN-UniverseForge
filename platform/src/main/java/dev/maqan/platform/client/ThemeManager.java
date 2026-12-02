@@ -373,7 +373,7 @@ public final class ThemeManager {
     }
 
     /**
-     * Ork console geometry is authored in source-image pixels (2039x446).
+     * Ork console geometry is authored in the verified 2119x480 source-image pixels.
      * Hit rectangles use the exact fitted artwork bounds returned by the renderer.
      */
     public static synchronized int[] rtsWolfDockButtonBounds(int width, int height, String group, int index) {
@@ -772,6 +772,25 @@ public final class ThemeManager {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return new int[]{0, 0, 0, 0};
         return orkConsoleArtworkBounds(width, height);
+    }
+
+    /**
+     * Live minimap viewport inside the left recessed map well of Ork-theme.png.
+     * Coordinates are source-image pixels and share the exact fitted artwork transform.
+     */
+    public static synchronized int[] rtsOrkMinimapBounds(int width, int height) {
+        initialize();
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0)
+            return new int[]{0, 0, 0, 0};
+        int[] art = orkConsoleArtworkBounds(width, height);
+        if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
+        // Inner usable surface of the left Ork map well; the skull/metal rim remains visible.
+        int sx = 82, sy = 112, sw = 410, sh = 278;
+        int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
+        int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
+        int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(sh / (float) ORK_CONSOLE.height() * art[3]));
+        return new int[]{x, y, w, h};
     }
 
     /** Exact scaled bounds for a frame element such as the lower-left minimap plate. */
