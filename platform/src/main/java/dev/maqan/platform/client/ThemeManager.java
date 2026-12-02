@@ -460,7 +460,7 @@ public final class ThemeManager {
                                                           String basePath, String theme, String filename) {
         if (namespace == null || namespace.isBlank() || basePath == null || filename == null
                 || basePath.startsWith("/") || basePath.contains("..") || filename.contains("..")
-                || filename.startsWith("/") || filename.contains("\\\\")) {
+                || filename.startsWith("/") || filename.contains("\\")) {
             throw new IllegalStateException("Unsafe built-in theme texture path: " + theme + "/" + filename);
         }
         ResourceLocation location = new ResourceLocation(namespace, basePath + filename);
