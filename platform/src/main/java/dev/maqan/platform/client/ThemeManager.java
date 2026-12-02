@@ -323,14 +323,15 @@ public final class ThemeManager {
         if (!"commands".equals(group) || index >= 12 || index == 6)
             return new int[]{0,0,0,0};
         int col = index % 4, row = index / 4;
-        // Source coordinates match the actual 2119x480 Ork-theme.png.
-        int sx = 1592 + col * 122, sy = 92 + row * 112;
+        // The four command columns are centered on the visible recessed cells,
+        // not on the decorative divider bars. Keep hitboxes slightly inside each tile.
+        int sx = 1574 + col * 132, sy = 92 + row * 112;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
-        int w = Math.max(1, Math.round(110 / (float) ORK_CONSOLE.width() * art[2]));
-        int h = Math.max(1, Math.round(104 / (float) ORK_CONSOLE.height() * art[3]));
+        int w = Math.max(1, Math.round(112 / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(100 / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x,y,w,h};
     }
 
@@ -656,7 +657,9 @@ public final class ThemeManager {
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
         // Inner usable surface of the left Ork map well; the skull/metal rim remains visible.
-        int sx = 82, sy = 112, sw = 410, sh = 278;
+        // Pixel-measured inner opening of ork-theme.png (2119x480).
+        // Exclude the riveted rim: the live map must sit inside the recessed stone well.
+        int sx = 88, sy = 122, sw = 390, sh = 258;
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
