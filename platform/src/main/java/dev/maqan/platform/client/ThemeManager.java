@@ -325,12 +325,15 @@ public final class ThemeManager {
         int col = index % 4, row = index / 4;
         // The four command columns are centered on the visible recessed cells,
         // not on the decorative divider bars. Keep hitboxes slightly inside each tile.
-        int sx = 1574 + col * 132, sy = 92 + row * 112;
+        // Source-image coordinates are the upper-left corner of each carved
+        // command cell. The previous 132px step drifted progressively across
+        // the row and placed the first icons left of their actual sockets.
+        int sx = 1588 + col * 126, sy = 102 + row * 112;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
-        int w = Math.max(1, Math.round(112 / (float) ORK_CONSOLE.width() * art[2]));
+        int w = Math.max(1, Math.round(110 / (float) ORK_CONSOLE.width() * art[2]));
         int h = Math.max(1, Math.round(100 / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x,y,w,h};
     }
