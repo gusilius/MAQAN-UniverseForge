@@ -906,7 +906,7 @@ public final class CommandScreen extends Screen {
             int[] slotY = {628,672,716};
             String[] primaryNames = {"Атака","Стоп","Оборона","Движение",
                     "Строить","Ремонт","","+",
-                    "Молот","Топор","Лопата","Кирка"};
+                    "Кирка","Лопата","Топор","Молот"};
             String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
                     "Следовать","Отступить","","−",
                     "Одиночный строй","Линия","Клин","Каре"};
@@ -1044,10 +1044,10 @@ public final class CommandScreen extends Screen {
                 if (minecraft.player != null) minecraft.player.displayClientMessage(
                         Component.literal("Ремонт: выберите повреждённый объект — обработчик ремонта ещё не подключён"), true);
             }
-            case 8 -> toggleBuild(); // Hammer opens the construction catalogue.
-            case 9 -> chooseWorkMode(0); // Axe: forestry.
-            case 10 -> chooseWorkMode(3); // Shovel: clearing.
-            case 11 -> chooseWorkMode(2); // Pickaxe: mining.
+            case 8 -> chooseWorkMode(2); // Leftmost bottom slot: pickaxe, mining.
+            case 9 -> chooseWorkMode(3); // Shovel: clearing.
+            case 10 -> chooseWorkMode(0); // Axe: forestry.
+            case 11 -> toggleBuild(); // Rightmost bottom slot: hammer, construction catalogue.
             default -> { }
         }
     }
