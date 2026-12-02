@@ -1531,10 +1531,16 @@ public final class CommandScreen extends Screen {
         } catch(ReflectiveOperationException | LinkageError ignored) { }
         return new int[]{8,height-104,146,96};
     }
-    private int miniMapX() { return miniMapBounds()[0]+8; }
-    private int miniMapY() { return miniMapBounds()[1]+8; }
-    private int miniMapW() { return Math.max(120,miniMapBounds()[2]-16); }
-    private int miniMapH() { return Math.max(84,miniMapBounds()[3]-16); }
+    private int miniMapInset() {
+        int[] bounds=miniMapBounds();
+        return Math.max(2,Math.min(8,Math.min(bounds[2],bounds[3])/24));
+    }
+    private int miniMapX() { return miniMapBounds()[0]+miniMapInset(); }
+    private int miniMapY() { return miniMapBounds()[1]+miniMapInset(); }
+    // Never impose a desktop-sized minimum on a scaled frame: at GUI Scale 3-4
+    // the minimap must shrink with its own artwork instead of spilling off-screen.
+    private int miniMapW() { return Math.max(1,miniMapBounds()[2]-miniMapInset()*2); }
+    private int miniMapH() { return Math.max(1,miniMapBounds()[3]-miniMapInset()*2); }
     private boolean overThemeButton(double x,double y) {
         if (!settlementOpen) return false;
         int bx=miniMapX()+miniMapW()-58, by=miniMapY()+2;
@@ -2231,6 +2237,11 @@ public final class CommandScreen extends Screen {
                     for(int row=0;row<rows;row++) for(int col=0;col<cols;col++){
                         int bx=(int)Math.floor(centerX+(col-cols/2)*4.0D);
                         int bz=(int)Math.floor(centerZ+(row-rows/2)*4.0D);
+                        BlockPos probe=new BlockPos(bx,minecraft.level.getMinBuildHeight(),bz);
+                        if(!minecraft.level.hasChunkAt(probe)){
+                            sampled[row*cols+col]=0xFF202A32;
+                            continue;
+                        }
                         int surfaceY=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,bx,bz);
                         BlockState surface=minecraft.level.getBlockState(new BlockPos(bx,surfaceY-1,bz));
                         sampled[row*cols+col]=!surface.getFluidState().isEmpty()?0xFF315F82
