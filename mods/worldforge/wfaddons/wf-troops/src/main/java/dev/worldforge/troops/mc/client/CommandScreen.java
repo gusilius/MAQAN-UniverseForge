@@ -1016,7 +1016,9 @@ public final class CommandScreen extends Screen {
     private boolean factionActionEnabled(FactionCardSlot slot) {
         return switch (slot.enabledWhen()) {
             case "selection" -> !selectedTroopIds().isEmpty();
-            case "workers" -> !CommandMode.selected().isEmpty();
+            // Work tools must not become available merely because a soldier is
+            // selected; the selected set must contain an actual worker entity.
+            case "workers" -> !selectedWorkerIds().isEmpty();
             default -> true;
         };
     }
@@ -1039,6 +1041,7 @@ public final class CommandScreen extends Screen {
                 // It never silently sends a movement or demolition order.
                 buildOpen = true;
                 recruitOpen = false;
+                conceptRightPanel = 3;
                 requestBuilds();
             }
             case "page" -> commanderCommandPage = !commanderCommandPage;
