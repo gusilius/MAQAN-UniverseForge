@@ -1643,10 +1643,11 @@ public final class CommandScreen extends Screen {
     }
 
     // ---------- two-row central unit roster, framed by Ork-Unit.png ----------
-    private static final int UNIT_SLOT_COUNT = 20;
+    private static final int UNIT_SLOT_COUNT = 8;
     private static net.minecraft.server.packs.resources.ResourceManager unitFrameManager;
     private static ResourceLocation unitFrameTexture;
-    private static final int UNIT_FRAME_SIZE = 128;
+    private static final int UNIT_FRAME_WIDTH = 128;
+    private static final int UNIT_FRAME_HEIGHT = 171;
 
     private static ResourceLocation unitFrameTexture() {
         var manager = Minecraft.getInstance().getResourceManager();
@@ -1665,37 +1666,37 @@ public final class CommandScreen extends Screen {
     private void drawUnitFrame(GuiGraphics g, int x, int y, int w, int h) {
         ResourceLocation texture = unitFrameTexture();
         if (texture == null) return;
+        // Preserve the asset's native 128x171 aspect ratio; never crop it to 128x128.
         g.blit(texture, x, y, w, h, 0.0F, 0.0F,
-                UNIT_FRAME_SIZE, UNIT_FRAME_SIZE, UNIT_FRAME_SIZE, UNIT_FRAME_SIZE);
+                UNIT_FRAME_WIDTH, UNIT_FRAME_HEIGHT, UNIT_FRAME_WIDTH, UNIT_FRAME_HEIGHT);
+    }
+
+    private int unitSlotCount() {
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = themes.getMethod("rtsUnitSlotCount", int.class, int.class)
+                    .invoke(null, width, height);
+            if (value instanceof Number count && count.intValue() > 0)
+                return Math.min(UNIT_SLOT_COUNT, count.intValue());
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        return UNIT_SLOT_COUNT;
     }
 
     private int[] unitSlotBounds(int index) {
-        if (index < 0 || index >= UNIT_SLOT_COUNT) return new int[]{0, 0, 0, 0};
+        if (index < 0 || index >= unitSlotCount()) return new int[]{0, 0, 0, 0};
         try {
             Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
             Object value = themes.getMethod("rtsUnitSlotBounds", int.class, int.class, int.class)
                     .invoke(null, width, height, index);
             if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
         } catch (ReflectiveOperationException | LinkageError ignored) { }
-        int col = index % 10, row = index / 10;
-        return new int[]{ux(304 + 846 * (0.019 + col * 0.057)), uy(584 + 176 * (0.11 + row * 0.61)),
-                Math.max(1, us(846 * 0.052)), Math.max(1, us(176 * 0.54))};
-    }
-
-    private int[] unitOverflowBounds(int row) {
-        try {
-            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
-            Object value = themes.getMethod("rtsUnitOverflowBounds", int.class, int.class, int.class)
-                    .invoke(null, width, height, row);
-            if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
-        } catch (ReflectiveOperationException | LinkageError ignored) { }
-        return new int[]{ux(304 + 846 * 0.525),
-                uy(584 + 176 * (row == 0 ? 0.121 : 0.535)),
-                Math.max(1, us(846 * 0.035)), Math.max(1, us(176 * 0.345))};
+        int col = index % 4, row = index / 4;
+        return new int[]{ux(820 + col * 126), uy(666 + row * 38),
+                Math.max(1, us(112)), Math.max(1, us(150))};
     }
 
     private int unitSlotAt(double x, double y) {
-        for (int i = 0; i < UNIT_SLOT_COUNT; i++) {
+        for (int i = 0; i < unitSlotCount(); i++) {
             int[] r = unitSlotBounds(i);
             if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return i;
         }
@@ -1703,12 +1704,7 @@ public final class CommandScreen extends Screen {
     }
 
     private boolean insideUnitSlotArea(double x, double y) {
-        if (unitSlotAt(x, y) >= 0) return true;
-        for (int row = 0; row < 2; row++) {
-            int[] r = unitOverflowBounds(row);
-            if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) return true;
-        }
-        return false;
+        return unitSlotAt(x, y) >= 0;
     }
 
     /** The entire visible bottom console is UI; blank texture areas must never issue world orders. */
@@ -1832,40 +1828,49 @@ public final class CommandScreen extends Screen {
         return null;
     }
 
-    /** Render models inside the portrait wells already painted by the selected RTS skin. */
+    /** Render live unit models inside the transparent wells of Ork-Unit.png. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen) return;
-        int shown = Math.min(ids.size(), UNIT_SLOT_COUNT);
+        int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
-            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
-            if (!(entity instanceof LivingEntity living) || !living.isAlive()) continue;
             int[] slot = unitSlotBounds(i);
             int x = slot[0], y = slot[1], w = slot[2], h = slot[3];
             int centerX = x + w / 2;
-            int portraitBottom = y + h - 15;
-            g.enableScissor(x + 5, y + 5, x + w - 5, portraitBottom);
-            try {
-                InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
-                        ids.size() == 1 ? 25 : 20,
-                        (float) (mx - centerX), (float) (my - (y + h / 2)), living);
-            } catch (RuntimeException ignored) {
-                g.drawCenteredString(font, "●", centerX, y + h / 3, 0xFFE6C875);
-            } finally {
-                g.disableScissor();
-            }
-            String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 8));
-            g.drawCenteredString(font, name, centerX, y + h - 13, 0xFFE6E8EE);
-            int hp = living.getMaxHealth() > 0
-                    ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
-            g.fill(x + 7, y + h - 5, x + w - 7, y + h - 3, 0xFF44272B);
-            g.fill(x + 7, y + h - 5, x + 7 + Math.max(0, (w - 14) * hp / 100), y + h - 3, 0xFF9E3D43);
             drawUnitFrame(g, x, y, w, h);
+            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
+            if (entity instanceof LivingEntity living && living.isAlive()) {
+                int portraitTop = y + Math.round(h * 0.22F);
+                int portraitBottom = y + Math.round(h * 0.75F);
+                g.enableScissor(x + Math.round(w * 0.16F), portraitTop,
+                        x + w - Math.round(w * 0.16F), portraitBottom);
+                try {
+                    InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
+                            Math.max(12, Math.round(h * 0.43F)),
+                            (float) (mx - centerX), (float) (my - (y + h / 2)), living);
+                } catch (RuntimeException ignored) {
+                    g.drawCenteredString(font, "●", centerX, portraitTop + 4, 0xFFE6C875);
+                } finally {
+                    g.disableScissor();
+                }
+                String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 24));
+                g.drawCenteredString(font, name, centerX, y + h - Math.round(h * 0.205F), 0xFFE6E8EE);
+                int hp = living.getMaxHealth() > 0
+                        ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
+                int barX = x + Math.round(w * 0.22F), barRight = x + w - Math.round(w * 0.22F);
+                int barY = y + h - Math.round(h * 0.105F);
+                g.fill(barX, barY, barRight, barY + 2, 0xFF44272B);
+                g.fill(barX, barY, barX + Math.max(0, (barRight - barX) * hp / 100), barY + 2, 0xFF9E3D43);
+            } else {
+                g.drawCenteredString(font, "—", centerX, y + h / 2, 0xFFB7A58A);
+            }
         }
-        if (ids.size() > UNIT_SLOT_COUNT) {
-            int[] overflow = unitOverflowBounds(0);
-            g.drawCenteredString(font, "+" + (ids.size() - UNIT_SLOT_COUNT),
-                    overflow[0] + overflow[2] / 2, overflow[1] + overflow[3] / 2 - 4, 0xFFFFD36B);
+        if (ids.size() > shown && shown > 0) {
+            int[] last = unitSlotBounds(shown - 1);
+            int bx = last[0] + last[2] - 17, by = last[1] + 5;
+            g.fill(bx - 7, by - 3, bx + 15, by + 10, 0xE9101117);
+            g.renderOutline(bx - 7, by - 3, 22, 13, 0xFFE6C068);
+            g.drawCenteredString(font, "+" + (ids.size() - shown), bx + 4, by, 0xFFFFD36B);
         }
     }
 
