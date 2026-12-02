@@ -16,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.prefs.Preferences;
 
 /**
@@ -103,68 +102,8 @@ public final class ThemeManager {
             if (skins == null || skins.size() == 0)
                 throw new IllegalStateException("Layout manifest contains no skins");
 
-            // Legacy Warcraft packs shipped a complete assets/maqan/gui/layout.json.
-            // The built-in catalog is now loaded from builtin_layout.json, so that
-            // legacy file can safely be interpreted as an additive source instead
-            // of replacing the four shipped MAQAN themes.
-            Optional<Resource> legacyLayout = mc.getResourceManager()
-                    .getResource(new ResourceLocation("maqan", "gui/layout.json"));
-            if (legacyLayout.isPresent()) {
-                try (InputStreamReader legacyReader = new InputStreamReader(
-                        legacyLayout.get().open(), StandardCharsets.UTF_8)) {
-                    JsonObject legacyRoot = JsonParser.parseReader(legacyReader).getAsJsonObject();
-                    JsonObject legacySkins = legacyRoot.getAsJsonObject("skins");
-                    if (legacySkins != null) {
-                        for (Map.Entry<String, com.google.gson.JsonElement> skinEntry : legacySkins.entrySet()) {
-                            String id = normalizeId(skinEntry.getKey());
-                            if (id.isEmpty() || !id.equals(skinEntry.getKey()) || skins.has(id)) continue;
-                            skins.add(id, skinEntry.getValue().deepCopy());
-                        }
-                    }
-                } catch (Exception legacyError) {
-                    System.err.println("[MAQAN] Ignoring legacy layout extension: " + legacyError.getMessage());
-                }
-            }
-
-            // Optional resource-pack extensions live beside, not on top of,
-            // the built-in layout.json. This keeps the four shipped MAQAN
-            // themes available while allowing any pack to add its own skins.
-            for (Map.Entry<ResourceLocation, Resource> extension
-                    : mc.getResourceManager().listResources("gui/skins",
-                    id -> id.getPath().endsWith(".json")).entrySet()) {
-                try (InputStreamReader extensionReader = new InputStreamReader(
-                        extension.getValue().open(), StandardCharsets.UTF_8)) {
-                    JsonObject extensionRoot = JsonParser.parseReader(extensionReader).getAsJsonObject();
-                    if (!extensionRoot.has("schemaVersion")
-                            || extensionRoot.get("schemaVersion").getAsInt() != 2)
-                        throw new IllegalStateException("Unsupported skin extension schema");
-                    JsonObject extensionViewport = extensionRoot.getAsJsonObject("referenceViewport");
-                    if (extensionViewport == null
-                            || extensionViewport.get("width").getAsInt() != REFERENCE_WIDTH
-                            || extensionViewport.get("height").getAsInt() != REFERENCE_HEIGHT)
-                        throw new IllegalStateException("Invalid skin extension viewport");
-                    JsonObject extensionSkins = extensionRoot.getAsJsonObject("skins");
-                    if (extensionSkins == null || extensionSkins.size() == 0)
-                        throw new IllegalStateException("Empty skin extension");
-                    for (Map.Entry<String, com.google.gson.JsonElement> skinEntry : extensionSkins.entrySet()) {
-                        String id = normalizeId(skinEntry.getKey());
-                        if (id.isEmpty() || !id.equals(skinEntry.getKey()) || skins.has(id))
-                            throw new IllegalStateException("Invalid or duplicate extension theme id: " + skinEntry.getKey());
-                        skins.add(id, skinEntry.getValue().deepCopy());
-                    }
-                } catch (Exception extensionError) {
-                    // A malformed optional pack must not disable the shipped MAQAN skins.
-                    System.err.println("[MAQAN] Ignoring skin extension " + extension.getKey()
-                            + ": " + extensionError.getMessage());
-                }
-            }
-
-            // The Warcraft faction archive also exists in a legacy, folder-only
-            // form (gui/human, gui/orc, gui/undead, gui/nightelf) without a
-            // per-pack manifest. Discover complete folders and apply one shared
-            // Human/royal geometry template; the four shipped themes are never
-            // replaced and are never inferred from these optional folders.
-            discoverLegacyFactionSkins(mc.getResourceManager(), skins, names);
+            // All interface themes and artwork are shipped inside the MAQAN mod JAR.
+            // External faction ZIPs, pack extensions and legacy folder discovery are intentionally unsupported.
 
             // Keep the shipped catalogue first, then append resource-pack themes
             // in stable order. A pack can add themes without replacing built-ins.
@@ -496,53 +435,6 @@ public final class ThemeManager {
                 rect.get(2).getAsInt(), rect.get(3).getAsInt()};
     }
 
-    private static void discoverLegacyFactionSkins(ResourceManager manager,
-                                                    JsonObject skins, JsonObject textureNames) {
-        if (textureNames == null) return;
-        Map<String, String> folders = Map.of(
-                "human", "human", "orc", "orc",
-                "undead", "undead", "nightelf", "nightelf");
-        java.util.LinkedHashMap<String, String> discovered = new java.util.LinkedHashMap<>();
-        for (Map.Entry<ResourceLocation, Resource> entry : manager.listResources("",
-                id -> id.getPath().endsWith("/top_bar.png")).entrySet()) {
-            String path = entry.getKey().getPath();
-            for (Map.Entry<String, String> faction : folders.entrySet()) {
-                String id = faction.getKey();
-                String legacy = "gui/" + faction.getValue() + "/";
-                String modern = "textures/gui/" + faction.getValue() + "/";
-                if (path.equals(legacy + "top_bar.png")) discovered.putIfAbsent(id, legacy);
-                else if (path.equals(modern + "top_bar.png")) discovered.putIfAbsent(id, modern);
-            }
-        }
-        String templateId = skins.has("human") ? "human" : "royal";
-        if (!skins.has(templateId) || !skins.get(templateId).isJsonObject()) return;
-        JsonObject template = skins.getAsJsonObject(templateId);
-        for (Map.Entry<String, String> faction : discovered.entrySet()) {
-            String id = faction.getKey();
-            if (skins.has(id)) continue;
-            boolean complete = true;
-            for (String element : ALL_ELEMENTS) {
-                if (!textureNames.has(element)) { complete = false; break; }
-                String candidate = faction.getValue() + textureNames.get(element).getAsString();
-                try {
-                    if (manager.getResource(new ResourceLocation("maqan", candidate)).isEmpty()) {
-                        complete = false;
-                        break;
-                    }
-                } catch (RuntimeException invalidPath) {
-                    complete = false;
-                    break;
-                }
-            }
-            if (!complete) continue;
-            JsonObject skin = template.deepCopy();
-            skin.add("textureNames", textureNames.deepCopy());
-            skin.addProperty("textureNamespace", "maqan");
-            skin.addProperty("textureBasePath", faction.getValue());
-            skins.add(id, skin);
-        }
-    }
-
     private static void loadAllTextures(Minecraft mc, JsonObject names, String theme) throws Exception {
         loadAllTextures(mc, names, theme, "maqan", "textures/gui/" + theme + "/");
     }
@@ -563,40 +455,18 @@ public final class ThemeManager {
         }
     }
 
-    /**
-     * Resolve both the current texture-root format and the original
-     * MAQAN-Warcraft-Faction-Interfaces archive layout. The latter stored
-     * faction PNGs under assets/maqan/gui/Human|Orc|Undead|NightElf instead
-     * of the conventional assets/maqan/textures/gui/<theme> directory.
-     */
+    /** Resolve only textures packaged inside the MAQAN mod JAR. */
     private static ResourceLocation resolveThemeTexture(ResourceManager manager, String namespace,
                                                           String basePath, String theme, String filename) {
-        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
-        candidates.add(basePath + filename);
-        if (basePath.equals("textures/gui/" + theme + "/")) {
-            String factionFolder = switch (theme.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "")) {
-                case "human" -> "human";
-                case "orc" -> "orc";
-                case "undead" -> "undead";
-                case "nightelf", "nightelves" -> "nightelf";
-                default -> null;
-            };
-            if (factionFolder != null) {
-                candidates.add("gui/" + factionFolder + "/" + filename);
-                candidates.add("textures/gui/" + factionFolder + "/" + filename);
-            }
+        if (namespace == null || namespace.isBlank() || basePath == null || filename == null
+                || basePath.startsWith("/") || basePath.contains("..") || filename.contains("..")
+                || filename.startsWith("/") || filename.contains("\\\\")) {
+            throw new IllegalStateException("Unsafe built-in theme texture path: " + theme + "/" + filename);
         }
-        for (String candidate : candidates) {
-            try {
-                ResourceLocation location = new ResourceLocation(namespace, candidate);
-                if (manager.getResource(location).isPresent()) return location;
-            } catch (RuntimeException invalidLocation) {
-                // Try the next safe candidate; validation below will report the missing asset.
-            }
-        }
-        String attempted = String.join(", ", candidates);
-        throw new IllegalStateException("Missing texture for " + theme + "/" + filename
-                + " (tried " + attempted + ")");
+        ResourceLocation location = new ResourceLocation(namespace, basePath + filename);
+        if (manager.getResource(location).isEmpty())
+            throw new IllegalStateException("Missing bundled theme texture " + location);
+        return location;
     }
 
     private static int[] pngDimensions(InputStream stream) throws Exception {
