@@ -354,7 +354,7 @@ public final class ThemeManager {
         if (slots == null || slots.size() < 1 || slots.size() > 12)
             throw new IllegalStateException("commandCard must contain 1..12 slots");
         java.util.Set<String> actions = java.util.Set.of(
-                "attack", "defend", "stop", "chop", "build", "mine", "clear");
+                "attack", "defend", "stop", "move", "repair", "page", "empty", "chop", "build", "mine", "clear");
         for (int i = 0; i < slots.size(); i++) {
             JsonObject slot = slots.get(i).getAsJsonObject();
             if (slot == null) throw new IllegalStateException("Invalid commandCard slot " + i);
