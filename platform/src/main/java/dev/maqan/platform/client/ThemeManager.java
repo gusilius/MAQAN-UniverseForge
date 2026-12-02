@@ -32,8 +32,8 @@ public final class ThemeManager {
     private static final String[] CHROME_ELEMENTS = {"top", "lcol", "rcol", "mm", "bot", "cor", "lp", "rp"};
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
-    /** Shared Wolf command-console artwork; faction themes skin the rest of the frame, not the RTS command base. */
-    private static Texture WOLF_CONSOLE;
+    /** Canonical Ork RTS command console; the older Ork console is no longer used. */
+    private static Texture ORK_CONSOLE;
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
     /** Optional per-element texture fitting; absent entries retain legacy stretching. */
     private static final Map<String, String> TEXTURE_MODES = new LinkedHashMap<>();
@@ -68,7 +68,7 @@ public final class ThemeManager {
         initialized = true;
         manifestValid = false;
         TEXTURES.clear();
-        WOLF_CONSOLE = null;
+        ORK_CONSOLE = null;
         RECTANGLES.clear();
         TEXTURE_MODES.clear();
         RTS_BUTTONS.clear();
@@ -269,7 +269,7 @@ public final class ThemeManager {
                     || !(textureBasePath.startsWith("textures/") || textureBasePath.startsWith("gui/")))
                 throw new IllegalStateException("Invalid textureBasePath for theme " + selectedTheme);
             loadAllTextures(mc, activeNames, selectedTheme, textureNamespace, textureBasePath);
-            loadWolfConsole(mc.getResourceManager());
+            loadOrkConsole(mc.getResourceManager());
             manifestValid = true;
         } catch (Exception error) {
             TEXTURES.clear();
@@ -281,24 +281,28 @@ public final class ThemeManager {
     }
 
     /**
-     * Wolf is the canonical live RTS console for every theme. The four faction
-     * themes still provide their own top/side/minimap chrome, but their old
-     * baked bottom consoles are no longer allowed to dictate command placement.
-     * The Wolf asset is optional for third-party distributions; the active
-     * theme's original console remains the safe fallback.
+     * Ork is the canonical live RTS command console for every faction theme.
+     * Its 2039x446 source artwork is fitted into the manifest bottom viewport
+     * without distortion; all hitboxes are mapped from the same source pixels.
      */
-    private static void loadWolfConsole(ResourceManager manager) {
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/Wolf.png");
+    private static void loadOrkConsole(ResourceManager manager) {
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/ork.png");
         Optional<Resource> resource = manager.getResource(location);
         if (resource.isEmpty()) return;
         try (InputStream stream = resource.get().open()) {
             int[] dimensions = pngDimensions(stream);
-            WOLF_CONSOLE = new Texture(location, dimensions[0], dimensions[1]);
-        } catch (Exception invalidWolfArtwork) {
-            WOLF_CONSOLE = null;
-            System.err.println("[MAQAN] Wolf RTS console unavailable; using theme console fallback: "
-                    + invalidWolfArtwork.getMessage());
+            ORK_CONSOLE = new Texture(location, dimensions[0], dimensions[1]);
+        } catch (Exception invalidOrkArtwork) {
+            ORK_CONSOLE = null;
+            System.err.println("[MAQAN] Ork RTS console unavailable; using theme console fallback: "
+                    + invalidOrkArtwork.getMessage());
         }
+    }
+
+    /** True when the canonical Ork command console has loaded successfully. */
+    public static synchronized boolean usesOrkConsole() {
+        initialize();
+        return ORK_CONSOLE != null;
     }
 
     private static void loadTextureModes(JsonObject skin) {
@@ -350,8 +354,8 @@ public final class ThemeManager {
         }
     }
 
-    /** Exact screen rectangle occupied by the proportion-preserving Wolf artwork. */
-    private static int[] wolfConsoleArtworkBounds(int width, int height) {
+    /** Exact screen rectangle occupied by the proportion-preserving Ork artwork. */
+    private static int[] orkConsoleArtworkBounds(int width, int height) {
         if (width <= 0 || height <= 0) return new int[]{0,0,0,0};
         int[] bot = RECTANGLES.get("bot");
         if (bot == null) return new int[]{0,0,0,0};
@@ -361,54 +365,35 @@ public final class ThemeManager {
         int x = Math.round(ox + bot[0] * scale), y = Math.round(oy + bot[1] * scale);
         int w = Math.max(1, Math.round((bot[2] - bot[0]) * scale));
         int h = Math.max(1, Math.round((bot[3] - bot[1]) * scale));
-        if (WOLF_CONSOLE == null) return new int[]{x,y,w,h};
-        float fit = Math.min(w / (float) WOLF_CONSOLE.width(), h / (float) WOLF_CONSOLE.height());
-        int drawW = Math.max(1, Math.round(WOLF_CONSOLE.width() * fit));
-        int drawH = Math.max(1, Math.round(WOLF_CONSOLE.height() * fit));
+        if (ORK_CONSOLE == null) return new int[]{x,y,w,h};
+        float fit = Math.min(w / (float) ORK_CONSOLE.width(), h / (float) ORK_CONSOLE.height());
+        int drawW = Math.max(1, Math.round(ORK_CONSOLE.width() * fit));
+        int drawH = Math.max(1, Math.round(ORK_CONSOLE.height() * fit));
         return new int[]{x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH};
     }
 
     /**
-     * Wolf-console slot geometry. Coordinates are authored once against the
-     * canonical 1368x760 Wolf layout and then mapped through the active theme's
-     * actual bottom-console rectangle. This keeps every hitbox on its painted
-     * socket even when faction themes use different console insets or sizes.
+     * Ork console geometry is authored in source-image pixels (2039x446).
+     * Hit rectangles use the exact fitted artwork bounds returned by the renderer.
      */
     public static synchronized int[] rtsWolfDockButtonBounds(int width, int height, String group, int index) {
         initialize();
-        if (!manifestValid || width <= 0 || height <= 0 || index < 0) return new int[]{0,0,0,0};
-        int cx, cy, w, h;
-        switch (group) {
-            case "commands" -> {
-                if (index >= 12 || index == 6) return new int[]{0,0,0,0};
-                int[] xs = {958,1005,1052,1099};
-                int[] ys = {628,672,716};
-                cx = xs[index % 4] + 22; cy = ys[index / 4] + 20; w = 44; h = 40;
-            }
-            case "formations" -> {
-                if (index >= 9) return new int[]{0,0,0,0};
-                int[] xs = {808,857,905}, ys = {630,672,716};
-                cx = xs[index % 3] + 22; cy = ys[index / 3] + 20; w = 44; h = 40;
-            }
-            case "groups" -> {
-                if (index >= 10) return new int[]{0,0,0,0};
-                cx = 502 + (index % 5) * 51 + 24;
-                cy = (index < 5 ? 635 : 708) + 32; w = 48; h = 64;
-            }
-            default -> { return new int[]{0,0,0,0}; }
-        }
-        int[] bot = wolfConsoleArtworkBounds(width, height);
-        if (bot[2] <= 0 || bot[3] <= 0) return new int[]{0,0,0,0};
-        // Original authored coordinates are relative to the visible Wolf artwork, not the outer dock viewport.
-        double rx = (cx - 304.0D) / 846.0D;
-        double ry = (cy - 584.0D) / 176.0D;
-        double rw = w / 846.0D, rh = h / 176.0D;
-        double bw = bot[2], bh = bot[3];
-        int x = Math.round(bot[0] + (float)(rx - rw * 0.5D) * (float)bw);
-        int y = Math.round(bot[1] + (float)(ry - rh * 0.5D) * (float)bh);
-        int sw = Math.max(1, Math.round((float)(rw * bw)));
-        int sh = Math.max(1, Math.round((float)(rh * bh)));
-        return new int[]{x,y,sw,sh};
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0)
+            return new int[]{0,0,0,0};
+        if (!"commands".equals(group) || index >= 12 || index == 6)
+            return new int[]{0,0,0,0};
+        int col = index % 4, row = index / 4;
+        // Top: sword / stop / shield / move. Middle: build / repair / empty / page.
+        // Bottom is left-to-right pickaxe / shovel / axe / hammer.
+        int sx = 1564 + col * 96;
+        int sy = 126 + row * 96;
+        int[] art = orkConsoleArtworkBounds(width, height);
+        if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
+        int x = Math.round(art[0] + sx / 2039.0F * art[2]);
+        int y = Math.round(art[1] + sy / 446.0F * art[3]);
+        int w = Math.max(1, Math.round(88 / 2039.0F * art[2]));
+        int h = Math.max(1, Math.round(84 / 446.0F * art[3]));
+        return new int[]{x,y,w,h};
     }
 
     /** The same manifest rectangle drives both drawing and mouse hit-testing. */
@@ -719,25 +704,25 @@ public final class ThemeManager {
             drawChromeElement(graphics, "cor", scale, offsetX, offsetY);
             drawChromeElement(graphics, "lcol", scale, offsetX, offsetY);
             drawChromeElement(graphics, "rcol", scale, offsetX, offsetY);
-            // Wolf is the one canonical backing plate for portraits, groups,
+            // Ork is the one canonical backing plate for portraits, groups,
             // formations and the 4x3 Warcraft command card. All hitboxes are
             // transformed from the same bot rectangle below, so the art and
             // interactive controls remain registered at every GUI scale/resolution.
             int[] consoleRect = RECTANGLES.get("bot");
-            if (WOLF_CONSOLE != null && consoleRect != null) {
+            if (ORK_CONSOLE != null && consoleRect != null) {
                 int x = Math.round(offsetX + consoleRect[0] * scale);
                 int y = Math.round(offsetY + consoleRect[1] * scale);
                 int w = Math.max(1, Math.round((consoleRect[2] - consoleRect[0]) * scale));
                 int h = Math.max(1, Math.round((consoleRect[3] - consoleRect[1]) * scale));
-                // Keep the Wolf artwork's authored proportions. The logical
+                // Keep the Ork artwork's authored proportions. The logical
                 // console rectangle is a placement viewport, not permission to
                 // stretch the source art independently on X and Y.
-                float fit = Math.min(w / (float) WOLF_CONSOLE.width(),
-                        h / (float) WOLF_CONSOLE.height());
-                int drawW = Math.max(1, Math.round(WOLF_CONSOLE.width() * fit));
-                int drawH = Math.max(1, Math.round(WOLF_CONSOLE.height() * fit));
+                float fit = Math.min(w / (float) ORK_CONSOLE.width(),
+                        h / (float) ORK_CONSOLE.height());
+                int drawW = Math.max(1, Math.round(ORK_CONSOLE.width() * fit));
+                int drawH = Math.max(1, Math.round(ORK_CONSOLE.height() * fit));
                 graphics.enableScissor(x, y, x + w, y + h);
-                drawScaled(graphics, WOLF_CONSOLE, x + (w - drawW) / 2,
+                drawScaled(graphics, ORK_CONSOLE, x + (w - drawW) / 2,
                         y + (h - drawH) / 2, drawW, drawH);
                 graphics.disableScissor();
             } else {
@@ -795,20 +780,11 @@ public final class ThemeManager {
         return new int[]{x, y, w, h};
     }
 
-    /** Exact visible rectangle of the bottom RTS console plate, including its command buttons. */
+    /** Exact visible rectangle of the fitted Ork RTS console and its hit area. */
     public static synchronized int[] rtsConsoleBounds(int width, int height) {
         initialize();
         if (!manifestValid || width <= 0 || height <= 0) return new int[]{0, 0, 0, 0};
-        int[] rect = RECTANGLES.get("bot");
-        if (rect == null) return new int[]{0, 0, 0, 0};
-        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
-        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
-        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        int x = Math.round(offsetX + rect[0] * scale);
-        int y = Math.round(offsetY + rect[1] * scale);
-        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
-        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
-        return new int[]{x, y, w, h};
+        return orkConsoleArtworkBounds(width, height);
     }
 
     /** Exact scaled bounds for a frame element such as the lower-left minimap plate. */
@@ -834,38 +810,33 @@ public final class ThemeManager {
         return selectedTheme;
     }
 
-    /** Bounds of the ten portrait wells already painted into rts_console.png.
-     * The slot coordinates are normalized to the actual manifest rectangle above. */
+    /** Four portrait sockets painted into the Ork console (two columns by two rows). */
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
-        if (!manifestValid || width <= 0 || height <= 0 || index < 0 || index >= 10)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 4)
             return new int[]{0, 0, 0, 0};
-        int[] bot = wolfConsoleArtworkBounds(width, height);
-        if (bot[2] <= 0 || bot[3] <= 0) return new int[]{0, 0, 0, 0};
-        double[] columns = {0.1995D, 0.2638D, 0.3281D, 0.3924D, 0.4567D};
-        double rowY = index < 5 ? 0.121D : 0.535D;
-        int column = index % 5;
-        double botWidth = bot[2], botHeight = bot[3];
-        int x = Math.round(bot[0] + (float) (botWidth * columns[column]));
-        int y = Math.round(bot[1] + (float) (botHeight * rowY));
-        int w = Math.max(1, Math.round((float) (botWidth * 0.062D)));
-        int h = Math.max(1, Math.round((float) (botHeight * 0.345D)));
+        int[] art = orkConsoleArtworkBounds(width, height);
+        if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
+        int col = index % 2, row = index / 2;
+        int sx = 1344 + col * 96, sy = 126 + row * 96;
+        int x = Math.round(art[0] + sx / 2039.0F * art[2]);
+        int y = Math.round(art[1] + sy / 446.0F * art[3]);
+        int w = Math.max(1, Math.round(84 / 2039.0F * art[2]));
+        int h = Math.max(1, Math.round(84 / 446.0F * art[3]));
         return new int[]{x, y, w, h};
     }
 
-    /** Narrow sixth wells in the same source art display the overflow count. */
+    /** Compact overflow counter beside the four visible unit portrait sockets. */
     public static synchronized int[] rtsUnitOverflowBounds(int width, int height, int row) {
         initialize();
-        if (!manifestValid || width <= 0 || height <= 0 || row < 0 || row > 1)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || row < 0 || row > 1)
             return new int[]{0, 0, 0, 0};
-        int[] bot = wolfConsoleArtworkBounds(width, height);
-        if (bot[2] <= 0 || bot[3] <= 0) return new int[]{0, 0, 0, 0};
-        double botWidth = bot[2], botHeight = bot[3];
-        int x = Math.round(bot[0] + (float) (botWidth * 0.525D));
-        int y = Math.round(bot[1] + (float) (botHeight * (row == 0 ? 0.121D : 0.535D)));
-        int w = Math.max(1, Math.round((float) (botWidth * 0.035D)));
-        int h = Math.max(1, Math.round((float) (botHeight * 0.345D)));
-        return new int[]{x, y, w, h};
+        int[] art = orkConsoleArtworkBounds(width, height);
+        int sx = 1520, sy = 156 + row * 96;
+        return new int[]{Math.round(art[0] + sx / 2039.0F * art[2]),
+                Math.round(art[1] + sy / 446.0F * art[3]),
+                Math.max(1, Math.round(24 / 2039.0F * art[2])),
+                Math.max(1, Math.round(24 / 446.0F * art[3]))};
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element,

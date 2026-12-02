@@ -61,19 +61,22 @@ public final class CommandScreen extends Screen {
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
-        // The new MAQAN RTS art is stored as 1024x1024 JPEG tiles. JPEG has no
-        // alpha channel, so render it inside the command-card socket rather than
-        // assuming the legacy transparent PNG action folder.
+        // Canonical Ork faction icons are framed 128x128 PNG tiles with alpha.
         String relative = switch (key) {
-            case "sword", "shield", "stop" -> "combat/" + key + ".jpg";
-            case "hammer", "axe", "shovel", "pickaxe" -> "construction/" + key + ".jpg";
+            case "sword" -> "combat/ork-sword.png";
+            case "shield" -> "combat/ork-shield.png";
+            case "stop" -> "combat/ork-stop.png";
+            case "hammer" -> "construction/ork-hammer.png";
+            case "axe" -> "construction/ork-axe.png";
+            case "shovel" -> "construction/ork-shovel.png";
+            case "pickaxe" -> "construction/ork-pickaxe.png";
             default -> null;
         };
         if (relative == null) return null;
         ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/icons/" + relative);
         if (manager.getResource(location).isEmpty()) return null;
         ACTION_ICONS.put(key, location);
-        ACTION_ICON_SIZES.put(key, new int[]{1024, 1024});
+        ACTION_ICON_SIZES.put(key, new int[]{128, 128});
         return location;
     }
 
@@ -83,7 +86,7 @@ public final class CommandScreen extends Screen {
             case "Атака", "Командир: приказ" -> "sword";
             case "Оборона" -> "shield";
             case "Стоп" -> "stop";
-            case "Молот", "Строить" -> "hammer";
+            case "Молот" -> "hammer";
             case "Топор" -> "axe";
             case "Лопата" -> "shovel";
             case "Кирка" -> "pickaxe";
@@ -862,8 +865,19 @@ public final class CommandScreen extends Screen {
         return hotspot(label,fallbackCenterX,fallbackCenterY,fallbackW,fallbackH,on,action);
     }
 
+    private boolean usesOrkConsoleDock() {
+        if (!embeddedInMaqan) return false;
+        try {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            return Boolean.TRUE.equals(themes.getMethod("usesOrkConsole").invoke(null));
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            return false;
+        }
+    }
+
     private List<Btn> dockButtons() {
         String skin = activeSkin();
+        boolean orkDock = usesOrkConsoleDock();
         int fx = switch (skin) { case "iron" -> 3; case "grim" -> -8; case "elf" -> -2; default -> 0; };
         int fy = "grim".equals(skin) ? 1 : "elf".equals(skin) ? 7 : 0;
         int cx = switch (skin) { case "iron" -> 4; case "grim" -> -12; default -> 0; };
@@ -874,7 +888,7 @@ public final class CommandScreen extends Screen {
         Formations.Type[] formationTypes = {Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
                 Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
-        for (int i = 0; i < 9; i++) {
+        if (!orkDock) for (int i = 0; i < 9; i++) {
             final int slot = i;
             int col = i % 3, row = i / 3;
             out.add(dockHotspot("Строй: " + formationNames[i], "formations", i,
@@ -883,7 +897,7 @@ public final class CommandScreen extends Screen {
         }
 
         factionCardSlots.clear();
-        if (!java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
+        if (!orkDock && !java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
             // Every optional faction skin supplies its own command-card geometry
             // and presentation in layout.json. No hardcoded button coordinates.
             List<FactionCardSlot> slots = loadFactionCardSlots();
@@ -909,7 +923,7 @@ public final class CommandScreen extends Screen {
             // legacy geometry/handlers.
             // Live 4x3 Warcraft command card. Slot order is row-major:
             // Attack / Stop / Defend / Move; Build / Repair / empty / Page;
-            // Hammer / Axe / Shovel / Pickaxe.
+            // Pickaxe / Shovel / Axe / Hammer.
             int[] slotX = {958,1005,1052,1099};
             int[] slotY = {628,672,716};
             String[] primaryNames = {"Атака","Стоп","Оборона","Движение",
@@ -939,7 +953,7 @@ public final class CommandScreen extends Screen {
             case "elf" -> new int[]{637,710};
             default -> new int[]{635,708};
         };
-        for (int i = 0; i < 10; i++) {
+        if (!orkDock) for (int i = 0; i < 10; i++) {
             final int group = i;
             int col = i % 5, row = i / 5;
             out.add(dockHotspot("Группа " + (i == 9 ? "0" : Integer.toString(i + 1)),
@@ -1243,12 +1257,7 @@ public final class CommandScreen extends Screen {
         String icon = cardSlot == null || commanderCommandPage ? actionIconForLabel(b.label) : cardSlot.icon();
         boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
         boolean pressed = cardSlot != null && pressedCardAction.equals(cardSlot.action());
-        if (icon != null) {
-            // Recessed command-card socket: the supplied 128px tile fills the
-            // empty Warcraft slot, while the same rectangle remains its hitbox.
-            g.fill(b.x - 1, b.y - 1, b.x + b.w + 1, b.y + b.h + 1, 0xE5090D16);
-            g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFF596273);
-        }
+        // Ork icon tiles already contain their complete carved frame.
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
         drawLiveCommandGlyph(g, b, icon);
         if (!enabled) {
@@ -1286,6 +1295,7 @@ public final class CommandScreen extends Screen {
         if (icon != null && !java.util.Set.of("move", "repair", "page", "empty").contains(icon)) return;
         String glyph = switch (b.label) {
             case "Движение" -> "➜";
+            case "Строить" -> "⌂";
             case "Ремонт" -> "⚒";
             case "+", "−" -> b.label;
             case "Патруль" -> "⌖";
@@ -1624,7 +1634,7 @@ public final class CommandScreen extends Screen {
     }
 
     // ---------- unit portraits in the original rts_console.png slots ----------
-    private static final int UNIT_SLOT_COUNT = 10;
+    private static final int UNIT_SLOT_COUNT = 4;
 
     private int[] unitSlotBounds(int index) {
         if (index < 0 || index >= UNIT_SLOT_COUNT) return new int[]{0, 0, 0, 0};
