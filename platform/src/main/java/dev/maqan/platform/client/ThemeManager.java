@@ -668,7 +668,17 @@ public final class ThemeManager {
                 int y = Math.round(offsetY + consoleRect[1] * scale);
                 int w = Math.max(1, Math.round((consoleRect[2] - consoleRect[0]) * scale));
                 int h = Math.max(1, Math.round((consoleRect[3] - consoleRect[1]) * scale));
-                drawScaled(graphics, WOLF_CONSOLE, x, y, w, h);
+                // Keep the Wolf artwork's authored proportions. The logical
+                // console rectangle is a placement viewport, not permission to
+                // stretch the source art independently on X and Y.
+                float fit = Math.min(w / (float) WOLF_CONSOLE.width(),
+                        h / (float) WOLF_CONSOLE.height());
+                int drawW = Math.max(1, Math.round(WOLF_CONSOLE.width() * fit));
+                int drawH = Math.max(1, Math.round(WOLF_CONSOLE.height() * fit));
+                graphics.enableScissor(x, y, x + w, y + h);
+                drawScaled(graphics, WOLF_CONSOLE, x + (w - drawW) / 2,
+                        y + (h - drawH) / 2, drawW, drawH);
+                graphics.disableScissor();
             } else {
                 drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
             }
