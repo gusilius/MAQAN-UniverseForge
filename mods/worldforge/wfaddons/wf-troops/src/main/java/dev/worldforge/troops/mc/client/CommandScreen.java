@@ -1336,11 +1336,12 @@ public final class CommandScreen extends Screen {
             case "Командир: приказ" -> "★";
             case "Смена строя" -> "▦";
             case "Стойка" -> "⬟";
-            default -> "";
+            case "Группы →" -> "▦";
+            case "Команды →" -> "←";
+            default -> b.label.startsWith("Группа ") ? b.label.substring("Группа ".length()) : "";
         };
         if (glyph.isEmpty()) return;
         int color = b.label.equals("+") ? 0xFFFFD36B : 0xFFF2E4C4;
-        int size = (b.label.equals("+") || b.label.equals("−")) ? 22 : 19;
         int textWidth = font.width(glyph);
         g.drawString(font, Component.literal(glyph), b.x + (b.w - textWidth) / 2,
                 b.y + (b.h - 9) / 2, color, true);
