@@ -383,16 +383,14 @@ public final class ThemeManager {
         if (!"commands".equals(group) || index >= 12 || index == 6)
             return new int[]{0,0,0,0};
         int col = index % 4, row = index / 4;
-        // Top: sword / stop / shield / move. Middle: build / repair / empty / page.
-        // Bottom is left-to-right pickaxe / shovel / axe / hammer.
-        int sx = 1564 + col * 96;
-        int sy = 126 + row * 96;
+        // Source coordinates match the actual 2119x480 Ork-theme.png.
+        int sx = 1592 + col * 122, sy = 92 + row * 112;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
-        int x = Math.round(art[0] + sx / 2039.0F * art[2]);
-        int y = Math.round(art[1] + sy / 446.0F * art[3]);
-        int w = Math.max(1, Math.round(88 / 2039.0F * art[2]));
-        int h = Math.max(1, Math.round(84 / 446.0F * art[3]));
+        int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
+        int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
+        int w = Math.max(1, Math.round(110 / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(104 / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x,y,w,h};
     }
 
@@ -800,41 +798,27 @@ public final class ThemeManager {
     }
 
     /**
-     * Twenty unit portrait wells in the central Ork console area:
-     * two rows, ten columns. Coordinates are authored against the original
-     * 2039x446 artwork so rendering and hit-testing share one transform.
+     * Eight portrait sockets in the central wooden roster board:
+     * two rows by four columns. Coordinates use the actual 2119x480 artwork.
      */
     public static synchronized int rtsUnitSlotCount(int width, int height) {
         initialize();
-        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 20 : 0;
+        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 8 : 0;
     }
 
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
-        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 20)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 8)
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
-        int col = index % 10, row = index / 10;
-        int sx = 320 + col * 96, sy = 126 + row * 104;
-        int x = Math.round(art[0] + sx / 2039.0F * art[2]);
-        int y = Math.round(art[1] + sy / 446.0F * art[3]);
-        int w = Math.max(1, Math.round(88 / 2039.0F * art[2]));
-        int h = Math.max(1, Math.round(88 / 446.0F * art[3]));
+        int col = index % 4, row = index / 4;
+        int sx = 820 + col * 126, sy = 82 + row * 166;
+        int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
+        int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
+        int w = Math.max(1, Math.round(112 / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(150 / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x, y, w, h};
-    }
-
-    /** Overflow counters sit just beyond the last central portrait in each row. */
-    public static synchronized int[] rtsUnitOverflowBounds(int width, int height, int row) {
-        initialize();
-        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || row < 0 || row > 1)
-            return new int[]{0, 0, 0, 0};
-        int[] art = orkConsoleArtworkBounds(width, height);
-        int sx = 1290, sy = 148 + row * 104;
-        return new int[]{Math.round(art[0] + sx / 2039.0F * art[2]),
-                Math.round(art[1] + sy / 446.0F * art[3]),
-                Math.max(1, Math.round(42 / 2039.0F * art[2])),
-                Math.max(1, Math.round(42 / 446.0F * art[3]))};
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element,
