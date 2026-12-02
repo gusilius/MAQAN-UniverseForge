@@ -1549,6 +1549,11 @@ public final class CommandScreen extends Screen {
     private int[] miniMapBounds() {
         try {
             Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            if (usesOrkConsoleDock()) {
+                Object ork = themes.getMethod("rtsOrkMinimapBounds", int.class, int.class)
+                        .invoke(null, width, height);
+                if (ork instanceof int[] r && r.length == 4 && r[2] > 40 && r[3] > 40) return r;
+            }
             Object value=themes.getMethod("elementBounds",int.class,int.class,String.class)
                     .invoke(null,width,height,"mm");
             if(value instanceof int[] r && r.length==4 && r[2]>40 && r[3]>40) return r;
@@ -1834,7 +1839,6 @@ public final class CommandScreen extends Screen {
         return null;
     }
 
-    /** Render live unit models inside the transparent wells of Ork-Unit.png. */
     /** Render live unit models, then the ornamental frame and readable health/name overlays. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
@@ -2289,6 +2293,9 @@ public final class CommandScreen extends Screen {
     private long terrainMiniMapSampleTick = Long.MIN_VALUE;
 
     private void drawMiniMapFrame(GuiGraphics g) {
+        // Ork-theme.png already supplies the map well and its metal rim.
+        // Never paint the unrelated legacy minimap plate over that artwork.
+        if (usesOrkConsoleDock()) return;
         try {
             Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
             themes.getMethod("renderMinimapFrame",GuiGraphics.class,int.class,int.class)
