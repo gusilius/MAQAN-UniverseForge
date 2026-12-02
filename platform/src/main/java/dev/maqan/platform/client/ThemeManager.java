@@ -350,6 +350,52 @@ public final class ThemeManager {
         }
     }
 
+    /**
+     * Wolf-console slot geometry. Coordinates are authored once against the
+     * canonical 1368x760 Wolf layout and then mapped through the active theme's
+     * actual bottom-console rectangle. This keeps every hitbox on its painted
+     * socket even when faction themes use different console insets or sizes.
+     */
+    public static synchronized int[] rtsWolfDockButtonBounds(int width, int height, String group, int index) {
+        initialize();
+        if (!manifestValid || width <= 0 || height <= 0 || index < 0) return new int[]{0,0,0,0};
+        int cx, cy, w, h;
+        switch (group) {
+            case "commands" -> {
+                if (index >= 12 || index == 6) return new int[]{0,0,0,0};
+                int[] xs = {958,1005,1052,1099};
+                int[] ys = {628,672,716};
+                cx = xs[index % 4] + 22; cy = ys[index / 4] + 20; w = 44; h = 40;
+            }
+            case "formations" -> {
+                if (index >= 9) return new int[]{0,0,0,0};
+                int[] xs = {808,857,905}, ys = {630,672,716};
+                cx = xs[index % 3] + 22; cy = ys[index / 3] + 20; w = 44; h = 40;
+            }
+            case "groups" -> {
+                if (index >= 10) return new int[]{0,0,0,0};
+                cx = 502 + (index % 5) * 51 + 24;
+                cy = (index < 5 ? 635 : 708) + 32; w = 48; h = 64;
+            }
+            default -> { return new int[]{0,0,0,0}; }
+        }
+        int[] bot = RECTANGLES.get("bot");
+        if (bot == null) return new int[]{0,0,0,0};
+        // Original authored coordinates are relative to the royal Wolf socket.
+        double rx = (cx - 304.0D) / 846.0D;
+        double ry = (cy - 584.0D) / 176.0D;
+        double rw = w / 846.0D, rh = h / 176.0D;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        double bw = bot[2] - bot[0], bh = bot[3] - bot[1];
+        int x = Math.round(ox + (float)(bot[0] + (rx - rw * 0.5D) * bw) * scale);
+        int y = Math.round(oy + (float)(bot[1] + (ry - rh * 0.5D) * bh) * scale);
+        int sw = Math.max(1, Math.round((float)(rw * bw) * scale));
+        int sh = Math.max(1, Math.round((float)(rh * bh) * scale));
+        return new int[]{x,y,sw,sh};
+    }
+
     /** The same manifest rectangle drives both drawing and mouse hit-testing. */
     public static synchronized int[] rtsDockButtonBounds(int width, int height, String group, int index) {
         initialize();
