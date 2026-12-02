@@ -2203,6 +2203,17 @@ public final class CommandScreen extends Screen {
         };
     }
 
+    private int[] terrainMiniMapColors;
+    private long terrainMiniMapSampleTick = Long.MIN_VALUE;
+
+    private void drawMiniMapFrame(GuiGraphics g) {
+        try {
+            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
+            themes.getMethod("renderMinimapFrame",GuiGraphics.class,int.class,int.class)
+                    .invoke(null,g,width,height);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+    }
+
     private void drawMiniMap(GuiGraphics g) {
         int x=miniMapX(),y=miniMapY(),w=miniMapW(),h=miniMapH();
         g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
@@ -2213,18 +2224,24 @@ public final class CommandScreen extends Screen {
             if(minecraft.level!=null){
                 int cols=32, rows=20, mapX=x+8, mapY=y+20;
                 int cellW=Math.max(1,(w-16)/cols), cellH=Math.max(1,(h-26)/rows);
-                double centerX=CommandMode.RIG.fx, centerZ=CommandMode.RIG.fz;
+                long sampleTick=minecraft.level.getGameTime();
+                if(terrainMiniMapColors==null || sampleTick-terrainMiniMapSampleTick>=20){
+                    int[] sampled=new int[cols*rows];
+                    double centerX=CommandMode.RIG.fx, centerZ=CommandMode.RIG.fz;
+                    for(int row=0;row<rows;row++) for(int col=0;col<cols;col++){
+                        int bx=(int)Math.floor(centerX+(col-cols/2)*4.0D);
+                        int bz=(int)Math.floor(centerZ+(row-rows/2)*4.0D);
+                        int surfaceY=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,bx,bz);
+                        BlockState surface=minecraft.level.getBlockState(new BlockPos(bx,surfaceY-1,bz));
+                        sampled[row*cols+col]=!surface.getFluidState().isEmpty()?0xFF315F82
+                                :surface.is(BlockTags.LEAVES)?0xFF315B3C
+                                :surface.is(BlockTags.BASE_STONE_OVERWORLD)?0xFF77766D:0xFF587A45;
+                    }
+                    terrainMiniMapColors=sampled;
+                    terrainMiniMapSampleTick=sampleTick;
+                }
                 for(int row=0;row<rows;row++) for(int col=0;col<cols;col++){
-                    int bx=(int)Math.floor(centerX+(col-cols/2)*4.0D);
-                    int bz=(int)Math.floor(centerZ+(row-rows/2)*4.0D);
-                    int surfaceY=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,bx,bz);
-                    BlockPos surfacePos=new BlockPos(bx,surfaceY-1,bz);
-                    BlockState surface=minecraft.level.getBlockState(surfacePos);
-                    int color;
-                    if(!surface.getFluidState().isEmpty()) color=0xFF315F82;
-                    else if(surface.is(BlockTags.LEAVES)) color=0xFF315B3C;
-                    else if(surface.is(BlockTags.BASE_STONE_OVERWORLD)) color=0xFF77766D;
-                    else color=0xFF587A45;
+                    int color=terrainMiniMapColors[row*cols+col];
                     g.fill(mapX+col*cellW,mapY+row*cellH,
                             mapX+(col+1)*cellW,mapY+(row+1)*cellH,color);
                 }
@@ -2233,6 +2250,7 @@ public final class CommandScreen extends Screen {
                 g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
             } else g.drawCenteredString(font,"МИР НЕ ЗАГРУЖЕН",x+w/2,y+h/2,0xFF788A98);
             g.renderOutline(x,y,w,h,0xFF668091);
+            drawMiniMapFrame(g);
             return;
         }
         MiniMapBounds bounds=settlementMiniMapBounds();
@@ -2274,11 +2292,7 @@ public final class CommandScreen extends Screen {
         g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
         g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
         g.disableScissor();
-        try {
-            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
-            themes.getMethod("renderMinimapFrame",GuiGraphics.class,int.class,int.class)
-                    .invoke(null,g,width,height);
-        } catch(ReflectiveOperationException | LinkageError ignored) { }
+        drawMiniMapFrame(g);
     }
 
     @Override
