@@ -88,13 +88,13 @@ public final class CommandScreen extends Screen {
     private static String actionIconForLabel(String label) {
         // Match the supplied Warcraft command-card artwork to the action it depicts.
         return switch (label) {
-            case "Атака" -> "sword";
+            case "Атака", "Командир: приказ" -> "sword";
             case "Оборона" -> "shield";
             case "Стоп" -> "stop";
-            case "Лесозаготовка" -> "axe";
-            case "Строить" -> "hammer";
-            case "Добыча" -> "pickaxe";
-            case "Расчистка" -> "shovel";
+            case "Молот", "Строить" -> "hammer";
+            case "Топор" -> "axe";
+            case "Лопата" -> "shovel";
+            case "Кирка" -> "pickaxe";
             default -> null;
         };
     }
@@ -180,6 +180,8 @@ public final class CommandScreen extends Screen {
     private Vec3 formationDragStart, formationDragEnd;
     private int workMode = -1;
     private int workOverlay = 2;    private boolean workPaletteOpen;
+    /** The '+' command-card slot switches between unit orders and commander abilities. */
+    private boolean commanderCommandPage;
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
     private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
@@ -905,18 +907,28 @@ public final class CommandScreen extends Screen {
         } else {
             // Preserve the four built-in MAQAN command cards and their exact
             // legacy geometry/handlers.
-            int[] commandX = {958,1016,1076}, commandY = {628,680};
-            String[] commandNames = {"Атака","Оборона","Стоп","Двигаться","Отмена","Отступить","Строить","Приказ","Разведка","Сигнал"};
-            for (int i = 0; i < 6; i++) {
-                final int command = i;
-                out.add(dockHotspot(commandNames[i],"commands",i,false,
-                        () -> runCommandIcon(command),commandX[i%3]+cx,commandY[i/3]+cy,52,46));
-            }
-            int[] lastX = {955,1002,1050,1098};
-            for (int i = 0; i < 4; i++) {
-                final int command = i + 6;
-                out.add(dockHotspot(commandNames[command],"commands",command,false,
-                        () -> runCommandIcon(command),lastX[i]+cx,726+cy,46,40));
+            // Live 4x3 Warcraft command card. Slot order is row-major:
+            // Attack / Stop / Defend / Move; Build / Repair / empty / Page;
+            // Hammer / Axe / Shovel / Pickaxe.
+            int[] slotX = {958,1005,1052,1099};
+            int[] slotY = {628,672,716};
+            String[] primaryNames = {"Атака","Стоп","Оборона","Движение",
+                    "Строить","Ремонт","","+",
+                    "Молот","Топор","Лопата","Кирка"};
+            String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
+                    "Следовать","Отступить","","−",
+                    "Одиночный строй","Линия","Клин","Каре"};
+            for (int i = 0; i < 12; i++) {
+                if (i == 6) continue; // The third middle slot is intentionally empty.
+                final int slot = i;
+                String label = commanderCommandPage ? abilityNames[i] : primaryNames[i];
+                Runnable action = () -> {
+                    if (slot == 7) { commanderCommandPage = !commanderCommandPage; return; }
+                    if (commanderCommandPage) runCommanderCardAction(slot);
+                    else runLiveCommandCardAction(slot);
+                };
+                out.add(dockHotspot(label,"commands",i,false,action,
+                        slotX[i % 4] + cx,slotY[i / 4] + cy,44,40));
             }
         }
 
@@ -1025,6 +1037,41 @@ public final class CommandScreen extends Screen {
             case "build" -> toggleBuild();
             case "mine" -> chooseWorkMode(2);
             case "clear" -> chooseWorkMode(3);
+            default -> { }
+        }
+    }
+
+    private void runLiveCommandCardAction(int slot) {
+        switch (slot) {
+            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 1 -> sendSelectedOrder(Squads.Kind.STOP);
+            case 2 -> sendSelectedOrder(Squads.Kind.GUARD);
+            case 3 -> armOrder(Squads.Kind.MOVE);
+            case 4 -> toggleBuild();
+            case 5 -> {
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Ремонт: выберите повреждённый объект — обработчик ремонта ещё не подключён"), true);
+            }
+            case 8 -> toggleBuild(); // Hammer opens the construction catalogue.
+            case 9 -> chooseWorkMode(0); // Axe: forestry.
+            case 10 -> chooseWorkMode(3); // Shovel: clearing.
+            case 11 -> chooseWorkMode(2); // Pickaxe: mining.
+            default -> { }
+        }
+    }
+
+    private void runCommanderCardAction(int slot) {
+        switch (slot) {
+            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 1 -> cycleSelectedFormation();
+            case 2 -> cycleSelectedStance();
+            case 3 -> armOrder(Squads.Kind.PATROL);
+            case 4 -> sendSelectedOrder(Squads.Kind.FOLLOW);
+            case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
+            case 8 -> setFormationSlot(0);
+            case 9 -> setFormationSlot(2);
+            case 10 -> setFormationSlot(4);
+            case 11 -> setFormationSlot(3);
             default -> { }
         }
     }
