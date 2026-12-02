@@ -888,10 +888,13 @@ public final class PlatformShellScreen extends Screen {
             if (!immersiveRts() && !immersiveMapWorkspace()) WorkspaceMapLayerRegistry.render(g, content.x, content.y, content.w, content.h);
             g.disableScissor();
         }
-        // Draw live minimap pixels first and its transparent Warcraft frame last.
-        // The command console remains behind provider-rendered unit portraits.
-        drawRtsMiniMap(g);
-        if (immersiveRts()) ThemeManager.renderMinimapFrame(g, width, height);
+        // The Ork console owns its minimap completely: CommandScreen draws the
+        // live map inside the recessed well in ork-theme.png. Do not layer the
+        // legacy WorldForge minimap or the old faction minimap plate over it.
+        if (immersiveRts() && !ThemeManager.usesOrkConsole()) {
+            drawRtsMiniMap(g);
+            ThemeManager.renderMinimapFrame(g, width, height);
+        }
         if (!immersiveRts()) {
             drawTopBar(g, mouseX, mouseY);
             drawRail(g, mouseX, mouseY);
