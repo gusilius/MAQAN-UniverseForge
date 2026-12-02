@@ -1584,6 +1584,10 @@ public final class CommandScreen extends Screen {
         return new int[]{8, height - 104, 146, 96};
     }
     private int miniMapInset() {
+        // The Ork artwork bounds already describe the recessed map viewport,
+        // not an outer legacy frame. Applying the old inset here shrinks and
+        // shifts the live map a second time.
+        if (usesOrkConsoleDock()) return 0;
         int[] bounds=miniMapBounds();
         return Math.max(2,Math.min(8,Math.min(bounds[2],bounds[3])/24));
     }
@@ -2327,20 +2331,31 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawMiniMap(GuiGraphics g) {
-        int[] orkMapBounds = miniMapBounds();
-        if (orkMapBounds[2] <= 40 || orkMapBounds[3] <= 40) return;
-        int x=miniMapX(),y=miniMapY(),w=miniMapW(),h=miniMapH();
-        g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
-        g.fill(x,y,x+w,y+h,0xFF101820);
-        g.renderOutline(x,y,w,h,0xFF668091);
-        g.drawString(font,settlement==null?"МИНИКАРТА":"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
-        int contentLeft = x + 7, contentTop = y + 18;
-        int contentRight = x + w - 7, contentBottom = y + h - 7;
+        boolean orkDock = usesOrkConsoleDock();
+        int[] bounds = miniMapBounds();
+        if (bounds[2] <= 40 || bounds[3] <= 40) return;
+        // Ork bounds are already the inner map viewport in source-art coordinates.
+        // Legacy skins still use their outer minimap plate and inset.
+        int inset = orkDock ? 3 : miniMapInset();
+        int x = bounds[0] + inset, y = bounds[1] + inset;
+        int w = Math.max(1, bounds[2] - inset * 2), h = Math.max(1, bounds[3] - inset * 2);
+        if (!orkDock) {
+            g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
+            g.fill(x,y,x+w,y+h,0xFF101820);
+            g.renderOutline(x,y,w,h,0xFF668091);
+            g.drawString(font,settlement==null?"МИНИКАРТА":"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
+        }
+        int pad = orkDock ? 2 : 8;
+        int header = orkDock ? 2 : 18;
+        int contentLeft = x + pad, contentTop = y + header;
+        int contentRight = x + w - pad, contentBottom = y + h - pad;
+        if (contentRight <= contentLeft || contentBottom <= contentTop) return;
         g.enableScissor(contentLeft, contentTop, contentRight, contentBottom);
         if(settlement==null){
             if(minecraft.level!=null){
-                int cols=32, rows=20, mapX=x+8, mapY=y+20;
-                int cellW=Math.max(1,(w-16)/cols), cellH=Math.max(1,(h-26)/rows);
+                int cols=32, rows=20;
+                int mapX=contentLeft, mapY=contentTop;
+                int mapW=contentRight-contentLeft, mapH=contentBottom-contentTop;
                 long sampleTick=minecraft.level.getGameTime();
                 if(terrainMiniMapColors==null || sampleTick-terrainMiniMapSampleTick>=20){
                     int[] sampled=new int[cols*rows];
@@ -2364,30 +2379,34 @@ public final class CommandScreen extends Screen {
                 }
                 for(int row=0;row<rows;row++) for(int col=0;col<cols;col++){
                     int color=terrainMiniMapColors[row*cols+col];
-                    g.fill(mapX+col*cellW,mapY+row*cellH,
-                            mapX+(col+1)*cellW,mapY+(row+1)*cellH,color);
+                    int left=mapX+(col*mapW)/cols, top=mapY+(row*mapH)/rows;
+                    int right=mapX+((col+1)*mapW)/cols, bottom=mapY+((row+1)*mapH)/rows;
+                    g.fill(left,top,right,bottom,color);
                 }
-                int cx=mapX+(cols/2)*cellW, cz=mapY+(rows/2)*cellH;
+                int cx=mapX+mapW/2, cz=mapY+mapH/2;
                 g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
                 g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
             } else g.drawCenteredString(font,"МИР НЕ ЗАГРУЖЕН",x+w/2,y+h/2,0xFF788A98);
             g.disableScissor();
-            g.renderOutline(x,y,w,h,0xFF668091);
-            drawMiniMapFrame(g);
+            if (!orkDock) {
+                g.renderOutline(x,y,w,h,0xFF668091);
+                drawMiniMapFrame(g);
+            }
             if (overMiniMap(mx, my)) {
-                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
+                if (!orkDock) g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
                 g.renderTooltip(font, Component.literal("Клик — переместить камеру"), (int) mx, (int) my);
             }
             return;
         }
-        MiniMapBounds bounds=settlementMiniMapBounds();
-        int ox=x+8,oy=y+18;
-        double mapScale=Math.min((w-16)/136.0,(h-24)/94.0);
+        MiniMapBounds settlementBounds=settlementMiniMapBounds();
+        int mapW=contentRight-contentLeft, mapH=contentBottom-contentTop;
+        double mapScale=Math.min(mapW/136.0,mapH/94.0);
+        int centerMapX=contentLeft+mapW/2, centerMapY=contentTop+mapH/2;
         for(Building building:settlement.buildings) {
-            int bx=ox+60+(int)Math.round((building.x-bounds.centerX)*bounds.scale*mapScale);
-            int bz=oy+38+(int)Math.round((building.z-bounds.centerZ)*bounds.scale*mapScale);
-            int bw=Math.max(2,(int)Math.round(building.def.sizeX*bounds.scale));
-            int bh=Math.max(2,(int)Math.round(building.def.sizeZ*bounds.scale));
+            int bx=centerMapX+(int)Math.round((building.x-settlementBounds.centerX)*settlementBounds.scale*mapScale);
+            int bz=centerMapY+(int)Math.round((building.z-settlementBounds.centerZ)*settlementBounds.scale*mapScale);
+            int bw=Math.max(2,(int)Math.round(building.def.sizeX*settlementBounds.scale*mapScale));
+            int bh=Math.max(2,(int)Math.round(building.def.sizeZ*settlementBounds.scale*mapScale));
             g.fill(bx-bw/2-1,bz-bh/2-1,bx+bw/2+2,bz+bh/2+2,0xC8081018);
             String itemId = minimapBuildingItem(building.def.category);
             ResourceLocation item = ResourceLocation.tryParse(itemId);
@@ -2397,8 +2416,8 @@ public final class CommandScreen extends Screen {
                 int iconSize = Math.max(6, Math.min(12, Math.max(bw, bh)));
                 g.pose().pushPose();
                 g.pose().translate(bx - iconSize / 2.0F, bz - iconSize / 2.0F, 0.0F);
-                float scale = iconSize / 16.0F;
-                g.pose().scale(scale, scale, 1.0F);
+                float itemScale = iconSize / 16.0F;
+                g.pose().scale(itemScale, itemScale, 1.0F);
                 g.renderItem(stack, 0, 0);
                 g.pose().popPose();
             } else {
@@ -2409,19 +2428,21 @@ public final class CommandScreen extends Screen {
                 g.renderOutline(bx-bw/2-1,bz-bh/2-1,Math.max(3,bw+2),Math.max(3,bh+2),0xFF79C9F2);
         }
         for(var worker:settlement.workers) {
-            int wx=ox+60+(int)Math.round((worker.x-bounds.centerX)*bounds.scale*mapScale);
-            int wz=oy+38+(int)Math.round((worker.z-bounds.centerZ)*bounds.scale*mapScale);
+            int wx=centerMapX+(int)Math.round((worker.x-settlementBounds.centerX)*settlementBounds.scale*mapScale);
+            int wz=centerMapY+(int)Math.round((worker.z-settlementBounds.centerZ)*settlementBounds.scale*mapScale);
             g.fill(wx-1,wz-1,wx+2,wz+2,0xFF65D69A);
         }
-        int cx=ox+60+(int)Math.round((CommandMode.RIG.fx-colX-bounds.centerX)*bounds.scale*mapScale);
-        int cz=oy+38+(int)Math.round((CommandMode.RIG.fz-colZ-bounds.centerZ)*bounds.scale*mapScale);
+        int cx=centerMapX+(int)Math.round((CommandMode.RIG.fx-colX-settlementBounds.centerX)*settlementBounds.scale*mapScale);
+        int cz=centerMapY+(int)Math.round((CommandMode.RIG.fz-colZ-settlementBounds.centerZ)*settlementBounds.scale*mapScale);
         g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
         g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
         g.disableScissor();
-        g.renderOutline(x,y,w,h,0xFF668091);
-        drawMiniMapFrame(g);
+        if (!orkDock) {
+            g.renderOutline(x,y,w,h,0xFF668091);
+            drawMiniMapFrame(g);
+        }
         if (overMiniMap(mx, my)) {
-            g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
+            if (!orkDock) g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
             g.renderTooltip(font, Component.literal("Клик — центрировать камеру"), (int) mx, (int) my);
         }
     }
