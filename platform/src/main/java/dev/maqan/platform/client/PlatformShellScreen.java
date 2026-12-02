@@ -868,6 +868,22 @@ public final class PlatformShellScreen extends Screen {
         // only for an active RTS session, never on world creation or ordinary play.
         if (!immersive) g.fill(0, 0, width, height, BG);
         Panel content = panels.get("content");
+        // Draw the Ork frame in the provider's exact adaptive transform, but
+        // outside the content scissor: the frame is allowed to reach the screen
+        // edges while the provider's interactive contents remain clipped to its viewport.
+        if (immersiveRts() && content != null && content.visible) {
+            Screen frameView = activeView();
+            if (frameView != null && frameView.getClass().getName()
+                    .equals("dev.worldforge.troops.mc.client.CommandScreen")) {
+                initViewInContent(frameView);
+                g.pose().pushPose();
+                g.pose().translate(content.x + viewTransform.offsetX(),
+                        content.y + viewTransform.offsetY(), 0.0D);
+                g.pose().scale(viewTransform.scale(), viewTransform.scale(), 1.0F);
+                ThemeManager.renderChrome(g, frameView.width, frameView.height, true);
+                g.pose().popPose();
+            }
+        }
         if (content != null && content.visible) {
             g.enableScissor(content.x, content.y, content.x + content.w, content.y + content.h);
             Screen view = activeView();
@@ -877,14 +893,6 @@ public final class PlatformShellScreen extends Screen {
                 g.pose().translate(content.x + viewTransform.offsetX(),
                         content.y + viewTransform.offsetY(), 0.0D);
                 g.pose().scale(viewTransform.scale(), viewTransform.scale(), 1.0F);
-                // The Ork console and CommandScreen use the same logical 1368x760
-                // viewport. Draw the artwork inside the provider transform, not in
-                // shell pixels; otherwise the console is shifted/scaled independently
-                // from its map, unit socket, command icons and mouse hitboxes.
-                if (immersiveRts() && view.getClass().getName()
-                        .equals("dev.worldforge.troops.mc.client.CommandScreen")) {
-                    ThemeManager.renderChrome(g, view.width, view.height, true);
-                }
                 view.render(g, (int) Math.round(viewMouseX(mouseX, content)),
                         (int) Math.round(viewMouseY(mouseY, content)), partialTick);
                 g.pose().popPose();
