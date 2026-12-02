@@ -352,7 +352,7 @@ public final class ThemeManager {
 
     /** Exact screen rectangle occupied by the proportion-preserving Wolf artwork. */
     private static int[] wolfConsoleArtworkBounds(int width, int height) {
-        if (width <= 0 || height <= 0 || WOLF_CONSOLE == null) return new int[]{0,0,0,0};
+        if (width <= 0 || height <= 0) return new int[]{0,0,0,0};
         int[] bot = RECTANGLES.get("bot");
         if (bot == null) return new int[]{0,0,0,0};
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
@@ -361,6 +361,7 @@ public final class ThemeManager {
         int x = Math.round(ox + bot[0] * scale), y = Math.round(oy + bot[1] * scale);
         int w = Math.max(1, Math.round((bot[2] - bot[0]) * scale));
         int h = Math.max(1, Math.round((bot[3] - bot[1]) * scale));
+        if (WOLF_CONSOLE == null) return new int[]{x,y,w,h};
         float fit = Math.min(w / (float) WOLF_CONSOLE.width(), h / (float) WOLF_CONSOLE.height());
         int drawW = Math.max(1, Math.round(WOLF_CONSOLE.width() * fit));
         int drawH = Math.max(1, Math.round(WOLF_CONSOLE.height() * fit));
@@ -402,14 +403,11 @@ public final class ThemeManager {
         double rx = (cx - 304.0D) / 846.0D;
         double ry = (cy - 584.0D) / 176.0D;
         double rw = w / 846.0D, rh = h / 176.0D;
-        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
-        float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
-        float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
         double bw = bot[2], bh = bot[3];
-        int x = Math.round(ox + (float)(bot[0] + (rx - rw * 0.5D) * bw) * scale);
-        int y = Math.round(oy + (float)(bot[1] + (ry - rh * 0.5D) * bh) * scale);
-        int sw = Math.max(1, Math.round((float)(rw * bw) * scale));
-        int sh = Math.max(1, Math.round((float)(rh * bh) * scale));
+        int x = Math.round(bot[0] + (float)(rx - rw * 0.5D) * (float)bw);
+        int y = Math.round(bot[1] + (float)(ry - rh * 0.5D) * (float)bh);
+        int sw = Math.max(1, Math.round((float)(rw * bw)));
+        int sh = Math.max(1, Math.round((float)(rh * bh)));
         return new int[]{x,y,sw,sh};
     }
 
@@ -847,14 +845,11 @@ public final class ThemeManager {
         double[] columns = {0.1995D, 0.2638D, 0.3281D, 0.3924D, 0.4567D};
         double rowY = index < 5 ? 0.121D : 0.535D;
         int column = index % 5;
-        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
-        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
-        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
         double botWidth = bot[2], botHeight = bot[3];
-        int x = Math.round(offsetX + (float) (bot[0] + botWidth * columns[column]) * scale);
-        int y = Math.round(offsetY + (float) (bot[1] + botHeight * rowY) * scale);
-        int w = Math.max(1, Math.round((float) (botWidth * 0.062D * scale)));
-        int h = Math.max(1, Math.round((float) (botHeight * 0.345D * scale)));
+        int x = Math.round(bot[0] + (float) (botWidth * columns[column]));
+        int y = Math.round(bot[1] + (float) (botHeight * rowY));
+        int w = Math.max(1, Math.round((float) (botWidth * 0.062D)));
+        int h = Math.max(1, Math.round((float) (botHeight * 0.345D)));
         return new int[]{x, y, w, h};
     }
 
@@ -865,9 +860,6 @@ public final class ThemeManager {
             return new int[]{0, 0, 0, 0};
         int[] bot = wolfConsoleArtworkBounds(width, height);
         if (bot[2] <= 0 || bot[3] <= 0) return new int[]{0, 0, 0, 0};
-        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
-        float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
-        float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
         double botWidth = bot[2], botHeight = bot[3];
         int x = Math.round(bot[0] + (float) (botWidth * 0.525D));
         int y = Math.round(bot[1] + (float) (botHeight * (row == 0 ? 0.121D : 0.535D)));
