@@ -1642,8 +1642,32 @@ public final class CommandScreen extends Screen {
         return Math.max(0, (panelY() + panelH() - buildListY() - 20) / ROW);
     }
 
-    // ---------- unit portraits in the original rts_console.png slots ----------
-    private static final int UNIT_SLOT_COUNT = 4;
+    // ---------- two-row central unit roster, framed by Ork-Unit.png ----------
+    private static final int UNIT_SLOT_COUNT = 20;
+    private static net.minecraft.server.packs.resources.ResourceManager unitFrameManager;
+    private static ResourceLocation unitFrameTexture;
+    private static final int UNIT_FRAME_SIZE = 128;
+
+    private static ResourceLocation unitFrameTexture() {
+        var manager = Minecraft.getInstance().getResourceManager();
+        if (unitFrameManager != manager) {
+            unitFrameManager = manager;
+            unitFrameTexture = null;
+        }
+        if (unitFrameTexture != null) return unitFrameTexture;
+        ResourceLocation candidate = new ResourceLocation("maqan",
+                "textures/gui/rts/icons/unit/Ork-Unit.png");
+        if (manager.getResource(candidate).isEmpty()) return null;
+        unitFrameTexture = candidate;
+        return unitFrameTexture;
+    }
+
+    private void drawUnitFrame(GuiGraphics g, int x, int y, int w, int h) {
+        ResourceLocation texture = unitFrameTexture();
+        if (texture == null) return;
+        g.blit(texture, x, y, w, h, 0.0F, 0.0F,
+                UNIT_FRAME_SIZE, UNIT_FRAME_SIZE, UNIT_FRAME_SIZE, UNIT_FRAME_SIZE);
+    }
 
     private int[] unitSlotBounds(int index) {
         if (index < 0 || index >= UNIT_SLOT_COUNT) return new int[]{0, 0, 0, 0};
@@ -1653,10 +1677,9 @@ public final class CommandScreen extends Screen {
                     .invoke(null, width, height, index);
             if (value instanceof int[] rect && rect.length == 4 && rect[2] > 0 && rect[3] > 0) return rect;
         } catch (ReflectiveOperationException | LinkageError ignored) { }
-        int col = index % 5, row = index / 5;
-        return new int[]{ux(304 + 846 * (0.1995 + col * 0.0643)),
-                uy(584 + 176 * (row == 0 ? 0.121 : 0.535)),
-                Math.max(1, us(846 * 0.062)), Math.max(1, us(176 * 0.345))};
+        int col = index % 10, row = index / 10;
+        return new int[]{ux(304 + 846 * (0.019 + col * 0.057)), uy(584 + 176 * (0.11 + row * 0.61)),
+                Math.max(1, us(846 * 0.052)), Math.max(1, us(176 * 0.54))};
     }
 
     private int[] unitOverflowBounds(int row) {
@@ -1820,23 +1843,24 @@ public final class CommandScreen extends Screen {
             int[] slot = unitSlotBounds(i);
             int x = slot[0], y = slot[1], w = slot[2], h = slot[3];
             int centerX = x + w / 2;
-            int portraitBottom = y + h - 10;
-            g.enableScissor(x + 3, y + 3, x + w - 3, portraitBottom);
+            int portraitBottom = y + h - 15;
+            g.enableScissor(x + 5, y + 5, x + w - 5, portraitBottom);
             try {
                 InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
-                        ids.size() == 1 ? 22 : 17,
+                        ids.size() == 1 ? 25 : 20,
                         (float) (mx - centerX), (float) (my - (y + h / 2)), living);
             } catch (RuntimeException ignored) {
                 g.drawCenteredString(font, "●", centerX, y + h / 3, 0xFFE6C875);
             } finally {
                 g.disableScissor();
             }
-            String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 5));
-            g.drawCenteredString(font, name, centerX, y + h - 10, 0xFFE6E8EE);
+            String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 8));
+            g.drawCenteredString(font, name, centerX, y + h - 13, 0xFFE6E8EE);
             int hp = living.getMaxHealth() > 0
                     ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
-            g.fill(x + 5, y + h - 3, x + w - 5, y + h - 1, 0xFF44272B);
-            g.fill(x + 5, y + h - 3, x + 5 + Math.max(0, (w - 10) * hp / 100), y + h - 1, 0xFF9E3D43);
+            g.fill(x + 7, y + h - 5, x + w - 7, y + h - 3, 0xFF44272B);
+            g.fill(x + 7, y + h - 5, x + 7 + Math.max(0, (w - 14) * hp / 100), y + h - 3, 0xFF9E3D43);
+            drawUnitFrame(g, x, y, w, h);
         }
         if (ids.size() > UNIT_SLOT_COUNT) {
             int[] overflow = unitOverflowBounds(0);
