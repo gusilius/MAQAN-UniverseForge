@@ -32,6 +32,8 @@ public final class ThemeManager {
     private static final String[] CHROME_ELEMENTS = {"top", "lcol", "rcol", "mm", "bot", "cor", "lp", "rp"};
     private static final String[] ALL_ELEMENTS = {"top", "lcol", "lp", "rp", "rcol", "mm", "bot", "cor", "lw", "rw"};
     private static final Map<String, Texture> TEXTURES = new LinkedHashMap<>();
+    /** Shared Wolf command-console artwork; faction themes skin the rest of the frame, not the RTS command base. */
+    private static Texture WOLF_CONSOLE;
     private static final Map<String, int[]> RECTANGLES = new LinkedHashMap<>();
     /** Optional per-element texture fitting; absent entries retain legacy stretching. */
     private static final Map<String, String> TEXTURE_MODES = new LinkedHashMap<>();
@@ -66,6 +68,7 @@ public final class ThemeManager {
         initialized = true;
         manifestValid = false;
         TEXTURES.clear();
+        WOLF_CONSOLE = null;
         RECTANGLES.clear();
         TEXTURE_MODES.clear();
         RTS_BUTTONS.clear();
@@ -266,6 +269,7 @@ public final class ThemeManager {
                     || !(textureBasePath.startsWith("textures/") || textureBasePath.startsWith("gui/")))
                 throw new IllegalStateException("Invalid textureBasePath for theme " + selectedTheme);
             loadAllTextures(mc, activeNames, selectedTheme, textureNamespace, textureBasePath);
+            loadWolfConsole(mc.getResourceManager());
             manifestValid = true;
         } catch (Exception error) {
             TEXTURES.clear();
@@ -273,6 +277,27 @@ public final class ThemeManager {
             RTS_BUTTONS.clear();
             RTS_COMMAND_CARD_JSON = "";
             System.err.println("[MAQAN] Theme loading failed; retaining safe UI fallback: " + error.getMessage());
+        }
+    }
+
+    /**
+     * Wolf is the canonical live RTS console for every theme. The four faction
+     * themes still provide their own top/side/minimap chrome, but their old
+     * baked bottom consoles are no longer allowed to dictate command placement.
+     * The Wolf asset is optional for third-party distributions; the active
+     * theme's original console remains the safe fallback.
+     */
+    private static void loadWolfConsole(ResourceManager manager) {
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/Wolf.png");
+        Optional<Resource> resource = manager.getResource(location);
+        if (resource.isEmpty()) return;
+        try (InputStream stream = resource.get().open()) {
+            int[] dimensions = pngDimensions(stream);
+            WOLF_CONSOLE = new Texture(location, dimensions[0], dimensions[1]);
+        } catch (Exception invalidWolfArtwork) {
+            WOLF_CONSOLE = null;
+            System.err.println("[MAQAN] Wolf RTS console unavailable; using theme console fallback: "
+                    + invalidWolfArtwork.getMessage());
         }
     }
 
@@ -633,9 +658,20 @@ public final class ThemeManager {
             drawChromeElement(graphics, "cor", scale, offsetX, offsetY);
             drawChromeElement(graphics, "lcol", scale, offsetX, offsetY);
             drawChromeElement(graphics, "rcol", scale, offsetX, offsetY);
-            // The console is the backing plate for unit portraits, group slots,
-            // formation controls and the Warcraft command card.
-            drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
+            // Wolf is the one canonical backing plate for portraits, groups,
+            // formations and the 4x3 Warcraft command card. All hitboxes are
+            // transformed from the same bot rectangle below, so the art and
+            // interactive controls remain registered at every GUI scale/resolution.
+            int[] consoleRect = RECTANGLES.get("bot");
+            if (WOLF_CONSOLE != null && consoleRect != null) {
+                int x = Math.round(offsetX + consoleRect[0] * scale);
+                int y = Math.round(offsetY + consoleRect[1] * scale);
+                int w = Math.max(1, Math.round((consoleRect[2] - consoleRect[0]) * scale));
+                int h = Math.max(1, Math.round((consoleRect[3] - consoleRect[1]) * scale));
+                drawScaled(graphics, WOLF_CONSOLE, x, y, w, h);
+            } else {
+                drawChromeElement(graphics, "bot", scale, offsetX, offsetY);
+            }
         }
     }
 
