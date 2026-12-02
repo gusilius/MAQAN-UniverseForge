@@ -63,13 +63,13 @@ public final class CommandScreen extends Screen {
         if (cached != null) return cached;
         // Canonical Ork faction icons are framed 128x128 PNG tiles with alpha.
         String relative = switch (key) {
-            case "sword" -> "combat/ork-sword.png";
-            case "shield" -> "combat/ork-shield.png";
+            case "sword" -> "combat/Ork-Sword.png";
+            case "shield" -> "combat/Ork-shield.png";
             case "stop" -> "combat/ork-stop.png";
-            case "hammer" -> "construction/ork-hammer.png";
-            case "axe" -> "construction/ork-axe.png";
-            case "shovel" -> "construction/ork-shovel.png";
-            case "pickaxe" -> "construction/ork-pickaxe.png";
+            case "hammer" -> "construction/Ork-Hammer.png";
+            case "axe" -> "construction/Ork-Axe.png";
+            case "shovel" -> "construction/Ork-Shovel.png";
+            case "pickaxe" -> "construction/Ork-Pickaxe.png";
             default -> null;
         };
         if (relative == null) return null;
@@ -109,7 +109,12 @@ public final class CommandScreen extends Screen {
         int drawHeight = Math.max(1, Math.round(source[1] * fit));
         int drawX = x + (width - drawWidth) / 2;
         int drawY = y + (height - drawHeight) / 2;
-        g.blit(texture, drawX, drawY, 0, 0, drawWidth, drawHeight, source[0], source[1]);
+        // The source rectangle is the FULL 128x128 tile. drawWidth/drawHeight
+        // are destination dimensions only. The short overload above accidentally
+        // used destination pixels as the source UV extent, sampling just the
+        // upper-left fragment of every icon when fitting it into a small slot.
+        g.blit(texture, drawX, drawY, drawWidth, drawHeight,
+                0.0F, 0.0F, source[0], source[1], source[0], source[1]);
     }
 
 
