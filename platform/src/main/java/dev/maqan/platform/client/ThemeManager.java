@@ -799,33 +799,42 @@ public final class ThemeManager {
         return selectedTheme;
     }
 
-    /** Four portrait sockets painted into the Ork console (two columns by two rows). */
+    /**
+     * Twenty unit portrait wells in the central Ork console area:
+     * two rows, ten columns. Coordinates are authored against the original
+     * 2039x446 artwork so rendering and hit-testing share one transform.
+     */
+    public static synchronized int rtsUnitSlotCount(int width, int height) {
+        initialize();
+        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 20 : 0;
+    }
+
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
-        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 4)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 20)
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
-        int col = index % 2, row = index / 2;
-        int sx = 1344 + col * 96, sy = 126 + row * 96;
+        int col = index % 10, row = index / 10;
+        int sx = 320 + col * 96, sy = 116 + row * 108;
         int x = Math.round(art[0] + sx / 2039.0F * art[2]);
         int y = Math.round(art[1] + sy / 446.0F * art[3]);
-        int w = Math.max(1, Math.round(84 / 2039.0F * art[2]));
-        int h = Math.max(1, Math.round(84 / 446.0F * art[3]));
+        int w = Math.max(1, Math.round(88 / 2039.0F * art[2]));
+        int h = Math.max(1, Math.round(96 / 446.0F * art[3]));
         return new int[]{x, y, w, h};
     }
 
-    /** Compact overflow counter beside the four visible unit portrait sockets. */
+    /** Overflow counters sit just beyond the last central portrait in each row. */
     public static synchronized int[] rtsUnitOverflowBounds(int width, int height, int row) {
         initialize();
         if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || row < 0 || row > 1)
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
-        int sx = 1520, sy = 156 + row * 96;
+        int sx = 1290, sy = 148 + row * 108;
         return new int[]{Math.round(art[0] + sx / 2039.0F * art[2]),
                 Math.round(art[1] + sy / 446.0F * art[3]),
-                Math.max(1, Math.round(24 / 2039.0F * art[2])),
-                Math.max(1, Math.round(24 / 446.0F * art[3]))};
+                Math.max(1, Math.round(42 / 2039.0F * art[2])),
+                Math.max(1, Math.round(42 / 446.0F * art[3]))};
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element,
