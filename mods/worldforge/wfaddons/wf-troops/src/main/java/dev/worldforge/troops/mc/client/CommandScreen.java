@@ -1297,7 +1297,7 @@ public final class CommandScreen extends Screen {
         }
         if (pressed) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x55FFFFFF);
-            g.renderOutline(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 0xFFFFFFFF);
+            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFFFFF);
         }
         if (b.on) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x35E6C068);
@@ -1306,7 +1306,7 @@ public final class CommandScreen extends Screen {
         if (over) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
             g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, 0x33FFF1C2);
-            g.renderOutline(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 0xFFFFF0B0);
+            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFF0B0);
             if (!b.label.equals(hoveredTooltipKey)) {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
