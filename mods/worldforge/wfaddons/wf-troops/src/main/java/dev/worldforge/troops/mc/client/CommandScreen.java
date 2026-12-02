@@ -887,14 +887,22 @@ public final class CommandScreen extends Screen {
             // Every optional faction skin supplies its own command-card geometry
             // and presentation in layout.json. No hardcoded button coordinates.
             List<FactionCardSlot> slots = loadFactionCardSlots();
+            String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
+                    "Следовать","Отступить","","+","Одиночный строй","Линия","Клин","Каре"};
             for (int i = 0; i < slots.size(); i++) {
                 FactionCardSlot slot = slots.get(i);
                 int[] rect = manifestCommandCardBounds(i);
-                if (rect == null) continue;
-                factionCardSlots.put(slot.label(), slot);
-                out.add(new Btn(slot.label(), rect[0], rect[1], rect[2], rect[3],
+                if (rect == null || "empty".equals(slot.action())) continue;
+                String label = commanderCommandPage ? abilityNames[i] : slot.label();
+                factionCardSlots.put(label, slot);
+                final int cardIndex = i;
+                out.add(new Btn(label, rect[0], rect[1], rect[2], rect[3],
                         factionActionActive(slot.selectedWhen()),
-                        () -> runFactionAction(slot.action())));
+                        () -> {
+                            if (cardIndex == 7) { commanderCommandPage = !commanderCommandPage; return; }
+                            if (commanderCommandPage) runCommanderCardAction(cardIndex);
+                            else runFactionAction(slot.action());
+                        }));
             }
         } else {
             // Preserve the four built-in MAQAN command cards and their exact
@@ -1023,8 +1031,17 @@ public final class CommandScreen extends Screen {
         }
         switch (action) {
             case "attack" -> armOrder(Squads.Kind.ATTACK);
+            case "move" -> armOrder(Squads.Kind.MOVE);
             case "defend" -> sendSelectedOrder(Squads.Kind.GUARD);
             case "stop" -> sendSelectedOrder(Squads.Kind.STOP);
+            case "repair" -> {
+                // Repair shares the settlement construction/maintenance workspace.
+                // It never silently sends a movement or demolition order.
+                buildOpen = true;
+                recruitOpen = false;
+                requestBuilds();
+            }
+            case "page" -> commanderCommandPage = !commanderCommandPage;
             case "chop" -> chooseWorkMode(0);
             case "build" -> toggleBuild();
             case "mine" -> chooseWorkMode(2);
@@ -1220,7 +1237,7 @@ public final class CommandScreen extends Screen {
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
-        String icon = cardSlot == null ? actionIconForLabel(b.label) : cardSlot.icon();
+        String icon = cardSlot == null || commanderCommandPage ? actionIconForLabel(b.label) : cardSlot.icon();
         boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
         boolean pressed = cardSlot != null && pressedCardAction.equals(cardSlot.action());
         if (icon != null) {
