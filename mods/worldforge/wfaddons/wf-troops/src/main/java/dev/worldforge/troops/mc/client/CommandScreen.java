@@ -669,6 +669,9 @@ public final class CommandScreen extends Screen {
                                    String enabledWhen, String selectedWhen) { }
     private final Map<String, FactionCardSlot> factionCardSlots = new HashMap<>();
     private String pressedCardAction = "";
+    private String pressedDockLabel = "";
+    private long pressedDockAt;
+    private String focusedUnitId = "";
 
     private String activeSkin() {
         long now = System.currentTimeMillis();
@@ -1265,7 +1268,8 @@ public final class CommandScreen extends Screen {
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
         String icon = cardSlot == null || commanderCommandPage ? actionIconForLabel(b.label) : cardSlot.icon();
         boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
-        boolean pressed = cardSlot != null && pressedCardAction.equals(cardSlot.action());
+        boolean pressed = (cardSlot != null && pressedCardAction.equals(cardSlot.action()))
+                || (b.label.equals(pressedDockLabel) && System.currentTimeMillis() - pressedDockAt < 150L);
         // Ork icon tiles already contain their complete carved frame.
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
         drawLiveCommandGlyph(g, b, icon);
@@ -1283,7 +1287,8 @@ public final class CommandScreen extends Screen {
         }
         if (over) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
-            if (icon != null) g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFFFFF0B0);
+            g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, 0x33FFF1C2);
+            g.renderOutline(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 0xFFFFF0B0);
             if (!b.label.equals(hoveredTooltipKey)) {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
@@ -1727,6 +1732,7 @@ public final class CommandScreen extends Screen {
         if (index >= 0 && index < ids.size()) {
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
             if (entity != null) {
+                focusedUnitId = ids.get(index);
                 CommandMode.SEL.set(List.of(ids.get(index)));
                 CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
             }
@@ -1829,47 +1835,63 @@ public final class CommandScreen extends Screen {
     }
 
     /** Render live unit models inside the transparent wells of Ork-Unit.png. */
+    /** Render live unit models, then the ornamental frame and readable health/name overlays. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen) return;
         int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
+            String id = ids.get(i);
             int[] slot = unitSlotBounds(i);
             int x = slot[0], y = slot[1], w = slot[2], h = slot[3];
             int centerX = x + w / 2;
-            drawUnitFrame(g, x, y, w, h);
-            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
+            net.minecraft.world.entity.Entity entity = selectedEntity(id);
+            int hp = 0;
+            String unitName = "—";
             if (entity instanceof LivingEntity living && living.isAlive()) {
-                int portraitTop = y + Math.round(h * 0.22F);
-                int portraitBottom = y + Math.round(h * 0.75F);
-                g.enableScissor(x + Math.round(w * 0.16F), portraitTop,
-                        x + w - Math.round(w * 0.16F), portraitBottom);
+                unitName = living.getDisplayName().getString();
+                hp = living.getMaxHealth() > 0
+                        ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
+                int portraitTop = y + Math.round(h * 0.19F);
+                int portraitBottom = y + Math.round(h * 0.76F);
+                g.enableScissor(x + Math.round(w * 0.15F), portraitTop,
+                        x + w - Math.round(w * 0.15F), portraitBottom);
                 try {
                     InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
-                            Math.max(12, Math.round(h * 0.43F)),
+                            Math.max(12, Math.round(h * 0.46F)),
                             (float) (mx - centerX), (float) (my - (y + h / 2)), living);
                 } catch (RuntimeException ignored) {
                     g.drawCenteredString(font, "●", centerX, portraitTop + 4, 0xFFE6C875);
                 } finally {
                     g.disableScissor();
                 }
-                String name = font.plainSubstrByWidth(living.getDisplayName().getString(), Math.max(1, w - 24));
-                g.drawCenteredString(font, name, centerX, y + h - Math.round(h * 0.205F), 0xFFE6E8EE);
-                int hp = living.getMaxHealth() > 0
-                        ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
-                int barX = x + Math.round(w * 0.22F), barRight = x + w - Math.round(w * 0.22F);
-                int barY = y + h - Math.round(h * 0.105F);
-                g.fill(barX, barY, barRight, barY + 2, 0xFF44272B);
-                g.fill(barX, barY, barX + Math.max(0, (barRight - barX) * hp / 100), barY + 2, 0xFF9E3D43);
-            } else {
-                g.drawCenteredString(font, "—", centerX, y + h / 2, 0xFFB7A58A);
+            }
+            // The frame overlays the 3D model so its decorative rim is never obscured.
+            drawUnitFrame(g, x, y, w, h);
+            String name = font.plainSubstrByWidth(unitName, Math.max(1, w - 24));
+            g.drawCenteredString(font, name, centerX, y + h - Math.round(h * 0.205F), 0xFFF2E7D0);
+            int barX = x + Math.round(w * 0.22F), barRight = x + w - Math.round(w * 0.22F);
+            int barY = y + h - Math.round(h * 0.105F);
+            g.fill(barX, barY, barRight, barY + 3, 0xFF241B1B);
+            if (entity instanceof LivingEntity living && living.isAlive())
+                g.fill(barX, barY, barX + Math.max(0, (barRight - barX) * hp / 100), barY + 3,
+                        hp > 60 ? 0xFF69B75B : hp > 25 ? 0xFFD6A33F : 0xFFC94743);
+
+            boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
+            if (id.equals(focusedUnitId)) {
+                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
+                g.renderOutline(x - 3, y - 3, w + 6, h + 6, 0x66FFE8A0);
+            } else if (over) {
+                g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0x22FFE7A0);
+                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFE6A0);
+                g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP"), (int) mx, (int) my);
             }
         }
         if (ids.size() > shown && shown > 0) {
             int[] last = unitSlotBounds(shown - 1);
             int bx = last[0] + last[2] - 17, by = last[1] + 5;
             g.fill(bx - 7, by - 3, bx + 15, by + 10, 0xE9101117);
-            g.renderOutline(bx - 7, by - 3, 22, 13, 0xFFE6C068);
+            g.renderOutline(bx - 7, by - 3, 22, 13, 0xFFFFD36B);
             g.drawCenteredString(font, "+" + (ids.size() - shown), bx + 4, by, 0xFFFFD36B);
         }
     }
@@ -1907,6 +1929,8 @@ public final class CommandScreen extends Screen {
             for (Btn b : dockButtons()) if (b.hit(x, y)) {
                 FactionCardSlot cardSlot = factionCardSlots.get(b.label());
                 if (cardSlot != null) pressedCardAction = cardSlot.action();
+                pressedDockLabel = b.label();
+                pressedDockAt = System.currentTimeMillis();
                 b.run().run(); return true;
             }
             if (inspectAt(x,y)) return true;
@@ -2278,6 +2302,9 @@ public final class CommandScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xFF101820);
         g.renderOutline(x,y,w,h,0xFF668091);
         g.drawString(font,settlement==null?"МИНИКАРТА":"ПОСЕЛЕНИЕ",x+6,y+4,0xFF8FDDF0,false);
+        int contentLeft = x + 7, contentTop = y + 18;
+        int contentRight = x + w - 7, contentBottom = y + h - 7;
+        g.enableScissor(contentLeft, contentTop, contentRight, contentBottom);
         if(settlement==null){
             if(minecraft.level!=null){
                 int cols=32, rows=20, mapX=x+8, mapY=y+20;
@@ -2312,14 +2339,18 @@ public final class CommandScreen extends Screen {
                 g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
                 g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
             } else g.drawCenteredString(font,"МИР НЕ ЗАГРУЖЕН",x+w/2,y+h/2,0xFF788A98);
+            g.disableScissor();
             g.renderOutline(x,y,w,h,0xFF668091);
             drawMiniMapFrame(g);
+            if (overMiniMap(mx, my)) {
+                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
+                g.renderTooltip(font, Component.literal("Клик — переместить камеру"), (int) mx, (int) my);
+            }
             return;
         }
         MiniMapBounds bounds=settlementMiniMapBounds();
         int ox=x+8,oy=y+18;
         double mapScale=Math.min((w-16)/136.0,(h-24)/94.0);
-        g.enableScissor(x+2,y+18,x+w-2,y+h-2);
         for(Building building:settlement.buildings) {
             int bx=ox+60+(int)Math.round((building.x-bounds.centerX)*bounds.scale*mapScale);
             int bz=oy+38+(int)Math.round((building.z-bounds.centerZ)*bounds.scale*mapScale);
@@ -2355,7 +2386,12 @@ public final class CommandScreen extends Screen {
         g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
         g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
         g.disableScissor();
+        g.renderOutline(x,y,w,h,0xFF668091);
         drawMiniMapFrame(g);
+        if (overMiniMap(mx, my)) {
+            g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
+            g.renderTooltip(font, Component.literal("Клик — центрировать камеру"), (int) mx, (int) my);
+        }
     }
 
     @Override
