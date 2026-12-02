@@ -1277,7 +1277,10 @@ public final class CommandScreen extends Screen {
 
     /** Crisp code-drawn glyphs for actions that intentionally have no bitmap asset yet. */
     private void drawLiveCommandGlyph(GuiGraphics g, Btn b, String icon) {
-        if (icon != null) return;
+        // These command-card entries deliberately use crisp code glyphs until
+        // dedicated bitmap artwork is supplied; do not let their semantic icon
+        // keys suppress the fallback drawing.
+        if (icon != null && !java.util.Set.of("move", "repair", "page", "empty").contains(icon)) return;
         String glyph = switch (b.label) {
             case "Движение" -> "➜";
             case "Ремонт" -> "⚒";
