@@ -1080,8 +1080,12 @@ public final class CommandScreen extends Screen {
             case 3 -> armOrder(Squads.Kind.MOVE);
             case 4 -> toggleBuild();
             case 5 -> {
-                if (minecraft.player != null) minecraft.player.displayClientMessage(
-                        Component.literal("Ремонт: выберите повреждённый объект — обработчик ремонта ещё не подключён"), true);
+                // Open the existing construction/maintenance workspace instead
+                // of leaving a visible command-card button as a dead placeholder.
+                buildOpen = true;
+                recruitOpen = false;
+                conceptRightPanel = 3;
+                requestBuilds();
             }
             case 8 -> chooseWorkMode(2); // Leftmost bottom slot: pickaxe, mining.
             case 9 -> chooseWorkMode(3); // Shovel: clearing.
@@ -1864,15 +1868,19 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan && clickHeightWidget(x, y)) return true;
 
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
-        if(button==0&&inspectAt(x,y))return true;
         if (button == 0) {
             if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
             if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
+            // Command-card hitboxes take priority over the broad selected-unit
+            // strip below. The old order let inspectAt() consume these clicks
+            // whenever the bottom-right command slots overlapped the unit strip,
+            // making the visible RTS buttons appear completely dead.
             for (Btn b : dockButtons()) if (b.hit(x, y)) {
                 FactionCardSlot cardSlot = factionCardSlots.get(b.label());
                 if (cardSlot != null) pressedCardAction = cardSlot.action();
                 b.run().run(); return true;
             }
+            if (inspectAt(x,y)) return true;
             if (!embeddedInMaqan) {
                 for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
                 for (Btn b : buttons()) if (b.hit(x, y)) { b.run().run(); return true; }
