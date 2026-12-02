@@ -2327,8 +2327,8 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawMiniMap(GuiGraphics g) {
-        int[] bounds = miniMapBounds();
-        if (bounds[2] <= 40 || bounds[3] <= 40) return;
+        int[] orkMapBounds = miniMapBounds();
+        if (orkMapBounds[2] <= 40 || orkMapBounds[3] <= 40) return;
         int x=miniMapX(),y=miniMapY(),w=miniMapW(),h=miniMapH();
         g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
         g.fill(x,y,x+w,y+h,0xFF101820);
