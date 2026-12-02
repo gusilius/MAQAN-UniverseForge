@@ -222,7 +222,7 @@ public final class ThemeManager {
 
     /**
      * Ork is the canonical live RTS command console for every faction theme.
-     * Its 2039x446 source artwork is fitted into the manifest bottom viewport
+     * Its 2119x480 source artwork is fitted into the manifest bottom viewport
      * without distortion; all hitboxes are mapped from the same source pixels.
      */
     private static void loadOrkConsole(ResourceManager manager) {
@@ -323,18 +323,15 @@ public final class ThemeManager {
         if (!"commands".equals(group) || index >= 12 || index == 6)
             return new int[]{0,0,0,0};
         int col = index % 4, row = index / 4;
-        // The four command columns are centered on the visible recessed cells,
-        // not on the decorative divider bars. Keep hitboxes slightly inside each tile.
-        // Source-image coordinates are the upper-left corner of each carved
-        // command cell. The previous 132px step drifted progressively across
-        // the row and placed the first icons left of their actual sockets.
-        int sx = 1588 + col * 126, sy = 102 + row * 112;
+        // Match the four columns and three rows of carved sockets on the right.
+        // These are inner clickable rectangles; artwork, hover and click share them.
+        int sx = 1592 + col * 106, sy = 124 + row * 102;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
-        int w = Math.max(1, Math.round(110 / (float) ORK_CONSOLE.width() * art[2]));
-        int h = Math.max(1, Math.round(100 / (float) ORK_CONSOLE.height() * art[3]));
+        int w = Math.max(1, Math.round(96 / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(92 / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x,y,w,h};
     }
 
@@ -659,10 +656,9 @@ public final class ThemeManager {
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
-        // Inner usable surface of the left Ork map well; the skull/metal rim remains visible.
-        // Pixel-measured inner opening of ork-theme.png (2119x480).
-        // Exclude the riveted rim: the live map must sit inside the recessed stone well.
-        int sx = 88, sy = 122, sw = 390, sh = 258;
+        // Full recessed stone well measured from the 2119x480 source artwork.
+        // Keep only a narrow safety inset so terrain fills the entire visible cavity.
+        int sx = 108, sy = 126, sw = 388, sh = 286;
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
@@ -699,21 +695,24 @@ public final class ThemeManager {
      */
     public static synchronized int rtsUnitSlotCount(int width, int height) {
         initialize();
-        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 8 : 0;
+        // The tall skull alcove is the dedicated selected-unit portrait socket.
+        // Keep one focused portrait here; additional selected units are represented by the +N counter.
+        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 1 : 0;
     }
 
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
-        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index < 0 || index >= 8)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index != 0)
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
-        int col = index % 4, row = index / 4;
-        int sx = 820 + col * 126, sy = 82 + row * 166;
+        // Portrait frame belongs in the tall recessed skull alcove, not on the
+        // central wooden plank. The source aspect ratio is preserved by the renderer.
+        int sx = 610, sy = 126, sw = 150, sh = 195;
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
-        int w = Math.max(1, Math.round(112 / (float) ORK_CONSOLE.width() * art[2]));
-        int h = Math.max(1, Math.round(150 / (float) ORK_CONSOLE.height() * art[3]));
+        int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(sh / (float) ORK_CONSOLE.height() * art[3]));
         return new int[]{x, y, w, h};
     }
 
