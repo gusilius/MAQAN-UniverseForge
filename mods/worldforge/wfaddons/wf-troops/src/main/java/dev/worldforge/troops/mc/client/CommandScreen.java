@@ -61,28 +61,20 @@ public final class CommandScreen extends Screen {
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/actions/" + key + ".png");
-        var resource = manager.getResource(location);
-        if (resource.isPresent()) {
-            try (InputStream raw = resource.get().open(); DataInputStream input = new DataInputStream(raw)) {
-                byte[] signature = new byte[8];
-                input.readFully(signature);
-                if ((signature[0] & 255) != 137 || signature[1] != 80 || signature[2] != 78 || signature[3] != 71)
-                    return null;
-                input.readInt();
-                if (input.readInt() != 0x49484452) return null;
-                int textureWidth = input.readInt(), textureHeight = input.readInt();
-                if (textureWidth <= 0 || textureHeight <= 0) return null;
-                ACTION_ICONS.put(key, location);
-                ACTION_ICON_SIZES.put(key, new int[]{textureWidth, textureHeight});
-                return location;
-            } catch (Exception invalidIcon) {
-                System.err.println("[MAQAN] Ignoring invalid action icon " + location + ": " + invalidIcon.getMessage());
-            }
-        }
-        // Do not cache misses: a resource-pack reload may add an icon while the
-        // ResourceManager instance itself remains the same object.
-        return null;
+        // The new MAQAN RTS art is stored as 1024x1024 JPEG tiles. JPEG has no
+        // alpha channel, so render it inside the command-card socket rather than
+        // assuming the legacy transparent PNG action folder.
+        String relative = switch (key) {
+            case "sword", "shield", "stop" -> "combat/" + key + ".jpg";
+            case "hammer", "axe", "shovel", "pickaxe" -> "construction/" + key + ".jpg";
+            default -> null;
+        };
+        if (relative == null) return null;
+        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/icons/" + relative);
+        if (manager.getResource(location).isEmpty()) return null;
+        ACTION_ICONS.put(key, location);
+        ACTION_ICON_SIZES.put(key, new int[]{1024, 1024});
+        return location;
     }
 
     private static String actionIconForLabel(String label) {
@@ -1238,6 +1230,7 @@ public final class CommandScreen extends Screen {
             g.renderOutline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, 0xFF596273);
         }
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
+        drawLiveCommandGlyph(g, b, icon);
         if (!enabled) {
             g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x9905080D);
             g.renderOutline(b.x, b.y, b.w, b.h, 0xFF424A57);
@@ -1263,6 +1256,29 @@ public final class CommandScreen extends Screen {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
         }
+    }
+
+    /** Crisp code-drawn glyphs for actions that intentionally have no bitmap asset yet. */
+    private void drawLiveCommandGlyph(GuiGraphics g, Btn b, String icon) {
+        if (icon != null) return;
+        String glyph = switch (b.label) {
+            case "Движение" -> "➜";
+            case "Ремонт" -> "⚒";
+            case "+", "−" -> b.label;
+            case "Патруль" -> "⌖";
+            case "Следовать" -> "➤";
+            case "Отступить" -> "↶";
+            case "Командир: приказ" -> "★";
+            case "Смена строя" -> "▦";
+            case "Стойка" -> "⬟";
+            default -> "";
+        };
+        if (glyph.isEmpty()) return;
+        int color = b.label.equals("+") ? 0xFFFFD36B : 0xFFF2E4C4;
+        int size = (b.label.equals("+") || b.label.equals("−")) ? 22 : 19;
+        int textWidth = font.width(glyph);
+        g.drawString(font, Component.literal(glyph), b.x + (b.w - textWidth) / 2,
+                b.y + (b.h - 9) / 2, color, true);
     }
 
     private List<String> selectedTroopIds() {
