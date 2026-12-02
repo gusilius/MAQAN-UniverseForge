@@ -1567,17 +1567,21 @@ public final class CommandScreen extends Screen {
 
     private int[] miniMapBounds() {
         try {
-            Class<?> themes=Class.forName("dev.maqan.platform.client.ThemeManager");
-            if (usesOrkConsoleDock()) {
+            Class<?> themes = Class.forName("dev.maqan.platform.client.ThemeManager");
+            boolean orkConsole = Boolean.TRUE.equals(themes.getMethod("usesOrkConsole").invoke(null));
+            if (orkConsole) {
                 Object ork = themes.getMethod("rtsOrkMinimapBounds", int.class, int.class)
                         .invoke(null, width, height);
                 if (ork instanceof int[] r && r.length == 4 && r[2] > 40 && r[3] > 40) return r;
+                // Never fall back to the unrelated legacy minimap rectangle while
+                // the Ork console is active. A missing well must not spawn a second map.
+                return new int[]{0, 0, 0, 0};
             }
-            Object value=themes.getMethod("elementBounds",int.class,int.class,String.class)
-                    .invoke(null,width,height,"mm");
-            if(value instanceof int[] r && r.length==4 && r[2]>40 && r[3]>40) return r;
-        } catch(ReflectiveOperationException | LinkageError ignored) { }
-        return new int[]{8,height-104,146,96};
+            Object value = themes.getMethod("elementBounds", int.class, int.class, String.class)
+                    .invoke(null, width, height, "mm");
+            if (value instanceof int[] r && r.length == 4 && r[2] > 40 && r[3] > 40) return r;
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        return new int[]{8, height - 104, 146, 96};
     }
     private int miniMapInset() {
         int[] bounds=miniMapBounds();
@@ -2323,6 +2327,8 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawMiniMap(GuiGraphics g) {
+        int[] bounds = miniMapBounds();
+        if (bounds[2] <= 40 || bounds[3] <= 40) return;
         int x=miniMapX(),y=miniMapY(),w=miniMapW(),h=miniMapH();
         g.fill(x-3,y-3,x+w+3,y+h+3,0xD810151D);
         g.fill(x,y,x+w,y+h,0xFF101820);
