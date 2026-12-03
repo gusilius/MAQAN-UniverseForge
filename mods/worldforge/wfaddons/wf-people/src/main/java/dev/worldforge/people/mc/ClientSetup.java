@@ -28,8 +28,8 @@ public final class ClientSetup {
     }
 
     static final class NpcRenderer extends HumanoidMobRenderer<WFNpc, HumanoidModel<WFNpc>> {
-        private static final ResourceLocation MALE = new ResourceLocation("textures/entity/player/wide/steve.png");
-        private static final ResourceLocation FEMALE = new ResourceLocation("textures/entity/player/wide/alex.png");
+        private static final ResourceLocation MALE = ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png");
+        private static final ResourceLocation FEMALE = ResourceLocation.withDefaultNamespace("textures/entity/player/wide/alex.png");
 
         NpcRenderer(EntityRendererProvider.Context ctx) {
             super(ctx, new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER)), 0.5F);
