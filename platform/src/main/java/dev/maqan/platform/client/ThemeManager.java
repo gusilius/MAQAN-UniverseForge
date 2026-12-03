@@ -615,7 +615,39 @@ public final class ThemeManager {
         int lw=Math.max(12,Math.round(w/scale)), lh=Math.max(12,Math.round(h/scale));
         lx=Math.max(-REFERENCE_WIDTH/2,Math.min(REFERENCE_WIDTH*2-lw,lx));
         ly=Math.max(-REFERENCE_HEIGHT/2,Math.min(REFERENCE_HEIGHT*2-lh,ly));
+        if ("console".equals(key)) reflowConsoleChildren(width,height,x,y,w,h);
         USER_LAYOUT.put(key,new int[]{lx,ly,lw,lh});
+    }
+
+    /**
+     * The minimap, unit portrait and command sockets are children of the Ork
+     * console. When the console is moved/resized, carry their live rectangles
+     * with it so the map, 3D portrait, icons, hover and click zones stay aligned.
+     */
+    private static void reflowConsoleChildren(int width,int height,int nx,int ny,int nw,int nh) {
+        int[] old=orkConsoleArtworkBounds(width,height);
+        if(old[2]<=0||old[3]<=0)return;
+        String[] keys=new String[14];
+        keys[0]="minimap"; keys[1]="portrait";
+        int at=2;
+        for(int i=0;i<12;i++)if(i!=6)keys[at++]="command_"+i;
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        float ox=(width-REFERENCE_WIDTH*scale)*0.5F, oy=(height-REFERENCE_HEIGHT*scale)*0.5F;
+        for(String child:keys) {
+            int[] r;
+            if("minimap".equals(child))r=rtsOrkMinimapBounds(width,height);
+            else if("portrait".equals(child))r=rtsUnitSlotBounds(width,height,0);
+            else r=rtsWolfDockButtonBounds(width,height,"commands",
+                    Integer.parseInt(child.substring("command_".length())));
+            if(r[2]<=0||r[3]<=0)continue;
+            int cx=nx+Math.round((r[0]-old[0])*(nw/(float)old[2]));
+            int cy=ny+Math.round((r[1]-old[1])*(nh/(float)old[3]));
+            int cw=Math.max(12,Math.round(r[2]*(nw/(float)old[2])));
+            int ch=Math.max(12,Math.round(r[3]*(nh/(float)old[3])));
+            int lx=Math.round((cx-ox)/scale), ly=Math.round((cy-oy)/scale);
+            int lw=Math.max(12,Math.round(cw/scale)), lh=Math.max(12,Math.round(ch/scale));
+            USER_LAYOUT.put(child,new int[]{lx,ly,lw,lh});
+        }
     }
 
     public static synchronized boolean editorUndo() {
