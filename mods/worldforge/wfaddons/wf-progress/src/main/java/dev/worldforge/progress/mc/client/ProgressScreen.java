@@ -78,10 +78,27 @@ public class ProgressScreen extends Screen {
         hits.add(new Hit(x, y, w, 15, en ? r : null, tip == null ? null : tip, null));
     }
 
+    /** One shared viewport for drawing, hit-testing and the F8 layout editor. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 860, 500, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 860, fit)),
+                Math.round(WFUi.fitOffsetY(height, 500, fit)),
+                Math.max(1, Math.round(860 * fit)), Math.max(1, Math.round(500 * fit))};
+        return WFUi.interfaceElementBounds("wf_progress", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b=uiBounds(); return Math.max(0.001F,Math.min(b[2]/(float)860,b[3]/(float)500)); }
+    private double uiX(float s) { return uiBounds()[0]; }
+    private double uiY(float s) { return uiBounds()[1]; }
+    private double toUiX(double x,float s) { return (x-uiX(s))/s; }
+    private double toUiY(double y,float s) { return (y-uiY(s))/s; }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale=uiScale(); mx=(int)Math.round(toUiX(mx,scale)); my=(int)Math.round(toUiY(my,scale));
+        int[] bounds=uiBounds(); g.enableScissor(bounds[0],bounds[1],bounds[0]+bounds[2],bounds[1]+bounds[3]);
+        g.pose().pushPose(); g.pose().translate(uiX(scale),uiY(scale),0.0D); g.pose().scale(scale,scale,1.0F);
+        int x=0,y=0;
         WFUi.panel(g, font, x, y, W, H, "Прокачка  ·  уровень " + num(pf.get("level")));
         // шапка: опыт и очки
         int xpw = 260, nx = num(pf.get("next"));
@@ -104,6 +121,7 @@ public class ProgressScreen extends Screen {
             if ((hh.title != null) && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, width, height, hh.title, hh.tip == null ? List.of() : hh.tip); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose(); g.disableScissor();
     }
 
     // ---------------------------------------------------------------- дерево
@@ -190,15 +208,17 @@ public class ProgressScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale); dx/=scale; dy/=scale;
         if (tab == 0 && button == 0 && dragging) { camX -= dx / zoom; camY -= dy / zoom; return true; }
         return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) { dragging = false; return super.mouseReleased(mx, my, button); }
+    public boolean mouseReleased(double mx, double my, int button) { float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale); dragging = false; return super.mouseReleased(mx, my, button); }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double delta) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         if (tab == 0) { zoom = Math.max(0.4, Math.min(2.0, zoom * (delta > 0 ? 1.1 : 0.9))); return true; }
         if (tab == 1) { scrollA = Math.max(0, Math.min(maxScrollA, scrollA - (int) (delta * 24))); return true; }
         return super.mouseScrolled(mx, my, delta);
@@ -206,12 +226,13 @@ public class ProgressScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hh = hits.get(i);
             if (button == 0 && WFUi.over((int) mx, (int) my, hh.x, hh.y, hh.w, hh.h) && hh.run != null) { hh.run.run(); return true; }
         }
         if (tab == 0 && !str(pf, "archetype").isEmpty()) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 60, w = W - 20, h = H - 70;
+            int x = 10, top = 60, w = W - 20, h = H - 70;
             int cx = x + w / 2, cy = top + h / 2;
             for (Map<String, Object> n : nodes.values()) {
                 int px = sx(n, cx), py = sy(n, cy), r = (int) Math.round((str(n, "kind").equals("keystone") ? 9 : str(n, "kind").equals("notable") ? 7 : 4) * Math.max(0.7, zoom));
