@@ -89,7 +89,7 @@ public class WarScreen extends Screen {
     /** Shared adaptive viewport; rendering and pointer hitboxes use identical bounds. */
     private int[] uiBounds() {
         float fit=WFUi.fitScale(width,height,780,460,8);
-        int[] fallback={Math.round(WFUi.fitOffsetX(width,780,fit)),Math.round(WFUi.fitOffsetY(height,460,fit)),
+        int[] fallback={(int) Math.round(WFUi.fitOffsetX(width,780,fit)),(int) Math.round(WFUi.fitOffsetY(height,460,fit)),
                 Math.max(1,Math.round(780*fit)),Math.max(1,Math.round(460*fit))};
         return WFUi.interfaceElementBounds("wf_war","root",width,height,fallback);
     }
