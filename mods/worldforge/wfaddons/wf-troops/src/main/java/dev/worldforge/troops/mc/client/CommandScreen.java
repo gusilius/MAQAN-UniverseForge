@@ -194,6 +194,9 @@ public final class CommandScreen extends Screen {
     private static boolean showUnitOverlays = true;
     // F8 layout editor. Geometry is delegated to ThemeManager so draw and hitboxes stay in lockstep.
     private boolean layoutEditorOpen, layoutEditorGrid = true, layoutEditorDragging, layoutEditorResizing;
+    private boolean layoutEditorIconPickerOpen;
+    private int layoutEditorIconPickerOffset;
+    private String[] layoutEditorAvailableIcons = new String[0];
     private String layoutEditorSelected = "";
     private double layoutEditorMouseX, layoutEditorMouseY, layoutEditorStartX, layoutEditorStartY;
     private int[] layoutEditorStartBounds;
@@ -1642,6 +1645,26 @@ public final class CommandScreen extends Screen {
         boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonIcon",new Class<?>[]{String.class,int.class},id,index));
         editorNotify(ok?"Иконка кнопки изменена":"Не удалось изменить иконку");
     }
+
+    private void editorOpenIconPicker() {
+        if(editorSelectedButtonIndex()<0||editorSelectedPanelId().isBlank()) {
+            editorNotify("Сначала выберите пользовательскую кнопку");return;
+        }
+        Object value=themeCall("editorAvailablePngIcons",new Class<?>[0]);
+        layoutEditorAvailableIcons=value instanceof String[] icons?icons:new String[0];
+        layoutEditorIconPickerOffset=0;layoutEditorIconPickerOpen=true;
+        editorNotify(layoutEditorAvailableIcons.length+" PNG-иконок в активных ресурсах");
+    }
+
+    private void editorChoosePngIcon(int index) {
+        String id=editorSelectedPanelId();int button=editorSelectedButtonIndex();
+        if(id.isBlank()||button<0||index<0||index>=layoutEditorAvailableIcons.length)return;
+        String icon=layoutEditorAvailableIcons[index];
+        boolean ok=Boolean.TRUE.equals(themeCall("editorSetCustomButtonIcon",
+                new Class<?>[]{String.class,int.class,String.class},id,button,icon));
+        if(ok){layoutEditorIconPickerOpen=false;editorNotify("Иконка назначена: "+icon);}
+        else editorNotify("Не удалось назначить PNG: проверьте ресурс");
+    }
     private void editorNotify(String message) {
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(message),true);
     }
@@ -2348,6 +2371,16 @@ public final class CommandScreen extends Screen {
             if(x>=278&&x<374){editorExportTheme();return true;}
             if(x>=380&&x<476){editorImportTheme();return true;}
         }
+        if(layoutEditorIconPickerOpen) {
+            if(x>=width-264&&x<width-8&&y>=34&&y<166) {
+                int row=((int)y-38)/20;
+                int index=layoutEditorIconPickerOffset+row;
+                if(row>=0&&row<6)editorChoosePngIcon(index);
+                return true;
+            }
+            layoutEditorIconPickerOpen=false;
+        }
+        if(y>=86&&y<108&&x>=480&&x<528){editorOpenIconPicker();return true;}
         CustomEditorTarget custom=customEditorTargetAt(x,y);
         if(custom!=null) {
             layoutEditorSelected=custom.panel()?"panel:"+custom.panelId():"button:"+custom.panelId()+":"+custom.buttonIndex();
@@ -2411,6 +2444,22 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,178,86,94,"ДЕЙСТВИЕ",false);
         drawEditorButton(g,278,86,96,"ЭКСПОРТ",true);
         drawEditorButton(g,380,86,96,"ИМПОРТ",false);
+        drawEditorButton(g,480,86,48,"PNG",false);
+        if(layoutEditorIconPickerOpen) {
+            int px=Math.max(8,width-264),py=34;
+            g.fill(px,py,px+256,py+136,0xF00B111A);
+            g.fill(px,py,px+256,py+2,0xFFE0B86F);
+            g.renderOutline(px,py,256,136,0xFF8D7751);
+            g.drawString(font,"PNG / АКТИВНЫЕ РЕСУРСЫ",px+8,py+8,0xFFFFD995);
+            for(int row=0;row<6;row++) {
+                int index=layoutEditorIconPickerOffset+row,ry=py+26+row*18;
+                if(index>=layoutEditorAvailableIcons.length)break;
+                String resource=layoutEditorAvailableIcons[index];
+                g.fill(px+6,ry-2,px+250,ry+14,0x553B5265);
+                g.drawString(font,font.plainSubstrByWidth(resource,238),px+10,ry,0xFFE5EAF0);
+            }
+            g.drawString(font,"Клик по ресурсу — назначить",px+8,py+122,0xFFB6C3D0);
+        }
         for(int p=0;p<customPanelCount();p++) {
             Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
             if(!(idValue instanceof String id)||id.isBlank())continue;
@@ -3097,6 +3146,7 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_DELETE||key==GLFW.GLFW_KEY_BACKSPACE){editorDeleteSelected();return true;}
             if(key==GLFW.GLFW_KEY_A){editorCycleSelectedAction();return true;}
             if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
+            if(key==GLFW.GLFW_KEY_P){if(layoutEditorIconPickerOpen)layoutEditorIconPickerOpen=false;else editorOpenIconPicker();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_E){editorExportTheme();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_I){editorImportTheme();return true;}
             return true;
