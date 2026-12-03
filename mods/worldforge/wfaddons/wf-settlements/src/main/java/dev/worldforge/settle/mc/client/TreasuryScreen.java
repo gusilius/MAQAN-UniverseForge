@@ -51,8 +51,8 @@ public class TreasuryScreen extends Screen {
         // The treasury uses the same editable root geometry and viewport transform
         // as the other WorldForge screens. The same rectangle drives input below.
         float fit = WFUi.fitScale(width, height, W, H, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
-                Math.round(WFUi.fitOffsetY(height, H, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
                 Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
         int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
         float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
@@ -147,8 +147,8 @@ public class TreasuryScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
         float fit = WFUi.fitScale(width, height, W, H, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
-                Math.round(WFUi.fitOffsetY(height, H, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
                 Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
         int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
         float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
