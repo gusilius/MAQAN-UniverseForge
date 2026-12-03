@@ -1640,6 +1640,14 @@ public final class CommandScreen extends Screen {
         editorNotify(ok?"Действие кнопки изменено":"Не удалось изменить действие");
     }
 
+    private void editorAdjustSelectedButtonStyle(String field,int delta) {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
+        boolean ok=Boolean.TRUE.equals(themeCall("editorAdjustCustomButtonStyle",
+                new Class<?>[]{String.class,int.class,String.class,int.class},id,index,field,delta));
+        editorNotify(ok?"Параметр кнопки изменён":"Параметр достиг предела");
+    }
+
     private void editorCycleSelectedIcon() {
         String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();if(id.isBlank()||index<0)return;
         boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonIcon",new Class<?>[]{String.class,int.class},id,index));
@@ -2425,7 +2433,12 @@ public final class CommandScreen extends Screen {
             }
             layoutEditorIconPickerOpen=false;
         }
-        if(y>=86&&y<108&&x>=480&&x<528){editorOpenIconPicker();return true;}
+        if(y>=62&&y<84&&x>=536&&x<594){editorAdjustSelectedButtonStyle("scale",-1);return true;}
+        if(y>=62&&y<84&&x>=598&&x<656){editorAdjustSelectedButtonStyle("scale",1);return true;}
+        if(y>=62&&y<84&&x>=660&&x<718){editorAdjustSelectedButtonStyle("opacity",-1);return true;}
+        if(y>=62&&y<84&&x>=722&&x<780){editorAdjustSelectedButtonStyle("opacity",1);return true;}
+        if(y>=96&&y<118&&x>=536&&x<594){editorAdjustSelectedButtonStyle("hit",1);return true;}
+        if(y>=96&&y<118&&x>=480&&x<528){editorOpenIconPicker();return true;}
         CustomEditorTarget custom=customEditorTargetAt(x,y);
         if(custom!=null) {
             layoutEditorSelected=custom.panel()?"panel:"+custom.panelId():"button:"+custom.panelId()+":"+custom.buttonIndex();
@@ -2470,26 +2483,32 @@ public final class CommandScreen extends Screen {
             for(int x=0;x<width;x+=16)g.fill(x,0,x+1,height,0x227A9AB8);
             for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
         }
-        int panelW=Math.min(width-16,536);
-        g.fill(8,8,8+panelW,114,0xF00B111A);
+        int panelW=Math.min(width-16,Math.max(536,Math.min(850,width-16)));
+        g.fill(8,8,8+panelW,128,0xF00B111A);
         g.fill(8,8,8+panelW,10,0xFFE0B86F);
-        g.renderOutline(8,8,panelW,106,0xFF8D7751);
+        g.renderOutline(8,8,panelW,120,0xFF8D7751);
         g.drawString(font,"MAQAN  /  РЕДАКТОР РАСКЛАДКИ",18,18,0xFFFFD995);
         g.drawString(font,"F8 — закрыть   ·   перетаскивание — переместить",18,33,0xFFE0E7EF);
         g.drawString(font,"Углы — размер   ·   Ctrl+Z — отмена   ·   Ctrl+S — сохранить",18,46,0xFFB6C3D0);
         g.drawString(font,"Выберите кнопку: A — действие · I — иконка",18,56,0xFFB6C3D0);
+        g.drawString(font,"Выбор кнопки: [ / ] — размер · стрелки — сдвиг · O — прозрачность · H — форма клика",18,68,0xFFB6C3D0);
         drawEditorButton(g,18,62,70,"ОТМЕНА",false);
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
         drawEditorButton(g,266,62,80,layoutEditorGrid?"СЕТКА ✓":"СЕТКА",false);
         drawEditorButton(g,354,62,78,"+ ПАНЕЛЬ",true);
         drawEditorButton(g,438,62,90,"+ КНОПКА",false);
-        drawEditorButton(g,18,86,74,"ДУБЛЬ",false);
-        drawEditorButton(g,98,86,74,"УДАЛИТЬ",false);
-        drawEditorButton(g,178,86,94,"ДЕЙСТВИЕ",false);
-        drawEditorButton(g,278,86,96,"ЭКСПОРТ",true);
-        drawEditorButton(g,380,86,96,"ИМПОРТ",false);
-        drawEditorButton(g,480,86,48,"PNG",false);
+        drawEditorButton(g,18,96,74,"ДУБЛЬ",false);
+        drawEditorButton(g,98,96,74,"УДАЛИТЬ",false);
+        drawEditorButton(g,178,96,94,"ДЕЙСТВИЕ",false);
+        drawEditorButton(g,278,96,96,"ЭКСПОРТ",true);
+        drawEditorButton(g,380,96,96,"ИМПОРТ",false);
+        drawEditorButton(g,480,96,48,"PNG",false);
+        drawEditorButton(g,536,62,58,"− SIZE",false);
+        drawEditorButton(g,598,62,58,"+ SIZE",false);
+        drawEditorButton(g,660,62,58,"− ALPHA",false);
+        drawEditorButton(g,722,62,58,"+ ALPHA",false);
+        drawEditorButton(g,536,96,58,"HITBOX",false);
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
             g.fill(px,py,px+256,py+136,0xF00B111A);
@@ -3202,6 +3221,14 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_A){editorCycleSelectedAction();return true;}
             if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
             if(key==GLFW.GLFW_KEY_P){if(layoutEditorIconPickerOpen)layoutEditorIconPickerOpen=false;else editorOpenIconPicker();return true;}
+            if(key==GLFW.GLFW_KEY_LEFT_BRACKET){editorAdjustSelectedButtonStyle("scale",-1);return true;}
+            if(key==GLFW.GLFW_KEY_RIGHT_BRACKET){editorAdjustSelectedButtonStyle("scale",1);return true;}
+            if(key==GLFW.GLFW_KEY_O){editorAdjustSelectedButtonStyle("opacity",hasShiftDown()?1:-1);return true;}
+            if(key==GLFW.GLFW_KEY_H){editorAdjustSelectedButtonStyle("hit",1);return true;}
+            if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedButtonStyle("x",-1);return true;}
+            if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedButtonStyle("x",1);return true;}
+            if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedButtonStyle("y",-1);return true;}
+            if(key==GLFW.GLFW_KEY_DOWN){editorAdjustSelectedButtonStyle("y",1);return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_E){editorExportTheme();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_I){editorImportTheme();return true;}
             return true;
