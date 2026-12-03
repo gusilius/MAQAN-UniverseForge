@@ -885,6 +885,17 @@ public final class ThemeManager {
         copy.addProperty("y",Math.min(p.get("h").getAsInt()-copy.get("h").getAsInt(),copy.get("y").getAsInt()+12));
         beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").add(copy);finishDiscreteEditorMutation();return true;
     }
+    private static final String[] EDITOR_ICONS={"stop","move","hold","formation","stance","build","recruit","select_player","select_npcs","select_workers","select_troops","axe","pickaxe","shovel","sword","shield","banner","map"};
+    public static synchronized boolean editorCycleButtonIcon(String id,int index) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        String current=b.get("icon").getAsString();
+        int at=java.util.Arrays.asList(EDITOR_ICONS).indexOf(current);
+        String next=EDITOR_ICONS[(at+1+EDITOR_ICONS.length)%EDITOR_ICONS.length];
+        beginDiscreteEditorMutation();b.addProperty("icon",next);finishDiscreteEditorMutation();return true;
+    }
+
     public static synchronized boolean editorCycleButtonAction(String id,int index) {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
