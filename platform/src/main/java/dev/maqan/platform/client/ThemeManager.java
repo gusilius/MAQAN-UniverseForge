@@ -840,6 +840,54 @@ public final class ThemeManager {
         return palette[Math.floorMod(at+delta,palette.length)];
     }
 
+    /** Per-state overrides. "normal" inherits the base style; other states are stored independently. */
+    public static synchronized int[] customPanelButtonStateStyle(String id,int index,String state) {
+        int[] base=customPanelButtonStyle(id,index);
+        if(state==null||state.equals("normal"))return base;
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return base;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        if(!b.has("states")||!b.get("states").isJsonObject())return base;
+        JsonObject states=b.getAsJsonObject("states");
+        if(!states.has(state)||!states.get(state).isJsonObject())return base;
+        JsonObject s=states.getAsJsonObject(state);
+        return new int[]{
+            s.has("iconScale")?s.get("iconScale").getAsInt():base[0],
+            s.has("iconOffsetX")?s.get("iconOffsetX").getAsInt():base[1],
+            s.has("iconOffsetY")?s.get("iconOffsetY").getAsInt():base[2],
+            s.has("opacity")?s.get("opacity").getAsInt():base[3],
+            s.has("background")?s.get("background").getAsInt():base[4],
+            s.has("outline")?s.get("outline").getAsInt():base[5],
+            s.has("hitShape")?s.get("hitShape").getAsInt():base[6]
+        };
+    }
+
+    public static synchronized boolean editorAdjustCustomButtonStateStyle(String id,int index,String state,String field,int delta) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()
+                ||state==null||!java.util.Set.of("hover","pressed","disabled","active").contains(state)||delta==0)return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        JsonObject states=b.has("states")&&b.get("states").isJsonObject()?b.getAsJsonObject("states"):new JsonObject();
+        JsonObject s=states.has(state)&&states.get(state).isJsonObject()?states.getAsJsonObject(state):new JsonObject();
+        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "bg"->"background";case "outline"->"outline";default->null;};
+        if(key==null)return false;
+        int[] base=customPanelButtonStyle(id,index);
+        int fallback=switch(key){case "iconScale"->base[0];case "iconOffsetX"->base[1];case "iconOffsetY"->base[2];case "opacity"->base[3];case "background"->base[4];case "outline"->base[5];default->0;};
+        int current=s.has(key)?s.get(key).getAsInt():fallback;
+        int next=switch(key){
+            case "iconScale"->Math.max(40,Math.min(160,current+delta*5));
+            case "iconOffsetX","iconOffsetY"->Math.max(-48,Math.min(48,current+delta*2));
+            case "opacity"->Math.max(0,Math.min(100,current+delta*10));
+            case "background"->cycleColor(current,delta,new int[]{0x354B6073,0x55301D18,0x554C3520,0x55304030,0x55303050,0x00000000});
+            case "outline"->cycleColor(current,delta,new int[]{0xFFE6C068,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
+            default->current;
+        };
+        if(next==current)return false;
+        beginDiscreteEditorMutation();
+        s.addProperty(key,next);states.add(state,s);b.add("states",states);
+        finishDiscreteEditorMutation();return true;
+    }
+
     public static synchronized boolean editorAdjustCustomButtonStyle(String id,int index,String field,int delta) {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
