@@ -57,7 +57,8 @@ public class ReputationMod {
     private static long ticks;
     private static long autonomousEvents;
 
-    public ReputationMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public ReputationMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ReputationMod::commonSetup));
         MinecraftForge.EVENT_BUS.register(this);
     }
