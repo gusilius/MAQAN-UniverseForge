@@ -56,10 +56,27 @@ public class RelationsScreen extends Screen {
 
     private static int affColor(int a) { return a >= 30 ? WFUi.GOOD : a <= -25 ? WFUi.BAD : WFUi.MUTED; }
 
+    /** Shared editable root viewport: rendering and all hit targets use one transform. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 700, 420, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 700, fit)),
+                Math.round(WFUi.fitOffsetY(height, 420, fit)),
+                Math.max(1, Math.round(700 * fit)), Math.max(1, Math.round(420 * fit))};
+        return WFUi.interfaceElementBounds("wf_relations", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) 700, b[3] / (float) 420)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale)); my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose(); g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D); g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Отношения  ·  знакомых: " + rows.size());
         int fx = x + 10;
         for (int i = 0; i < FILTERS.length; i++) {
@@ -135,6 +152,7 @@ public class RelationsScreen extends Screen {
             g.drawString(font, "Нужно: " + num(q.get("n")) + " × " + str(q, "item") + "   Осталось дней: " + num(q.get("left")), x, by, WFUi.MUTED);
         }
         g.drawString(font, "Поговорите с человеком лично, чтобы улучшить отношения.", x, y + 330, WFUi.MUTED);
+        g.pose().popPose();
     }
 
     private int line(GuiGraphics g, int x, int y, String s, int color) {
@@ -144,6 +162,7 @@ public class RelationsScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale(); mx = toUiX(mx, scale); my = toUiY(my, scale);
         if (button == 0) for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
             if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; }
@@ -152,5 +171,7 @@ public class RelationsScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double d) { scroll = Math.max(0, scroll - (int) Math.signum(d)); return true; }
+    public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale(); mx = toUiX(mx, scale); my = toUiY(my, scale);
+        scroll = Math.max(0, scroll - (int) Math.signum(d)); return true; }
 }
