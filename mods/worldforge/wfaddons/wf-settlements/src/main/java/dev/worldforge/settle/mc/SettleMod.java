@@ -479,7 +479,7 @@ public class SettleMod {
     private static long lastResidentAuditTick = Long.MIN_VALUE;
     private static final Set<String> REPORTED_RESIDENT_LINK_ERRORS = ConcurrentHashMap.newKeySet();
 
-    public SettleMod() {
+    public SettleMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
         dev.worldforge.mod.WorldForgeSnapshotExporter.registerContributor(SettleMod::appendAtlasFeatures);
         MapMarkerProviders.register("wf_settle", (server, map) -> {
             List<Markers.Marker> markers = new ArrayList<>();
@@ -530,7 +530,7 @@ public class SettleMod {
             }
             return markers;
         });
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+        IEventBus bus = modEventBus;
         ITEMS.register(bus);
         ENTITIES.register(bus);
         MENUS.register(bus);
