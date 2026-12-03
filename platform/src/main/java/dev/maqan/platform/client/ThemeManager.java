@@ -835,19 +835,26 @@ public final class ThemeManager {
                 b.has("outline")?b.get("outline").getAsInt():0xFFE6C068,
                 b.has("hitShape")?b.get("hitShape").getAsInt():0};
     }
+    private static int cycleColor(int current,int delta,int[] palette) {
+        int at=0;for(int i=0;i<palette.length;i++)if(palette[i]==current){at=i;break;}
+        return palette[Math.floorMod(at+delta,palette.length)];
+    }
+
     public static synchronized boolean editorAdjustCustomButtonStyle(String id,int index,String field,int delta) {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
         JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
-        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "hit"->"hitShape";default->null;};
+        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "hit"->"hitShape";case "bg"->"background";case "outline"->"outline";default->null;};
         if(key==null)return false;
-        int fallback=switch(key){case "iconScale","opacity"->100;case "hitShape"->0;default->0;};
+        int fallback=switch(key){case "iconScale","opacity"->100;case "hitShape"->0;case "background"->0x354B6073;case "outline"->0xFFE6C068;default->0;};
         int current=b.has(key)?b.get(key).getAsInt():fallback;
         int next=switch(key){
             case "iconScale"->Math.max(40,Math.min(160,current+delta*5));
             case "iconOffsetX","iconOffsetY"->Math.max(-48,Math.min(48,current+delta*2));
             case "opacity"->Math.max(0,Math.min(100,current+delta*10));
             case "hitShape"->Math.floorMod(current+delta,3);
+            case "background"->cycleColor(current,delta,new int[]{0x354B6073,0x55301D18,0x554C3520,0x55304030,0x55303050,0x00000000});
+            case "outline"->cycleColor(current,delta,new int[]{0xFFE6C068,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
             default->current;
         };
         if(next==current)return false;
