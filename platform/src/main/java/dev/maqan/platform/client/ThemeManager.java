@@ -8,6 +8,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraftforge.fml.loading.FMLPaths;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
 
 import java.io.DataInputStream;
 import java.io.InputStream;
@@ -49,6 +53,10 @@ public final class ThemeManager {
     private static boolean initialized;
     private static boolean preferenceLoaded;
     private static boolean manifestValid;
+    /** Player-owned geometry overrides; coordinates are stored in the 1368x760 logical viewport. */
+    private static final Map<String, int[]> USER_LAYOUT = new LinkedHashMap<>();
+    private static final java.util.ArrayDeque<Map<String, int[]>> LAYOUT_UNDO = new java.util.ArrayDeque<>();
+    private static boolean userLayoutLoaded;
 
     private record Texture(ResourceLocation location, int width, int height) { }
 
@@ -210,6 +218,7 @@ public final class ThemeManager {
                 throw new IllegalStateException("Invalid textureBasePath for theme " + selectedTheme);
             loadAllTextures(mc, activeNames, selectedTheme, textureNamespace, textureBasePath);
             loadOrkConsole(mc.getResourceManager());
+            loadUserLayout();
             manifestValid = true;
         } catch (Exception error) {
             TEXTURES.clear();
@@ -309,7 +318,7 @@ public final class ThemeManager {
         float fit = Math.min(w / (float) ORK_CONSOLE.width(), h / (float) ORK_CONSOLE.height());
         int drawW = Math.max(1, Math.round(ORK_CONSOLE.width() * fit));
         int drawH = Math.max(1, Math.round(ORK_CONSOLE.height() * fit));
-        return new int[]{x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH};
+        return applyUserBounds("console", width, height, new int[]{x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH});
     }
 
     /**
@@ -537,6 +546,104 @@ public final class ThemeManager {
     public static synchronized boolean isThemeLoaded() {
         initialize();
         return manifestValid && TEXTURES.size() == ALL_ELEMENTS.length;
+    }
+
+    private static Path userLayoutPath() { return FMLPaths.CONFIGDIR.get().resolve("maqan").resolve("ui_layout.json"); }
+
+    private static void loadUserLayout() {
+        if (userLayoutLoaded) return;
+        userLayoutLoaded = true;
+        USER_LAYOUT.clear();
+        Path file = userLayoutPath();
+        if (!Files.isRegularFile(file)) return;
+        try (InputStreamReader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            if (root.has("schemaVersion") && root.get("schemaVersion").getAsInt() == 1) {
+                JsonObject elements = root.getAsJsonObject("elements");
+                if (elements != null) for (Map.Entry<String, com.google.gson.JsonElement> e : elements.entrySet()) {
+                    if (!e.getValue().isJsonArray()) continue;
+                    JsonArray a = e.getValue().getAsJsonArray();
+                    if (a.size() != 4) continue;
+                    int x=a.get(0).getAsInt(), y=a.get(1).getAsInt(), w=a.get(2).getAsInt(), h=a.get(3).getAsInt();
+                    if (w >= 12 && h >= 12 && w <= REFERENCE_WIDTH * 2 && h <= REFERENCE_HEIGHT * 2
+                            && x >= -REFERENCE_WIDTH && y >= -REFERENCE_HEIGHT
+                            && x + w <= REFERENCE_WIDTH * 2 && y + h <= REFERENCE_HEIGHT * 2)
+                        USER_LAYOUT.put(e.getKey(), new int[]{x,y,w,h});
+                }
+            }
+        } catch (Exception invalid) {
+            System.err.println("[MAQAN] Ignoring invalid config/maqan/ui_layout.json: " + invalid.getMessage());
+        }
+    }
+
+    private static int[] applyUserBounds(String key, int width, int height, int[] fallback) {
+        int[] logical = USER_LAYOUT.get(key);
+        if (logical == null || width <= 0 || height <= 0) return fallback;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        return new int[]{Math.round(ox + logical[0] * scale), Math.round(oy + logical[1] * scale),
+                Math.max(8, Math.round(logical[2] * scale)), Math.max(8, Math.round(logical[3] * scale))};
+    }
+
+    /** Editor API: the same live bounds used by rendering and hit testing. */
+    public static synchronized int[] editorBounds(String key, int width, int height) {
+        initialize();
+        return switch (key) {
+            case "console" -> orkConsoleArtworkBounds(width, height);
+            case "minimap" -> rtsOrkMinimapBounds(width, height);
+            case "portrait" -> rtsUnitSlotBounds(width, height, 0);
+            default -> key.startsWith("command_") ? rtsWolfDockButtonBounds(width, height, "commands",
+                    Integer.parseInt(key.substring("command_".length()))) : new int[]{0,0,0,0};
+        };
+    }
+
+    /** Move/resize an element in screen pixels, then store it in reference-viewport coordinates. */
+    public static synchronized void editorSetBounds(String key, int width, int height, int x, int y, int w, int h) {
+        initialize();
+        if (width <= 0 || height <= 0 || w < 12 || h < 12) return;
+        float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
+        float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
+        float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
+        int lx=Math.round((x-ox)/scale), ly=Math.round((y-oy)/scale);
+        int lw=Math.max(12,Math.round(w/scale)), lh=Math.max(12,Math.round(h/scale));
+        lx=Math.max(-REFERENCE_WIDTH/2,Math.min(REFERENCE_WIDTH*2-lw,lx));
+        ly=Math.max(-REFERENCE_HEIGHT/2,Math.min(REFERENCE_HEIGHT*2-lh,ly));
+        LAYOUT_UNDO.push(copyUserLayout());
+        while (LAYOUT_UNDO.size() > 32) LAYOUT_UNDO.removeLast();
+        USER_LAYOUT.put(key,new int[]{lx,ly,lw,lh});
+    }
+
+    public static synchronized boolean editorUndo() {
+        if (LAYOUT_UNDO.isEmpty()) return false;
+        USER_LAYOUT.clear(); USER_LAYOUT.putAll(LAYOUT_UNDO.pop()); return true;
+    }
+
+    public static synchronized void editorReset() {
+        LAYOUT_UNDO.push(copyUserLayout());
+        USER_LAYOUT.clear();
+    }
+
+    private static Map<String,int[]> copyUserLayout() {
+        Map<String,int[]> copy=new LinkedHashMap<>();
+        USER_LAYOUT.forEach((k,v)->copy.put(k,v.clone()));
+        return copy;
+    }
+
+    public static synchronized boolean saveUserLayout() {
+        try {
+            Path file=userLayoutPath();
+            Files.createDirectories(file.getParent());
+            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",1);
+            root.addProperty("referenceWidth",REFERENCE_WIDTH); root.addProperty("referenceHeight",REFERENCE_HEIGHT);
+            JsonObject elements=new JsonObject();
+            USER_LAYOUT.forEach((k,v)->{ JsonArray a=new JsonArray(); for(int n:v)a.add(n); elements.add(k,a); });
+            root.add("elements",elements);
+            Files.writeString(file,new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
+            return true;
+        } catch (IOException error) {
+            System.err.println("[MAQAN] Cannot save ui_layout.json: " + error.getMessage()); return false;
+        }
     }
 
     private static String normalize(String value) {
