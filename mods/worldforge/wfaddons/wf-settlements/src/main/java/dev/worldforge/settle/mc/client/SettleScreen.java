@@ -939,6 +939,7 @@ public class SettleScreen extends Screen {
         float scale = uiScale();
         mx = toUiX(mx, scale);
         my = toUiY(my, scale);
+        if (WFUi.editorMouseDragged("wf_settlements",mx,my)) return true;
         if (mapDragging && tab == 8 && button == 0) {
             mapPanX += mx - mapLastX;
             mapPanY += my - mapLastY;
@@ -954,6 +955,7 @@ public class SettleScreen extends Screen {
         float scale = uiScale();
         mx = toUiX(mx, scale);
         my = toUiY(my, scale);
+        if (WFUi.editorMouseReleased("wf_settlements")) return true;
         if (button == 0) mapDragging = false;
         return super.mouseReleased(mx, my, button);
     }
