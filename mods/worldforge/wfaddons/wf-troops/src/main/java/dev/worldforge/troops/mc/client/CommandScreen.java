@@ -1849,7 +1849,13 @@ public final class CommandScreen extends Screen {
                 int background=(baseBackground&0x00FFFFFF)|(hoverAlpha<<24);
                 if(hoverAlpha>0)g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],background);
                 if(!icon.isBlank()&&actionIcon(icon)!=null)drawCustomStyledIcon(g,icon,br,style);
-                else g.drawCenteredString(font,font.plainSubstrByWidth(label,Math.max(1,br[2]-6)),br[0]+br[2]/2,br[1]+(br[3]-9)/2,0xFFE8E0CF);
+                else {
+                    String fontId=customPanelButtonFont(id,b);
+                    ResourceLocation fontLocation=ResourceLocation.tryParse(fontId);
+                    Component styled=Component.literal(font.plainSubstrByWidth(label,Math.max(1,br[2]-6)))
+                            .withStyle(style->style.withFont(fontLocation==null?ResourceLocation.DEFAULT_FONT:fontLocation));
+                    g.drawCenteredString(font,styled,br[0]+br[2]/2,br[1]+(br[3]-9)/2,customPanelButtonTextColor(id,b));
+                }
                 if(easedHover>0.01F)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
             }
         }
@@ -2611,6 +2617,7 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"Выбор кнопки: [ / ] — размер · стрелки — сдвиг · O — прозрачность · H — форма клика",18,68,0xFFB6C3D0);
         g.drawString(font,"Состояние: "+EDITOR_BUTTON_STATES[editorButtonStateIndex]+" · V — сменить · B — фон · N — контур",18,80,0xFFE6C068);
         g.drawString(font,"Анимация: T — длительность · E — easing · R — предпросмотр",18,92,0xFFB6C3D0);
+        g.drawString(font,"Текст: C — цвет · F — шрифт (Shift — назад)",18,104,0xFFB6C3D0);
         int timelineX=536,timelineY=18,timelineW=Math.max(90,Math.min(220,panelW-548));
         g.fill(timelineX,timelineY,timelineX+timelineW,timelineY+7,0xFF263442);
         g.fill(timelineX,timelineY,timelineX+Math.round(timelineW*(animationPreviewRunning?animationPreviewProgress:0.0F)),timelineY+7,0xFFE6BD72);
@@ -3358,6 +3365,8 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_H){editorAdjustSelectedButtonStyle("hit",1);return true;}
             if(key==GLFW.GLFW_KEY_B){editorAdjustSelectedStateStyle("bg",1);return true;}
             if(key==GLFW.GLFW_KEY_N){editorAdjustSelectedStateStyle("outline",1);return true;}
+            if(key==GLFW.GLFW_KEY_C){editorAdjustSelectedButtonStyle("textColor",hasShiftDown()?-1:1);return true;}
+            if(key==GLFW.GLFW_KEY_F){editorAdjustSelectedButtonStyle("font",hasShiftDown()?-1:1);return true;}
             if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedStateStyle("x",-1);return true;}
             if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedStateStyle("x",1);return true;}
             if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedStateStyle("y",-1);return true;}
