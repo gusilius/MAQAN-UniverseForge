@@ -886,6 +886,21 @@ public final class ThemeManager {
         beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").add(copy);finishDiscreteEditorMutation();return true;
     }
     private static final String[] EDITOR_ICONS={"stop","move","hold","formation","stance","build","recruit","select_player","select_npcs","select_workers","select_troops","axe","pickaxe","shovel","sword","shield","banner","map"};
+    /** PNG resources exposed to the in-game icon picker; resource-pack overrides are included. */
+    public static synchronized String[] editorAvailablePngIcons() {
+        initialize();
+        try {
+            ResourceManager manager=Minecraft.getInstance().getResourceManager();
+            java.util.List<String> icons=new java.util.ArrayList<>();
+            manager.listResources("textures/gui/rts/icons", location ->
+                    location.getPath().toLowerCase(Locale.ROOT).endsWith(".png"))
+                    .keySet().forEach(location -> icons.add(location.getNamespace()+":"+location.getPath().substring("textures/".length())));
+            icons.sort(String.CASE_INSENSITIVE_ORDER);
+            if(icons.size()>128)icons=new java.util.ArrayList<>(icons.subList(0,128));
+            return icons.toArray(String[]::new);
+        } catch(RuntimeException unavailable) { return new String[0]; }
+    }
+
     public static synchronized boolean editorSetCustomButtonIcon(String id,int index,String icon) {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||icon==null||icon.length()>256)return false;
