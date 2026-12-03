@@ -936,6 +936,9 @@ public class CourtScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (tab == 2 && governanceTab == 2)
             governanceScroll = Math.max(0, governanceScroll - (int) Math.signum(d) * 2);
         else scroll = Math.max(0, scroll - (int) Math.signum(d) * 2);
