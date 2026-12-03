@@ -106,6 +106,15 @@ public final class WFUi {
         } catch(ReflectiveOperationException|LinkageError ignored) { return "minecraft:default"; }
     }
 
+    public static int styledTextScale(String screenId,String elementId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementTextScale",String.class,String.class)
+                    .invoke(null,screenId,elementId);
+            return value instanceof Integer scale?Math.max(50,Math.min(200,scale)):100;
+        } catch(ReflectiveOperationException|LinkageError ignored) { return 100; }
+    }
+
     /** Draw text using the same persisted font/color profile that the editor changes. */
     public static void drawStyledText(GuiGraphics graphics,Font fallbackFont,String screenId,String elementId,
                                       String text,int x,int y,int fallbackColor) {
@@ -422,7 +431,16 @@ public final class WFUi {
         String clock = ClientClock.known() ? ClientClock.date() + "  " + ClientClock.speed() : "";
         int cw = clock.isEmpty() ? 0 : f.width(clock) + 12;
         int titleColor=screen.isEmpty()?GOLD:styledColor(screen,element,"textColor",GOLD);
-        g.drawString(f, f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, pw - 22 - cw)), px + 10, py + 7, titleColor);
+        ResourceLocation titleFont=screen.isEmpty()?null:ResourceLocation.tryParse(styledFont(screen,element));
+        Component titleText=Component.literal(f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, pw - 22 - cw)))
+                .withStyle(style->style.withFont(titleFont==null?new ResourceLocation("minecraft","default"):titleFont));
+        int titleScale=screen.isEmpty()?100:styledTextScale(screen,element);
+        g.pose().pushPose();
+        float scale=Math.max(0.5F,Math.min(2.0F,titleScale/100.0F));
+        g.pose().translate(px+10,py+7,0);
+        g.pose().scale(scale,scale,1.0F);
+        g.drawString(f,titleText,0,0,titleColor);
+        g.pose().popPose();
         if (!clock.isEmpty()) g.drawString(f, clock, px + pw - 10 - f.width(clock), py + 7, ClientClock.paused() ? BAD : MUTED);
         g.fill(px + 8, py + 18, px + pw - 8, py + 19, border);
     }
