@@ -56,6 +56,8 @@ public final class ThemeManager {
     /** Player-owned geometry overrides; coordinates are stored in the 1368x760 logical viewport. */
     private static final Map<String, int[]> USER_LAYOUT = new LinkedHashMap<>();
     private static final java.util.ArrayDeque<Map<String, int[]>> LAYOUT_UNDO = new java.util.ArrayDeque<>();
+    /** User-authored panels and controls; independent of any shipped faction skin. */
+    private static final Map<String, JsonObject> USER_PANELS = new LinkedHashMap<>();
     private static boolean userLayoutLoaded;
 
     private record Texture(ResourceLocation location, int width, int height) { }
@@ -567,7 +569,7 @@ public final class ThemeManager {
         try (InputStreamReader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             int layoutVersion = root.has("schemaVersion") ? root.get("schemaVersion").getAsInt() : 0;
-            if (layoutVersion == 1 || layoutVersion == 2) {
+            if (layoutVersion >= 1 && layoutVersion <= 3) {
                 JsonObject elements = root.getAsJsonObject("elements");
                 if (elements != null) for (Map.Entry<String, com.google.gson.JsonElement> e : elements.entrySet()) {
                     if (!e.getValue().isJsonArray()) continue;
@@ -586,6 +588,14 @@ public final class ThemeManager {
                         && oldPortrait[0] == 459 && oldPortrait[1] == 583
                         && oldPortrait[2] == 75 && oldPortrait[3] == 98)
                     USER_LAYOUT.put("portrait", new int[]{460,583,73,98});
+                USER_PANELS.clear();
+                JsonObject panels = root.getAsJsonObject("panels");
+                if (panels != null) for (Map.Entry<String, com.google.gson.JsonElement> entry : panels.entrySet()) {
+                    String id = entry.getKey();
+                    if (!validPanelId(id) || !entry.getValue().isJsonObject()) continue;
+                    JsonObject panel = entry.getValue().getAsJsonObject();
+                    if (validPanel(panel)) USER_PANELS.put(id, panel.deepCopy());
+                }
             }
         } catch (Exception invalid) {
             System.err.println("[MAQAN] Ignoring invalid config/maqan/ui_layout.json: " + invalid.getMessage());
@@ -686,16 +696,123 @@ public final class ThemeManager {
         try {
             Path file=userLayoutPath();
             Files.createDirectories(file.getParent());
-            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",2);
+            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",3);
             root.addProperty("referenceWidth",REFERENCE_WIDTH); root.addProperty("referenceHeight",REFERENCE_HEIGHT);
             JsonObject elements=new JsonObject();
             USER_LAYOUT.forEach((k,v)->{ JsonArray a=new JsonArray(); for(int n:v)a.add(n); elements.add(k,a); });
             root.add("elements",elements);
+            JsonObject panels=new JsonObject();
+            USER_PANELS.forEach((id,panel)->panels.add(id,panel.deepCopy()));
+            root.add("panels",panels);
             Files.writeString(file,new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             return true;
         } catch (IOException error) {
             System.err.println("[MAQAN] Cannot save ui_layout.json: " + error.getMessage()); return false;
         }
+    }
+
+    private static boolean validPanelId(String id) {
+        return id != null && id.matches("[a-z0-9_-]{1,40}");
+    }
+
+    private static boolean validPanel(JsonObject panel) {
+        try {
+            int x=panel.get("x").getAsInt(), y=panel.get("y").getAsInt();
+            int w=panel.get("w").getAsInt(), h=panel.get("h").getAsInt();
+            if (x < -REFERENCE_WIDTH || y < -REFERENCE_HEIGHT || w < 48 || h < 36
+                    || w > REFERENCE_WIDTH * 2 || h > REFERENCE_HEIGHT * 2
+                    || x + w > REFERENCE_WIDTH * 2 || y + h > REFERENCE_HEIGHT * 2) return false;
+            if (!panel.has("title") || panel.get("title").getAsString().length() > 64) return false;
+            JsonArray buttons=panel.getAsJsonArray("buttons");
+            if (buttons == null || buttons.size() > 24) return false;
+            for (int i=0;i<buttons.size();i++) {
+                JsonObject button=buttons.get(i).getAsJsonObject();
+                int bx=button.get("x").getAsInt(), by=button.get("y").getAsInt();
+                int bw=button.get("w").getAsInt(), bh=button.get("h").getAsInt();
+                String icon=button.has("icon")?button.get("icon").getAsString():"";
+                String action=button.get("action").getAsString();
+                if (bx < 0 || by < 0 || bw < 12 || bh < 12 || bx+bw > w || by+bh > h
+                        || icon.length() > 160 || icon.contains("..")
+                        || !action.matches("[a-z0-9_.-]{1,48}")) return false;
+                if (button.has("label") && button.get("label").getAsString().length() > 64) return false;
+            }
+            return true;
+        } catch (RuntimeException malformed) { return false; }
+    }
+
+    public static synchronized int customPanelCount() { initialize(); return USER_PANELS.size(); }
+    public static synchronized String customPanelId(int index) {
+        initialize(); return index < 0 || index >= USER_PANELS.size() ? "" : USER_PANELS.keySet().stream().skip(index).findFirst().orElse("");
+    }
+    private static JsonObject customPanel(String id) { return USER_PANELS.get(id); }
+    public static synchronized int[] customPanelBounds(String id,int width,int height) {
+        initialize(); JsonObject p=customPanel(id);
+        if(p==null)return new int[]{0,0,0,0};
+        int[] logical={p.get("x").getAsInt(),p.get("y").getAsInt(),p.get("w").getAsInt(),p.get("h").getAsInt()};
+        return scaleLogicalBounds(logical,width,height);
+    }
+    private static int[] scaleLogicalBounds(int[] r,int width,int height) {
+        if(width<=0||height<=0)return new int[]{0,0,0,0};
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        float ox=(width-REFERENCE_WIDTH*scale)*0.5F, oy=(height-REFERENCE_HEIGHT*scale)*0.5F;
+        return new int[]{Math.round(ox+r[0]*scale),Math.round(oy+r[1]*scale),
+                Math.max(1,Math.round(r[2]*scale)),Math.max(1,Math.round(r[3]*scale))};
+    }
+    public static synchronized String customPanelTitle(String id) {
+        initialize(); JsonObject p=customPanel(id); return p==null?"":p.get("title").getAsString();
+    }
+    public static synchronized int customPanelButtonCount(String id) {
+        initialize(); JsonObject p=customPanel(id); return p==null?0:p.getAsJsonArray("buttons").size();
+    }
+    public static synchronized int[] customPanelButtonBounds(String id,int index,int width,int height) {
+        initialize(); JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return new int[]{0,0,0,0};
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        int[] panel=customPanelBounds(id,width,height);
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        return new int[]{panel[0]+Math.round(b.get("x").getAsInt()*scale),
+                panel[1]+Math.round(b.get("y").getAsInt()*scale),
+                Math.max(1,Math.round(b.get("w").getAsInt()*scale)),
+                Math.max(1,Math.round(b.get("h").getAsInt()*scale))};
+    }
+    public static synchronized String customPanelButtonIcon(String id,int index) {
+        initialize(); JsonObject p=customPanel(id);
+        return p==null||index<0||index>=p.getAsJsonArray("buttons").size()?"":p.getAsJsonArray("buttons").get(index).getAsJsonObject().get("icon").getAsString();
+    }
+    public static synchronized String customPanelButtonLabel(String id,int index) {
+        initialize(); JsonObject p=customPanel(id);
+        return p==null||index<0||index>=p.getAsJsonArray("buttons").size()?"":p.getAsJsonArray("buttons").get(index).getAsJsonObject().get("label").getAsString();
+    }
+    public static synchronized String customPanelButtonAction(String id,int index) {
+        initialize(); JsonObject p=customPanel(id);
+        return p==null||index<0||index>=p.getAsJsonArray("buttons").size()?"":p.getAsJsonArray("buttons").get(index).getAsJsonObject().get("action").getAsString();
+    }
+    public static synchronized boolean editorCreatePanel(String id,String title,int x,int y,int w,int h) {
+        initialize();
+        if(!validPanelId(id)||USER_PANELS.size()>=16||USER_PANELS.containsKey(id)||title==null||title.length()>64
+                ||w<96||h<56||w>REFERENCE_WIDTH*2||h>REFERENCE_HEIGHT*2)return false;
+        JsonObject p=new JsonObject();p.addProperty("title",title);p.addProperty("x",x);p.addProperty("y",y);
+        p.addProperty("w",w);p.addProperty("h",h);p.add("buttons",new JsonArray());
+        USER_PANELS.put(id,p);return true;
+    }
+    public static synchronized boolean editorRemovePanel(String id) {
+        initialize();return USER_PANELS.remove(id)!=null;
+    }
+    public static synchronized boolean editorAddPanelButton(String id,String label,String icon,String action,
+                                                               int x,int y,int w,int h) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||p.getAsJsonArray("buttons").size()>=24||label==null||label.length()>64
+                ||icon==null||icon.length()>160||icon.contains("..")||action==null
+                ||!action.matches("[a-z0-9_.-]{1,48}")||x<0||y<0||w<12||h<12
+                ||x+w>p.get("w").getAsInt()||y+h>p.get("h").getAsInt())return false;
+        JsonObject b=new JsonObject();b.addProperty("label",label);b.addProperty("icon",icon);
+        b.addProperty("action",action);b.addProperty("x",x);b.addProperty("y",y);b.addProperty("w",w);b.addProperty("h",h);
+        p.getAsJsonArray("buttons").add(b);return true;
+    }
+    public static synchronized boolean editorRemovePanelButton(String id,int index) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
+        p.getAsJsonArray("buttons").remove(index);return true;
     }
 
     private static String normalize(String value) {
