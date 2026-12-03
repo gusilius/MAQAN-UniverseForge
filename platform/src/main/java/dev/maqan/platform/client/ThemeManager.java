@@ -683,8 +683,13 @@ public final class ThemeManager {
         if (LAYOUT_UNDO.isEmpty() && PANEL_UNDO.isEmpty()) return false;
         if (!LAYOUT_UNDO.isEmpty()) { USER_LAYOUT.clear(); USER_LAYOUT.putAll(LAYOUT_UNDO.pop()); }
         if (!PANEL_UNDO.isEmpty()) { USER_PANELS.clear(); USER_PANELS.putAll(PANEL_UNDO.pop()); }
+        saveUserLayout();
         return true;
     }
+
+    /** Snapshot discrete editor operations once; drag updates use editorBeginEdit at pointer-down. */
+    private static void beginDiscreteEditorMutation() { editorBeginEdit(); }
+    private static void finishDiscreteEditorMutation() { saveUserLayout(); }
 
     private static Map<String,JsonObject> copyUserPanels() {
         Map<String,JsonObject> copy=new LinkedHashMap<>();
@@ -720,6 +725,7 @@ public final class ThemeManager {
     public static synchronized void editorReset() {
         LAYOUT_UNDO.push(copyUserLayout());
         USER_LAYOUT.clear();
+        saveUserLayout();
     }
 
     private static Map<String,int[]> copyUserLayout() {
@@ -829,10 +835,10 @@ public final class ThemeManager {
                 ||w<96||h<56||w>REFERENCE_WIDTH*2||h>REFERENCE_HEIGHT*2)return false;
         JsonObject p=new JsonObject();p.addProperty("title",title);p.addProperty("x",x);p.addProperty("y",y);
         p.addProperty("w",w);p.addProperty("h",h);p.add("buttons",new JsonArray());
-        USER_PANELS.put(id,p);return true;
+        beginDiscreteEditorMutation(); USER_PANELS.put(id,p); finishDiscreteEditorMutation(); return true;
     }
     public static synchronized boolean editorRemovePanel(String id) {
-        initialize();return USER_PANELS.remove(id)!=null;
+        initialize(); if(!USER_PANELS.containsKey(id))return false; beginDiscreteEditorMutation(); USER_PANELS.remove(id); finishDiscreteEditorMutation(); return true;
     }
     public static synchronized boolean editorAddPanelButton(String id,String label,String icon,String action,
                                                                int x,int y,int w,int h) {
@@ -843,12 +849,12 @@ public final class ThemeManager {
                 ||x+w>p.get("w").getAsInt()||y+h>p.get("h").getAsInt())return false;
         JsonObject b=new JsonObject();b.addProperty("label",label);b.addProperty("icon",icon);
         b.addProperty("action",action);b.addProperty("x",x);b.addProperty("y",y);b.addProperty("w",w);b.addProperty("h",h);
-        p.getAsJsonArray("buttons").add(b);return true;
+        beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").add(b); finishDiscreteEditorMutation(); return true;
     }
     public static synchronized boolean editorRemovePanelButton(String id,int index) {
         initialize();JsonObject p=customPanel(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
-        p.getAsJsonArray("buttons").remove(index);return true;
+        beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").remove(index); finishDiscreteEditorMutation(); return true;
     }
 
     private static final String[] EDITOR_ACTIONS={"select_player","select_npcs","select_workers","select_troops","stop","hold","move","formation","stance","build","recruit","toggle_minimap"};
@@ -858,7 +864,7 @@ public final class ThemeManager {
                 ||icon==null||icon.length()>160||icon.contains("..")||action==null
                 ||!java.util.Arrays.asList(EDITOR_ACTIONS).contains(action))return false;
         JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
-        b.addProperty("label",label);b.addProperty("icon",icon);b.addProperty("action",action);return true;
+        beginDiscreteEditorMutation(); b.addProperty("label",label);b.addProperty("icon",icon);b.addProperty("action",action);finishDiscreteEditorMutation();return true;
     }
     public static synchronized boolean editorDuplicatePanel(String id) {
         initialize();JsonObject source=USER_PANELS.get(id);
@@ -866,10 +872,10 @@ public final class ThemeManager {
         String base=id+"_copy",next=base;int n=2;
         while(USER_PANELS.containsKey(next)&&n<100)next=base+n++;
         if(!validPanelId(next))return false;
-        USER_PANELS.put(next,source.deepCopy());JsonObject copy=USER_PANELS.get(next);
+        beginDiscreteEditorMutation(); USER_PANELS.put(next,source.deepCopy());JsonObject copy=USER_PANELS.get(next);
         copy.addProperty("x",Math.min(REFERENCE_WIDTH-copy.get("w").getAsInt(),copy.get("x").getAsInt()+24));
         copy.addProperty("y",Math.min(REFERENCE_HEIGHT-copy.get("h").getAsInt(),copy.get("y").getAsInt()+24));
-        return true;
+        finishDiscreteEditorMutation(); return true;
     }
     public static synchronized boolean editorDuplicatePanelButton(String id,int index) {
         initialize();JsonObject p=USER_PANELS.get(id);
@@ -877,7 +883,7 @@ public final class ThemeManager {
         JsonObject copy=p.getAsJsonArray("buttons").get(index).getAsJsonObject().deepCopy();
         copy.addProperty("x",Math.min(p.get("w").getAsInt()-copy.get("w").getAsInt(),copy.get("x").getAsInt()+12));
         copy.addProperty("y",Math.min(p.get("h").getAsInt()-copy.get("h").getAsInt(),copy.get("y").getAsInt()+12));
-        p.getAsJsonArray("buttons").add(copy);return true;
+        beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").add(copy);finishDiscreteEditorMutation();return true;
     }
     public static synchronized boolean editorCycleButtonAction(String id,int index) {
         initialize();JsonObject p=USER_PANELS.get(id);
@@ -886,7 +892,7 @@ public final class ThemeManager {
         String current=b.get("action").getAsString();
         int at=java.util.Arrays.asList(EDITOR_ACTIONS).indexOf(current);
         String next=EDITOR_ACTIONS[(at+1+EDITOR_ACTIONS.length)%EDITOR_ACTIONS.length];
-        b.addProperty("action",next);b.addProperty("label",next);return true;
+        beginDiscreteEditorMutation(); b.addProperty("action",next);b.addProperty("label",next);finishDiscreteEditorMutation();return true;
     }
     public static synchronized boolean exportCustomTheme(String name) {
         initialize();
@@ -918,7 +924,7 @@ public final class ThemeManager {
                 }
                 validated.put(e.getKey(),p.deepCopy());
             }
-            USER_PANELS.clear();USER_PANELS.putAll(validated);return true;
+            beginDiscreteEditorMutation(); USER_PANELS.clear();USER_PANELS.putAll(validated);finishDiscreteEditorMutation();return true;
         }catch(Exception e){System.err.println("[MAQAN] Theme import failed: "+e.getMessage());return false;}
     }
 
