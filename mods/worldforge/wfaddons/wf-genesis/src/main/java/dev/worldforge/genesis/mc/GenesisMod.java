@@ -454,7 +454,7 @@ public class GenesisMod {
             String grantBase = "genesis:" + sp.getUUID();
             give(sp, Items.GOLD_NUGGET, st.gold() * 10, grantBase + ":gold");
             for (var e : st.items().entrySet()) {
-                Item it = BuiltInRegistries.ITEM.get(new ResourceLocation(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
+                Item it = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
                 if (it != Items.AIR) give(sp, it, e.getValue(), grantBase + ":item:" + e.getKey());
                 else LOGGER.warn("wf_genesis: нет предмета {}", e.getKey());
             }
