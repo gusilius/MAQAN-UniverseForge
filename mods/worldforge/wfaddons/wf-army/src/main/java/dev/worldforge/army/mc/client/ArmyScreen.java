@@ -82,8 +82,8 @@ public class ArmyScreen extends Screen {
     /** Shared adaptive transform: authored content and pointer hitboxes use identical geometry. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, W, H, 4);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
-                Math.round(WFUi.fitOffsetY(height, H, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
                 Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
         return WFUi.interfaceElementBounds("wf_army", "root", width, height, fallback);
     }
