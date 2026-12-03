@@ -679,20 +679,9 @@ public final class ThemeManager {
         if (showRtsConsole) {
             // The Ork command console is a self-contained skin. Never layer
             // legacy top/left/right chrome from the four older MAQAN themes.
-            int[] consoleRect = RECTANGLES.get("bot");
-            if (ORK_CONSOLE != null && consoleRect != null) {
-                int x = Math.round(offsetX + consoleRect[0] * scale);
-                int y = Math.round(offsetY + consoleRect[1] * scale);
-                int w = Math.max(1, Math.round((consoleRect[2] - consoleRect[0]) * scale));
-                int h = Math.max(1, Math.round((consoleRect[3] - consoleRect[1]) * scale));
-                float fit = Math.min(w / (float) ORK_CONSOLE.width(),
-                        h / (float) ORK_CONSOLE.height());
-                int drawW = Math.max(1, Math.round(ORK_CONSOLE.width() * fit));
-                int drawH = Math.max(1, Math.round(ORK_CONSOLE.height() * fit));
-                graphics.enableScissor(x, y, x + w, y + h);
-                drawScaled(graphics, ORK_CONSOLE, x + (w - drawW) / 2,
-                        y + (h - drawH) / 2, drawW, drawH);
-                graphics.disableScissor();
+            int[] bounds = orkConsoleArtworkBounds(width, height);
+            if (ORK_CONSOLE != null && bounds[2] > 0 && bounds[3] > 0) {
+                drawScaled(graphics, ORK_CONSOLE, bounds[0], bounds[1], bounds[2], bounds[3]);
             }
         }
     }
