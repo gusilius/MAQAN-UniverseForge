@@ -18,6 +18,38 @@ import java.util.Map;
  */
 public final class WFUi {
     private WFUi() {}
+
+    /**
+     * Shared adaptive viewport math for authored add-on screens.
+     * The whole screen surface is uniformly scaled and centered; rendering and
+     * pointer coordinates must use this same transform to keep hit targets aligned.
+     */
+    public static float fitScale(int screenWidth, int screenHeight,
+                                 int designWidth, int designHeight, int margin) {
+        if (designWidth <= 0 || designHeight <= 0) return 1.0F;
+        int safeMargin = Math.max(0, Math.min(Math.max(0, margin),
+                Math.max(0, (Math.min(screenWidth, screenHeight) - 1) / 2)));
+        double usableWidth = Math.max(1, screenWidth - safeMargin * 2.0);
+        double usableHeight = Math.max(1, screenHeight - safeMargin * 2.0);
+        return (float) Math.max(0.001, Math.min(1.0,
+                Math.min(usableWidth / designWidth, usableHeight / designHeight)));
+    }
+
+    public static double fitOffsetX(int screenWidth, int designWidth, float scale) {
+        return (screenWidth - designWidth * (double) scale) * 0.5D;
+    }
+
+    public static double fitOffsetY(int screenHeight, int designHeight, float scale) {
+        return (screenHeight - designHeight * (double) scale) * 0.5D;
+    }
+
+    public static double toLogicalX(double screenX, int screenWidth, int designWidth, float scale) {
+        return (screenX - fitOffsetX(screenWidth, designWidth, scale)) / scale;
+    }
+
+    public static double toLogicalY(double screenY, int screenHeight, int designHeight, float scale) {
+        return (screenY - fitOffsetY(screenHeight, designHeight, scale)) / scale;
+    }
     // ---- Project-wide screen layout profiles (shared by every WorldForge add-on)
     private static final Map<String, JsonObject> SCREEN_LAYOUTS = new LinkedHashMap<>();
     private static boolean screenLayoutsLoaded;
