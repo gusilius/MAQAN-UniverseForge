@@ -124,6 +124,7 @@ public final class CommandScreen extends Screen {
     private String layoutEditorSelected = "";
     private double layoutEditorMouseX, layoutEditorMouseY, layoutEditorStartX, layoutEditorStartY;
     private int[] layoutEditorStartBounds;
+    private int layoutEditorResizeCorner = 3;
     private static final String[] LAYOUT_EDITOR_KEYS = {
             "console", "minimap", "portrait",
             "command_0", "command_1", "command_2", "command_3",
@@ -1979,8 +1980,17 @@ public final class CommandScreen extends Screen {
             String key=LAYOUT_EDITOR_KEYS[i]; int[] r=layoutEditorBounds(key);
             if(r[2]<=0||x<r[0]||x>=r[0]+r[2]||y<r[1]||y>=r[1]+r[3])continue;
             layoutEditorSelected=key; layoutEditorStartBounds=r.clone();
+            try {
+                Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+                manager.getMethod("editorBeginEdit").invoke(null);
+            } catch(ReflectiveOperationException | LinkageError ignored) { }
             layoutEditorStartX=x; layoutEditorStartY=y;
-            layoutEditorResizing=x>=r[0]+r[2]-12 && y>=r[1]+r[3]-12;
+            int left=(int)x-r[0], right=r[0]+r[2]-(int)x;
+            int top=(int)y-r[1], bottom=r[1]+r[3]-(int)y;
+            boolean nearLeft=left<=12, nearRight=right<=12;
+            boolean nearTop=top<=12, nearBottom=bottom<=12;
+            layoutEditorResizing=(nearLeft||nearRight)&&(nearTop||nearBottom);
+            layoutEditorResizeCorner=nearTop?(nearLeft?0:1):(nearLeft?2:3);
             layoutEditorDragging=!layoutEditorResizing;
             return true;
         }
@@ -2548,9 +2558,16 @@ public final class CommandScreen extends Screen {
                 && layoutEditorStartBounds!=null) {
             int sx=(int)Math.round(x-layoutEditorStartX), sy=(int)Math.round(y-layoutEditorStartY);
             int[] r=layoutEditorStartBounds;
-            if(layoutEditorResizing) layoutEditorSet(layoutEditorSelected,r[0],r[1],
-                    Math.max(24,r[2]+sx),Math.max(24,r[3]+sy));
-            else {
+            if(layoutEditorResizing) {
+                int nx=r[0], ny=r[1], nw=r[2], nh=r[3];
+                if(layoutEditorResizeCorner==0){nx=r[0]+sx;ny=r[1]+sy;nw=r[2]-sx;nh=r[3]-sy;}
+                else if(layoutEditorResizeCorner==1){ny=r[1]+sy;nw=r[2]+sx;nh=r[3]-sy;}
+                else if(layoutEditorResizeCorner==2){nx=r[0]+sx;nw=r[2]-sx;nh=r[3]+sy;}
+                else {nw=r[2]+sx;nh=r[3]+sy;}
+                if(layoutEditorGrid){nx=Math.round(nx/16.0F)*16;ny=Math.round(ny/16.0F)*16;
+                    nw=Math.max(24,Math.round(nw/16.0F)*16);nh=Math.max(24,Math.round(nh/16.0F)*16);}
+                if(nw>=24&&nh>=24)layoutEditorSet(layoutEditorSelected,nx,ny,nw,nh);
+            } else {
                 int nx=r[0]+sx, ny=r[1]+sy;
                 if(layoutEditorGrid){nx=Math.round(nx/16.0F)*16;ny=Math.round(ny/16.0F)*16;}
                 layoutEditorSet(layoutEditorSelected,nx,ny,r[2],r[3]);
