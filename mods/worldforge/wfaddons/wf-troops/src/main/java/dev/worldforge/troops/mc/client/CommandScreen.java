@@ -1580,10 +1580,119 @@ public final class CommandScreen extends Screen {
         CommandMode.send(new OrderPacket(OrderPacket.STANCE,troops,0,0,0,"",false,CommandMode.stance));
     }
 
+    private Object themeCall(String method, Class<?>[] signature, Object... args) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            return manager.getMethod(method,signature).invoke(null,args);
+        } catch (ReflectiveOperationException | LinkageError unavailable) { return null; }
+    }
+
+    private int customPanelCount() {
+        Object value=themeCall("customPanelCount",new Class<?>[0]);
+        return value instanceof Integer n?n:0;
+    }
+
+    private String customPanelString(String method,String id,int index) {
+        Object value=themeCall(method,new Class<?>[]{String.class,int.class},id,index);
+        return value instanceof String text?text:"";
+    }
+
+    private int[] customPanelRect(String method,String id,int index) {
+        Object value=themeCall(method,new Class<?>[]{String.class,int.class,int.class,int.class},
+                id,index,width,height);
+        return value instanceof int[] rect&&rect.length==4?rect:new int[]{0,0,0,0};
+    }
+
+    private void drawCustomPanels(GuiGraphics g,int mouseX,int mouseY) {
+        int count=customPanelCount();
+        for(int p=0;p<count;p++) {
+            Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
+            if(!(idValue instanceof String id)||id.isBlank())continue;
+            int[] r=customPanelRect("customPanelBounds",id,-1);
+            if(r[2]<=0||r[3]<=0)continue;
+            g.fill(r[0],r[1],r[0]+r[2],r[1]+r[3],0xE9101721);
+            g.fill(r[0],r[1],r[0]+r[2],r[1]+2,0xFFE6C068);
+            g.renderOutline(r[0],r[1],r[2],r[3],0xFF69798B);
+            Object titleValue=themeCall("customPanelTitle",new Class<?>[]{String.class},id);
+            String title=titleValue instanceof String t?t:"";
+            g.drawString(font,font.plainSubstrByWidth(title,Math.max(1,r[2]-16)),r[0]+8,r[1]+7,0xFFFFD88B,false);
+            Object buttonCount=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
+            int buttons=buttonCount instanceof Integer n?n:0;
+            for(int b=0;b<buttons;b++) {
+                int[] br=customPanelRect("customPanelButtonBounds",id,b);
+                if(br[2]<=0||br[3]<=0)continue;
+                String icon=customPanelString("customPanelButtonIcon",id,b);
+                String label=customPanelString("customPanelButtonLabel",id,b);
+                boolean over=customIconHit(icon,br,mouseX,mouseY);
+                g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],over?0x664B6073:0x55303B49);
+                if(!icon.isBlank()&&actionIcon(icon)!=null)drawActionIcon(g,icon,br[0]+2,br[1]+2,br[2]-4,br[3]-4);
+                else g.drawCenteredString(font,font.plainSubstrByWidth(label,Math.max(1,br[2]-6)),br[0]+br[2]/2,br[1]+(br[3]-9)/2,0xFFE8E0CF);
+                if(over)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),0xFFE6C068);
+            }
+        }
+    }
+
+    private boolean customIconHit(String icon,int[] bounds,double x,double y) {
+        if(x<bounds[0]||y<bounds[1]||x>=bounds[0]+bounds[2]||y>=bounds[1]+bounds[3])return false;
+        if(icon==null||icon.isBlank()||actionIcon(icon)==null)return true;
+        int[] size=ACTION_ICON_SIZES.get(icon);
+        if(size==null)return false;
+        AlphaMask mask=ACTION_ICON_MASKS.get(icon);
+        double nx=(x-bounds[0])/Math.max(1.0,bounds[2]), ny=(y-bounds[1])/Math.max(1.0,bounds[3]);
+        int sx=Math.min(size[0]-1,Math.max(0,(int)(nx*size[0])));
+        int sy=Math.min(size[1]-1,Math.max(0,(int)(ny*size[1])));
+        if(mask!=null)return mask.opaqueAt(sx,sy);
+        double dx=(nx-0.5)/0.46,dy=(ny-0.5)/0.46;
+        return dx*dx+dy*dy<=1.0;
+    }
+
+    private boolean clickCustomPanel(double x,double y) {
+        int count=customPanelCount();
+        for(int p=count-1;p>=0;p--) {
+            Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
+            if(!(idValue instanceof String id)||id.isBlank())continue;
+            Object buttonCount=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
+            int buttons=buttonCount instanceof Integer n?n:0;
+            for(int b=buttons-1;b>=0;b--) {
+                int[] r=customPanelRect("customPanelButtonBounds",id,b);
+                String icon=customPanelString("customPanelButtonIcon",id,b);
+                if(r[2]>0&&customIconHit(icon,r,x,y)) {
+                    String action=customPanelString("customPanelButtonAction",id,b);
+                    executeCustomPanelAction(action);
+                    return true;
+                }
+            }
+            int[] panel=customPanelRect("customPanelBounds",id,-1);
+            if(panel[2]>0&&x>=panel[0]&&x<panel[0]+panel[2]&&y>=panel[1]&&y<panel[1]+panel[3])return true;
+        }
+        return false;
+    }
+
+    /** Only explicitly supported, existing RTS operations may be bound by custom buttons. */
+    private void executeCustomPanelAction(String action) {
+        switch(action) {
+            case "select_player" -> selectPlayerBody();
+            case "select_npcs" -> selectAllNpcs();
+            case "select_workers" -> selectAllWorkers();
+            case "select_troops" -> selectAllTroops();
+            case "stop" -> sendSelectedOrder(Squads.Kind.STOP);
+            case "hold" -> sendSelectedOrder(Squads.Kind.HOLD);
+            case "move" -> sendSelectedOrder(Squads.Kind.MOVE);
+            case "formation" -> cycleSelectedFormation();
+            case "stance" -> cycleSelectedStance();
+            case "build" -> { buildOpen=!buildOpen; if(buildOpen)recruitOpen=false; }
+            case "recruit" -> toggleRecruit();
+            case "toggle_minimap" -> invokeShell("toggleRtsOverlayPanel",new Class<?>[]{String.class},"minimap");
+            default -> { if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                    Component.literal("Неизвестное действие пользовательской кнопки: "+action),true); }
+        }
+    }
+
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
         // Embedded MAQAN RTS intentionally exposes only the bottom command card.
         // Camera/body controls remain available through their existing keyboard bindings.
         for (Btn button : dockButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
+        drawCustomPanels(g,mouseX,mouseY);
         if (!embeddedInMaqan) {
             for (Btn button : chromeButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
             drawModeControl(g, mouseX, mouseY);
@@ -2191,6 +2300,7 @@ public final class CommandScreen extends Screen {
             // strip below. The old order let inspectAt() consume these clicks
             // whenever the bottom-right command slots overlapped the unit strip,
             // making the visible RTS buttons appear completely dead.
+            if(clickCustomPanel(x,y))return true;
             for (Btn b : dockButtons()) if (dockButtonHit(b, x, y)) {
                 FactionCardSlot cardSlot = factionCardSlots.get(b.label());
                 if (cardSlot != null) pressedCardAction = cardSlot.action();
