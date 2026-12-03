@@ -915,6 +915,58 @@ public final class ThemeManager {
         catch(RuntimeException ignored){return fallback;}
     }
 
+
+    /** Font resource id for one screen element; minecraft:default is the safe fallback. */
+    public static synchronized String interfaceElementFont(String screenId,String elementId) {
+        JsonObject element=interfaceElementProfile(screenId,elementId);
+        String value=element.has("font")?element.get("font").getAsString():"minecraft:default";
+        return validFontId(value)?value:"minecraft:default";
+    }
+
+    /** Text scale percentage, clamped so user layouts cannot create unreadable or runaway text. */
+    public static synchronized int interfaceElementTextScale(String screenId,String elementId) {
+        JsonObject element=interfaceElementProfile(screenId,elementId);
+        try{return element.has("textScale")?Math.max(50,Math.min(200,element.get("textScale").getAsInt())):100;}
+        catch(RuntimeException ignored){return 100;}
+    }
+
+    public static synchronized boolean editorSetInterfaceElementFont(String screenId,String elementId,String fontId) {
+        if(!validFontId(fontId))return false;
+        return editorSetInterfaceElementProperty(screenId,elementId,"font",fontId);
+    }
+
+    public static synchronized boolean editorAdjustInterfaceElementColor(String screenId,String elementId,String property,int delta) {
+        if(delta==0||!java.util.Set.of("textColor","background","outline","hoverColor","disabledColor").contains(property))return false;
+        int current=interfaceElementColor(screenId,elementId,property,
+                "textColor".equals(property)?0xFFE8E0CF:0xFF35404C);
+        int next=cycleColor(current,delta,new int[]{0xFFE8E0CF,0xFFFFD36B,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC,0xFF202A35,0xFF101820});
+        return editorSetInterfaceElementProperty(screenId,elementId,property,String.format(Locale.ROOT,"0x%08X",next));
+    }
+
+    private static boolean validFontId(String fontId) {
+        return fontId!=null&&fontId.length()<=128&&fontId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
+                &&!fontId.contains("..");
+    }
+
+    /** Available fonts are discovered from active resource packs, not hardcoded to one theme. */
+    public static synchronized String[] editorAvailableFonts() {
+        initialize();
+        java.util.TreeSet<String> fonts=new java.util.TreeSet<>();
+        fonts.add("minecraft:default");
+        try {
+            Minecraft mc=Minecraft.getInstance();
+            mc.getResourceManager().listResources("font",id->id.getPath().endsWith(".json")).keySet().forEach(id->{
+                String path=id.getPath();
+                if(path.startsWith("font/")&&path.endsWith(".json")) {
+                    String name=path.substring(5,path.length()-5);
+                    String candidate=id.getNamespace()+":"+name;
+                    if(validFontId(candidate))fonts.add(candidate);
+                }
+            });
+        } catch(RuntimeException ignored) { }
+        return fonts.toArray(String[]::new);
+    }
+
     /** Resolve a named visual state with element-level fallback. */
     public static synchronized JsonObject interfaceElementState(String screenId,String elementId,String state) {
         JsonObject profile=interfaceElementProfile(screenId,elementId);
@@ -1007,6 +1059,34 @@ public final class ThemeManager {
                 b.has("outline")?b.get("outline").getAsInt():0xFFE6C068,
                 b.has("hitShape")?b.get("hitShape").getAsInt():0};
     }
+
+    public static synchronized int customPanelButtonTextColor(String id,int index) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return 0xFFE8E0CF;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        return b.has("textColor")?b.get("textColor").getAsInt():0xFFE8E0CF;
+    }
+
+    public static synchronized String customPanelButtonFont(String id,int index) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return "minecraft:default";
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        String value=b.has("font")?b.get("font").getAsString():"minecraft:default";
+        return validFontId(value)?value:"minecraft:default";
+    }
+
+    private static boolean editorCycleCustomButtonFont(String id,int index,int delta) {
+        JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
+        String[] fonts=editorAvailableFonts();if(fonts.length==0)return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        String current=b.has("font")?b.get("font").getAsString():"minecraft:default";
+        int at=java.util.Arrays.asList(fonts).indexOf(current);
+        String next=fonts[Math.floorMod((at<0?0:at)+delta,fonts.length)];
+        if(next.equals(current))return false;
+        beginDiscreteEditorMutation();b.addProperty("font",next);finishDiscreteEditorMutation();return true;
+    }
+
     private static int cycleColor(int current,int delta,int[] palette) {
         int at=0;for(int i=0;i<palette.length;i++)if(palette[i]==current){at=i;break;}
         return palette[Math.floorMod(at+delta,palette.length)];
@@ -1052,6 +1132,7 @@ public final class ThemeManager {
             case "opacity"->Math.max(0,Math.min(100,current+delta*10));
             case "background"->cycleColor(current,delta,new int[]{0x354B6073,0x55301D18,0x554C3520,0x55304030,0x55303050,0x00000000});
             case "outline"->cycleColor(current,delta,new int[]{0xFFE6C068,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
+            case "textColor"->cycleColor(current,delta,new int[]{0xFFE8E0CF,0xFFFFD36B,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
             default->current;
         };
         if(next==current)return false;
@@ -1090,7 +1171,7 @@ public final class ThemeManager {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
         JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
-        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "hit"->"hitShape";case "bg"->"background";case "outline"->"outline";default->null;};
+        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "hit"->"hitShape";case "bg"->"background";case "outline"->"outline";case "textColor"->"textColor";default->null;};
         if(key==null)return false;
         int fallback=switch(key){case "iconScale","opacity"->100;case "hitShape"->0;case "background"->0x354B6073;case "outline"->0xFFE6C068;default->0;};
         int current=b.has(key)?b.get(key).getAsInt():fallback;
