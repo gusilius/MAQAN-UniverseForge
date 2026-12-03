@@ -205,7 +205,9 @@ public final class CommandScreen extends Screen {
             "console", "minimap", "portrait",
             "command_0", "command_1", "command_2", "command_3",
             "command_4", "command_5", "command_7", "command_8",
-            "command_9", "command_10", "command_11"
+            "command_9", "command_10", "command_11",
+            "ui_wf_genesis_root", "ui_wf_army_root", "ui_wf_court_root",
+            "ui_wf_people_root", "ui_wf_settlements_root"
     };
     private boolean dragging, midDrag, zoomDragging;
     // Commit selection on mouse-down so hosted screens remain usable if the shell
