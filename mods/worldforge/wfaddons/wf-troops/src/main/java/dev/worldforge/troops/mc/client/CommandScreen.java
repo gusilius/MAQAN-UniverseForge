@@ -1647,7 +1647,7 @@ public final class CommandScreen extends Screen {
         boolean ok=Boolean.TRUE.equals(themeCall("importCustomTheme",new Class<?>[]{String.class},"my_theme"));
         editorNotify(ok?"Тема импортирована: my_theme":"Импорт не выполнен: проверьте my_theme.json");
     }
-    private void drawEditorButton(GuiGraphics g,int x,int y,int w,String label,boolean accent) {
+    private void editorSetCustomPanelBounds(String id,int[] r) {
         themeCall("editorSetCustomPanelBounds",new Class<?>[]{String.class,int.class,int.class,int.class,int.class,int.class,int.class},
                 id,width,height,r[0],r[1],r[2],r[3]);
     }
@@ -1718,15 +1718,15 @@ public final class CommandScreen extends Screen {
             if(!(idValue instanceof String id)||id.isBlank())continue;
             int[] r=customPanelRect("customPanelBounds",id,-1);
             if(r[2]<=0||r[3]<=0)continue;
-            String hoverKey="custom-panel:"+id;
-            float hover=dockHoverProgress.getOrDefault(hoverKey,0.0F);
+            String panelHoverKey="custom-panel:"+id;
+            float panelHover=dockHoverProgress.getOrDefault(panelHoverKey,0.0F);
             boolean hovered=mouseX>=r[0]&&mouseX<r[0]+r[2]&&mouseY>=r[1]&&mouseY<r[1]+r[3];
-            hover=approach(hover,hovered?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*12.0F));
-            dockHoverProgress.put(hoverKey,hover);
-            int panelAlpha=0xD0+(int)(hover*0x18);
+            panelHover=approach(panelHover,hovered?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*12.0F));
+            dockHoverProgress.put(panelHoverKey,panelHover);
+            int panelAlpha=0xD0+(int)(panelHover*0x18);
             g.fill(r[0],r[1],r[0]+r[2],r[1]+r[3],(panelAlpha<<24)|0x00101721);
-            g.fill(r[0],r[1],r[0]+r[2],r[1]+2,hover>0.02F?0xFFFFD98A:0xFFE6C068);
-            g.renderOutline(r[0],r[1],r[2],r[3],hover>0.02F?0xFFE6C068:0xFF69798B);
+            g.fill(r[0],r[1],r[0]+r[2],r[1]+2,panelHover>0.02F?0xFFFFD98A:0xFFE6C068);
+            g.renderOutline(r[0],r[1],r[2],r[3],panelHover>0.02F?0xFFE6C068:0xFF69798B);
             Object titleValue=themeCall("customPanelTitle",new Class<?>[]{String.class},id);
             String title=titleValue instanceof String t?t:"";
             g.drawString(font,font.plainSubstrByWidth(title,Math.max(1,r[2]-16)),r[0]+8,r[1]+7,0xFFFFD88B,false);
@@ -1738,11 +1738,11 @@ public final class CommandScreen extends Screen {
                 String icon=customPanelString("customPanelButtonIcon",id,b);
                 String label=customPanelString("customPanelButtonLabel",id,b);
                 boolean over=customIconHit(icon,br,mouseX,mouseY);
-                String hoverKey="custom-button:"+id+":"+b;
-                float hover=dockHoverProgress.getOrDefault(hoverKey,0.0F);
-                hover=approach(hover,over?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*16.0F));
-                dockHoverProgress.put(hoverKey,hover);
-                int buttonAlpha=0x35+(int)(hover*0x35);
+                String buttonHoverKey="custom-button:"+id+":"+b;
+                float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
+                buttonHover=approach(buttonHover,over?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*16.0F));
+                dockHoverProgress.put(buttonHoverKey,buttonHover);
+                int buttonAlpha=0x35+(int)(buttonHover*0x35);
                 g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],(buttonAlpha<<24)|0x004B6073);
                 if(!icon.isBlank()&&actionIcon(icon)!=null)drawActionIcon(g,icon,br[0]+2,br[1]+2,br[2]-4,br[3]-4);
                 else g.drawCenteredString(font,font.plainSubstrByWidth(label,Math.max(1,br[2]-6)),br[0]+br[2]/2,br[1]+(br[3]-9)/2,0xFFE8E0CF);
