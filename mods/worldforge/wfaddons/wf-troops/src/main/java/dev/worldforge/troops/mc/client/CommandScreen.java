@@ -220,6 +220,8 @@ public final class CommandScreen extends Screen {
     // visual-only: it never changes button bounds, input timing, or simulation.
     private final Map<String, Float> dockHoverProgress = new HashMap<>();
     private String pressedCustomButtonKey = "";
+    private static final String[] EDITOR_BUTTON_STATES={"normal","hover","pressed","disabled","active"};
+    private int editorButtonStateIndex;
     private long dockVisualFrameNanos;
     private float dockVisualDeltaSeconds = 1.0F / 60.0F;
     public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
@@ -1641,6 +1643,26 @@ public final class CommandScreen extends Screen {
         editorNotify(ok?"Действие кнопки изменено":"Не удалось изменить действие");
     }
 
+    private void editorCycleButtonState() {
+        editorButtonStateIndex=(editorButtonStateIndex+1)%EDITOR_BUTTON_STATES.length;
+        editorNotify("Состояние кнопки: "+EDITOR_BUTTON_STATES[editorButtonStateIndex]);
+    }
+
+    private void editorAdjustSelectedStateStyle(String field,int delta) {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
+        String state=EDITOR_BUTTON_STATES[editorButtonStateIndex];
+        boolean ok;
+        if("normal".equals(state)) {
+            ok=Boolean.TRUE.equals(themeCall("editorAdjustCustomButtonStyle",
+                    new Class<?>[]{String.class,int.class,String.class,int.class},id,index,field,delta));
+        } else {
+            ok=Boolean.TRUE.equals(themeCall("editorAdjustCustomButtonStateStyle",
+                    new Class<?>[]{String.class,int.class,String.class,String.class,int.class},id,index,state,field,delta));
+        }
+        editorNotify(ok?"Настройка "+state+" изменена":"Не удалось изменить настройку "+state);
+    }
+
     private void editorAdjustSelectedButtonPalette(String field,int delta) {
         String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
         if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
@@ -2526,6 +2548,7 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"Углы — размер   ·   Ctrl+Z — отмена   ·   Ctrl+S — сохранить",18,46,0xFFB6C3D0);
         g.drawString(font,"Выберите кнопку: A — действие · I — иконка",18,56,0xFFB6C3D0);
         g.drawString(font,"Выбор кнопки: [ / ] — размер · стрелки — сдвиг · O — прозрачность · H — форма клика",18,68,0xFFB6C3D0);
+        g.drawString(font,"Состояние: "+EDITOR_BUTTON_STATES[editorButtonStateIndex]+" · V — сменить · B — фон · N — контур",18,80,0xFFE6C068);
         drawEditorButton(g,18,62,70,"ОТМЕНА",false);
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
@@ -3258,16 +3281,17 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_A){editorCycleSelectedAction();return true;}
             if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
             if(key==GLFW.GLFW_KEY_P){if(layoutEditorIconPickerOpen)layoutEditorIconPickerOpen=false;else editorOpenIconPicker();return true;}
-            if(key==GLFW.GLFW_KEY_LEFT_BRACKET){editorAdjustSelectedButtonStyle("scale",-1);return true;}
-            if(key==GLFW.GLFW_KEY_RIGHT_BRACKET){editorAdjustSelectedButtonStyle("scale",1);return true;}
-            if(key==GLFW.GLFW_KEY_O){editorAdjustSelectedButtonStyle("opacity",hasShiftDown()?1:-1);return true;}
+            if(key==GLFW.GLFW_KEY_V){editorCycleButtonState();return true;}
+            if(key==GLFW.GLFW_KEY_LEFT_BRACKET){editorAdjustSelectedStateStyle("scale",-1);return true;}
+            if(key==GLFW.GLFW_KEY_RIGHT_BRACKET){editorAdjustSelectedStateStyle("scale",1);return true;}
+            if(key==GLFW.GLFW_KEY_O){editorAdjustSelectedStateStyle("opacity",hasShiftDown()?1:-1);return true;}
             if(key==GLFW.GLFW_KEY_H){editorAdjustSelectedButtonStyle("hit",1);return true;}
-            if(key==GLFW.GLFW_KEY_B){editorAdjustSelectedButtonPalette("bg",1);return true;}
-            if(key==GLFW.GLFW_KEY_N){editorAdjustSelectedButtonPalette("outline",1);return true;}
-            if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedButtonStyle("x",-1);return true;}
-            if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedButtonStyle("x",1);return true;}
-            if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedButtonStyle("y",-1);return true;}
-            if(key==GLFW.GLFW_KEY_DOWN){editorAdjustSelectedButtonStyle("y",1);return true;}
+            if(key==GLFW.GLFW_KEY_B){editorAdjustSelectedStateStyle("bg",1);return true;}
+            if(key==GLFW.GLFW_KEY_N){editorAdjustSelectedStateStyle("outline",1);return true;}
+            if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedStateStyle("x",-1);return true;}
+            if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedStateStyle("x",1);return true;}
+            if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedStateStyle("y",-1);return true;}
+            if(key==GLFW.GLFW_KEY_DOWN){editorAdjustSelectedStateStyle("y",1);return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_E){editorExportTheme();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_I){editorImportTheme();return true;}
             return true;
