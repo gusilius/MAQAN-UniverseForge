@@ -70,13 +70,16 @@ public class SettleScreen extends Screen {
     private void hit(int x, int y, int w, int h, Runnable r, String title, List<String> tip) { hits.add(new Object[]{x, y, w, h, r, title, tip}); }
 
     /** Uniformly fit authored panel geometry into the usable game viewport. */
-    private float uiScale() {
-        float sx = width < W ? Math.max(0.01F, (width - 8.0F) / W) : 1.0F;
-        float sy = height < H ? Math.max(0.01F, (height - 8.0F) / H) : 1.0F;
-        return Math.min(sx, sy);
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, W, H, 4);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
+                Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        return WFUi.interfaceElementBounds("wf_settlements", "root", width, height, fallback);
     }
-    private double uiOffsetX(float scale) { return (width - W * scale) * 0.5D; }
-    private double uiOffsetY(float scale) { return (height - H * scale) * 0.5D; }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) W, b[3] / (float) H)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
     private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
     private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
 
