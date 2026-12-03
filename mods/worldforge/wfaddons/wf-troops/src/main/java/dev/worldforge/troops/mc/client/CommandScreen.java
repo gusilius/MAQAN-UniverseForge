@@ -1606,7 +1606,48 @@ public final class CommandScreen extends Screen {
         return value instanceof int[] rect&&rect.length==4?rect:new int[]{0,0,0,0};
     }
 
-    private void editorSetCustomPanelBounds(String id,int[] r) {
+    private String editorSelectedPanelId() {
+        if(layoutEditorSelected.startsWith("panel:"))return layoutEditorSelected.substring(6);
+        if(layoutEditorSelected.startsWith("button:")){String[] p=layoutEditorSelected.split(":");return p.length==3?p[1]:"";}
+        return "";
+    }
+    private int editorSelectedButtonIndex() {
+        if(!layoutEditorSelected.startsWith("button:"))return -1;
+        String[] p=layoutEditorSelected.split(":");if(p.length!=3)return -1;
+        try{return Integer.parseInt(p[2]);}catch(NumberFormatException e){return -1;}
+    }
+    private void editorDuplicateSelected() {
+        String id=editorSelectedPanelId();if(id.isBlank())return;
+        boolean ok=layoutEditorSelected.startsWith("panel:")
+                ?Boolean.TRUE.equals(themeCall("editorDuplicatePanel",new Class<?>[]{String.class},id))
+                :Boolean.TRUE.equals(themeCall("editorDuplicatePanelButton",new Class<?>[]{String.class,int.class},id,editorSelectedButtonIndex()));
+        editorNotify(ok?"Элемент дублирован":"Не удалось дублировать элемент");
+    }
+    private void editorDeleteSelected() {
+        String id=editorSelectedPanelId();if(id.isBlank())return;
+        boolean ok=layoutEditorSelected.startsWith("panel:")
+                ?Boolean.TRUE.equals(themeCall("editorRemovePanel",new Class<?>[]{String.class},id))
+                :Boolean.TRUE.equals(themeCall("editorRemovePanelButton",new Class<?>[]{String.class,int.class},id,editorSelectedButtonIndex()));
+        if(ok)layoutEditorSelected="";
+        editorNotify(ok?"Элемент удалён":"Не удалось удалить элемент");
+    }
+    private void editorCycleSelectedAction() {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();if(id.isBlank()||index<0)return;
+        boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonAction",new Class<?>[]{String.class,int.class},id,index));
+        editorNotify(ok?"Действие кнопки изменено":"Не удалось изменить действие");
+    }
+    private void editorNotify(String message) {
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(message),true);
+    }
+    private void editorExportTheme() {
+        boolean ok=Boolean.TRUE.equals(themeCall("exportCustomTheme",new Class<?>[]{String.class},"my_theme"));
+        editorNotify(ok?"Тема экспортирована: config/maqan/themes/my_theme.json":"Экспорт не выполнен: добавьте панели");
+    }
+    private void editorImportTheme() {
+        boolean ok=Boolean.TRUE.equals(themeCall("importCustomTheme",new Class<?>[]{String.class},"my_theme"));
+        editorNotify(ok?"Тема импортирована: my_theme":"Импорт не выполнен: проверьте my_theme.json");
+    }
+    private void drawEditorButton(GuiGraphics g,int x,int y,int w,String label,boolean accent) {
         themeCall("editorSetCustomPanelBounds",new Class<?>[]{String.class,int.class,int.class,int.class,int.class,int.class,int.class},
                 id,width,height,r[0],r[1],r[2],r[3]);
     }
@@ -2279,6 +2320,13 @@ public final class CommandScreen extends Screen {
             if(x>=354&&x<432){editorCreateDefaultPanel();return true;}
             if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
+        if(y>=86&&y<108) {
+            if(x>=18&&x<92){editorDuplicateSelected();return true;}
+            if(x>=98&&x<172){editorDeleteSelected();return true;}
+            if(x>=178&&x<272){editorCycleSelectedAction();return true;}
+            if(x>=278&&x<374){editorExportTheme();return true;}
+            if(x>=380&&x<476){editorImportTheme();return true;}
+        }
         CustomEditorTarget custom=customEditorTargetAt(x,y);
         if(custom!=null) {
             layoutEditorSelected=custom.panel()?"panel:"+custom.panelId():"button:"+custom.panelId()+":"+custom.buttonIndex();
@@ -2324,9 +2372,9 @@ public final class CommandScreen extends Screen {
             for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
         }
         int panelW=Math.min(width-16,536);
-        g.fill(8,8,8+panelW,90,0xF00B111A);
+        g.fill(8,8,8+panelW,114,0xF00B111A);
         g.fill(8,8,8+panelW,10,0xFFE0B86F);
-        g.renderOutline(8,8,panelW,82,0xFF8D7751);
+        g.renderOutline(8,8,panelW,106,0xFF8D7751);
         g.drawString(font,"MAQAN  /  РЕДАКТОР РАСКЛАДКИ",18,18,0xFFFFD995);
         g.drawString(font,"F8 — закрыть   ·   перетаскивание — переместить",18,33,0xFFE0E7EF);
         g.drawString(font,"Углы — размер   ·   Ctrl+Z — отмена   ·   Ctrl+S — сохранить",18,46,0xFFB6C3D0);
@@ -2336,6 +2384,11 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,266,62,80,layoutEditorGrid?"СЕТКА ✓":"СЕТКА",false);
         drawEditorButton(g,354,62,78,"+ ПАНЕЛЬ",true);
         drawEditorButton(g,438,62,90,"+ КНОПКА",false);
+        drawEditorButton(g,18,86,74,"ДУБЛЬ",false);
+        drawEditorButton(g,98,86,74,"УДАЛИТЬ",false);
+        drawEditorButton(g,178,86,94,"ДЕЙСТВИЕ",false);
+        drawEditorButton(g,278,86,96,"ЭКСПОРТ",true);
+        drawEditorButton(g,380,86,96,"ИМПОРТ",false);
         for(int p=0;p<customPanelCount();p++) {
             Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
             if(!(idValue instanceof String id)||id.isBlank())continue;
