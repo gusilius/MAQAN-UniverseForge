@@ -2708,7 +2708,11 @@ public final class CommandScreen extends Screen {
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
         if(layoutEditorOpen) {
-            if(button==0){layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorStartBounds=null;}
+            if(button==0){
+                boolean changed=layoutEditorDragging||layoutEditorResizing;
+                layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorStartBounds=null;
+                if(changed)layoutEditorSave();
+            }
             return true;
         }
         if (button == 1 && formationDrag) {
