@@ -1861,12 +1861,22 @@ public final class CommandScreen extends Screen {
                     String fontId=customPanelButtonFont(id,b);
                     ResourceLocation fontLocation=ResourceLocation.tryParse(fontId);
                     Component styled=Component.literal(font.plainSubstrByWidth(label,Math.max(1,br[2]-6)))
-                            .withStyle(style->style.withFont(fontLocation==null?new ResourceLocation("minecraft","default"):fontLocation));
+                            .withStyle(textStyle->textStyle.withFont(fontLocation==null?new ResourceLocation("minecraft","default"):fontLocation));
                     g.drawCenteredString(font,styled,br[0]+br[2]/2,br[1]+(br[3]-9)/2,customPanelButtonTextColor(id,b));
                 }
                 if(easedHover>0.01F)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
             }
         }
+    }
+
+    private String customPanelButtonFont(String id,int index) {
+        Object value=themeCall("customPanelButtonFont",new Class<?>[]{String.class,int.class},id,index);
+        return value instanceof String fontId?fontId:"minecraft:default";
+    }
+
+    private int customPanelButtonTextColor(String id,int index) {
+        Object value=themeCall("customPanelButtonTextColor",new Class<?>[]{String.class,int.class},id,index);
+        return value instanceof Integer color?color:0xFFE8E0D0;
     }
 
     private int[] customButtonStyle(String id,int index) {
