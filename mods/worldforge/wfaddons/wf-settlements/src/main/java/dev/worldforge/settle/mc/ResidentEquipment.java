@@ -178,7 +178,7 @@ public final class ResidentEquipment {
         if (equipped != null) {
             try {
                 if (!equipped.data().isBlank()) return ItemStack.of(TagParser.parseTag(equipped.data()));
-                Item item = BuiltInRegistries.ITEM.get(new ResourceLocation(equipped.id()));
+                Item item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(equipped.id()));
                 return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, equipped.count());
             } catch (Exception ignored) { return ItemStack.EMPTY; }
         }
