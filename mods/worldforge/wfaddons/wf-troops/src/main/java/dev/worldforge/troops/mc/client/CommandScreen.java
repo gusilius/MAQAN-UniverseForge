@@ -1640,6 +1640,14 @@ public final class CommandScreen extends Screen {
         editorNotify(ok?"Действие кнопки изменено":"Не удалось изменить действие");
     }
 
+    private void editorAdjustSelectedButtonPalette(String field,int delta) {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
+        boolean ok=Boolean.TRUE.equals(themeCall("editorAdjustCustomButtonStyle",
+                new Class<?>[]{String.class,int.class,String.class,int.class},id,index,field,delta));
+        editorNotify(ok?"Оформление кнопки изменено":"Не удалось изменить оформление");
+    }
+
     private void editorAdjustSelectedButtonStyle(String field,int delta) {
         String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
         if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
@@ -2434,6 +2442,8 @@ public final class CommandScreen extends Screen {
             if(x>=380&&x<476){editorImportTheme();return true;}
             if(x>=480&&x<528){editorOpenIconPicker();return true;}
             if(x>=536&&x<594){editorAdjustSelectedButtonStyle("hit",1);return true;}
+            if(x>=598&&x<656){editorAdjustSelectedButtonPalette("bg",1);return true;}
+            if(x>=660&&x<718){editorAdjustSelectedButtonPalette("outline",1);return true;}
         }
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
@@ -2519,6 +2529,8 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,660,62,58,"− ALPHA",false);
         drawEditorButton(g,722,62,58,"+ ALPHA",false);
         drawEditorButton(g,536,96,58,"HITBOX",false);
+        drawEditorButton(g,598,96,58,"ФОН",false);
+        drawEditorButton(g,660,96,58,"КОНТУР",false);
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
             g.fill(px,py,px+256,py+136,0xF00B111A);
@@ -3235,6 +3247,8 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_RIGHT_BRACKET){editorAdjustSelectedButtonStyle("scale",1);return true;}
             if(key==GLFW.GLFW_KEY_O){editorAdjustSelectedButtonStyle("opacity",hasShiftDown()?1:-1);return true;}
             if(key==GLFW.GLFW_KEY_H){editorAdjustSelectedButtonStyle("hit",1);return true;}
+            if(key==GLFW.GLFW_KEY_B){editorAdjustSelectedButtonPalette("bg",1);return true;}
+            if(key==GLFW.GLFW_KEY_N){editorAdjustSelectedButtonPalette("outline",1);return true;}
             if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedButtonStyle("x",-1);return true;}
             if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedButtonStyle("x",1);return true;}
             if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedButtonStyle("y",-1);return true;}
