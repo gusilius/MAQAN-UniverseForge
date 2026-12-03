@@ -99,6 +99,7 @@ public class ArmyScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
+        WFUi.beginInterfaceFrame("wf_army",W,H);
         hits.clear();
         float scale = uiScale();
         mx = (int) Math.round(toUiX(mx, scale));
@@ -127,7 +128,9 @@ public class ArmyScreen extends Screen {
             if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), hh.title, hh.tip); break; }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_army",W,H);
         g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Войны
@@ -373,14 +376,22 @@ public class ArmyScreen extends Screen {
         float scale = uiScale();
         mx = toUiX(mx, scale);
         my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_army",mx,my,button)) return true;
         if (button == 0 || button == 1) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit h = hits.get(i);
                 Runnable r = button == 0 ? h.run : h.alt;
-                if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && r != null) { r.run(); return true; }
+                int[] hb=WFUi.adjustHitBounds("wf_army",h.x,h.y,h.w,h.h);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && r != null) { r.run(); return true; }
             }
         }
         return super.mouseClicked(mx, my, button);
+    }
+
+    @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_army",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
     }
 
     @Override
