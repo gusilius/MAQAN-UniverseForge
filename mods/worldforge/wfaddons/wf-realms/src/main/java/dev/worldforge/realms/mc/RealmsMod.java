@@ -70,7 +70,8 @@ public class RealmsMod {
     private static long ticks;
     private static final Random RNG = new Random();
 
-    public RealmsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public RealmsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             REALMS.publish();
             DemoApi.registerTerrain("realms", id -> { TitleData.Realm r = realm(id); return r == null ? Map.of() : DemoApi.shares(DemoApi.parse(r.props.get("terrain"))); });
