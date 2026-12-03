@@ -117,24 +117,28 @@ public class GenesisScreen extends Screen {
 
     // ------------------------------------------------------------------ отрисовка
 
+    private int[] uiBounds() {
+        float fit = dev.worldforge.mod.client.WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = { (int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit)) };
+        return WFUi.interfaceElementBounds("wf_genesis", "root", width, height, fallback);
+    }
+
     private double uiScale() {
-        return dev.worldforge.mod.client.WFUi.fitScale(width, height, W, H, 8);
+        int[] bounds = uiBounds();
+        return Math.max(0.001D, Math.min(bounds[2] / (double) W, bounds[3] / (double) H));
     }
 
-    private int uiLeft(double scale) {
-        return (int) Math.round(dev.worldforge.mod.client.WFUi.fitOffsetX(width, W, (float) scale));
-    }
-
-    private int uiTop(double scale) {
-        return (int) Math.round(dev.worldforge.mod.client.WFUi.fitOffsetY(height, H, (float) scale));
-    }
+    private int uiLeft(double scale) { return uiBounds()[0]; }
+    private int uiTop(double scale) { return uiBounds()[1]; }
 
     private double toUiX(double mouseX) {
-        return dev.worldforge.mod.client.WFUi.toLogicalX(mouseX, width, W, (float) uiScale());
+        return (mouseX - uiLeft(uiScale())) / uiScale();
     }
 
     private double toUiY(double mouseY) {
-        return dev.worldforge.mod.client.WFUi.toLogicalY(mouseY, height, H, (float) uiScale());
+        return (mouseY - uiTop(uiScale())) / uiScale();
     }
 
     @Override
