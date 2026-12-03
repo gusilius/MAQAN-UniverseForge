@@ -946,6 +946,18 @@ public class CourtScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        float scale=uiScale();
+        if(WFUi.editorMouseDragged("wf_court",toUiX(mx,scale),toUiY(my,scale)))return true;
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
+    @Override
+    public boolean mouseReleased(double mx,double my,int button) {
+        if(WFUi.editorMouseReleased("wf_court"))return true;
+        return super.mouseReleased(mx,my,button);
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double d) {
         float scale = uiScale();
         mx = toUiX(mx, scale);
