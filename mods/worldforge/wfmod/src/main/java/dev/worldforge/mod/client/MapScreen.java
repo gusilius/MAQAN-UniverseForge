@@ -364,7 +364,7 @@ public class MapScreen extends Screen {
             }
         }
         DynamicTexture t = new DynamicTexture(ni);
-        ovId = new ResourceLocation("worldforge", "overlay/" + (ovCount++));
+        ovId = ResourceLocation.fromNamespaceAndPath("worldforge", "overlay/" + (ovCount++));
         Minecraft.getInstance().getTextureManager().register(ovId, t);
         ovX = o.x; ovY = o.y; ovW = o.w; ovH = o.h;
     }
