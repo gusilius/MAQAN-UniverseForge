@@ -98,15 +98,15 @@ public class WorldForgeMod {
     private static volatile Path planetActivationFile;
     private static final BlockPos DORMANT_PLANET_SPAWN = new BlockPos(0, 64, 0);
 
-    public WorldForgeMod() {
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+    public WorldForgeMod(FMLJavaModLoadingContext context) {
+        IEventBus bus = context.getModEventBus();
         GENERATORS.register("image", () -> MapChunkGenerator.CODEC);
         GENERATORS.register("planet", () -> MapChunkGenerator.CODEC);
         BIOME_SOURCES.register("image", () -> MapBiomeSource.CODEC);
         BIOME_SOURCES.register("planet", () -> MapBiomeSource.CODEC);
         GENERATORS.register(bus);
         BIOME_SOURCES.register(bus);
-        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(
+        context.registerConfig(
                 net.minecraftforge.fml.config.ModConfig.Type.COMMON, MaqanPerformanceConfig.SPEC, "maqan-performance.toml");
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(new MaqanServerPerformanceTelemetry());
