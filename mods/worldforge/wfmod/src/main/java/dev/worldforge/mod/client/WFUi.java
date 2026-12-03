@@ -828,7 +828,11 @@ public final class WFUi {
     /** Ряд вкладок. Возвращает ширину каждой; активная вдавлена и золотая. Расположение кликов считает экран: x + i * (ширина + 2). */
     public static int tabs(GuiGraphics g, Font f, int x, int y, int totalW, String[] labels, int active, int mx, int my) {
         int n = labels.length, gap = 2, w = (totalW - gap * (n - 1)) / n;
-        for (int i = 0; i < n; i++) button(g, f, x + i * (w + gap), y, w, 15, labels[i], true, i == active, over(mx, my, x + i * (w + gap), y, w, 15));
+        String group = "tabs_" + Integer.toUnsignedString((x + ":" + y + ":" + totalW).hashCode(), 36);
+        for (int i = 0; i < n; i++) {
+            int bx=x+i*(w+gap);
+            button(g,f,bx,y,w,15,labels[i],true,i==active,over(mx,my,bx,y,w,15),group+"_item_"+i);
+        }
         return w;
     }
 
