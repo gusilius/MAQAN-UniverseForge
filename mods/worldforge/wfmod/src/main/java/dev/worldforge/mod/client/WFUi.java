@@ -122,7 +122,7 @@ public final class WFUi {
         int color=styledColor(screenId,elementId,"textColor",fallbackColor);
         ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
         Component component=Component.literal(text).withStyle(style->style.withFont(
-                fontId==null?new ResourceLocation("minecraft","default"):fontId));
+                fontId==null?ResourceLocation.withDefaultNamespace("default"):fontId));
         graphics.drawString(fallbackFont,component,x,y,color);
     }
 
