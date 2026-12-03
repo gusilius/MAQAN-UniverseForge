@@ -50,6 +50,13 @@ public final class CommandScreen extends Screen {
     private static net.minecraft.server.packs.resources.ResourceManager actionIconManager;
     private static final Map<String, ResourceLocation> ACTION_ICONS = new HashMap<>();
     private static final Map<String, int[]> ACTION_ICON_SIZES = new HashMap<>();
+    private static final Map<String, AlphaMask> ACTION_ICON_MASKS = new HashMap<>();
+    private record AlphaMask(int width, int height, byte[] alpha) {
+        boolean opaqueAt(int x, int y) {
+            return x >= 0 && y >= 0 && x < width && y < height
+                    && (alpha[y * width + x] & 0xFF) >= 48;
+        }
+    }
 
     private static ResourceLocation actionIcon(String key) {
         if (key == null || key.isBlank()) return null;
@@ -58,6 +65,7 @@ public final class CommandScreen extends Screen {
             actionIconManager = manager;
             ACTION_ICONS.clear();
             ACTION_ICON_SIZES.clear();
+            ACTION_ICON_MASKS.clear();
         }
         ResourceLocation cached = ACTION_ICONS.get(key);
         if (cached != null) return cached;
@@ -72,11 +80,39 @@ public final class CommandScreen extends Screen {
             case "pickaxe" -> "construction/ork-pickaxe.png";
             default -> null;
         };
-        if (relative == null) return null;
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/icons/" + relative);
-        if (manager.getResource(location).isEmpty()) return null;
+        ResourceLocation location;
+        if (relative != null) {
+            location = new ResourceLocation("maqan", "textures/gui/rts/icons/" + relative);
+        } else {
+            // Custom resource-pack icon: namespace:path.png (path may already
+            // include textures/). Restrict paths to PNG texture resources.
+            ResourceLocation custom = ResourceLocation.tryParse(key);
+            if (custom == null || custom.getPath().contains("..") || custom.getPath().startsWith("/"))
+                return null;
+            String texturePath = custom.getPath().startsWith("textures/")
+                    ? custom.getPath() : "textures/" + custom.getPath();
+            if (!texturePath.toLowerCase(Locale.ROOT).endsWith(".png")) return null;
+            location = new ResourceLocation(custom.getNamespace(), texturePath);
+        }
+        var resource = manager.getResource(location);
+        if (resource.isEmpty()) return null;
+        try (InputStream stream = resource.get().open()) {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(stream);
+            if (image == null || image.getWidth() < 1 || image.getHeight() < 1) return null;
+            int iw = image.getWidth(), ih = image.getHeight();
+            byte[] alpha = new byte[iw * ih];
+            boolean hasTransparency = false;
+            for (int py = 0; py < ih; py++) for (int px = 0; px < iw; px++) {
+                int a = (image.getRGB(px, py) >>> 24) & 0xFF;
+                alpha[py * iw + px] = (byte) a;
+                if (a < 250) hasTransparency = true;
+            }
+            ACTION_ICON_SIZES.put(key, new int[]{iw, ih});
+            if (hasTransparency) ACTION_ICON_MASKS.put(key, new AlphaMask(iw, ih, alpha));
+        } catch (Exception invalidIcon) {
+            return null;
+        }
         ACTION_ICONS.put(key, location);
-        ACTION_ICON_SIZES.put(key, new int[]{128, 128});
         return location;
     }
 
@@ -92,6 +128,39 @@ public final class CommandScreen extends Screen {
             case "Кирка" -> "pickaxe";
             default -> null;
         };
+    }
+
+    /**
+     * Shape-aware command hit test. Transparent icon pixels do not intercept
+     * mouse input; opaque legacy tiles use a compact rounded contour instead
+     * of the full rectangular button bounds.
+     */
+    private boolean dockButtonHit(Btn button, double mouseX, double mouseY) {
+        if (!button.hit(mouseX, mouseY)) return false;
+        FactionCardSlot card = factionCardSlots.get(button.label());
+        String icon = card == null || commanderCommandPage || controlGroupCommandPage
+                ? actionIconForLabel(button.label()) : card.icon();
+        if (icon == null || actionIcon(icon) == null) return button.hit(mouseX, mouseY);
+        int[] size = ACTION_ICON_SIZES.get(icon);
+        if (size == null) return false;
+        int insetX = Math.round(size[0] * 0.125F), insetY = Math.round(size[1] * 0.125F);
+        int sourceW = Math.max(1, size[0] - insetX * 2), sourceH = Math.max(1, size[1] - insetY * 2);
+        int destInsetX = Math.max(5, button.w() / 8), destInsetY = Math.max(5, button.h() / 8);
+        int maxW = Math.max(1, button.w() - destInsetX * 2), maxH = Math.max(1, button.h() - destInsetY * 2);
+        float fit = Math.min(maxW / (float) sourceW, maxH / (float) sourceH);
+        int drawW = Math.max(1, Math.round(sourceW * fit)), drawH = Math.max(1, Math.round(sourceH * fit));
+        int drawX = button.x() + (button.w() - drawW) / 2, drawY = button.y() + (button.h() - drawH) / 2;
+        int dx = (int) Math.floor(mouseX - drawX), dy = (int) Math.floor(mouseY - drawY);
+        if (dx < 0 || dy < 0 || dx >= drawW || dy >= drawH) return false;
+        int sx = insetX + Math.min(sourceW - 1, Math.max(0, (int) (dx / (float) drawW * sourceW)));
+        int sy = insetY + Math.min(sourceH - 1, Math.max(0, (int) (dy / (float) drawH * sourceH)));
+        AlphaMask mask = ACTION_ICON_MASKS.get(icon);
+        if (mask != null) return mask.opaqueAt(sx, sy);
+        // Opaque square artwork has no alpha contour; constrain its target to
+        // an ellipse so the empty corners remain pass-through.
+        double nx = (mouseX - (button.x() + button.w() * 0.5D)) / Math.max(1.0D, button.w() * 0.46D);
+        double ny = (mouseY - (button.y() + button.h() * 0.5D)) / Math.max(1.0D, button.h() * 0.46D);
+        return nx * nx + ny * ny <= 1.0D;
     }
 
     private static void drawActionIcon(GuiGraphics g, String key, int x, int y, int width, int height) {
@@ -1323,7 +1392,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
-        boolean over = b.hit(mouseX, mouseY);
+        boolean over = dockButtons().contains(b) ? dockButtonHit(b, mouseX, mouseY) : b.hit(mouseX, mouseY);
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
         String icon = cardSlot == null || commanderCommandPage || controlGroupCommandPage
                 ? actionIconForLabel(b.label) : cardSlot.icon();
@@ -2122,7 +2191,7 @@ public final class CommandScreen extends Screen {
             // strip below. The old order let inspectAt() consume these clicks
             // whenever the bottom-right command slots overlapped the unit strip,
             // making the visible RTS buttons appear completely dead.
-            for (Btn b : dockButtons()) if (b.hit(x, y)) {
+            for (Btn b : dockButtons()) if (dockButtonHit(b, x, y)) {
                 FactionCardSlot cardSlot = factionCardSlots.get(b.label());
                 if (cardSlot != null) pressedCardAction = cardSlot.action();
                 pressedDockLabel = b.label();
