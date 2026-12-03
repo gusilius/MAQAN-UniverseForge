@@ -3006,6 +3006,7 @@ public final class CommandScreen extends Screen {
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
         drawLayoutEditor(g);
+        if (layoutEditorOpen) return; // Editor chrome is the topmost modal layer; world hints must not paint over it.
 
         if (workMode >= 0 || picked != null) {
             String hint = workMode >= 0
