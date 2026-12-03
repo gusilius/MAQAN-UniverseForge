@@ -349,7 +349,7 @@ public final class ThemeManager {
         // These are inner clickable rectangles; artwork, hover and click share them.
         // Slight optical correction: center the glyphs in the carved sockets.
         // The same corrected rectangle is consumed by rendering and hit testing.
-        int sx = 1584 + col * 106, sy = 132 + row * 102;
+        int sx = 1600 + col * 106, sy = 132 + row * 102;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
@@ -1386,7 +1386,7 @@ public final class ThemeManager {
         // central wooden plank. The source aspect ratio is preserved by the renderer.
         // Match the 128x171 Ork-Unit.png frame's native aspect ratio. The
         // former 150x195 rectangle stretched the portrait rim horizontally.
-        int sx = 612, sy = 126, sw = 146, sh = 195;
+        int sx = 628, sy = 126, sw = 146, sh = 195;
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
