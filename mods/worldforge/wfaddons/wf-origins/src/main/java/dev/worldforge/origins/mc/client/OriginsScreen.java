@@ -69,8 +69,8 @@ public class OriginsScreen extends Screen {
     /** Shared editable root viewport: rendering and pointer hitboxes use identical scaling. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, 860, 500, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 860, fit)),
-                Math.round(WFUi.fitOffsetY(height, 500, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 860, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 500, fit)),
                 Math.max(1, Math.round(860 * fit)), Math.max(1, Math.round(500 * fit))};
         return WFUi.interfaceElementBounds("wf_origins", "root", width, height, fallback);
     }
