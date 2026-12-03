@@ -156,6 +156,7 @@ public final class WFUi {
     private static final Map<String,String> frameLabels = new HashMap<>();
     private static final Set<String> usedIds = new HashSet<>();
     private static int dragX, dragY;
+    private static int[] dragElementBounds;
     private static boolean dragging;
     private static int layoutWidth, layoutHeight;
 
@@ -166,13 +167,14 @@ public final class WFUi {
         layoutWidth=Math.max(1,width);layoutHeight=Math.max(1,height);
     }
 
-    private static String nextElementId(String label) {
+    private static String nextElementId(String label,int x,int y,int w,int h) {
         String slug=(label==null?"element":label.toLowerCase(Locale.ROOT))
                 .replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");
         if(slug.isBlank())slug="element";
         if(slug.length()>22)slug=slug.substring(0,22);
-        String id="button_"+slug+"_"+(elementSequence++);
-        while(!usedIds.add(id))id="button_"+slug+"_"+(elementSequence++);
+        String geometry=x+":"+y+":"+w+":"+h;
+        String id="button_"+slug+"_"+Integer.toUnsignedString(geometry.hashCode(),36);
+        while(!usedIds.add(id))id="button_"+slug+"_"+Integer.toUnsignedString((geometry+":"+(elementSequence++)).hashCode(),36);
         return id;
     }
 
@@ -224,7 +226,28 @@ public final class WFUi {
             int[] b=frameBounds.get(key);
             if(b!=null&&over((int)x,(int)y,b[0],b[1],b[2],b[3]))found=id;
         }
-        if(!found.isEmpty())selectedElement=found;
+        if(!found.isEmpty()){
+            selectedElement=found;
+            int[] bounds=selectedBounds(screenId);
+            if(bounds!=null){dragging=true;dragX=(int)x;dragY=(int)y;dragElementBounds=bounds.clone();}
+        }
+        return true;
+    }
+
+    public static boolean editorMouseDragged(String screenId,double x,double y) {
+        if(!editorIsOpen(screenId))return false;
+        if(dragging&&dragElementBounds!=null){
+            int[] b=dragElementBounds.clone();
+            b[0]=clamp(dragElementBounds[0]+(int)Math.round(x-dragX),0,Math.max(0,layoutWidth-b[2]));
+            b[1]=clamp(dragElementBounds[1]+(int)Math.round(y-dragY),0,Math.max(0,layoutHeight-b[3]));
+            previewBounds.put(screenId+":"+selectedElement,b);
+        }
+        return true;
+    }
+
+    public static boolean editorMouseReleased(String screenId) {
+        if(!editorIsOpen(screenId))return false;
+        if(dragging){dragging=false;dragElementBounds=null;commitEditorLayout(screenId,layoutWidth,layoutHeight);}
         return true;
     }
 
@@ -401,7 +424,7 @@ public final class WFUi {
     public static void button(GuiGraphics g, Font f, int x, int y, int w, int h, String label, boolean enabled, boolean on, boolean hover) {
         if (w <= 0 || h <= 0) return;
         String screen=activeScreen;
-        String element=screen.isEmpty()?"":nextElementId(label);
+        String element=screen.isEmpty()?"":nextElementId(label,x,y,w,h);
         int[] bounds=screen.isEmpty()?new int[]{x,y,w,h}:resolveButtonBounds(screen,element,x,y,w,h);
         int bx=bounds[0],by=bounds[1],bw=Math.max(1,bounds[2]),bh=Math.max(1,bounds[3]);
         if(!screen.isEmpty()){
