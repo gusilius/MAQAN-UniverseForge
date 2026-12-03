@@ -132,7 +132,7 @@ public final class WFUi {
         int color=styledColor(screenId,elementId,"textColor",fallbackColor);
         ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
         Component component=Component.literal(text).withStyle(style->style.withFont(
-                fontId==null?new ResourceLocation("minecraft","default"):fontId));
+                fontId==null?ResourceLocation.tryBuild("minecraft","default"):fontId));
         graphics.drawCenteredString(fallbackFont,component,centerX,y,color);
     }
 
@@ -433,7 +433,7 @@ public final class WFUi {
         int titleColor=screen.isEmpty()?GOLD:styledColor(screen,element,"textColor",GOLD);
         ResourceLocation titleFont=screen.isEmpty()?null:ResourceLocation.tryParse(styledFont(screen,element));
         Component titleText=Component.literal(f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, pw - 22 - cw)))
-                .withStyle(style->style.withFont(titleFont==null?new ResourceLocation("minecraft","default"):titleFont));
+                .withStyle(style->style.withFont(titleFont==null?ResourceLocation.tryBuild("minecraft","default"):titleFont));
         int titleScale=screen.isEmpty()?100:styledTextScale(screen,element);
         g.pose().pushPose();
         float scale=Math.max(0.5F,Math.min(2.0F,titleScale/100.0F));
@@ -486,7 +486,7 @@ public final class WFUi {
         int color=!enabled?OFF:on?GOLD:TX;
         if(!screen.isEmpty())color=styledColor(screen,element,"textColor",color);
         ResourceLocation fontId=screen.isEmpty()?null:ResourceLocation.tryParse(styledFont(screen,element));
-        Component text=Component.literal(t).withStyle(style->style.withFont(fontId==null?new ResourceLocation("minecraft","default"):fontId));
+        Component text=Component.literal(t).withStyle(style->style.withFont(fontId==null?ResourceLocation.tryBuild("minecraft","default"):fontId));
         int textScale=100;
         if(!screen.isEmpty())try{
             Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
