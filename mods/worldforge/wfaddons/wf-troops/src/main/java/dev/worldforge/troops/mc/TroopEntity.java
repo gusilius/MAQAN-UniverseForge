@@ -227,7 +227,7 @@ public class TroopEntity extends PathfinderMob {
 
     private void equip(EquipmentSlot slot, String id) {
         if (id == null || id.isEmpty()) return;
-        Item it = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
+        Item it = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
         if (it != null && it != net.minecraft.world.item.Items.AIR) setItemSlot(slot, new ItemStack(it));
     }
 
