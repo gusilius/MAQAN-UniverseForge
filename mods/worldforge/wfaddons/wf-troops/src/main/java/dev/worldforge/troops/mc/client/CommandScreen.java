@@ -1766,21 +1766,42 @@ public final class CommandScreen extends Screen {
                 if(br[2]<=0||br[3]<=0)continue;
                 String icon=customPanelString("customPanelButtonIcon",id,b);
                 String label=customPanelString("customPanelButtonLabel",id,b);
-                boolean over=customIconHit(icon,br,mouseX,mouseY);
+                int[] style=customButtonStyle(id,b);
+                boolean over=customIconHit(icon,br,mouseX,mouseY,style);
                 String buttonHoverKey="custom-button:"+id+":"+b;
                 float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
                 buttonHover=approach(buttonHover,over?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*16.0F));
                 dockHoverProgress.put(buttonHoverKey,buttonHover);
-                int buttonAlpha=0x35+(int)(buttonHover*0x35);
-                g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],(buttonAlpha<<24)|0x004B6073);
-                if(!icon.isBlank()&&actionIcon(icon)!=null)drawActionIcon(g,icon,br[0]+2,br[1]+2,br[2]-4,br[3]-4);
+                int baseBackground=style[4];
+                int baseAlpha=(baseBackground>>>24)&0xFF;
+                int configuredAlpha=Math.max(0,Math.min(255,baseAlpha*style[3]/100));
+                int hoverAlpha=Math.min(255,configuredAlpha+(int)(buttonHover*36));
+                int background=(baseBackground&0x00FFFFFF)|(hoverAlpha<<24);
+                if(hoverAlpha>0)g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],background);
+                if(!icon.isBlank()&&actionIcon(icon)!=null)drawCustomStyledIcon(g,icon,br,style);
                 else g.drawCenteredString(font,font.plainSubstrByWidth(label,Math.max(1,br[2]-6)),br[0]+br[2]/2,br[1]+(br[3]-9)/2,0xFFE8E0CF);
-                if(over)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),0xFFE6C068);
+                if(over)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
             }
         }
     }
 
+    private int[] customButtonStyle(String id,int index) {
+        Object value=themeCall("customPanelButtonStyle",new Class<?>[]{String.class,int.class},id,index);
+        return value instanceof int[] style&&style.length==7?style:new int[]{100,0,0,100,0x354B6073,0xFFE6C068,0};
+    }
+
+    private void drawCustomStyledIcon(GuiGraphics g,String icon,int[] bounds,int[] style) {
+        int scale=Math.max(40,Math.min(160,style[0]));
+        int w=Math.max(1,bounds[2]*scale/100),h=Math.max(1,bounds[3]*scale/100);
+        int x=bounds[0]+(bounds[2]-w)/2+style[1],y=bounds[1]+(bounds[3]-h)/2+style[2];
+        drawActionIcon(g,icon,x,y,w,h);
+    }
+
     private boolean customIconHit(String icon,int[] bounds,double x,double y) {
+        return customIconHit(icon,bounds,x,y,new int[]{100,0,0,100,0x354B6073,0xFFE6C068,0});
+    }
+
+    private boolean customIconHit(String icon,int[] bounds,double x,double y,int[] style) {
         if(bounds[2]<=0||bounds[3]<=0||x<bounds[0]||y<bounds[1]
                 ||x>=bounds[0]+bounds[2]||y>=bounds[1]+bounds[3])return false;
         if(icon==null||icon.isBlank()||actionIcon(icon)==null)return true;
@@ -1797,10 +1818,13 @@ public final class CommandScreen extends Screen {
         if(dx<0||dy<0||dx>=drawW||dy>=drawH)return false;
         int sx=insetX+Math.min(sourceW-1,Math.max(0,(int)(dx/(float)drawW*sourceW)));
         int sy=insetY+Math.min(sourceH-1,Math.max(0,(int)(dy/(float)drawH*sourceH)));
-        AlphaMask mask=ACTION_ICON_MASKS.get(icon);
-        if(mask!=null)return mask.opaqueAt(sx,sy);
+        int shape=style.length>6?style[6]:0;
+        if(shape==1)return true;
         double nx=(x-(drawX+drawW*0.5D))/Math.max(1.0D,drawW*0.46D);
         double ny=(y-(drawY+drawH*0.5D))/Math.max(1.0D,drawH*0.46D);
+        if(shape==2)return nx*nx+ny*ny<=1.0D;
+        AlphaMask mask=ACTION_ICON_MASKS.get(icon);
+        if(mask!=null)return mask.opaqueAt(sx,sy);
         return nx*nx+ny*ny<=1.0D;
     }
 
@@ -1814,7 +1838,8 @@ public final class CommandScreen extends Screen {
             for(int b=buttons-1;b>=0;b--) {
                 int[] r=customPanelRect("customPanelButtonBounds",id,b);
                 String icon=customPanelString("customPanelButtonIcon",id,b);
-                if(r[2]>0&&customIconHit(icon,r,x,y)) {
+                int[] style=customButtonStyle(id,b);
+                if(r[2]>0&&customIconHit(icon,r,x,y,style)) {
                     String action=customPanelString("customPanelButtonAction",id,b);
                     executeCustomPanelAction(action);
                     return true;
