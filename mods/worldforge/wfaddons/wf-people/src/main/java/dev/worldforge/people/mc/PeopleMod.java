@@ -160,8 +160,8 @@ public class PeopleMod {
     private static volatile List<CharacterRegistry> populationFallbackRegistrySnapshot = List.of();
     private static volatile long populationFallbackSnapshotGeneration = Long.MIN_VALUE;
 
-    public PeopleMod() {
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+    public PeopleMod(FMLJavaModLoadingContext context) {
+        IEventBus bus = context.getModEventBus();
         dev.worldforge.mod.LeaderVisualProviders.register("wf_people", (server, globalId) -> {
             if (server == null || !identityPartitionsReady || globalId == null || globalId.isBlank()) return null;
             CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
