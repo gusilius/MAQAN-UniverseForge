@@ -19,7 +19,7 @@ public final class MaqanUiTheme {
     // Canonical tokens mirrored from shared/contracts/ui-theme.json.
     public static final int TEXT = 0xFFE8EEF5;
     public static final int MUTED = 0xFF8292A5;
-    public static final int CYAN = 0xFF69CDE2;
+    public static final int ACCENT = 0xFFE6C068;
     public static final int GOLD = 0xFFE5BD78;
     public static final int BACKGROUND = 0xFF080D14;
     private static final int PANEL = 0xD9101923;
@@ -72,7 +72,7 @@ public final class MaqanUiTheme {
     public static void inputFrame(GuiGraphics g, EditBox input) {
         if (input == null || !input.visible) return;
         int x = input.getX(), y = input.getY(), w = input.getWidth(), h = input.getHeight();
-        int edge = input.isFocused() ? 0xCC69CDE2 : 0x66566B80;
+        int edge = input.isFocused() ? 0xCCE6C068 : 0x66566B80;
         g.fill(x, y, x + w, y + 1, edge);
         g.fill(x, y + h - 1, x + w, y + h, 0x33465A6D);
     }
