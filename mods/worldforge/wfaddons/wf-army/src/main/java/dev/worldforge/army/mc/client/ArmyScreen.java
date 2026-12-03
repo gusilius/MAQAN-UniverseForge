@@ -108,7 +108,7 @@ public class ArmyScreen extends Screen {
         g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
         g.pose().scale(scale, scale, 1.0F);
         int x = 0, y = 0;
-        WFUi.panel(g, font, x, y, W, H, "Армии и экономика  ·  " + (realm == null ? "все государства" : name(realm)) + "  ·  день " + e.day, "root");
+        WFUi.panel(g, font, x, y, W, H, "Армии и экономика  ·  " + (realm == null ? "все государства" : name(realm)) + "  ·  день " + e.day, "root_panel");
         int ty = y + 24;
         int tw = WFUi.tabs(g, font, x + 10, ty, 410, TABS, tab, mx, my);
         for (int i = 0; i < TABS.length; i++) { final int t = i; hit(x + 10 + i * (tw + 2), ty, tw, 15, () -> { tab = t; scroll = 0; }, null, null); }
