@@ -1802,7 +1802,12 @@ public final class CommandScreen extends Screen {
         int scale=Math.max(40,Math.min(160,style[0]));
         int w=Math.max(1,bounds[2]*scale/100),h=Math.max(1,bounds[3]*scale/100);
         int x=bounds[0]+(bounds[2]-w)/2+style[1],y=bounds[1]+(bounds[3]-h)/2+style[2];
-        drawActionIcon(g,icon,x,y,w,h);
+        int oldColor=0xFFFFFFFF;
+        float alpha=Math.max(0,Math.min(1,style[3]/100.0F));
+        int tint=0xFFFFFF00|Math.round(alpha*255);
+        g.setColor(alpha,alpha,alpha,alpha);
+        try { drawActionIcon(g,icon,x,y,w,h); }
+        finally { g.setColor(1.0F,1.0F,1.0F,1.0F); }
     }
 
     private boolean customIconHit(String icon,int[] bounds,double x,double y) {
