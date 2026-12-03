@@ -42,8 +42,10 @@ public final class Opinions {
 
     public Result of(CharacterRegistry reg, String fromId, String toId, int year) {
         Result r = new Result();
-        Character a = reg.get(fromId), b = reg.get(toId);
-        if (a == null || b == null) return r;
+        try (var fromLease = reg.access().acquire(fromId);
+             var toLease = reg.access().acquire(toId)) {
+            if (fromLease == null || toLease == null) return r;
+            Character a = fromLease.get(), b = toLease.get();
         if (a.spouse.equals(b.id)) r.add("Супруг(а)", 20);
         if (a.father.equals(b.id) || a.mother.equals(b.id) || b.father.equals(a.id) || b.mother.equals(a.id)) r.add("Родство", 25);
         else if (!a.house.isEmpty() && a.house.equals(b.house)) r.add("Один дом", 10);
@@ -57,7 +59,8 @@ public final class Opinions {
         if (tb.contains("just")) r.add("Справедливый правитель", 5);
         if (tb.contains("cruel")) r.add("Жестокий правитель", -5);
         for (Modifier m : mods) if (m.from.equals(fromId) && m.to.equals(toId) && (m.until == 0 || m.until > year)) r.add(m.label, m.value);
-        return r;
+            return r;
+        }
     }
 
     public int opinion(CharacterRegistry reg, String from, String to, int year) { return of(reg, from, to, year).total; }
