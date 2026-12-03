@@ -66,11 +66,27 @@ public class OriginsScreen extends Screen {
         return String.join(", ", l);
     }
 
+    /** Shared editable root viewport: rendering and pointer hitboxes use identical scaling. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 860, 500, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 860, fit)),
+                Math.round(WFUi.fitOffsetY(height, 500, fit)),
+                Math.max(1, Math.round(860 * fit)), Math.max(1, Math.round(500 * fit))};
+        return WFUi.interfaceElementBounds("wf_origins", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) 860, b[3] / (float) 500)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
     @SuppressWarnings("unchecked")
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale=uiScale(); mx=(int)Math.round(toUiX(mx,scale)); my=(int)Math.round(toUiY(my,scale));
+        g.pose().pushPose(); g.pose().translate(uiOffsetX(scale),uiOffsetY(scale),0.0D); g.pose().scale(scale,scale,1.0F);
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Происхождение  ·  " + (str(m, "race").isEmpty() ? "раса не выбрана" : raceName(str(m, "race"))) + "  ·  " + (str(m, "class").isEmpty() ? "без класса" : className(str(m, "class"))));
         WFUi.tabs(g, font, x + 10, y + 22, TABS, tab, mx, my);
         for (int i = 0, cx = x + 10; i < TABS.length; i++) { int w = font.width(TABS[i]) + 16; final int t = i; hits.add(new Hit(cx, y + 22, w, 15, () -> tab = t, null)); cx += w + 2; }
@@ -91,6 +107,7 @@ public class OriginsScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; } }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     private String raceName(String id) { for (var r : races) if (str(r, "id").equals(id)) return str(r, "name"); return id; }
@@ -255,6 +272,7 @@ public class OriginsScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         int dir = -(int) Math.signum(d) * 3;
         if (tab == 1) { scrollR = Math.max(0, Math.min(Math.max(0, races.size() - 20), scrollR + dir)); return true; }
         if (tab == 2) { scrollP = Math.max(0, Math.min(Math.max(0, profs.size() - 20), scrollP + dir)); return true; }
@@ -263,6 +281,7 @@ public class OriginsScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         if (button == 0) for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && h.run != null) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, button);
     }
