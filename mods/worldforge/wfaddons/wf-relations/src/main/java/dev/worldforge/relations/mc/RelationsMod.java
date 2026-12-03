@@ -35,7 +35,8 @@ public class RelationsMod {
     private static final int SAVE_EVERY = 6000, STEP = 100;
     private static long ticks;
 
-    public RelationsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public RelationsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             RelationsMc.REL.hooks = RelationsMc.HOOKS;
             if (ModList.get().isLoaded("wf_dialogue")) { DialogueLink.register(); LOGGER.info("wf_relations: мост к wf_dialogue подключён"); }
