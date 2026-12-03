@@ -45,7 +45,7 @@ public class ShopScreen extends Screen {
     /** Shared adaptive viewport; rendering and pointer hitboxes use identical bounds. */
     private int[] uiBounds() {
         float fit=WFUi.fitScale(width,height,640,400,8);
-        int[] fallback={Math.round(WFUi.fitOffsetX(width,640,fit)),Math.round(WFUi.fitOffsetY(height,400,fit)),
+        int[] fallback={(int)Math.round(WFUi.fitOffsetX(width,640,fit)),(int)Math.round(WFUi.fitOffsetY(height,400,fit)),
                 Math.max(1,Math.round(640*fit)),Math.max(1,Math.round(400*fit))};
         return WFUi.interfaceElementBounds("wf_shop","root",width,height,fallback);
     }
