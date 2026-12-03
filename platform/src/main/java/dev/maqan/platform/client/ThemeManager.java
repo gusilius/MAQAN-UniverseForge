@@ -762,9 +762,9 @@ public final class ThemeManager {
                     root = parsed.getAsJsonObject().deepCopy();
                 }
             }
-            int previousVersion = root.has("schemaVersion") && root.get("schemaVersion").isJsonPrimitive()
-                    ? root.get("schemaVersion").getAsInt() : 0;
-            root.addProperty("schemaVersion", Math.max(3, previousVersion));
+            // This writer currently implements schema 3. Do not advertise a
+            // newer schema until this version can also read its semantics.
+            root.addProperty("schemaVersion", 3);
             root.addProperty("referenceWidth", REFERENCE_WIDTH);
             root.addProperty("referenceHeight", REFERENCE_HEIGHT);
 
@@ -777,7 +777,15 @@ public final class ThemeManager {
             JsonObject interfaces=new JsonObject();
             USER_INTERFACES.forEach((id,profile)->interfaces.add(id,profile.deepCopy()));
             root.add("interfaces",interfaces);
-            Files.writeString(file,new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
+            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+            String serialized = new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root);
+            Files.writeString(temporary, serialized, StandardCharsets.UTF_8);
+            try {
+                Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
             return true;
         } catch (IOException | RuntimeException error) {
             System.err.println("[MAQAN] Cannot save ui_layout.json: " + error.getMessage()); return false;
