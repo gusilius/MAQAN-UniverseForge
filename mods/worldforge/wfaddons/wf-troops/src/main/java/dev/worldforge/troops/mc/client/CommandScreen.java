@@ -1817,11 +1817,15 @@ public final class CommandScreen extends Screen {
         if(size==null)return false;
         int insetX=Math.round(size[0]*0.125F),insetY=Math.round(size[1]*0.125F);
         int sourceW=Math.max(1,size[0]-insetX*2),sourceH=Math.max(1,size[1]-insetY*2);
-        int destInsetX=Math.max(5,bounds[2]/8),destInsetY=Math.max(5,bounds[3]/8);
-        int maxW=Math.max(1,bounds[2]-destInsetX*2),maxH=Math.max(1,bounds[3]-destInsetY*2);
+        int iconScale=style.length>0?Math.max(40,Math.min(160,style[0])):100;
+        int iconW=Math.max(1,bounds[2]*iconScale/100),iconH=Math.max(1,bounds[3]*iconScale/100);
+        int iconX=bounds[0]+(bounds[2]-iconW)/2+(style.length>1?style[1]:0);
+        int iconY=bounds[1]+(bounds[3]-iconH)/2+(style.length>2?style[2]:0);
+        int destInsetX=Math.max(5,iconW/8),destInsetY=Math.max(5,iconH/8);
+        int maxW=Math.max(1,iconW-destInsetX*2),maxH=Math.max(1,iconH-destInsetY*2);
         float fit=Math.min(maxW/(float)sourceW,maxH/(float)sourceH);
         int drawW=Math.max(1,Math.round(sourceW*fit)),drawH=Math.max(1,Math.round(sourceH*fit));
-        int drawX=bounds[0]+(bounds[2]-drawW)/2,drawY=bounds[1]+(bounds[3]-drawH)/2;
+        int drawX=iconX+(iconW-drawW)/2,drawY=iconY+(iconH-drawH)/2;
         int dx=(int)Math.floor(x-drawX),dy=(int)Math.floor(y-drawY);
         if(dx<0||dy<0||dx>=drawW||dy>=drawH)return false;
         int sx=insetX+Math.min(sourceW-1,Math.max(0,(int)(dx/(float)drawW*sourceW)));
