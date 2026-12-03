@@ -64,8 +64,8 @@ public class OrdersMod {
     private static long ticks;
     private static final Random RNG = new Random();
 
-    public OrdersMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+    public OrdersMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             if (ModList.get().isLoaded("wf_dialogue")) { DialogueLink.register(); LOGGER.info("wf_orders: мост к wf_dialogue подключён"); }
         }));
         MinecraftForge.EVENT_BUS.register(this);
