@@ -749,8 +749,25 @@ public final class ThemeManager {
         try {
             Path file=userLayoutPath();
             Files.createDirectories(file.getParent());
-            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",3);
-            root.addProperty("referenceWidth",REFERENCE_WIDTH); root.addProperty("referenceHeight",REFERENCE_HEIGHT);
+
+            // WFUi and the platform editor intentionally share this file. Start
+            // from the existing object so saving RTS geometry cannot erase
+            // screenLayouts (or future provider-owned sections) written by
+            // another part of the interface system.
+            JsonObject root = new JsonObject();
+            if (Files.isRegularFile(file)) {
+                try (InputStreamReader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
+                    com.google.gson.JsonElement parsed = JsonParser.parseReader(reader);
+                    if (!parsed.isJsonObject()) throw new IOException("ui_layout.json root is not an object");
+                    root = parsed.getAsJsonObject().deepCopy();
+                }
+            }
+            int previousVersion = root.has("schemaVersion") && root.get("schemaVersion").isJsonPrimitive()
+                    ? root.get("schemaVersion").getAsInt() : 0;
+            root.addProperty("schemaVersion", Math.max(3, previousVersion));
+            root.addProperty("referenceWidth", REFERENCE_WIDTH);
+            root.addProperty("referenceHeight", REFERENCE_HEIGHT);
+
             JsonObject elements=new JsonObject();
             USER_LAYOUT.forEach((k,v)->{ JsonArray a=new JsonArray(); for(int n:v)a.add(n); elements.add(k,a); });
             root.add("elements",elements);
@@ -762,7 +779,7 @@ public final class ThemeManager {
             root.add("interfaces",interfaces);
             Files.writeString(file,new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             return true;
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             System.err.println("[MAQAN] Cannot save ui_layout.json: " + error.getMessage()); return false;
         }
     }
