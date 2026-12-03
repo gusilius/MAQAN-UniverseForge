@@ -584,23 +584,6 @@ public final class WFUi {
         return cx;
     }
 
-    /** Equal-width tab row used by screens that reserve a fixed strip width. Returns each tab's hitbox width. */
-    public static int tabs(GuiGraphics g, Font f, int x, int y, int totalWidth,
-                           String[] labels, int active, int mx, int my) {
-        if (labels == null || labels.length == 0 || totalWidth <= 0) return 0;
-        int gap = 2;
-        int tabWidth = Math.max(1, (totalWidth - gap * (labels.length - 1)) / labels.length);
-        String group = "tabs_" + Integer.toUnsignedString((x + ":" + y).hashCode(), 36);
-        int cx = x;
-        for (int i = 0; i < labels.length; i++) {
-            int width = i == labels.length - 1 ? Math.max(1, x + totalWidth - cx) : tabWidth;
-            button(g, f, cx, y, width, 18, labels[i], true, i == active,
-                    over(mx, my, cx, y, width, 18), group + "_item_" + i);
-            cx += width + gap;
-        }
-        return tabWidth;
-    }
-
     public static int tabAt(Font f, int x, int y, String[] labels, int mx, int my) {
         int cx = x;
         for (int i = 0; i < labels.length; i++) {
@@ -880,11 +863,16 @@ public final class WFUi {
 
     /** Ряд вкладок. Возвращает ширину каждой; активная вдавлена и золотая. Расположение кликов считает экран: x + i * (ширина + 2). */
     public static int tabs(GuiGraphics g, Font f, int x, int y, int totalW, String[] labels, int active, int mx, int my) {
-        int n = labels.length, gap = 2, w = (totalW - gap * (n - 1)) / n;
+        if (labels == null || labels.length == 0 || totalW <= 0) return 0;
+        int n = labels.length, gap = 2;
+        int available = Math.max(n, totalW - gap * (n - 1));
+        int w = Math.max(1, available / n);
         String group = "tabs_" + Integer.toUnsignedString((x + ":" + y + ":" + totalW).hashCode(), 36);
         for (int i = 0; i < n; i++) {
-            int bx=x+i*(w+gap);
-            button(g,f,bx,y,w,15,labels[i],true,i==active,over(mx,my,bx,y,w,15),group+"_item_"+i);
+            int bx = x + i * (w + gap);
+            int bw = i == n - 1 ? Math.max(1, x + totalW - bx) : w;
+            button(g, f, bx, y, bw, 15, labels[i], true, i == active,
+                    over(mx, my, bx, y, bw, 15), group + "_item_" + i);
         }
         return w;
     }
