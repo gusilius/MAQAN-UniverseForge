@@ -427,7 +427,7 @@ public class WorldForgeMod {
 
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server != null) {
-            ResourceLocation resource = new ResourceLocation(key.getNamespace(),
+            ResourceLocation resource = ResourceLocation.tryBuild(key.getNamespace(),
                     "worldforge_planets/" + key.getPath() + ".json");
             Optional<Resource> found = server.getResourceManager().getResource(resource);
             if (found.isPresent()) try (InputStream input = found.get().open()) {
