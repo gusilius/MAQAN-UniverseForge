@@ -627,7 +627,7 @@ public final class ThemeManager {
     private static void reflowConsoleChildren(int width,int height,int nx,int ny,int nw,int nh) {
         int[] old=orkConsoleArtworkBounds(width,height);
         if(old[2]<=0||old[3]<=0)return;
-        String[] keys=new String[14];
+        String[] keys=new String[13];
         keys[0]="minimap"; keys[1]="portrait";
         int at=2;
         for(int i=0;i<12;i++)if(i!=6)keys[at++]="command_"+i;
