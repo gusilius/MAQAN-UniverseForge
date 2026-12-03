@@ -777,6 +777,11 @@ public final class ThemeManager {
                         || icon.length() > 160 || icon.contains("..")
                         || !action.matches("[a-z0-9_.-]{1,48}")) return false;
                 if (button.has("label") && button.get("label").getAsString().length() > 64) return false;
+                if ((button.has("iconScale")&&(button.get("iconScale").getAsInt()<40||button.get("iconScale").getAsInt()>160))
+                        ||(button.has("iconOffsetX")&&Math.abs(button.get("iconOffsetX").getAsInt())>48)
+                        ||(button.has("iconOffsetY")&&Math.abs(button.get("iconOffsetY").getAsInt())>48)
+                        ||(button.has("opacity")&&(button.get("opacity").getAsInt()<0||button.get("opacity").getAsInt()>100))
+                        ||(button.has("hitShape")&&(button.get("hitShape").getAsInt()<0||button.get("hitShape").getAsInt()>2)))return false;
             }
             return true;
         } catch (RuntimeException malformed) { return false; }
@@ -830,6 +835,25 @@ public final class ThemeManager {
                 b.has("outline")?b.get("outline").getAsInt():0xFFE6C068,
                 b.has("hitShape")?b.get("hitShape").getAsInt():0};
     }
+    public static synchronized boolean editorAdjustCustomButtonStyle(String id,int index,String field,int delta) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        String key=switch(field){case "scale"->"iconScale";case "x"->"iconOffsetX";case "y"->"iconOffsetY";case "opacity"->"opacity";case "hit"->"hitShape";default->null;};
+        if(key==null)return false;
+        int fallback=switch(key){case "iconScale","opacity"->100;case "hitShape"->0;default->0;};
+        int current=b.has(key)?b.get(key).getAsInt():fallback;
+        int next=switch(key){
+            case "iconScale"->Math.max(40,Math.min(160,current+delta*5));
+            case "iconOffsetX","iconOffsetY"->Math.max(-48,Math.min(48,current+delta*2));
+            case "opacity"->Math.max(0,Math.min(100,current+delta*10));
+            case "hitShape"->Math.floorMod(current+delta,3);
+            default->current;
+        };
+        if(next==current)return false;
+        beginDiscreteEditorMutation();b.addProperty(key,next);finishDiscreteEditorMutation();return true;
+    }
+
     public static synchronized boolean editorSetCustomButtonStyle(String id,int index,int iconScale,
             int offsetX,int offsetY,int opacity,int background,int outline,int hitShape) {
         initialize();JsonObject p=USER_PANELS.get(id);
