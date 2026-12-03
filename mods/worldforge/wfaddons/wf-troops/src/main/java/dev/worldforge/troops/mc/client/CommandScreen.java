@@ -2404,8 +2404,9 @@ public final class CommandScreen extends Screen {
 
     private boolean layoutEditorClick(double x,double y) {
         if(layoutEditorIconPickerOpen) {
-            if(x>=width-264&&x<width-8&&y>=34&&y<166) {
-                int row=((int)y-38)/20;
+            int px=Math.max(8,width-264),py=34;
+            if(x>=px+6&&x<px+250&&y>=py+24&&y<py+132) {
+                int row=((int)y-(py+24))/18;
                 int index=layoutEditorIconPickerOffset+row;
                 if(row>=0&&row<6)editorChoosePngIcon(index);
                 return true;
@@ -2420,12 +2421,14 @@ public final class CommandScreen extends Screen {
             if(x>=354&&x<432){editorCreateDefaultPanel();return true;}
             if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
-        if(y>=86&&y<108) {
+        if(y>=96&&y<118) {
             if(x>=18&&x<92){editorDuplicateSelected();return true;}
             if(x>=98&&x<172){editorDeleteSelected();return true;}
             if(x>=178&&x<272){editorCycleSelectedAction();return true;}
             if(x>=278&&x<374){editorExportTheme();return true;}
             if(x>=380&&x<476){editorImportTheme();return true;}
+            if(x>=480&&x<528){editorOpenIconPicker();return true;}
+            if(x>=536&&x<594){editorAdjustSelectedButtonStyle("hit",1);return true;}
         }
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
@@ -2441,8 +2444,6 @@ public final class CommandScreen extends Screen {
         if(y>=62&&y<84&&x>=598&&x<656){editorAdjustSelectedButtonStyle("scale",1);return true;}
         if(y>=62&&y<84&&x>=660&&x<718){editorAdjustSelectedButtonStyle("opacity",-1);return true;}
         if(y>=62&&y<84&&x>=722&&x<780){editorAdjustSelectedButtonStyle("opacity",1);return true;}
-        if(y>=96&&y<118&&x>=536&&x<594){editorAdjustSelectedButtonStyle("hit",1);return true;}
-        if(y>=96&&y<118&&x>=480&&x<528){editorOpenIconPicker();return true;}
         CustomEditorTarget custom=customEditorTargetAt(x,y);
         if(custom!=null) {
             layoutEditorSelected=custom.panel()?"panel:"+custom.panelId():"button:"+custom.panelId()+":"+custom.buttonIndex();
