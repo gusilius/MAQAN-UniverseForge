@@ -20,6 +20,9 @@ public final class MaqanUiTheme {
     public static final int TEXT = 0xFFE8EEF5;
     public static final int MUTED = 0xFF8292A5;
     public static final int ACCENT = 0xFFE6C068;
+    /** Compatibility alias for existing Navigator screens; use ACCENT in new code. */
+    @Deprecated(forRemoval = false)
+    public static final int CYAN = ACCENT;
     public static final int GOLD = 0xFFE5BD78;
     public static final int BACKGROUND = 0xFF080D14;
     private static final int PANEL = 0xD9101923;
