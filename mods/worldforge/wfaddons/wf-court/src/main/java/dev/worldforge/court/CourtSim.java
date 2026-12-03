@@ -877,8 +877,12 @@ public final class CourtSim {
 
     public String text(Pending p) {
         EventDef e = events.get(p.event);
-        Character c = reg.get(p.character);
-        return e == null || c == null ? "" : e.text.replace("{name}", c.name).replace("{realm}", realmName(p.realm));
+        if (e == null || p == null) return "";
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(p.character)) {
+            if (lease == null) return "";
+            Character character = lease.get();
+            return e.text.replace("{name}", character.name).replace("{realm}", realmName(p.realm));
+        }
     }
 
     /** Игрок отвечает на событие. */
