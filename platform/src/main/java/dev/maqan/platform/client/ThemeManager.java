@@ -899,8 +899,12 @@ public final class ThemeManager {
         if(name==null||!name.matches("[a-z0-9_-]{1,32}")||USER_PANELS.isEmpty())return false;
         try {
             Path dir=FMLPaths.CONFIGDIR.get().resolve("maqan/themes");Files.createDirectories(dir);
-            JsonObject root=new JsonObject();root.addProperty("format","maqan-custom-theme");root.addProperty("version",1);
+            JsonObject root=new JsonObject();root.addProperty("format","maqan-custom-theme");root.addProperty("version",2);
+            root.addProperty("referenceWidth",REFERENCE_WIDTH);root.addProperty("referenceHeight",REFERENCE_HEIGHT);
             JsonObject panels=new JsonObject();USER_PANELS.forEach((id,p)->panels.add(id,p.deepCopy()));root.add("panels",panels);
+            JsonObject elements=new JsonObject();
+            USER_LAYOUT.forEach((id,bounds)->{JsonArray a=new JsonArray();for(int value:bounds)a.add(value);elements.add(id,a);});
+            root.add("elements",elements);
             Files.writeString(dir.resolve(name+".json"),new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             return true;
         }catch(IOException e){System.err.println("[MAQAN] Theme export failed: "+e.getMessage());return false;}
@@ -911,7 +915,8 @@ public final class ThemeManager {
         Path file=FMLPaths.CONFIGDIR.get().resolve("maqan/themes").resolve(name+".json");
         try {
             JsonObject root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
-            if(!"maqan-custom-theme".equals(root.get("format").getAsString())||root.get("version").getAsInt()!=1)return false;
+            int version=root.get("version").getAsInt();
+            if(!"maqan-custom-theme".equals(root.get("format").getAsString())||(version!=1&&version!=2))return false;
             JsonObject panels=root.getAsJsonObject("panels");
             if(panels==null||panels.size()==0||panels.size()>16)return false;
             Map<String,JsonObject> validated=new LinkedHashMap<>();
@@ -924,7 +929,26 @@ public final class ThemeManager {
                 }
                 validated.put(e.getKey(),p.deepCopy());
             }
-            beginDiscreteEditorMutation(); USER_PANELS.clear();USER_PANELS.putAll(validated);finishDiscreteEditorMutation();return true;
+            Map<String,int[]> validatedElements=new LinkedHashMap<>();
+            if(version>=2&&root.has("elements")){
+                JsonObject elements=root.getAsJsonObject("elements");
+                if(elements.size()>32)return false;
+                for(Map.Entry<String,com.google.gson.JsonElement> e:elements.entrySet()){
+                    String key=e.getKey();
+                    if(!("console".equals(key)||"minimap".equals(key)||"portrait".equals(key)||key.matches("command_(0|[1-9][0-9]?)")))return false;
+                    if(!e.getValue().isJsonArray())return false;
+                    JsonArray a=e.getValue().getAsJsonArray();if(a.size()!=4)return false;
+                    int x=a.get(0).getAsInt(),y=a.get(1).getAsInt(),w=a.get(2).getAsInt(),h=a.get(3).getAsInt();
+                    if(w<12||h<12||w>REFERENCE_WIDTH*2||h>REFERENCE_HEIGHT*2
+                            ||x< -REFERENCE_WIDTH||y< -REFERENCE_HEIGHT
+                            ||x+w>REFERENCE_WIDTH*2||y+h>REFERENCE_HEIGHT*2)return false;
+                    validatedElements.put(key,new int[]{x,y,w,h});
+                }
+            }
+            beginDiscreteEditorMutation();
+            USER_PANELS.clear();USER_PANELS.putAll(validated);
+            if(version>=2){USER_LAYOUT.clear();USER_LAYOUT.putAll(validatedElements);}
+            finishDiscreteEditorMutation();return true;
         }catch(Exception e){System.err.println("[MAQAN] Theme import failed: "+e.getMessage());return false;}
     }
 
