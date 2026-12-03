@@ -69,8 +69,8 @@ public class QuestsMod {
     private static long ticks;
     private static final Random RNG = new Random();
 
-    public QuestsMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+    public QuestsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             QUESTS.registerContent();
             dev.worldforge.mod.api.ContentApi.permission = QUESTS.permission(20);
             if (ModList.get().isLoaded("wf_origins")) OriginsHook.install();
