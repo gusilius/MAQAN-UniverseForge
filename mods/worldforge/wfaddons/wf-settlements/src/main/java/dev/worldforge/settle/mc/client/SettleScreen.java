@@ -151,7 +151,7 @@ public class SettleScreen extends Screen {
         int x = 0, y = 0;
         int ap = s.approval();
         WFUi.panel(g, font, x, y, W, H, s.name + "  ·  жителей " + s.population()
-                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap);
+                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap, "root");
         int tw = WFUi.tabs(g, font, x + 10, y + 24, 480, TABS, tab, mx, my);
         for (int i = 0; i < TABS.length; i++) { final int t = i; hit(x + 10 + i * (tw + 2), y + 24, tw, 15, () -> { tab = t; scroll = 0; }, null, null); }
         String au = s.auto ? "Автоназначение: вкл" : "Автоназначение: выкл";
