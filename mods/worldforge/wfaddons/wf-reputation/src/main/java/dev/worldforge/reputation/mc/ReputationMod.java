@@ -219,12 +219,14 @@ public class ReputationMod {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static void collectIds(String json) {
         Object root = Json.parse(json);
-        if (root instanceof Map && ((Map<String, Object>) root).get("factions") instanceof java.util.List) {
-            for (Object o : (java.util.List<Object>) ((Map<String, Object>) root).get("factions")) {
-                if (o instanceof Map && ((Map<String, Object>) o).get("id") != null) KNOWN.add(String.valueOf(((Map<String, Object>) o).get("id")));
+        if (!(root instanceof Map<?, ?> rootMap)) return;
+        Object factionsValue = rootMap.get("factions");
+        if (!(factionsValue instanceof List<?> factions)) return;
+        for (Object factionValue : factions) {
+            if (factionValue instanceof Map<?, ?> faction && faction.get("id") != null) {
+                KNOWN.add(String.valueOf(faction.get("id")));
             }
         }
     }

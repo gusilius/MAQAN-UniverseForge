@@ -1841,7 +1841,16 @@ public class SettleMod {
         }
     }
 
-    @SuppressWarnings("unchecked")
+    private static Map<String, Object> requireObjectMap(Object value) {
+        if (!(value instanceof Map<?, ?> source)) throw new IllegalArgumentException("Expected a JSON object");
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            if (!(entry.getKey() instanceof String key)) throw new IllegalArgumentException("JSON object contains a non-string key");
+            result.put(key, entry.getValue());
+        }
+        return result;
+    }
+
     static void load(MinecraftServer server) {
         resetWorkerIndexes();
         VERIFIED_FOUNDING_STOCK_REFERENCES.clear();
@@ -1854,10 +1863,12 @@ public class SettleMod {
         Path f = file(server);
         if (!Files.exists(f)) return;
         try {
-            Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(f));
-            for (Object o : (List<Object>) root.get("colonies")) {
+            Map<String, Object> root = requireObjectMap(Json.parse(Files.readString(f)));
+            Object coloniesValue = root.get("colonies");
+            if (!(coloniesValue instanceof List<?> colonies)) throw new IllegalArgumentException("Settlement save has no colonies array");
+            for (Object o : colonies) {
                 try {
-                    Colony c = Colony.fromMap((Map<String, Object>) o, DEFS);
+                    Colony c = Colony.fromMap(requireObjectMap(o), DEFS);
                     c.s.types = TYPES;
                     COLONIES.put(c.s.id, c);
                     markColonyRegistryChanged(c);

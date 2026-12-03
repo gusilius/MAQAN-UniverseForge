@@ -185,6 +185,9 @@ public class GenesisMod {
 
     // ------------------------------------------------------------------ размер тела по внешности
 
+    // Forge 1.20.1 deprecates this event for removal but exposes no replacement
+    // for runtime player-dimension overrides; retain this narrow compatibility hook.
+    @SuppressWarnings("removal")
     @SubscribeEvent
     public void onSize(EntityEvent.Size e) {
         if (!(e.getEntity() instanceof Player p)) return;

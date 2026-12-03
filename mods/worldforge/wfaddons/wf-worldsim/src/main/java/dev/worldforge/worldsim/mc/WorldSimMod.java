@@ -2066,9 +2066,10 @@ public final class WorldSimMod {
         try {
             Class<?> owner = Class.forName("dev.worldforge.troops.mc.TroopsMod");
             Object definitions = owner.getField("DEFS").get(null);
-            @SuppressWarnings("unchecked")
-            Map<String, String> armyTypes = (Map<String, String>) definitions.getClass().getMethod("armyTypes").invoke(definitions);
-            String physicalType = armyTypes.getOrDefault(armyUnitId, "");
+            Object armyTypesValue = definitions.getClass().getMethod("armyTypes").invoke(definitions);
+            if (!(armyTypesValue instanceof Map<?, ?> armyTypes)) return "barracks";
+            Object physicalTypeValue = armyTypes.get(armyUnitId);
+            String physicalType = physicalTypeValue instanceof String value ? value : "";
             if (physicalType.isBlank()) return "barracks";
             Object building = definitions.getClass().getMethod("recruitmentBuilding", String.class)
                     .invoke(definitions, physicalType);
