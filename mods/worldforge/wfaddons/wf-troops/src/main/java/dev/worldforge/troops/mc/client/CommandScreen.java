@@ -209,7 +209,8 @@ public final class CommandScreen extends Screen {
             "ui_wf_genesis_root", "ui_wf_army_root", "ui_wf_court_root",
             "ui_wf_people_root", "ui_wf_settlements_root",
             "ui_wf_origins_root", "ui_wf_quests_root", "ui_wf_progress_root",
-            "ui_wf_trade_root", "ui_wf_shop_root", "ui_wf_war_root", "ui_wf_treasury_root"
+            "ui_wf_trade_root", "ui_wf_shop_root", "ui_wf_war_root", "ui_wf_treasury_root",
+            "ui_wf_dialogue_root", "ui_wf_eventlog_root", "ui_wf_ledger_root"
     };
     private boolean dragging, midDrag, zoomDragging;
     // Commit selection on mouse-down so hosted screens remain usable if the shell
