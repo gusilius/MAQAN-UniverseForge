@@ -158,10 +158,23 @@ public class CourtScreen extends Screen {
         super.onClose();
     }
 
+    /** Shared viewport transform keeps the court and every hit target inside the window. */
+    private float uiScale() { return WFUi.fitScale(width, height, W, H, 4); }
+    private double uiOffsetX(float scale) { return WFUi.fitOffsetX(width, W, scale); }
+    private double uiOffsetY(float scale) { return WFUi.fitOffsetY(height, H, scale); }
+    private double toUiX(double x, float scale) { return WFUi.toLogicalX(x, width, W, scale); }
+    private double toUiY(double y, float scale) { return WFUi.toLogicalY(y, height, H, scale); }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         TitleData.Realm re = d().realms.get(realm);
         Character ruler = s.ruler(realm);
         WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год");
@@ -193,9 +206,14 @@ public class CourtScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hh = hits.get(i);
-            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, width, height, hh.title, hh.tip); break; }
+            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) {
+                WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale),
+                        (int) Math.ceil(height / scale), hh.title, hh.tip);
+                break;
+            }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     // ------------------------------------------------------------------ Совет
@@ -897,6 +915,9 @@ public class CourtScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hh = hits.get(i);
