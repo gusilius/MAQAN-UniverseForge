@@ -1975,7 +1975,27 @@ public final class CommandScreen extends Screen {
         } catch(ReflectiveOperationException | LinkageError ignored) { }
     }
 
+    private void layoutEditorReset() {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorReset").invoke(null);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+    }
+
+    private void drawEditorButton(GuiGraphics g,int x,int y,int w,String label,boolean accent) {
+        int fill=accent?0xFF59452A:0xFF202A35;
+        int edge=accent?0xFFE4BD72:0xFF596B7A;
+        g.fill(x,y,x+w,y+18,fill); g.renderOutline(x,y,w,18,edge);
+        g.drawCenteredString(font,label,x+w/2,y+5,accent?0xFFFFE6B0:0xFFE3EAF0);
+    }
+
     private boolean layoutEditorClick(double x,double y) {
+        if(y>=62&&y<84) {
+            if(x>=18&&x<88){layoutEditorUndo();return true;}
+            if(x>=94&&x<174){layoutEditorSave();return true;}
+            if(x>=180&&x<260){layoutEditorReset();return true;}
+            if(x>=266&&x<346){layoutEditorGrid=!layoutEditorGrid;return true;}
+        }
         for(int i=LAYOUT_EDITOR_KEYS.length-1;i>=0;i--) {
             String key=LAYOUT_EDITOR_KEYS[i]; int[] r=layoutEditorBounds(key);
             if(r[2]<=0||x<r[0]||x>=r[0]+r[2]||y<r[1]||y>=r[1]+r[3])continue;
@@ -2000,16 +2020,21 @@ public final class CommandScreen extends Screen {
 
     private void drawLayoutEditor(GuiGraphics g) {
         if(!layoutEditorOpen)return;
-        g.fill(8,8,Math.min(width-8,390),74,0xE810141D);
-        g.renderOutline(8,8,Math.min(width-16,382),66,0xFFE4C47B);
-        g.drawString(font,"РЕДАКТОР RTS · F8 закрыть",18,16,0xFFFFD98A);
-        g.drawString(font,"ЛКМ — выбрать/переместить · угол — размер",18,29,0xFFE8E2D5);
-        g.drawString(font,"G — сетка · Ctrl+Z — отмена · Ctrl+S — сохранить",18,42,0xFFE8E2D5);
-        g.drawString(font,"Выбрано: "+(layoutEditorSelected.isEmpty()?"—":layoutEditorSelected),18,55,0xFF9CC8E8);
         if(layoutEditorGrid) {
             for(int x=0;x<width;x+=16)g.fill(x,0,x+1,height,0x227A9AB8);
             for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
         }
+        int panelW=Math.min(width-16,366);
+        g.fill(8,8,8+panelW,90,0xF00B111A);
+        g.fill(8,8,8+panelW,10,0xFFE0B86F);
+        g.renderOutline(8,8,panelW,82,0xFF8D7751);
+        g.drawString(font,"MAQAN  /  РЕДАКТОР РАСКЛАДКИ",18,18,0xFFFFD995);
+        g.drawString(font,"F8 — закрыть   ·   перетаскивание — переместить",18,33,0xFFE0E7EF);
+        g.drawString(font,"Углы — размер   ·   Ctrl+Z — отмена   ·   Ctrl+S — сохранить",18,46,0xFFB6C3D0);
+        drawEditorButton(g,18,62,70,"ОТМЕНА",false);
+        drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
+        drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
+        drawEditorButton(g,266,62,80,layoutEditorGrid?"СЕТКА ✓":"СЕТКА",false);
         for(String key:LAYOUT_EDITOR_KEYS) {
             int[] r=layoutEditorBounds(key); if(r[2]<=0||r[3]<=0)continue;
             boolean selected=key.equals(layoutEditorSelected);
@@ -2642,6 +2667,7 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_G){layoutEditorGrid=!layoutEditorGrid;return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_S){layoutEditorSave();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_Z){layoutEditorUndo();return true;}
+            if(hasControlDown()&&key==GLFW.GLFW_KEY_R){layoutEditorReset();return true;}
             return true;
         }
         if (!heightEditing) {
