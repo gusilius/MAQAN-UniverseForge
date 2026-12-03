@@ -29,7 +29,7 @@ final class FortService {
     private FortService() {}
 
     static ServerLevel level(MinecraftServer server, String dim) {
-        return server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(dim)));
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(dim)));
     }
 
     static void step(MinecraftServer server, int ticks) {
