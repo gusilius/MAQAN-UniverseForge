@@ -1606,6 +1606,35 @@ public final class CommandScreen extends Screen {
         return value instanceof int[] rect&&rect.length==4?rect:new int[]{0,0,0,0};
     }
 
+    private void editorSetCustomPanelBounds(String id,int[] r) {
+        themeCall("editorSetCustomPanelBounds",new Class<?>[]{String.class,int.class,int.class,int.class,int.class,int.class,int.class},
+                id,width,height,r[0],r[1],r[2],r[3]);
+    }
+
+    private void editorSetCustomButtonBounds(String id,int index,int[] r) {
+        themeCall("editorSetCustomButtonBounds",new Class<?>[]{String.class,int.class,int.class,int.class,int.class,int.class,int.class,int.class},
+                id,index,width,height,r[0],r[1],r[2],r[3]);
+    }
+
+    private record CustomEditorTarget(String panelId,int buttonIndex,boolean panel) {}
+    private CustomEditorTarget customEditorTargetAt(double x,double y) {
+        for(int p=customPanelCount()-1;p>=0;p--) {
+            Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
+            if(!(idValue instanceof String id)||id.isBlank())continue;
+            Object nValue=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
+            int n=nValue instanceof Integer count?count:0;
+            for(int b=n-1;b>=0;b--) {
+                int[] r=customPanelRect("customPanelButtonBounds",id,b);
+                if(r[2]>0&&x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3])
+                    return new CustomEditorTarget(id,b,false);
+            }
+            int[] r=customPanelRect("customPanelBounds",id,-1);
+            if(r[2]>0&&x>=r[0]&&x<r[0]+r[2]&&y>=r[1]&&y<r[1]+r[3])
+                return new CustomEditorTarget(id,-1,true);
+        }
+        return null;
+    }
+
     private void editorCreateDefaultPanel() {
         String id="custom_"+(customPanelCount()+1);
         boolean created=Boolean.TRUE.equals(themeCall("editorCreatePanel",
@@ -2250,6 +2279,22 @@ public final class CommandScreen extends Screen {
             if(x>=354&&x<432){editorCreateDefaultPanel();return true;}
             if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
+        CustomEditorTarget custom=customEditorTargetAt(x,y);
+        if(custom!=null) {
+            layoutEditorSelected=custom.panel()?"panel:"+custom.panelId():"button:"+custom.panelId()+":"+custom.buttonIndex();
+            layoutEditorStartBounds=custom.panel()
+                    ?customPanelRect("customPanelBounds",custom.panelId(),-1)
+                    :customPanelRect("customPanelButtonBounds",custom.panelId(),custom.buttonIndex());
+            themeCall("editorBeginEdit",new Class<?>[0]);
+            layoutEditorStartX=x;layoutEditorStartY=y;
+            int[] r=layoutEditorStartBounds;
+            int left=(int)x-r[0],right=r[0]+r[2]-(int)x,top=(int)y-r[1],bottom=r[1]+r[3]-(int)y;
+            boolean nearLeft=left<=12,nearRight=right<=12,nearTop=top<=12,nearBottom=bottom<=12;
+            layoutEditorResizing=(nearLeft||nearRight)&&(nearTop||nearBottom);
+            layoutEditorResizeCorner=nearTop?(nearLeft?0:1):(nearLeft?2:3);
+            layoutEditorDragging=!layoutEditorResizing;
+            return true;
+        }
         for(int i=LAYOUT_EDITOR_KEYS.length-1;i>=0;i--) {
             String key=LAYOUT_EDITOR_KEYS[i]; int[] r=layoutEditorBounds(key);
             if(r[2]<=0||x<r[0]||x>=r[0]+r[2]||y<r[1]||y>=r[1]+r[3])continue;
@@ -2291,6 +2336,26 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,266,62,80,layoutEditorGrid?"СЕТКА ✓":"СЕТКА",false);
         drawEditorButton(g,354,62,78,"+ ПАНЕЛЬ",true);
         drawEditorButton(g,438,62,90,"+ КНОПКА",false);
+        for(int p=0;p<customPanelCount();p++) {
+            Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
+            if(!(idValue instanceof String id)||id.isBlank())continue;
+            int[] pr=customPanelRect("customPanelBounds",id,-1);
+            if(pr[2]>0&&pr[3]>0) {
+                int color=layoutEditorSelected.equals("panel:"+id)?0xFFFFD36B:0xFF79C7E8;
+                g.renderOutline(pr[0],pr[1],pr[2],pr[3],color);
+                g.fill(pr[0]+pr[2]-8,pr[1]+pr[3]-8,pr[0]+pr[2],pr[1]+pr[3],color);
+                g.drawString(font,"panel:"+id,pr[0]+4,pr[1]+4,color);
+            }
+            Object countValue=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
+            int count=countValue instanceof Integer n? n:0;
+            for(int b=0;b<count;b++) {
+                int[] br=customPanelRect("customPanelButtonBounds",id,b);
+                if(br[2]<=0||br[3]<=0)continue;
+                int color=layoutEditorSelected.equals("button:"+id+":"+b)?0xFFFFD36B:0xFF70B8D5;
+                g.renderOutline(br[0],br[1],br[2],br[3],color);
+                g.fill(br[0]+br[2]-8,br[1]+br[3]-8,br[0]+br[2],br[1]+br[3],color);
+            }
+        }
         for(String key:LAYOUT_EDITOR_KEYS) {
             int[] r=layoutEditorBounds(key); if(r[2]<=0||r[3]<=0)continue;
             boolean selected=key.equals(layoutEditorSelected);
@@ -2854,6 +2919,28 @@ public final class CommandScreen extends Screen {
                 int nx=r[0]+sx, ny=r[1]+sy;
                 if(layoutEditorGrid){nx=Math.round(nx/16.0F)*16;ny=Math.round(ny/16.0F)*16;}
                 layoutEditorSet(layoutEditorSelected,nx,ny,r[2],r[3]);
+            }
+            return true;
+        }
+        if(layoutEditorOpen && button==0 && (layoutEditorDragging||layoutEditorResizing)
+                && layoutEditorStartBounds!=null && (layoutEditorSelected.startsWith("panel:")||layoutEditorSelected.startsWith("button:"))) {
+            int sx=(int)Math.round(x-layoutEditorStartX),sy=(int)Math.round(y-layoutEditorStartY);
+            int[] r=layoutEditorStartBounds;int nx=r[0],ny=r[1],nw=r[2],nh=r[3];
+            if(layoutEditorResizing) {
+                if(layoutEditorResizeCorner==0){nx+=sx;ny+=sy;nw-=sx;nh-=sy;}
+                else if(layoutEditorResizeCorner==1){ny+=sy;nw+=sx;nh-=sy;}
+                else if(layoutEditorResizeCorner==2){nx+=sx;nw-=sx;nh+=sy;}
+                else {nw+=sx;nh+=sy;}
+            } else {nx+=sx;ny+=sy;}
+            if(layoutEditorGrid){nx=Math.round(nx/16.0F)*16;ny=Math.round(ny/16.0F)*16;
+                nw=Math.max(24,Math.round(nw/16.0F)*16);nh=Math.max(24,Math.round(nh/16.0F)*16);}
+            if(nw>=24&&nh>=24) {
+                if(layoutEditorSelected.startsWith("panel:"))editorSetCustomPanelBounds(layoutEditorSelected.substring(6),new int[]{nx,ny,nw,nh});
+                else {
+                    String[] parts=layoutEditorSelected.split(":");
+                    if(parts.length==3)try{editorSetCustomButtonBounds(parts[1],Integer.parseInt(parts[2]),new int[]{nx,ny,nw,nh});}
+                    catch(NumberFormatException ignored){}
+                }
             }
             return true;
         }
