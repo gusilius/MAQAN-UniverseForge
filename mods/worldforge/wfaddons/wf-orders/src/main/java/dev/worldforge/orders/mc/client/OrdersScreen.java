@@ -68,10 +68,27 @@ public class OrdersScreen extends Screen {
         return String.join(", ", out);
     }
 
+    /** Shared editable root viewport: rendering and all hit targets use one transform. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 760, 450, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 760, fit)),
+                Math.round(WFUi.fitOffsetY(height, 450, fit)),
+                Math.max(1, Math.round(760 * fit)), Math.max(1, Math.round(450 * fit))};
+        return WFUi.interfaceElementBounds("wf_orders", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) 760, b[3] / (float) 450)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale)); my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose(); g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D); g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         long mine = orgs.stream().filter(o -> flag(o, "joined")).count();
         WFUi.panel(g, font, x, y, W, H, "Организации  ·  вы состоите: " + mine);
         int top = y + 24, lw = 230, lh = H - 34 - 54;
@@ -197,6 +214,7 @@ public class OrdersScreen extends Screen {
                 }
             }
         }
+        g.pose().popPose();
     }
 
     private static String perkName(String k) {
@@ -212,6 +230,7 @@ public class OrdersScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale(); mx = toUiX(mx, scale); my = toUiY(my, scale);
         if (button == 0) for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
             if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && h.run != null) { h.run.run(); return true; }
