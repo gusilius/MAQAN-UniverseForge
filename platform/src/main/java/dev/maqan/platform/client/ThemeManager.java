@@ -817,6 +817,33 @@ public final class ThemeManager {
                 Math.max(1,Math.round(b.get("w").getAsInt()*scale)),
                 Math.max(1,Math.round(b.get("h").getAsInt()*scale))};
     }
+    /** Returns button appearance: icon scale %, icon offset X/Y, opacity %, background ARGB, outline ARGB, hit shape. */
+    public static synchronized int[] customPanelButtonStyle(String id,int index) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return new int[]{100,0,0,100,0x354B6073,0xFFE6C068,0};
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        return new int[]{b.has("iconScale")?b.get("iconScale").getAsInt():100,
+                b.has("iconOffsetX")?b.get("iconOffsetX").getAsInt():0,
+                b.has("iconOffsetY")?b.get("iconOffsetY").getAsInt():0,
+                b.has("opacity")?b.get("opacity").getAsInt():100,
+                b.has("background")?b.get("background").getAsInt():0x354B6073,
+                b.has("outline")?b.get("outline").getAsInt():0xFFE6C068,
+                b.has("hitShape")?b.get("hitShape").getAsInt():0};
+    }
+    public static synchronized boolean editorSetCustomButtonStyle(String id,int index,int iconScale,
+            int offsetX,int offsetY,int opacity,int background,int outline,int hitShape) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()
+                ||iconScale<40||iconScale>160||offsetX< -48||offsetX>48||offsetY< -48||offsetY>48
+                ||opacity<0||opacity>100||hitShape<0||hitShape>2)return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        beginDiscreteEditorMutation();
+        b.addProperty("iconScale",iconScale);b.addProperty("iconOffsetX",offsetX);b.addProperty("iconOffsetY",offsetY);
+        b.addProperty("opacity",opacity);b.addProperty("background",background);b.addProperty("outline",outline);
+        b.addProperty("hitShape",hitShape);
+        finishDiscreteEditorMutation();return true;
+    }
+
     public static synchronized String customPanelButtonIcon(String id,int index) {
         initialize(); JsonObject p=customPanel(id);
         return p==null||index<0||index>=p.getAsJsonArray("buttons").size()?"":p.getAsJsonArray("buttons").get(index).getAsJsonObject().get("icon").getAsString();
