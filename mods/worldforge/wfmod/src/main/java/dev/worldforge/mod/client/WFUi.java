@@ -422,9 +422,16 @@ public final class WFUi {
 
     /** Кнопка. on - включена (золотой кант и текст). */
     public static void button(GuiGraphics g, Font f, int x, int y, int w, int h, String label, boolean enabled, boolean on, boolean hover) {
+        button(g,f,x,y,w,h,label,enabled,on,hover,null);
+    }
+
+    /** Button variant with an explicit semantic id for stable editor profiles. */
+    public static void button(GuiGraphics g, Font f, int x, int y, int w, int h, String label,
+                              boolean enabled, boolean on, boolean hover, String stableElementId) {
         if (w <= 0 || h <= 0) return;
         String screen=activeScreen;
-        String element=screen.isEmpty()?"":nextElementId(label,x,y,w,h);
+        String element=screen.isEmpty()?"":(stableElementId==null||stableElementId.isBlank()
+                ?nextElementId(label,x,y,w,h):stableElementId);
         int[] bounds=screen.isEmpty()?new int[]{x,y,w,h}:resolveButtonBounds(screen,element,x,y,w,h);
         int bx=bounds[0],by=bounds[1],bw=Math.max(1,bounds[2]),bh=Math.max(1,bounds[3]);
         if(!screen.isEmpty()){
@@ -534,7 +541,8 @@ public final class WFUi {
         int cx=x;
         for(int i=0;i<labels.length;i++){
             int w=f.width(labels[i])+20;
-            button(g,f,cx,y,w,18,labels[i],true,i==active,over(mx,my,cx,y,w,18));
+            String group = "tabs_" + Integer.toUnsignedString((x + ":" + y).hashCode(), 36);
+            button(g,f,cx,y,w,18,labels[i],true,i==active,over(mx,my,cx,y,w,18),group+"_item_"+i);
             cx+=w+2;
         }
         return cx;
