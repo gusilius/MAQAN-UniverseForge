@@ -56,7 +56,7 @@ public class ArmyMod {
             @Override public boolean persist() { return ArmyMod.persistActionMutation(); }
         });
         MinecraftForge.EVENT_BUS.register(this);
-        dev.worldforge.mod.api.TreasuryApi.register("army", new dev.worldforge.mod.api.TreasuryApi.Provider() {
+        dev.worldforge.mod.api.TreasuryApi.registerProvider("army", new dev.worldforge.mod.api.TreasuryApi.Provider() {
             private ArmyEngine of(String realm) {
                 for (MapData m : WorldForgeMod.loadedMaps().values()) if (m.titles != null && m.titles.realms.containsKey(realm)) return armies(m);
                 return null;
