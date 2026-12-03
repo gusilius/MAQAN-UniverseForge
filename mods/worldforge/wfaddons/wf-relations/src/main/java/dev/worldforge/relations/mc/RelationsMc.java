@@ -42,7 +42,7 @@ public final class RelationsMc {
     private static MapData map(ServerPlayer p) { return p == null ? null : EditorManager.dataFor(p.serverLevel()); }
 
     private static Item item(String id) {
-        ResourceLocation rl = id.contains(":") ? new ResourceLocation(id) : new ResourceLocation("minecraft", id);
+        ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
         return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
     }
 
