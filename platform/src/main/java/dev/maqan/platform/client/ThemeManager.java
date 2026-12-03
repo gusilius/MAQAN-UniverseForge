@@ -1025,13 +1025,13 @@ public final class ThemeManager {
         initialize();
         try {
             ResourceManager manager=Minecraft.getInstance().getResourceManager();
-            java.util.List<String> icons=new java.util.ArrayList<>();
+            java.util.List<String> discovered=new java.util.ArrayList<>();
             manager.listResources("textures/gui/rts/icons", location ->
                     location.getPath().toLowerCase(Locale.ROOT).endsWith(".png"))
-                    .keySet().forEach(location -> icons.add(location.getNamespace()+":"+location.getPath().substring("textures/".length())));
-            icons.sort(String.CASE_INSENSITIVE_ORDER);
-            if(icons.size()>128)icons=new java.util.ArrayList<>(icons.subList(0,128));
-            return icons.toArray(String[]::new);
+                    .keySet().forEach(location -> discovered.add(location.getNamespace()+":"+location.getPath().substring("textures/".length())));
+            discovered.sort(String.CASE_INSENSITIVE_ORDER);
+            int count=Math.min(128,discovered.size());
+            return discovered.subList(0,count).toArray(String[]::new);
         } catch(RuntimeException unavailable) { return new String[0]; }
     }
 
