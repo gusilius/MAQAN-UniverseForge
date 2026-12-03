@@ -397,16 +397,34 @@ public final class WFUi {
 
     /** Панель окна: тёмный фон, двойной золотой кант, угловые украшения, заголовок с линией. Содержимое начинается с y + 20. */
     public static void panel(GuiGraphics g, Font f, int x, int y, int w, int h, String title) {
+        panel(g,f,x,y,w,h,title,null);
+    }
+
+    /** Panel variant registered in the same editor registry as buttons and tabs. */
+    public static void panel(GuiGraphics g, Font f, int x, int y, int w, int h, String title, String stableElementId) {
         if (w <= 0 || h <= 0) return;
-        g.fill(x, y, x + w, y + h, PANEL);
-        g.fill(x, y, x + w, y + 1, HI);
-        g.fill(x, y + h - 1, x + w, y + h, LO);
+        String screen=activeScreen;
+        String element=screen.isEmpty()?"":(stableElementId==null||stableElementId.isBlank()
+                ?"panel_"+Integer.toUnsignedString((x+":"+y).hashCode(),36):stableElementId);
+        int[] b=screen.isEmpty()?new int[]{x,y,w,h}:resolveButtonBounds(screen,element,x,y,w,h);
+        int px=b[0],py=b[1],pw=Math.max(1,b[2]),ph=Math.max(1,b[3]);
+        if(!screen.isEmpty()){
+            frameBounds.put(screen+":"+rectKey(x,y,w,h),b.clone());
+            frameBounds.put(screen+":"+element,b.clone());
+            frameLabels.put(screen+":"+element,title==null?"Панель":title);
+        }
+        int fill=screen.isEmpty()?PANEL:styledColor(screen,element,"background",PANEL);
+        int border=screen.isEmpty()?HI:styledColor(screen,element,"outline",HI);
+        g.fill(px,py,px+pw,py+ph,fill);
+        g.fill(px,py,px+pw,py+1,border);
+        g.fill(px,py+ph-1,px+pw,py+ph,LO);
         if (title == null) return;
         String clock = ClientClock.known() ? ClientClock.date() + "  " + ClientClock.speed() : "";
         int cw = clock.isEmpty() ? 0 : f.width(clock) + 12;
-        g.drawString(f, f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, w - 22 - cw)), x + 10, y + 7, GOLD);
-        if (!clock.isEmpty()) g.drawString(f, clock, x + w - 10 - f.width(clock), y + 7, ClientClock.paused() ? BAD : MUTED);
-        g.fill(x + 8, y + 18, x + w - 8, y + 19, HI);
+        int titleColor=screen.isEmpty()?GOLD:styledColor(screen,element,"textColor",GOLD);
+        g.drawString(f, f.plainSubstrByWidth(title.toUpperCase(java.util.Locale.ROOT), Math.max(0, pw - 22 - cw)), px + 10, py + 7, titleColor);
+        if (!clock.isEmpty()) g.drawString(f, clock, px + pw - 10 - f.width(clock), py + 7, ClientClock.paused() ? BAD : MUTED);
+        g.fill(px + 8, py + 18, px + pw - 8, py + 19, border);
     }
 
     /** Полупрозрачная панель поверх мира (диалоги): тёмный фон и золотая планка сверху. */
