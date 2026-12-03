@@ -1075,7 +1075,7 @@ public final class ThemeManager {
         return validFontId(value)?value:"minecraft:default";
     }
 
-    private static boolean editorCycleCustomButtonFont(String id,int index,int delta) {
+    public static synchronized boolean editorCycleCustomButtonFont(String id,int index,int delta) {
         JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
         String[] fonts=editorAvailableFonts();if(fonts.length==0)return false;
