@@ -886,6 +886,17 @@ public final class ThemeManager {
         beginDiscreteEditorMutation(); p.getAsJsonArray("buttons").add(copy);finishDiscreteEditorMutation();return true;
     }
     private static final String[] EDITOR_ICONS={"stop","move","hold","formation","stance","build","recruit","select_player","select_npcs","select_workers","select_troops","axe","pickaxe","shovel","sword","shield","banner","map"};
+    public static synchronized boolean editorSetCustomButtonIcon(String id,int index,String icon) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||icon==null||icon.length()>256)return false;
+        ResourceLocation parsed=ResourceLocation.tryParse(icon);
+        if(parsed==null||parsed.getPath().contains("..")||parsed.getPath().startsWith("/")
+                ||!parsed.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".png"))return false;
+        beginDiscreteEditorMutation();
+        p.getAsJsonArray("buttons").get(index).getAsJsonObject().addProperty("icon",icon);
+        finishDiscreteEditorMutation();return true;
+    }
+
     public static synchronized boolean editorCycleButtonIcon(String id,int index) {
         initialize();JsonObject p=USER_PANELS.get(id);
         if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
