@@ -59,8 +59,8 @@ public class RelationsScreen extends Screen {
     /** Shared editable root viewport: rendering and all hit targets use one transform. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, 700, 420, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 700, fit)),
-                Math.round(WFUi.fitOffsetY(height, 420, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 700, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 420, fit)),
                 Math.max(1, Math.round(700 * fit)), Math.max(1, Math.round(420 * fit))};
         return WFUi.interfaceElementBounds("wf_relations", "root", width, height, fallback);
     }
