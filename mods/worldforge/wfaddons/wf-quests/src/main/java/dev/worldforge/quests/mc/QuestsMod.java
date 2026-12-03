@@ -69,7 +69,8 @@ public class QuestsMod {
     private static long ticks;
     private static final Random RNG = new Random();
 
-    public QuestsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public QuestsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             QUESTS.registerContent();
             dev.worldforge.mod.api.ContentApi.permission = QUESTS.permission(20);
