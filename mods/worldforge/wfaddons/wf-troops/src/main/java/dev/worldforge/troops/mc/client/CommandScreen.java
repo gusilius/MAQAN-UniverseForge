@@ -1392,7 +1392,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
-        boolean over = dockButtons().contains(b) ? dockButtonHit(b, mouseX, mouseY) : b.hit(mouseX, mouseY);
+        boolean over = dockButtonHit(b, mouseX, mouseY);
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
         String icon = cardSlot == null || commanderCommandPage || controlGroupCommandPage
                 ? actionIconForLabel(b.label) : cardSlot.icon();
