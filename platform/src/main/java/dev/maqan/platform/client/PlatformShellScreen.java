@@ -867,23 +867,11 @@ public final class PlatformShellScreen extends Screen {
         // The battlefield remains visible. The concept's complete frame is rendered
         // only for an active RTS session, never on world creation or ordinary play.
         if (!immersive) g.fill(0, 0, width, height, BG);
+        // Keep the complete frame in screen coordinates. The provider's content
+        // is independently aspect-fitted below; nesting the artwork in that
+        // transform/scissor clips the decorative console and hides shell chrome.
+        if (immersiveRts()) ThemeManager.renderChrome(g, width, height, true);
         Panel content = panels.get("content");
-        // Draw the Ork frame in the provider's exact adaptive transform, but
-        // outside the content scissor: the frame is allowed to reach the screen
-        // edges while the provider's interactive contents remain clipped to its viewport.
-        if (immersiveRts() && content != null && content.visible) {
-            Screen frameView = activeView();
-            if (frameView != null && frameView.getClass().getName()
-                    .equals("dev.worldforge.troops.mc.client.CommandScreen")) {
-                initViewInContent(frameView);
-                g.pose().pushPose();
-                g.pose().translate(content.x + viewTransform.offsetX(),
-                        content.y + viewTransform.offsetY(), 0.0D);
-                g.pose().scale(viewTransform.scale(), viewTransform.scale(), 1.0F);
-                ThemeManager.renderChrome(g, frameView.width, frameView.height, true);
-                g.pose().popPose();
-            }
-        }
         if (content != null && content.visible) {
             g.enableScissor(content.x, content.y, content.x + content.w, content.y + content.h);
             Screen view = activeView();
