@@ -140,6 +140,7 @@ public class SettleScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         publishWorkspaceSelection();
+        WFUi.beginInterfaceFrame("wf_settlements",W,H);
         hits.clear();
         float scale = uiScale();
         mx = (int) Math.round(toUiX(mx, scale));
@@ -176,7 +177,9 @@ public class SettleScreen extends Screen {
             if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), (String) hh[5], tip); break; }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_settlements",W,H);
         g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Обзор
@@ -907,10 +910,12 @@ public class SettleScreen extends Screen {
         float scale = uiScale();
         mx = toUiX(mx, scale);
         my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_settlements",mx,my,button)) return true;
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Object[] h = hits.get(i);
-                if (WFUi.over((int) mx, (int) my, (int) h[0], (int) h[1], (int) h[2], (int) h[3]) && h[4] != null) {
+                int[] hb=WFUi.adjustHitBounds("wf_settlements",(int)h[0],(int)h[1],(int)h[2],(int)h[3]);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && h[4] != null) {
                     ((Runnable) h[4]).run();
                     mapDragging = false;
                     return true;
@@ -951,6 +956,12 @@ public class SettleScreen extends Screen {
         my = toUiY(my, scale);
         if (button == 0) mapDragging = false;
         return super.mouseReleased(mx, my, button);
+    }
+
+    @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_settlements",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
     }
 
     @Override
