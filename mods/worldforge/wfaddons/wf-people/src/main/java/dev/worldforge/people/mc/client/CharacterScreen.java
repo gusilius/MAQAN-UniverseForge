@@ -786,6 +786,26 @@ public class CharacterScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 0) {
+            int logicalW = Math.max(1,Math.min(W0,width-8)), logicalH = Math.max(1,Math.min(H0,height-8));
+            int logicalX = Math.max(0,(width-logicalW)/2), logicalY = Math.max(0,(height-logicalH)/2);
+            int[] root = WFUi.interfaceElementBounds("wf_people", "root", width, height,
+                    new int[]{logicalX, logicalY, logicalW, logicalH});
+            float scale = Math.max(0.001F, Math.min(root[2] / (float) logicalW, root[3] / (float) logicalH));
+            double ox = root[0] - logicalX * (double) scale, oy = root[1] - logicalY * (double) scale;
+            if (WFUi.editorMouseDragged("wf_people",(mx-ox)/scale,(my-oy)/scale)) return true;
+        }
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (WFUi.editorMouseReleased("wf_people")) return true;
+        return super.mouseReleased(mx,my,button);
+    }
+
+    @Override
     public boolean keyPressed(int key, int scan, int mods) {
         if (WFUi.editorKeyPressed("wf_people",key,mods)) return true;
         if (key == 259 && !history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; return true; }   // Backspace
