@@ -160,6 +160,16 @@ public class CharacterScreen extends Screen {
         publishWorkspaceSelection(c);
         int W = Math.max(1,Math.min(W0,width-8)), H = Math.max(1,Math.min(H0,height-8));
         int x = Math.max(0,(width-W)/2), y = Math.max(0,(height-H)/2);
+        float fit = Math.max(0.001F, Math.min(1.0F, Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
+        int[] root = WFUi.interfaceElementBounds("wf_people", "root", width, height,
+                new int[]{x, y, W, H});
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        double offsetX = root[0] - x * (double) scale, offsetY = root[1] - y * (double) scale;
+        mx = (int) Math.round((mx - offsetX) / scale);
+        my = (int) Math.round((my - offsetY) / scale);
+        g.pose().pushPose();
+        g.pose().translate(offsetX, offsetY, 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
         boolean compact = W < 690 || H < 330;
         WFUi.panel(g, font, x, y, W, H, c == null ? "Персонаж" : "Персонаж  ·  " + c.name);
         // кнопки окна
@@ -206,6 +216,7 @@ public class CharacterScreen extends Screen {
             if(inventoryOpen)inventory(g,c,rx,ct,rw,colH,mx,my);else actions(g,c,rx,ct,rw,colH,mx,my,tip);
         }
         if (!tip.isEmpty()) WFUi.tooltip(g, font, width, height, mx, my, tip);
+        g.pose().popPose();
     }
 
     private void header(GuiGraphics g, Character c, int x, int y, int w, int mx, int my) {
@@ -649,6 +660,13 @@ public class CharacterScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (button != 0) return super.mouseClicked(mx, my, button);
+        int logicalW = Math.max(1,Math.min(W0,width-8)), logicalH = Math.max(1,Math.min(H0,height-8));
+        int logicalX = Math.max(0,(width-logicalW)/2), logicalY = Math.max(0,(height-logicalH)/2);
+        int[] root = WFUi.interfaceElementBounds("wf_people", "root", width, height,
+                new int[]{logicalX, logicalY, logicalW, logicalH});
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) logicalW, root[3] / (float) logicalH));
+        double ox = root[0] - logicalX * (double) scale, oy = root[1] - logicalY * (double) scale;
+        mx = (mx - ox) / scale; my = (my - oy) / scale;
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
             if (!WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) continue;
@@ -687,7 +705,11 @@ public class CharacterScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
-        int W=Math.max(1,Math.min(W0,width-8)),x=Math.max(0,(width-W)/2);
+        int W=Math.max(1,Math.min(W0,width-8)),H=Math.max(1,Math.min(H0,height-8)),x=Math.max(0,(width-W)/2),y=Math.max(0,(height-H)/2);
+        int[] root = WFUi.interfaceElementBounds("wf_people", "root", width, height,new int[]{x,y,W,H});
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        mx = (mx - (root[0] - x * (double) scale)) / scale;
+        my = (my - (root[1] - y * (double) scale)) / scale;
         boolean compact=W<690||height<330;
         if(compact&&compactTab==0){
             rosterOffset=Math.max(0,Math.min(Math.max(0,reg.size()-1),rosterOffset-(int)Math.signum(d)*3));
