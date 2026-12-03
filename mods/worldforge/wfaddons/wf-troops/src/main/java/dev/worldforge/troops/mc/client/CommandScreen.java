@@ -1308,17 +1308,17 @@ public final class CommandScreen extends Screen {
             g.renderOutline(b.x, b.y, b.w, b.h, 0xFF424A57);
         }
         if (pressed) {
-            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x55FFFFFF);
-            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFFFFF);
+            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x22FFFFFF);
+            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFE9E1D2);
         }
         if (b.on) {
-            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x35E6C068);
-            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFD66E);
+            // Selected commands get a restrained inset accent, never a larger glowing frame.
+            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x18E6C068);
+            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFFFD66E);
         }
         if (over) {
-            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x44F4D58A);
-            g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, 0x33FFF1C2);
-            g.renderOutline(b.x, b.y, b.w, b.h, 0xFFFFF0B0);
+            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x18F4D58A);
+            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFFFE6A0);
             if (!b.label.equals(hoveredTooltipKey)) {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
@@ -1922,11 +1922,11 @@ public final class CommandScreen extends Screen {
 
             boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
             if (id.equals(focusedUnitId)) {
-                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFD36B);
-                g.renderOutline(x - 3, y - 3, w + 6, h + 6, 0x66FFE8A0);
+                g.renderOutline(x, y, w, h, 0xFFFFD36B);
+                g.renderOutline(x + 1, y + 1, Math.max(1,w - 2), Math.max(1,h - 2), 0x88FFE8A0);
             } else if (over) {
-                g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0x22FFE7A0);
-                g.renderOutline(x - 2, y - 2, w + 4, h + 4, 0xFFFFE6A0);
+                g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0x18FFE7A0);
+                g.renderOutline(x, y, w, h, 0xFFFFE6A0);
                 g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP"), (int) mx, (int) my);
             }
         }
