@@ -132,6 +132,43 @@ public final class WFUi {
     }
 
 
+    /**
+     * Optional bridge to the platform's shared interface layout store. Add-ons
+     * remain usable standalone; with MAQAN Platform they share editor geometry.
+     */
+    public static int[] interfaceElementBounds(String screenId, String elementId,
+                                               int width, int height, int[] fallback) {
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object result = manager.getMethod("interfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int[].class)
+                    .invoke(null, screenId, elementId, width, height, fallback);
+            if (result instanceof int[] bounds && bounds.length >= 4) {
+                int x = Math.max(0, Math.min(Math.max(0, width - 1), bounds[0]));
+                int y = Math.max(0, Math.min(Math.max(0, height - 1), bounds[1]));
+                int w = Math.max(1, Math.min(Math.max(1, width - x), bounds[2]));
+                int h = Math.max(1, Math.min(Math.max(1, height - y), bounds[3]));
+                return new int[]{x, y, w, h};
+            }
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Standalone add-on mode: use the authored responsive fallback.
+        }
+        return fallback == null ? new int[]{0, 0, 1, 1} : fallback.clone();
+    }
+
+    public static void setInterfaceElementBounds(String screenId, String elementId,
+                                                 int width, int height,
+                                                 int x, int y, int w, int h) {
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorSetInterfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int.class, int.class, int.class, int.class)
+                    .invoke(null, screenId, elementId, width, height, x, y, w, h);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // The editor bridge is optional for stand-alone add-ons.
+        }
+    }
+
     // ---- цвета
     // Canonical token values mirrored from shared/contracts/ui-theme.json.
     public static final int BG = MaqanUiPalette.BACKGROUND;
