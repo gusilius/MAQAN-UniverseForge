@@ -242,8 +242,20 @@ public final class PlatformShellScreen extends Screen {
         if (profile == Profile.COSMOS) ensureAtlasView();
         if (profile == Profile.POLITICS) ensurePoliticalMapView();
         layoutWorkspace();
+        applyUniversalInterfaceLayout();
         clampPanels();
         initViewInContent(activeView());
+    }
+
+    /** Apply shared editor geometry to every workspace panel after dock layout. */
+    private void applyUniversalInterfaceLayout() {
+        for (Panel panel : panels.values()) {
+            int[] bounds=ThemeManager.interfaceElementBounds("workspace",panel.id,width,height,
+                    new int[]{panel.x,panel.y,panel.w,panel.h});
+            if(bounds.length>=4&&bounds[2]>=64&&bounds[3]>=48) {
+                panel.x=bounds[0];panel.y=bounds[1];panel.w=bounds[2];panel.h=bounds[3];
+            }
+        }
     }
 
     private WorkspaceDockTree.Node defaultWorkspaceTree() {
@@ -449,6 +461,8 @@ public final class PlatformShellScreen extends Screen {
             catch (IllegalArgumentException ignored) { profile = Profile.COSMOS; }
             selectedCapabilityId = prefs.get("capability", selectedCapabilityId);
             for (Panel panel : panels.values()) {
+                ThemeManager.editorSetInterfaceElementBounds("workspace",panel.id,width,height,
+                        panel.x,panel.y,panel.w,panel.h);
                 String key = "panel." + panel.id + ".";
                 if (prefs.getBoolean("hidden." + panel.id, false)) hiddenPanels.add(panel.id);
                 panel.x = prefs.getInt(key + "x", panel.x);
