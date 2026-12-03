@@ -102,7 +102,7 @@ public final class ThreatMc {
         if (lv.getFluidState(base.below()).isSource()) return;
         Mob captain = null;
         for (Threat.Fighter f : enc.fighters) {
-            EntityType<?> t = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation(f.entity)).orElse(null);
+            EntityType<?> t = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.tryParse(f.entity)).orElse(null);
             if (t == null) continue;
             Entity en = t.create(lv);
             if (!(en instanceof Mob m)) continue;
