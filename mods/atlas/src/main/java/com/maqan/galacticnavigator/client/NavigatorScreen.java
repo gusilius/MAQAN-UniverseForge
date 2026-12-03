@@ -2596,7 +2596,7 @@ public class NavigatorScreen extends Screen {
                 mapPoints.put(qualifiedBodyId, new Point(px, py, bodyRadius + 5));
                 if (qualifiedBodyId.equals(selectedNodeId) || qualifiedBodyId.equals(selectedId)) {
                     SolarSystemRenderer.orbit(g, px, py, bodyRadius + 7, (bodyRadius + 7) * .72,
-                            0xCC69CDE2, 1);
+                            0xCCE6C068, 1);
                 }
                 if (Math.hypot(mx - px, my - py) <= bodyRadius + 5) {
                     hovered = new Node(qualifiedBodyId, body.label, "atlas_body:" + body.kind,
