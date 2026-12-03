@@ -219,6 +219,7 @@ public final class CommandScreen extends Screen {
     // Lightweight frame-time based easing for command-card hover states. This is
     // visual-only: it never changes button bounds, input timing, or simulation.
     private final Map<String, Float> dockHoverProgress = new HashMap<>();
+    private String pressedCustomButtonKey = "";
     private long dockVisualFrameNanos;
     private float dockVisualDeltaSeconds = 1.0F / 60.0F;
     public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
@@ -1782,9 +1783,13 @@ public final class CommandScreen extends Screen {
                 if(br[2]<=0||br[3]<=0)continue;
                 String icon=customPanelString("customPanelButtonIcon",id,b);
                 String label=customPanelString("customPanelButtonLabel",id,b);
-                int[] style=customButtonStyle(id,b);
-                boolean over=customIconHit(icon,br,mouseX,mouseY,style);
+                int[] baseStyle=customButtonStyle(id,b);
+                boolean over=customIconHit(icon,br,mouseX,mouseY,baseStyle);
                 String buttonHoverKey="custom-button:"+id+":"+b;
+                String action=customPanelString("customPanelButtonAction",id,b);
+                String state=pressedCustomButtonKey.equals(buttonHoverKey)?"pressed"
+                        :over?"hover":(action.isBlank()||"none".equalsIgnoreCase(action)?"disabled":"normal");
+                int[] style=customButtonStateStyle(id,b,state);
                 float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
                 buttonHover=approach(buttonHover,over?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*16.0F));
                 dockHoverProgress.put(buttonHoverKey,buttonHover);
@@ -1804,6 +1809,11 @@ public final class CommandScreen extends Screen {
     private int[] customButtonStyle(String id,int index) {
         Object value=themeCall("customPanelButtonStyle",new Class<?>[]{String.class,int.class},id,index);
         return value instanceof int[] style&&style.length==7?style:new int[]{100,0,0,100,0x354B6073,0xFFE6C068,0};
+    }
+
+    private int[] customButtonStateStyle(String id,int index,String state) {
+        Object value=themeCall("customPanelButtonStateStyle",new Class<?>[]{String.class,int.class,String.class},id,index,state);
+        return value instanceof int[] style&&style.length==7?style:customButtonStyle(id,index);
     }
 
     private void drawCustomStyledIcon(GuiGraphics g,String icon,int[] bounds,int[] style) {
@@ -1863,9 +1873,13 @@ public final class CommandScreen extends Screen {
             for(int b=buttons-1;b>=0;b--) {
                 int[] r=customPanelRect("customPanelButtonBounds",id,b);
                 String icon=customPanelString("customPanelButtonIcon",id,b);
+                String action=customPanelString("customPanelButtonAction",id,b);
                 int[] style=customButtonStyle(id,b);
+                String buttonKey="custom-button:"+id+":"+b;
+                String state=pressedCustomButtonKey.equals(buttonKey)?"pressed":"normal";
+                style=customButtonStateStyle(id,b,state);
                 if(r[2]>0&&customIconHit(icon,r,x,y,style)) {
-                    String action=customPanelString("customPanelButtonAction",id,b);
+                    pressedCustomButtonKey=buttonKey;
                     executeCustomPanelAction(action);
                     return true;
                 }
@@ -2850,6 +2864,7 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
+        if(button==0)pressedCustomButtonKey="";
         if(layoutEditorOpen) {
             if(button==0){
                 boolean changed=layoutEditorDragging||layoutEditorResizing;
