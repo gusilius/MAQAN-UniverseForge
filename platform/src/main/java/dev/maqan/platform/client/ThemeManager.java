@@ -851,6 +851,77 @@ public final class ThemeManager {
         p.getAsJsonArray("buttons").remove(index);return true;
     }
 
+    private static final String[] EDITOR_ACTIONS={"select_player","select_npcs","select_workers","select_troops","stop","hold","move","formation","stance","build","recruit","toggle_minimap"};
+    public static synchronized boolean editorUpdatePanelButton(String id,int index,String label,String icon,String action) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||label==null||label.length()>64
+                ||icon==null||icon.length()>160||icon.contains("..")||action==null
+                ||!java.util.Arrays.asList(EDITOR_ACTIONS).contains(action))return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        b.addProperty("label",label);b.addProperty("icon",icon);b.addProperty("action",action);return true;
+    }
+    public static synchronized boolean editorDuplicatePanel(String id) {
+        initialize();JsonObject source=USER_PANELS.get(id);
+        if(source==null||USER_PANELS.size()>=16)return false;
+        String base=id+"_copy",next=base;int n=2;
+        while(USER_PANELS.containsKey(next)&&n<100)next=base+n++;
+        if(!validPanelId(next))return false;
+        USER_PANELS.put(next,source.deepCopy());JsonObject copy=USER_PANELS.get(next);
+        copy.addProperty("x",Math.min(REFERENCE_WIDTH-copy.get("w").getAsInt(),copy.get("x").getAsInt()+24));
+        copy.addProperty("y",Math.min(REFERENCE_HEIGHT-copy.get("h").getAsInt(),copy.get("y").getAsInt()+24));
+        return true;
+    }
+    public static synchronized boolean editorDuplicatePanelButton(String id,int index) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||p.getAsJsonArray("buttons").size()>=24)return false;
+        JsonObject copy=p.getAsJsonArray("buttons").get(index).getAsJsonObject().deepCopy();
+        copy.addProperty("x",Math.min(p.get("w").getAsInt()-copy.get("w").getAsInt(),copy.get("x").getAsInt()+12));
+        copy.addProperty("y",Math.min(p.get("h").getAsInt()-copy.get("h").getAsInt(),copy.get("y").getAsInt()+12));
+        p.getAsJsonArray("buttons").add(copy);return true;
+    }
+    public static synchronized boolean editorCycleButtonAction(String id,int index) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        String current=b.get("action").getAsString();
+        int at=java.util.Arrays.asList(EDITOR_ACTIONS).indexOf(current);
+        String next=EDITOR_ACTIONS[(at+1+EDITOR_ACTIONS.length)%EDITOR_ACTIONS.length];
+        b.addProperty("action",next);b.addProperty("label",next);return true;
+    }
+    public static synchronized boolean exportCustomTheme(String name) {
+        initialize();
+        if(name==null||!name.matches("[a-z0-9_-]{1,32}")||USER_PANELS.isEmpty())return false;
+        try {
+            Path dir=FMLPaths.CONFIGDIR.get().resolve("maqan/themes");Files.createDirectories(dir);
+            JsonObject root=new JsonObject();root.addProperty("format","maqan-custom-theme");root.addProperty("version",1);
+            JsonObject panels=new JsonObject();USER_PANELS.forEach((id,p)->panels.add(id,p.deepCopy()));root.add("panels",panels);
+            Files.writeString(dir.resolve(name+".json"),new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
+            return true;
+        }catch(IOException e){System.err.println("[MAQAN] Theme export failed: "+e.getMessage());return false;}
+    }
+    public static synchronized boolean importCustomTheme(String name) {
+        initialize();
+        if(name==null||!name.matches("[a-z0-9_-]{1,32}"))return false;
+        Path file=FMLPaths.CONFIGDIR.get().resolve("maqan/themes").resolve(name+".json");
+        try {
+            JsonObject root=JsonParser.parseString(Files.readString(file,StandardCharsets.UTF_8)).getAsJsonObject();
+            if(!"maqan-custom-theme".equals(root.get("format").getAsString())||root.get("version").getAsInt()!=1)return false;
+            JsonObject panels=root.getAsJsonObject("panels");
+            if(panels==null||panels.size()==0||panels.size()>16)return false;
+            Map<String,JsonObject> validated=new LinkedHashMap<>();
+            for(Map.Entry<String,com.google.gson.JsonElement> e:panels.entrySet()){
+                if(!validPanelId(e.getKey())||!e.getValue().isJsonObject())return false;
+                JsonObject p=e.getValue().getAsJsonObject();if(!validPanel(p))return false;
+                for(com.google.gson.JsonElement be:p.getAsJsonArray("buttons")){
+                    String action=be.getAsJsonObject().get("action").getAsString();
+                    if(!java.util.Arrays.asList(EDITOR_ACTIONS).contains(action))return false;
+                }
+                validated.put(e.getKey(),p.deepCopy());
+            }
+            USER_PANELS.clear();USER_PANELS.putAll(validated);return true;
+        }catch(Exception e){System.err.println("[MAQAN] Theme import failed: "+e.getMessage());return false;}
+    }
+
     private static String normalize(String value) {
         String candidate = normalizeId(value);
         return isSupported(candidate) ? candidate : fallbackTheme;
