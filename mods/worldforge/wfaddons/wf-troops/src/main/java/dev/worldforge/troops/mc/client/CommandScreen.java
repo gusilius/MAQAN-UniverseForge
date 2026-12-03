@@ -220,6 +220,7 @@ public final class CommandScreen extends Screen {
     // visual-only: it never changes button bounds, input timing, or simulation.
     private final Map<String, Float> dockHoverProgress = new HashMap<>();
     private String pressedCustomButtonKey = "";
+    private final Set<String> activeCustomButtonKeys = new HashSet<>();
     private static final String[] EDITOR_BUTTON_STATES={"normal","hover","pressed","disabled","active"};
     private int editorButtonStateIndex;
     private long dockVisualFrameNanos;
@@ -1810,6 +1811,7 @@ public final class CommandScreen extends Screen {
                 String buttonHoverKey="custom-button:"+id+":"+b;
                 String action=customPanelString("customPanelButtonAction",id,b);
                 String state=pressedCustomButtonKey.equals(buttonHoverKey)?"pressed"
+                        :activeCustomButtonKeys.contains(buttonHoverKey)?"active"
                         :over?"hover":(action.isBlank()||"none".equalsIgnoreCase(action)?"disabled":"normal");
                 int[] style=customButtonStateStyle(id,b,state);
                 float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
@@ -1842,10 +1844,8 @@ public final class CommandScreen extends Screen {
         int scale=Math.max(40,Math.min(160,style[0]));
         int w=Math.max(1,bounds[2]*scale/100),h=Math.max(1,bounds[3]*scale/100);
         int x=bounds[0]+(bounds[2]-w)/2+style[1],y=bounds[1]+(bounds[3]-h)/2+style[2];
-        int oldColor=0xFFFFFFFF;
         float alpha=Math.max(0,Math.min(1,style[3]/100.0F));
-        int tint=0xFFFFFF00|Math.round(alpha*255);
-        g.setColor(alpha,alpha,alpha,alpha);
+        g.setColor(1.0F,1.0F,1.0F,alpha);
         try { drawActionIcon(g,icon,x,y,w,h); }
         finally { g.setColor(1.0F,1.0F,1.0F,1.0F); }
     }
@@ -1902,6 +1902,9 @@ public final class CommandScreen extends Screen {
                 style=customButtonStateStyle(id,b,state);
                 if(r[2]>0&&customIconHit(icon,r,x,y,style)) {
                     pressedCustomButtonKey=buttonKey;
+                    if("toggle".equalsIgnoreCase(action)) {
+                        if(!activeCustomButtonKeys.add(buttonKey))activeCustomButtonKeys.remove(buttonKey);
+                    }
                     executeCustomPanelAction(action);
                     return true;
                 }
