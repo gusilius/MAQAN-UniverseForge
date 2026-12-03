@@ -143,6 +143,7 @@ public class GenesisScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float pt) {
+        WFUi.beginInterfaceFrame("wf_genesis", W, H);
         hits.clear();
         renderBackground(g);
 
@@ -221,7 +222,9 @@ public class GenesisScreen extends Screen {
                 break;
             }
         }
+        WFUi.renderEditor(g,font,"wf_genesis",W,H);
         g.pose().popPose();
+
     }
 
     private boolean stepDone(int i) {
@@ -681,6 +684,7 @@ public class GenesisScreen extends Screen {
         double ux = toUiX(mx), uy = toUiY(my);
         int ix = (int) Math.floor(ux), iy = (int) Math.floor(uy);
         lastMx = ix;
+        if (WFUi.editorMouseClicked("wf_genesis",ix,iy,b)) return true;
         if (b == 0) {
             if (nameBox != null && nameBox.visible && nameBox.mouseClicked(ux, uy, b)) {
                 setFocused(nameBox);
@@ -688,7 +692,8 @@ public class GenesisScreen extends Screen {
             }
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit h = hits.get(i);
-                if (WFUi.over(ix, iy, h.x, h.y, h.w, h.h) && h.run != null) {
+                int[] hb=WFUi.adjustHitBounds("wf_genesis",h.x,h.y,h.w,h.h);
+                if (WFUi.over(ix, iy, hb[0], hb[1], hb[2], hb[3]) && h.run != null) {
                     h.run.run();
                     return true;
                 }
@@ -699,6 +704,7 @@ public class GenesisScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int sc, int mods) {
+        if (WFUi.editorKeyPressed("wf_genesis",key,mods)) return true;
         if (nameBox != null && nameBox.isFocused() && nameBox.visible) {
             if (key == 257 || key == 335) { String t = nameBox.getValue().trim(); if (!t.isEmpty()) cmd.accept("wfgenesis settle " + t); return true; }
             return nameBox.keyPressed(key, sc, mods);
