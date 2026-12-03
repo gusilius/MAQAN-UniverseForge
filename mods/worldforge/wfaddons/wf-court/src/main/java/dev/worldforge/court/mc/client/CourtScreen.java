@@ -185,7 +185,7 @@ public class CourtScreen extends Screen {
         int x = 0, y = 0;
         TitleData.Realm re = d().realms.get(realm);
         Character ruler = s.ruler(realm);
-        WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год");
+        WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год", "root");
         Character mine = s.me.isEmpty() ? null : s.reg.get(s.me);
         if (mine != null) { String yo = "Вы: " + mine.name; g.drawString(font, yo, x + W - 10 - font.width(yo), y + 7 + 12, WFUi.GOLD); }
         String[] labels = TABS.clone();
