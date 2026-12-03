@@ -598,6 +598,12 @@ public final class ThemeManager {
         };
     }
 
+    /** Start one undo transaction when the user grabs an element, not on every drag frame. */
+    public static synchronized void editorBeginEdit() {
+        LAYOUT_UNDO.push(copyUserLayout());
+        while (LAYOUT_UNDO.size() > 32) LAYOUT_UNDO.removeLast();
+    }
+
     /** Move/resize an element in screen pixels, then store it in reference-viewport coordinates. */
     public static synchronized void editorSetBounds(String key, int width, int height, int x, int y, int w, int h) {
         initialize();
@@ -609,8 +615,6 @@ public final class ThemeManager {
         int lw=Math.max(12,Math.round(w/scale)), lh=Math.max(12,Math.round(h/scale));
         lx=Math.max(-REFERENCE_WIDTH/2,Math.min(REFERENCE_WIDTH*2-lw,lx));
         ly=Math.max(-REFERENCE_HEIGHT/2,Math.min(REFERENCE_HEIGHT*2-lh,ly));
-        LAYOUT_UNDO.push(copyUserLayout());
-        while (LAYOUT_UNDO.size() > 32) LAYOUT_UNDO.removeLast();
         USER_LAYOUT.put(key,new int[]{lx,ly,lw,lh});
     }
 
