@@ -1598,9 +1598,43 @@ public final class CommandScreen extends Screen {
     }
 
     private int[] customPanelRect(String method,String id,int index) {
-        Object value=themeCall(method,new Class<?>[]{String.class,int.class,int.class,int.class},
-                id,index,width,height);
+        Object value;
+        if("customPanelBounds".equals(method))
+            value=themeCall(method,new Class<?>[]{String.class,int.class,int.class},id,width,height);
+        else
+            value=themeCall(method,new Class<?>[]{String.class,int.class,int.class,int.class},id,index,width,height);
         return value instanceof int[] rect&&rect.length==4?rect:new int[]{0,0,0,0};
+    }
+
+    private void editorCreateDefaultPanel() {
+        String id="custom_"+(customPanelCount()+1);
+        boolean created=Boolean.TRUE.equals(themeCall("editorCreatePanel",
+                new Class<?>[]{String.class,String.class,int.class,int.class,int.class,int.class},
+                id,"Новая панель",420,220,360,190));
+        if(created) {
+            themeCall("editorAddPanelButton",new Class<?>[]{String.class,String.class,String.class,String.class,
+                    int.class,int.class,int.class,int.class},id,"Стоп","stop","stop",14,38,64,64);
+            themeCall("editorAddPanelButton",new Class<?>[]{String.class,String.class,String.class,String.class,
+                    int.class,int.class,int.class,int.class},id,"Движение","move","move",88,38,64,64);
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(
+                    Component.literal("Создана пользовательская панель "+id+" · Ctrl+S для сохранения"),true);
+        } else if(minecraft.player!=null) minecraft.player.displayClientMessage(
+                Component.literal("Не удалось создать панель (проверьте лимит или ID)"),true);
+    }
+
+    private void editorAddDefaultButton() {
+        if(customPanelCount()==0){editorCreateDefaultPanel();return;}
+        Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},customPanelCount()-1);
+        if(!(idValue instanceof String id))return;
+        Object countValue=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
+        int n=countValue instanceof Integer value?value:0;
+        String[] actions={"select_player","select_npcs","select_workers","select_troops","hold","formation","stance","build","recruit"};
+        String action=actions[n%actions.length];
+        boolean added=Boolean.TRUE.equals(themeCall("editorAddPanelButton",
+                new Class<?>[]{String.class,String.class,String.class,String.class,int.class,int.class,int.class,int.class},
+                id,action,action,action,14+(n%4)*72,38+(n/4)*72,64,64));
+        if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
+                added?"Добавлена кнопка: "+action:"Не удалось добавить кнопку"),true);
     }
 
     private void drawCustomPanels(GuiGraphics g,int mouseX,int mouseY) {
@@ -2213,6 +2247,8 @@ public final class CommandScreen extends Screen {
             if(x>=94&&x<174){layoutEditorSave();return true;}
             if(x>=180&&x<260){layoutEditorReset();return true;}
             if(x>=266&&x<346){layoutEditorGrid=!layoutEditorGrid;return true;}
+            if(x>=354&&x<432){editorCreateDefaultPanel();return true;}
+            if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
         for(int i=LAYOUT_EDITOR_KEYS.length-1;i>=0;i--) {
             String key=LAYOUT_EDITOR_KEYS[i]; int[] r=layoutEditorBounds(key);
@@ -2242,7 +2278,7 @@ public final class CommandScreen extends Screen {
             for(int x=0;x<width;x+=16)g.fill(x,0,x+1,height,0x227A9AB8);
             for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
         }
-        int panelW=Math.min(width-16,366);
+        int panelW=Math.min(width-16,536);
         g.fill(8,8,8+panelW,90,0xF00B111A);
         g.fill(8,8,8+panelW,10,0xFFE0B86F);
         g.renderOutline(8,8,panelW,82,0xFF8D7751);
@@ -2253,6 +2289,8 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
         drawEditorButton(g,266,62,80,layoutEditorGrid?"СЕТКА ✓":"СЕТКА",false);
+        drawEditorButton(g,354,62,78,"+ ПАНЕЛЬ",true);
+        drawEditorButton(g,438,62,90,"+ КНОПКА",false);
         for(String key:LAYOUT_EDITOR_KEYS) {
             int[] r=layoutEditorBounds(key); if(r[2]<=0||r[3]<=0)continue;
             boolean selected=key.equals(layoutEditorSelected);
