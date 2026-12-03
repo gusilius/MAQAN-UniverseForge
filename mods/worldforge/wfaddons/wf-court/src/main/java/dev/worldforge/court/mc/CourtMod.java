@@ -10,6 +10,7 @@ import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import net.minecraft.world.level.storage.LevelResource;
 import dev.worldforge.people.mc.PeopleMod;
 import net.minecraft.resources.ResourceLocation;
@@ -125,8 +126,11 @@ public class CourtMod {
                 }
 
                 @Override public void playerHeir(String player, String oldId, String newId) {
-                    var n = s.reg.get(newId);
-                    tell(player, "Ваш герой умер. Теперь вы ведёте " + (n == null ? newId : n.name) + ".");
+                    String successorName = newId;
+                    try (CharacterAccessService.Lease lease = s.reg.access().acquire(newId)) {
+                        if (lease != null) successorName = lease.get().name;
+                    }
+                    tell(player, "Ваш герой умер. Теперь вы ведёте " + successorName + ".");
                 }
 
                 @Override public void playerDied(String player) {
