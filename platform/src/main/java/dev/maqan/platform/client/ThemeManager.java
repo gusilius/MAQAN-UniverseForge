@@ -59,6 +59,8 @@ public final class ThemeManager {
     private static final java.util.ArrayDeque<Map<String, JsonObject>> PANEL_UNDO = new java.util.ArrayDeque<>();
     /** User-authored panels and controls; independent of any shipped faction skin. */
     private static final Map<String, JsonObject> USER_PANELS = new LinkedHashMap<>();
+    /** Per-screen customization profiles shared by every MAQAN interface. */
+    private static final Map<String, JsonObject> USER_INTERFACES = new LinkedHashMap<>();
     private static boolean userLayoutLoaded;
 
     private record Texture(ResourceLocation location, int width, int height) { }
@@ -592,6 +594,13 @@ public final class ThemeManager {
                         && oldPortrait[2] == 75 && oldPortrait[3] == 98)
                     USER_LAYOUT.put("portrait", new int[]{460,583,73,98});
                 USER_PANELS.clear();
+                USER_INTERFACES.clear();
+                JsonObject interfaces = root.getAsJsonObject("interfaces");
+                if (interfaces != null) for (Map.Entry<String, com.google.gson.JsonElement> entry : interfaces.entrySet()) {
+                    String screenId=entry.getKey();
+                    if (validPanelId(screenId) && entry.getValue().isJsonObject())
+                        USER_INTERFACES.put(screenId,entry.getValue().getAsJsonObject().deepCopy());
+                }
                 JsonObject panels = root.getAsJsonObject("panels");
                 if (panels != null) for (Map.Entry<String, com.google.gson.JsonElement> entry : panels.entrySet()) {
                     String id = entry.getKey();
@@ -748,11 +757,87 @@ public final class ThemeManager {
             JsonObject panels=new JsonObject();
             USER_PANELS.forEach((id,panel)->panels.add(id,panel.deepCopy()));
             root.add("panels",panels);
+            JsonObject interfaces=new JsonObject();
+            USER_INTERFACES.forEach((id,profile)->interfaces.add(id,profile.deepCopy()));
+            root.add("interfaces",interfaces);
             Files.writeString(file,new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root),StandardCharsets.UTF_8);
             return true;
         } catch (IOException error) {
             System.err.println("[MAQAN] Cannot save ui_layout.json: " + error.getMessage()); return false;
         }
+    }
+
+    /**
+     * Universal interface customization API. Every screen supplies a stable screenId
+     * and elementId; layout, style, state and action data are stored in the same
+     * config/maqan/ui_layout.json used by the in-game editor.
+     */
+    public static synchronized int[] interfaceElementBounds(String screenId,String elementId,
+                                                              int width,int height,int[] fallback) {
+        initialize();
+        if(!validPanelId(screenId)||!validPanelId(elementId)||fallback==null||fallback.length<4)
+            return fallback==null?new int[]{0,0,0,0}:fallback.clone();
+        return applyUserBounds("ui_"+screenId+"_"+elementId,width,height,fallback.clone());
+    }
+
+    public static synchronized void editorSetInterfaceElementBounds(String screenId,String elementId,
+                                                                      int width,int height,
+                                                                      int x,int y,int w,int h) {
+        if(!validPanelId(screenId)||!validPanelId(elementId))return;
+        editorSetBounds("ui_"+screenId+"_"+elementId,width,height,x,y,w,h);
+    }
+
+    public static synchronized String interfaceTheme(String screenId,String fallbackThemeId) {
+        initialize();
+        if(!validPanelId(screenId))return fallbackThemeId==null?"":fallbackThemeId;
+        JsonObject profile=USER_INTERFACES.get(screenId);
+        return profile!=null&&profile.has("theme")?normalizeId(profile.get("theme").getAsString())
+                :(fallbackThemeId==null?"":fallbackThemeId);
+    }
+
+    public static synchronized boolean editorSetInterfaceTheme(String screenId,String themeId) {
+        initialize();
+        String normalized=normalizeId(themeId);
+        if(!validPanelId(screenId)||!isSupported(normalized))return false;
+        JsonObject profile=USER_INTERFACES.computeIfAbsent(screenId,k->new JsonObject());
+        if(profile.has("theme")&&normalized.equals(profile.get("theme").getAsString()))return false;
+        beginDiscreteEditorMutation();profile.addProperty("theme",normalized);finishDiscreteEditorMutation();return true;
+    }
+
+    /** Read one element's custom properties; returned object is detached from persisted state. */
+    public static synchronized JsonObject interfaceElementProfile(String screenId,String elementId) {
+        initialize();
+        if(!validPanelId(screenId)||!validPanelId(elementId))return new JsonObject();
+        JsonObject profile=USER_INTERFACES.get(screenId);
+        if(profile==null||!profile.has("elements")||!profile.get("elements").isJsonObject())return new JsonObject();
+        JsonObject elements=profile.getAsJsonObject("elements");
+        return elements.has(elementId)&&elements.get(elementId).isJsonObject()
+                ?elements.getAsJsonObject(elementId).deepCopy():new JsonObject();
+    }
+
+    public static synchronized boolean editorSetInterfaceElementProperty(String screenId,String elementId,
+                                                                            String property,String value) {
+        initialize();
+        if(!validPanelId(screenId)||!validPanelId(elementId)||property==null
+                ||!property.matches("[a-zA-Z][a-zA-Z0-9_]{0,39}")||value==null||value.length()>512)return false;
+        JsonObject profile=USER_INTERFACES.computeIfAbsent(screenId,k->new JsonObject());
+        JsonObject elements=profile.has("elements")&&profile.get("elements").isJsonObject()
+                ?profile.getAsJsonObject("elements"):new JsonObject();
+        JsonObject element=elements.has(elementId)&&elements.get(elementId).isJsonObject()
+                ?elements.getAsJsonObject(elementId):new JsonObject();
+        if(element.has(property)&&value.equals(element.get(property).getAsString()))return false;
+        beginDiscreteEditorMutation();element.addProperty(property,value);elements.add(elementId,element);
+        profile.add("elements",elements);finishDiscreteEditorMutation();return true;
+    }
+
+    /** Resolve a named visual state with element-level fallback. */
+    public static synchronized JsonObject interfaceElementState(String screenId,String elementId,String state) {
+        JsonObject profile=interfaceElementProfile(screenId,elementId);
+        if(state==null||state.equals("normal")||!profile.has("states")||!profile.get("states").isJsonObject())
+            return profile;
+        JsonObject states=profile.getAsJsonObject("states");
+        return states.has(state)&&states.get(state).isJsonObject()
+                ?states.getAsJsonObject(state).deepCopy():profile;
     }
 
     private static boolean validPanelId(String id) {
