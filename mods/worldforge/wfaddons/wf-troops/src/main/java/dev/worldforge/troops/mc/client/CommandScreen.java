@@ -2476,7 +2476,8 @@ public final class CommandScreen extends Screen {
                 if(index>=layoutEditorAvailableIcons.length)break;
                 String resource=layoutEditorAvailableIcons[index];
                 g.fill(px+6,ry-2,px+250,ry+14,0x553B5265);
-                g.drawString(font,font.plainSubstrByWidth(resource,238),px+10,ry,0xFFE5EAF0);
+                if(actionIcon(resource)!=null)drawActionIcon(g,resource,px+8,ry-1,16,16);
+                g.drawString(font,font.plainSubstrByWidth(resource,214),px+29,ry,0xFFE5EAF0);
             }
             g.drawString(font,"Клик по ресурсу — назначить",px+8,py+122,0xFFB6C3D0);
         }
@@ -3119,6 +3120,15 @@ public final class CommandScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
+        if(layoutEditorOpen&&layoutEditorIconPickerOpen) {
+            int px=Math.max(8,width-264),py=34;
+            if(x>=px&&x<px+256&&y>=py&&y<py+136) {
+                int max=Math.max(0,layoutEditorAvailableIcons.length-6);
+                layoutEditorIconPickerOffset=Math.max(0,Math.min(max,layoutEditorIconPickerOffset+(delta<0?3:-3)));
+                return true;
+            }
+        }
+        if(layoutEditorOpen)return true;
         if(recruitOpen&&inRecruitPanel(x,y)){
             int visibleRows=Math.max(1,(recruitPanelH()-39-34)/23);
             recruitScroll=Math.max(0,Math.min(Math.max(0,recruitOptions.size()-visibleRows),
