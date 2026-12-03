@@ -703,6 +703,17 @@ public class GenesisScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        if(WFUi.editorMouseDragged("wf_genesis",toUiX(mx),toUiY(my)))return true;
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
+    @Override
+    public boolean mouseReleased(double mx,double my,int button) {
+        if(WFUi.editorMouseReleased("wf_genesis"))return true;
+        return super.mouseReleased(mx,my,button);
+    }
+
+    @Override
     public boolean keyPressed(int key, int sc, int mods) {
         if (WFUi.editorKeyPressed("wf_genesis",key,mods)) return true;
         if (nameBox != null && nameBox.isFocused() && nameBox.visible) {
