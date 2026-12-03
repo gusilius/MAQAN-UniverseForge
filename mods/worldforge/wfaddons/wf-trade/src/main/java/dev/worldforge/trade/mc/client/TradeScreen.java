@@ -68,10 +68,26 @@ public class TradeScreen extends Screen {
 
     private static int tagColor(String t) { return t.equals("дефицит") ? WFUi.BAD : t.equals("избыток") ? WFUi.GOOD : WFUi.MUTED; }
 
+    /** Shared editable viewport; draw and pointer coordinates use the same transform. */
+    private int[] uiBounds() {
+        float fit=WFUi.fitScale(width,height,780,460,8);
+        int[] fallback={Math.round(WFUi.fitOffsetX(width,780,fit)),Math.round(WFUi.fitOffsetY(height,460,fit)),
+                Math.max(1,Math.round(780*fit)),Math.max(1,Math.round(460*fit))};
+        return WFUi.interfaceElementBounds("wf_trade","root",width,height,fallback);
+    }
+    private float uiScale(){int[] b=uiBounds();return Math.max(0.001F,Math.min(b[2]/(float)780,b[3]/(float)460));}
+    private double uiX(float s){return uiBounds()[0];}
+    private double uiY(float s){return uiBounds()[1];}
+    private double toUiX(double x,float s){return (x-uiX(s))/s;}
+    private double toUiY(double y,float s){return (y-uiY(s))/s;}
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale=uiScale(); mx=(int)Math.round(toUiX(mx,scale)); my=(int)Math.round(toUiY(my,scale));
+        int[] b=uiBounds(); g.enableScissor(b[0],b[1],b[0]+b[2],b[1]+b[3]);
+        g.pose().pushPose(); g.pose().translate(uiX(scale),uiY(scale),0); g.pose().scale(scale,scale,1);
+        int x=0,y=0;
         WFUi.panel(g, font, x, y, W, H, "Торговля  ·  " + realm + "  ·  пошлина " + (int) tariff + "%");
         WFUi.tabs(g, font, x + 10, y + 22, TABS, tab, mx, my);
         for (int i = 0, cx = x + 10; i < TABS.length; i++) { int w = font.width(TABS[i]) + 16; final int t = i; hits.add(new Hit(cx, y + 22, w, 15, () -> { tab = t; scroll = 0; }, null)); cx += w + 2; }
@@ -92,6 +108,7 @@ public class TradeScreen extends Screen {
             if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose(); g.disableScissor();
     }
 
     private void goodsTab(GuiGraphics g, int x, int top, int bodyH, int mx, int my) {
@@ -231,10 +248,11 @@ public class TradeScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double d) { if (tab == 0) { scroll -= (int) Math.signum(d) * 2; return true; } return super.mouseScrolled(mx, my, d); }
+    public boolean mouseScrolled(double mx, double my, double d) { float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale); if (tab == 0) { scroll -= (int) Math.signum(d) * 2; return true; } return super.mouseScrolled(mx, my, d); }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }
