@@ -42,6 +42,57 @@ public final class WFUi {
     public static double toLogicalY(double screenY, int screenHeight, int designHeight, float scale) {
         return (screenY - fitOffsetY(screenHeight, designHeight, scale)) / scale;
     }
+
+    /**
+     * Bridge to MAQAN Platform's canonical layout store. Reflection keeps
+     * WorldForge add-ons loadable without the optional platform module.
+     */
+    public static int[] interfaceElementBounds(String screenId, String elementId,
+                                               int width, int height, int[] fallback) {
+        if (fallback == null || fallback.length < 4) return new int[]{0, 0, 1, 1};
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value = manager.getMethod("interfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int[].class)
+                    .invoke(null, screenId, elementId, width, height, fallback);
+            if (value instanceof int[] bounds && bounds.length >= 4) return bounds.clone();
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Standalone WorldForge mode: keep the responsive authored fallback.
+        }
+        return fallback.clone();
+    }
+
+    public static void setInterfaceElementBounds(String screenId, String elementId,
+                                                 int width, int height,
+                                                 int x, int y, int w, int h) {
+        try {
+            Class<?> manager = Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorSetInterfaceElementBounds", String.class, String.class,
+                    int.class, int.class, int.class, int.class, int.class, int.class)
+                    .invoke(null, screenId, elementId, width, height, x, y, w, h);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // The shared editor is optional when an add-on runs by itself.
+        }
+    }
+
+    /** Fit a single-line label without allowing it to cross its component bounds. */
+    public static String fitText(Font font, String text, int maxWidth) {
+        if (font == null || text == null || maxWidth <= 0) return "";
+        return font.plainSubstrByWidth(text, maxWidth);
+    }
+
+    /** Draw wrapped text and return the first free logical y coordinate. */
+    public static int wrappedText(GuiGraphics graphics, Font font, String text,
+                                  int x, int y, int maxWidth, int lineHeight, int color, int maxLines) {
+        if (graphics == null || font == null || text == null || maxWidth <= 0 || maxLines <= 0) return y;
+        int lines = 0;
+        for (var line : font.split(net.minecraft.network.chat.Component.literal(text), maxWidth)) {
+            if (lines++ >= maxLines) break;
+            graphics.drawString(font, line, x, y, color);
+            y += Math.max(1, lineHeight);
+        }
+        return y;
+    }
     // ---- цвета
     // Canonical token values mirrored from shared/contracts/ui-theme.json.
     public static final int BG = MaqanUiPalette.BACKGROUND;
