@@ -1707,6 +1707,10 @@ public final class CommandScreen extends Screen {
                 added?"Добавлена кнопка: "+action:"Не удалось добавить кнопку"),true);
     }
 
+    private static float approach(float current,float target,float amount) {
+        return current<target?Math.min(target,current+amount):Math.max(target,current-amount);
+    }
+
     private void drawCustomPanels(GuiGraphics g,int mouseX,int mouseY) {
         int count=customPanelCount();
         for(int p=0;p<count;p++) {
