@@ -55,7 +55,12 @@ public class DialogueScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int w = Math.max(1, width - MARGIN * 2), inner = Math.max(1, w - PAD * 2);
+        int[] fallback = {MARGIN, Math.max(4, height - 220), Math.max(1, width - MARGIN * 2), Math.min(210, Math.max(1, height - 8))};
+        int[] root = WFUi.interfaceElementBounds("wf_dialogue", "root", width, height, fallback);
+        g.enableScissor(root[0], root[1], root[0] + root[2], root[1] + root[3]);
+        g.pose().pushPose();
+        g.pose().translate(root[0], root[1], 0);
+        int w = Math.max(1, root[2]), rootH = Math.max(1, root[3]), inner = Math.max(1, w - PAD * 2);
         List<FormattedCharSequence> body = font.split(Component.literal(text == null ? "" : text), inner);
         List<String> labels = labels();
         List<List<FormattedCharSequence>> opts = new ArrayList<>();
@@ -68,8 +73,8 @@ public class DialogueScreen extends Screen {
         int headerH = PAD + LINE + 8;
         int contentH = body.size() * LINE + 8 + optH + PAD;
         int desiredH = headerH + contentH;
-        int h = Math.max(Math.min(height - MARGIN * 2, desiredH), Math.min(height, headerH + LINE + PAD));
-        int x = MARGIN, y = Math.max(4, height - h - MARGIN);
+        int h = Math.max(Math.min(rootH, desiredH), Math.min(rootH, headerH + LINE + PAD));
+        int x = 0, y = rootH - h;
         int viewportTop = y + headerH;
         int viewportBottom = y + h - PAD;
         int viewportH = Math.max(1, viewportBottom - viewportTop);
@@ -114,6 +119,8 @@ public class DialogueScreen extends Screen {
             g.drawString(font, hint, x + w - PAD - font.width(hint), y + h - PAD - LINE + 1, WFUi.MUTED);
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
+        g.disableScissor();
     }
 
     @Override
@@ -124,6 +131,9 @@ public class DialogueScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        int[] fallback = {MARGIN, Math.max(4, height - 220), Math.max(1, width - MARGIN * 2), Math.min(210, Math.max(1, height - 8))};
+        int[] root = WFUi.interfaceElementBounds("wf_dialogue", "root", width, height, fallback);
+        mx -= root[0]; my -= root[1];
         if (button == 0) {
             for (int[] h : hits) {
                 if (mx >= h[0] && mx < h[2] && my >= h[1] && my < h[3]) { pick(h[4]); return true; }
