@@ -79,16 +79,12 @@ public class ArmyScreen extends Screen {
 
     private void hit(int x, int y, int w, int h, Runnable run, String title, List<String> tip) { hits.add(new Hit(x, y, w, h, run, title, tip)); }
 
-    /** Uniformly fit authored panel geometry into the usable game viewport. */
-    private float uiScale() {
-        float sx = width < W ? Math.max(0.01F, (width - 8.0F) / W) : 1.0F;
-        float sy = height < H ? Math.max(0.01F, (height - 8.0F) / H) : 1.0F;
-        return Math.min(sx, sy);
-    }
-    private double uiOffsetX(float scale) { return (width - W * scale) * 0.5D; }
-    private double uiOffsetY(float scale) { return (height - H * scale) * 0.5D; }
-    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
-    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+    /** Shared adaptive transform: authored content and pointer hitboxes use identical geometry. */
+    private float uiScale() { return WFUi.fitScale(width, height, W, H, 4); }
+    private double uiOffsetX(float scale) { return WFUi.fitOffsetX(width, W, scale); }
+    private double uiOffsetY(float scale) { return WFUi.fitOffsetY(height, H, scale); }
+    private double toUiX(double x, float scale) { return WFUi.toLogicalX(x, width, W, scale); }
+    private double toUiY(double y, float scale) { return WFUi.toLogicalY(y, height, H, scale); }
 
 
 
