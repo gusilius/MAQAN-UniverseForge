@@ -2,6 +2,14 @@ package dev.worldforge.mod.client;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraftforge.fml.loading.FMLPaths;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Единый набор оформления WorldForge и всех его аддонов: цвета и простые детали (рамка со скосом как у слотов инвентаря,
@@ -10,6 +18,87 @@ import net.minecraft.client.gui.GuiGraphics;
  */
 public final class WFUi {
     private WFUi() {}
+    // ---- Project-wide screen layout profiles (shared by every WorldForge add-on)
+    private static final Map<String, JsonObject> SCREEN_LAYOUTS = new LinkedHashMap<>();
+    private static boolean screenLayoutsLoaded;
+    private static Path screenLayoutPath() { return FMLPaths.CONFIGDIR.get().resolve("maqan/ui_layout.json"); }
+
+    private static synchronized void loadScreenLayouts() {
+        if (screenLayoutsLoaded) return;
+        screenLayoutsLoaded = true;
+        Path path = screenLayoutPath();
+        try {
+            if (!Files.isRegularFile(path)) return;
+            JsonObject root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+            JsonObject screens = root.has("screenLayouts") && root.get("screenLayouts").isJsonObject()
+                    ? root.getAsJsonObject("screenLayouts") : new JsonObject();
+            for (Map.Entry<String, com.google.gson.JsonElement> e : screens.entrySet())
+                if (validLayoutId(e.getKey()) && e.getValue().isJsonObject())
+                    SCREEN_LAYOUTS.put(e.getKey(), e.getValue().getAsJsonObject().deepCopy());
+        } catch (Exception ignored) { SCREEN_LAYOUTS.clear(); }
+    }
+
+    private static boolean validLayoutId(String id) {
+        return id != null && id.matches("[a-zA-Z0-9_.-]{1,80}");
+    }
+
+    private static synchronized void saveScreenLayouts() {
+        try {
+            Path path = screenLayoutPath();
+            Files.createDirectories(path.getParent());
+            JsonObject root = Files.isRegularFile(path)
+                    ? JsonParser.parseString(Files.readString(path)).getAsJsonObject() : new JsonObject();
+            root.addProperty("schemaVersion", Math.max(3, root.has("schemaVersion") ? root.get("schemaVersion").getAsInt() : 3));
+            JsonObject screens = new JsonObject();
+            SCREEN_LAYOUTS.forEach((id, profile) -> screens.add(id, profile.deepCopy()));
+            root.add("screenLayouts", screens);
+            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+            Files.writeString(tmp, root.toString());
+            try { Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE); }
+            catch (IOException ignored) { Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+        } catch (Exception ignored) { }
+    }
+
+    /** Resolve a named rectangle in reference-screen coordinates. */
+    public static synchronized int[] layoutBounds(String screenId, String elementId,
+                                                    int referenceWidth, int referenceHeight,
+                                                    int[] fallback) {
+        loadScreenLayouts();
+        if (!validLayoutId(screenId) || !validLayoutId(elementId) || fallback == null || fallback.length < 4)
+            return fallback == null ? new int[]{0,0,0,0} : fallback.clone();
+        JsonObject screen = SCREEN_LAYOUTS.get(screenId);
+        if (screen == null || !screen.has(elementId) || !screen.get(elementId).isJsonObject()) return fallback.clone();
+        JsonObject r = screen.getAsJsonObject(elementId);
+        try {
+            double x = r.get("x").getAsDouble(), y = r.get("y").getAsDouble();
+            double w = r.get("w").getAsDouble(), h = r.get("h").getAsDouble();
+            return new int[]{(int)Math.round(x*referenceWidth),(int)Math.round(y*referenceHeight),
+                    Math.max(1,(int)Math.round(w*referenceWidth)),Math.max(1,(int)Math.round(h*referenceHeight))};
+        } catch (RuntimeException ignored) { return fallback.clone(); }
+    }
+
+    /** Save normalized coordinates so profiles remain responsive at every GUI scale and resolution. */
+    public static synchronized void setLayoutBounds(String screenId, String elementId,
+                                                     int referenceWidth, int referenceHeight,
+                                                     int x, int y, int w, int h) {
+        if (!validLayoutId(screenId) || !validLayoutId(elementId) || referenceWidth <= 0 || referenceHeight <= 0) return;
+        loadScreenLayouts();
+        JsonObject screen = SCREEN_LAYOUTS.computeIfAbsent(screenId, k -> new JsonObject());
+        JsonObject rect = new JsonObject();
+        rect.addProperty("x", x / (double)referenceWidth);
+        rect.addProperty("y", y / (double)referenceHeight);
+        rect.addProperty("w", Math.max(1,w) / (double)referenceWidth);
+        rect.addProperty("h", Math.max(1,h) / (double)referenceHeight);
+        screen.add(elementId, rect);
+        saveScreenLayouts();
+    }
+
+    public static synchronized boolean hasCustomLayout(String screenId, String elementId) {
+        loadScreenLayouts();
+        JsonObject screen = SCREEN_LAYOUTS.get(screenId);
+        return screen != null && screen.has(elementId) && screen.get(elementId).isJsonObject();
+    }
+
 
     // ---- цвета
     // Canonical token values mirrored from shared/contracts/ui-theme.json.
