@@ -72,8 +72,8 @@ public class SettleScreen extends Screen {
     /** Uniformly fit authored panel geometry into the usable game viewport. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, W, H, 4);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
-                Math.round(WFUi.fitOffsetY(height, H, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
                 Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
         return WFUi.interfaceElementBounds("wf_settlements", "root", width, height, fallback);
     }
