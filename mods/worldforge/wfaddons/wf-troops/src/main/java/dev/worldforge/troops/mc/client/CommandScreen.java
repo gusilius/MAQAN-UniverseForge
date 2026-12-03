@@ -1781,17 +1781,27 @@ public final class CommandScreen extends Screen {
     }
 
     private boolean customIconHit(String icon,int[] bounds,double x,double y) {
-        if(x<bounds[0]||y<bounds[1]||x>=bounds[0]+bounds[2]||y>=bounds[1]+bounds[3])return false;
+        if(bounds[2]<=0||bounds[3]<=0||x<bounds[0]||y<bounds[1]
+                ||x>=bounds[0]+bounds[2]||y>=bounds[1]+bounds[3])return false;
         if(icon==null||icon.isBlank()||actionIcon(icon)==null)return true;
         int[] size=ACTION_ICON_SIZES.get(icon);
         if(size==null)return false;
+        int insetX=Math.round(size[0]*0.125F),insetY=Math.round(size[1]*0.125F);
+        int sourceW=Math.max(1,size[0]-insetX*2),sourceH=Math.max(1,size[1]-insetY*2);
+        int destInsetX=Math.max(5,bounds[2]/8),destInsetY=Math.max(5,bounds[3]/8);
+        int maxW=Math.max(1,bounds[2]-destInsetX*2),maxH=Math.max(1,bounds[3]-destInsetY*2);
+        float fit=Math.min(maxW/(float)sourceW,maxH/(float)sourceH);
+        int drawW=Math.max(1,Math.round(sourceW*fit)),drawH=Math.max(1,Math.round(sourceH*fit));
+        int drawX=bounds[0]+(bounds[2]-drawW)/2,drawY=bounds[1]+(bounds[3]-drawH)/2;
+        int dx=(int)Math.floor(x-drawX),dy=(int)Math.floor(y-drawY);
+        if(dx<0||dy<0||dx>=drawW||dy>=drawH)return false;
+        int sx=insetX+Math.min(sourceW-1,Math.max(0,(int)(dx/(float)drawW*sourceW)));
+        int sy=insetY+Math.min(sourceH-1,Math.max(0,(int)(dy/(float)drawH*sourceH)));
         AlphaMask mask=ACTION_ICON_MASKS.get(icon);
-        double nx=(x-bounds[0])/Math.max(1.0,bounds[2]), ny=(y-bounds[1])/Math.max(1.0,bounds[3]);
-        int sx=Math.min(size[0]-1,Math.max(0,(int)(nx*size[0])));
-        int sy=Math.min(size[1]-1,Math.max(0,(int)(ny*size[1])));
         if(mask!=null)return mask.opaqueAt(sx,sy);
-        double dx=(nx-0.5)/0.46,dy=(ny-0.5)/0.46;
-        return dx*dx+dy*dy<=1.0;
+        double nx=(x-(drawX+drawW*0.5D))/Math.max(1.0D,drawW*0.46D);
+        double ny=(y-(drawY+drawH*0.5D))/Math.max(1.0D,drawH*0.46D);
+        return nx*nx+ny*ny<=1.0D;
     }
 
     private boolean clickCustomPanel(double x,double y) {
@@ -2356,6 +2366,15 @@ public final class CommandScreen extends Screen {
     }
 
     private boolean layoutEditorClick(double x,double y) {
+        if(layoutEditorIconPickerOpen) {
+            if(x>=width-264&&x<width-8&&y>=34&&y<166) {
+                int row=((int)y-38)/20;
+                int index=layoutEditorIconPickerOffset+row;
+                if(row>=0&&row<6)editorChoosePngIcon(index);
+                return true;
+            }
+            layoutEditorIconPickerOpen=false;
+        }
         if(y>=62&&y<84) {
             if(x>=18&&x<88){layoutEditorUndo();return true;}
             if(x>=94&&x<174){layoutEditorSave();return true;}
@@ -2372,8 +2391,9 @@ public final class CommandScreen extends Screen {
             if(x>=380&&x<476){editorImportTheme();return true;}
         }
         if(layoutEditorIconPickerOpen) {
-            if(x>=width-264&&x<width-8&&y>=34&&y<166) {
-                int row=((int)y-38)/20;
+            int px=Math.max(8,width-264),py=34;
+            if(x>=px+6&&x<px+250&&y>=py+24&&y<py+132) {
+                int row=((int)y-(py+24))/18;
                 int index=layoutEditorIconPickerOffset+row;
                 if(row>=0&&row<6)editorChoosePngIcon(index);
                 return true;
