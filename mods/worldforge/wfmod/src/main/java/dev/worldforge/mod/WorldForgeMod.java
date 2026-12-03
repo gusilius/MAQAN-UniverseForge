@@ -417,7 +417,7 @@ public class WorldForgeMod {
 
     /** Planet identity/profile lives outside the Minecraft dimension namespace. */
     private static PlanetWorldProfile loadPlanetProfile(String id) throws IOException {
-        ResourceLocation key = new ResourceLocation(id.contains(":") ? id : "worldforge:" + id);
+        ResourceLocation key = ResourceLocation.tryParse(id.contains(":") ? id : "worldforge:" + id);
         Path planetDir = mapsDir().getParent().resolve("planets");
         Path profileFile = planetDir.resolve(key.getNamespace()).resolve(key.getPath() + ".planet.json");
         if (!Files.isRegularFile(profileFile) && "worldforge".equals(key.getNamespace()))
@@ -441,9 +441,9 @@ public class WorldForgeMod {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) throw new IOException("сервер ещё не запущен");
         ResourceManager rm = server.getResourceManager();
-        ResourceLocation base = new ResourceLocation(id);
+        ResourceLocation base = ResourceLocation.tryParse(id);
         return MapData.load(id, file -> {
-            ResourceLocation rl = new ResourceLocation(base.getNamespace(), "worldforge_maps/" + base.getPath() + "/" + file);
+            ResourceLocation rl = ResourceLocation.tryBuild(base.getNamespace(), "worldforge_maps/" + base.getPath() + "/" + file);
             Optional<Resource> r = rm.getResource(rl);
             if (r.isEmpty()) return null;
             try (InputStream in = r.get().open()) {
