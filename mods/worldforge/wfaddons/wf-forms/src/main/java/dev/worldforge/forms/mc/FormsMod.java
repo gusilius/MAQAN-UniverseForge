@@ -78,7 +78,7 @@ public class FormsMod {
     static int day() { return (int) WorldForgeApi.clock().dayNumber(); }
 
     private static Item itemOf(String id) {
-        ResourceLocation rl = id.contains(":") ? new ResourceLocation(id) : new ResourceLocation("minecraft", id);
+        ResourceLocation rl = id.contains(":") ? ResourceLocation.tryParse(id) : ResourceLocation.withDefaultNamespace(id);
         return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
     }
 
