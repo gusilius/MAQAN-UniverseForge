@@ -144,6 +144,11 @@ public final class CommandScreen extends Screen {
     private boolean embeddedInMaqan;
     private String hoveredTooltipKey = "";
     private long hoveredTooltipSince;
+    // Lightweight frame-time based easing for command-card hover states. This is
+    // visual-only: it never changes button bounds, input timing, or simulation.
+    private final Map<String, Float> dockHoverProgress = new HashMap<>();
+    private long dockVisualFrameNanos;
+    private float dockVisualDeltaSeconds = 1.0F / 60.0F;
     public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
     private double dragX, dragY, mx, my;
     // Logical UI coordinates are distinct from the full game viewport used for world picking.
@@ -1296,6 +1301,27 @@ public final class CommandScreen extends Screen {
         for (Btn b : mode) button(g, b, mouseX, mouseY);
     }
 
+    private void updateDockVisualClock() {
+        long now = System.nanoTime();
+        if (dockVisualFrameNanos != 0L) {
+            dockVisualDeltaSeconds = Math.max(0.0F,
+                    Math.min(0.05F, (now - dockVisualFrameNanos) / 1_000_000_000.0F));
+        }
+        dockVisualFrameNanos = now;
+    }
+
+    private float dockHoverAmount(String key, boolean hovered) {
+        float current = dockHoverProgress.getOrDefault(key, 0.0F);
+        float target = hovered ? 1.0F : 0.0F;
+        // Exponential ease-out is frame-rate independent and has no timer/thread.
+        float blend = 1.0F - (float) Math.exp(-dockVisualDeltaSeconds * 15.0F);
+        float next = current + (target - current) * blend;
+        if (next < 0.002F) next = 0.0F;
+        if (next > 0.998F) next = 1.0F;
+        dockHoverProgress.put(key, next);
+        return next;
+    }
+
     private void drawSkinHotspot(GuiGraphics g, Btn b, int mouseX, int mouseY) {
         boolean over = b.hit(mouseX, mouseY);
         FactionCardSlot cardSlot = factionCardSlots.get(b.label);
@@ -1304,25 +1330,35 @@ public final class CommandScreen extends Screen {
         boolean enabled = cardSlot == null || factionActionEnabled(cardSlot);
         boolean pressed = (cardSlot != null && pressedCardAction.equals(cardSlot.action()))
                 || (b.label.equals(pressedDockLabel) && System.currentTimeMillis() - pressedDockAt < 150L);
-        // Ork icon tiles already contain their complete carved frame.
+        float hover = dockHoverAmount(b.label, over && enabled);
+        // The icon stays inside its original hit rectangle; only the surface treatment
+        // animates. No scale transform can make the visible tile disagree with its hitbox.
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
         drawLiveCommandGlyph(g, b, icon);
         if (!enabled) {
-            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x9905080D);
+            g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, 0x9905080D);
             g.renderOutline(b.x, b.y, b.w, b.h, 0xFF424A57);
+        } else if (hover > 0.01F) {
+            int alpha = Math.min(42, Math.max(0, Math.round(34.0F * hover)));
+            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2,
+                    (alpha << 24) | 0x00F4D58A);
+            int edgeAlpha = Math.min(230, Math.max(0, Math.round(210.0F * hover)));
+            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2),
+                    (edgeAlpha << 24) | 0x00FFE6A0);
         }
         if (pressed) {
-            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x22FFFFFF);
-            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFE9E1D2);
+            g.fill(b.x + 3, b.y + 3, b.x + b.w - 3, b.y + b.h - 3, 0x30FFFFFF);
+            g.renderOutline(b.x + 2, b.y + 2, Math.max(1,b.w - 4), Math.max(1,b.h - 4), 0xFFE9E1D2);
         }
         if (b.on) {
-            // Selected commands get a restrained inset accent, never a larger glowing frame.
-            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x18E6C068);
+            // A restrained, slow breathing accent distinguishes persistent state from hover.
+            float pulse = 0.5F + 0.5F * (float) Math.sin(System.nanoTime() / 650_000_000.0D);
+            int alpha = 20 + Math.round(12.0F * pulse);
+            g.fill(b.x + 3, b.y + 3, b.x + b.w - 3, b.y + b.h - 3,
+                    (alpha << 24) | 0x00E6C068);
             g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFFFD66E);
         }
-        if (over) {
-            g.fill(b.x + 2, b.y + 2, b.x + b.w - 2, b.y + b.h - 2, 0x18F4D58A);
-            g.renderOutline(b.x + 1, b.y + 1, Math.max(1,b.w - 2), Math.max(1,b.h - 2), 0xFFFFE6A0);
+        if (over && enabled) {
             if (!b.label.equals(hoveredTooltipKey)) {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
@@ -2927,6 +2963,7 @@ public final class CommandScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mxi, int myi, float pt) {
+        updateDockVisualClock();
         mx = mxi; my = myi;
         Minecraft mc = minecraft;
         if (mc.level == null || mc.player == null) return;
