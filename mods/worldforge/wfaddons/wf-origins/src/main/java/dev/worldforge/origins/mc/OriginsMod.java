@@ -49,8 +49,8 @@ public class OriginsMod {
     public static final Origins ORIGINS = new Origins(DEFS);
     private static long ticks;
 
-    public OriginsMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
+    public OriginsMod(FMLJavaModLoadingContext context) {
+        context.getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
         MinecraftForge.EVENT_BUS.register(this);
     }
 
