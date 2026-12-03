@@ -132,7 +132,7 @@ public final class Colony {
     }
 
     public ServerLevel level(MinecraftServer server) {
-        return server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(dim)));
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(dim)));
     }
 
     public int worldX(Building b) { return cx + b.x; }
