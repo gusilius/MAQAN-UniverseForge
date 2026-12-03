@@ -54,7 +54,7 @@ public final class MaqanUiTheme {
         boolean enabled = button.active;
         int fill = !enabled ? 0x99101822 : hover ? CONTROL_HOVER : CONTROL;
         g.fill(x, y, x + w, y + h, fill);
-        if (hover && enabled) g.fill(x, y, x + 2, y + h, CYAN);
+        if (hover && enabled) g.fill(x, y, x + 2, y + h, ACCENT);
         else g.fill(x, y, x + w, y + 1, 0x66566B80);
         g.drawCenteredString(font, button.getMessage(), x + w / 2, y + (h - 8) / 2,
                 !enabled ? MUTED : hover ? 0xFFFFFFFF : TEXT);
@@ -80,10 +80,10 @@ public final class MaqanUiTheme {
     public static void sectionHeader(GuiGraphics g, Font font, String label,
                                      int x, int y, int width, int height) {
         if (label == null || width <= 0 || height <= 0) return;
-        g.drawString(font, label, x, y, CYAN, false);
+        g.drawString(font, label, x, y, ACCENT, false);
         int lineY = y + Math.max(13, height - 2);
         g.fill(x, lineY, x + width, lineY + 1, 0x443D5265);
-        g.fill(x, lineY, Math.min(x + width, x + 8 + font.width(label)), lineY + 1, 0xCC69CDE2);
+        g.fill(x, lineY, Math.min(x + width, x + 8 + font.width(label)), lineY + 1, 0xCCE6C068);
     }
 
     public static void titleRight(GuiGraphics g, Font font, String title, String subtitle, int width) {
@@ -91,13 +91,13 @@ public final class MaqanUiTheme {
         if (subtitle != null && !subtitle.isBlank())
             g.drawString(font, subtitle, Math.max(18, width - 18 - font.width(subtitle)), 27, MUTED, false);
         g.fill(12, 42, width - 12, 43, 0x443D5265);
-        g.fill(12, 42, Math.min(width - 12, 42), 43, CYAN);
+        g.fill(12, 42, Math.min(width - 12, 42), 43, ACCENT);
     }
 
     public static void title(GuiGraphics g, Font font, String title, String subtitle, int width) {
         g.drawString(font, title, 18, 13, TEXT, false);
         if (subtitle != null && !subtitle.isBlank()) g.drawString(font, subtitle, 18, 27, MUTED, false);
         g.fill(12, 42, width - 12, 43, 0x443D5265);
-        g.fill(12, 42, Math.min(width - 12, 42), 43, CYAN);
+        g.fill(12, 42, Math.min(width - 12, 42), 43, ACCENT);
     }
 }
