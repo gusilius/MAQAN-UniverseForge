@@ -1690,6 +1690,14 @@ public final class CommandScreen extends Screen {
         editorNotify(ok?"Параметр кнопки изменён":"Параметр достиг предела");
     }
 
+    private void editorCycleSelectedFont(int delta) {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
+        boolean ok=Boolean.TRUE.equals(themeCall("editorCycleCustomButtonFont",
+                new Class<?>[]{String.class,int.class,int.class},id,index,delta));
+        editorNotify(ok?"Шрифт кнопки изменён":"Шрифт не изменён: нет доступных шрифтов или список исчерпан");
+    }
+
     private void editorCycleSelectedIcon() {
         String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();if(id.isBlank()||index<0)return;
         boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonIcon",new Class<?>[]{String.class,int.class},id,index));
@@ -1853,7 +1861,7 @@ public final class CommandScreen extends Screen {
                     String fontId=customPanelButtonFont(id,b);
                     ResourceLocation fontLocation=ResourceLocation.tryParse(fontId);
                     Component styled=Component.literal(font.plainSubstrByWidth(label,Math.max(1,br[2]-6)))
-                            .withStyle(style->style.withFont(fontLocation==null?ResourceLocation.DEFAULT_FONT:fontLocation));
+                            .withStyle(style->style.withFont(fontLocation==null?new ResourceLocation("minecraft","default"):fontLocation));
                     g.drawCenteredString(font,styled,br[0]+br[2]/2,br[1]+(br[3]-9)/2,customPanelButtonTextColor(id,b));
                 }
                 if(easedHover>0.01F)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
@@ -3366,7 +3374,7 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_B){editorAdjustSelectedStateStyle("bg",1);return true;}
             if(key==GLFW.GLFW_KEY_N){editorAdjustSelectedStateStyle("outline",1);return true;}
             if(key==GLFW.GLFW_KEY_C){editorAdjustSelectedButtonStyle("textColor",hasShiftDown()?-1:1);return true;}
-            if(key==GLFW.GLFW_KEY_F){editorAdjustSelectedButtonStyle("font",hasShiftDown()?-1:1);return true;}
+            if(key==GLFW.GLFW_KEY_F){editorCycleSelectedFont(hasShiftDown()?-1:1);return true;}
             if(key==GLFW.GLFW_KEY_LEFT){editorAdjustSelectedStateStyle("x",-1);return true;}
             if(key==GLFW.GLFW_KEY_RIGHT){editorAdjustSelectedStateStyle("x",1);return true;}
             if(key==GLFW.GLFW_KEY_UP){editorAdjustSelectedStateStyle("y",-1);return true;}
