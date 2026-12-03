@@ -631,9 +631,29 @@ public final class ThemeManager {
             case "console" -> orkConsoleArtworkBounds(width, height);
             case "minimap" -> rtsOrkMinimapBounds(width, height);
             case "portrait" -> rtsUnitSlotBounds(width, height, 0);
-            default -> key.startsWith("command_") ? rtsWolfDockButtonBounds(width, height, "commands",
-                    Integer.parseInt(key.substring("command_".length()))) : new int[]{0,0,0,0};
+            default -> {
+                if (key.startsWith("command_")) {
+                    yield rtsWolfDockButtonBounds(width, height, "commands",
+                            Integer.parseInt(key.substring("command_".length())));
+                }
+                int[] fallback = interfaceEditorFallback(key);
+                yield fallback == null ? new int[]{0,0,0,0}
+                        : applyUserBounds(key, width, height, fallback);
+            }
         };
+    }
+
+    /** Reference-viewport defaults exposed to the single global layout editor. */
+    private static int[] interfaceEditorFallback(String key) {
+        int w, h;
+        switch (key) {
+            case "ui_wf_genesis_root" -> { w = 960; h = 540; }
+            case "ui_wf_army_root", "ui_wf_court_root" -> { w = 780; h = 460; }
+            case "ui_wf_people_root" -> { w = 760; h = 450; }
+            case "ui_wf_settlements_root" -> { w = 640; h = 400; }
+            default -> { return null; }
+        }
+        return new int[]{(REFERENCE_WIDTH - w) / 2, (REFERENCE_HEIGHT - h) / 2, w, h};
     }
 
     /** Start one undo transaction when the user grabs an element, not on every drag frame. */
@@ -656,6 +676,14 @@ public final class ThemeManager {
         lx=Math.max(-REFERENCE_WIDTH/2,Math.min(REFERENCE_WIDTH*2-lw,lx));
         ly=Math.max(-REFERENCE_HEIGHT/2,Math.min(REFERENCE_HEIGHT*2-lh,ly));
         if ("console".equals(key)) reflowConsoleChildren(width,height,x,y,w,h);
+        if (key.startsWith("ui_")) {
+            int maxW = Math.max(12, Math.round(width / scale));
+            int maxH = Math.max(12, Math.round(height / scale));
+            lw = Math.min(lw, maxW);
+            lh = Math.min(lh, maxH);
+            lx = Math.max(0, Math.min(maxW - lw, lx));
+            ly = Math.max(0, Math.min(maxH - lh, ly));
+        }
         USER_LAYOUT.put(key,new int[]{lx,ly,lw,lh});
     }
 
