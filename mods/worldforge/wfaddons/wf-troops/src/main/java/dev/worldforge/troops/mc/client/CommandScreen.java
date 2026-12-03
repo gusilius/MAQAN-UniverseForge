@@ -99,22 +99,26 @@ public final class CommandScreen extends Screen {
         if (texture == null) return;
         int[] source = ACTION_ICON_SIZES.get(key);
         if (source == null || source[0] <= 0 || source[1] <= 0) return;
-        // These PNGs are complete framed command tiles, not tiny transparent
-        // glyphs. Keep almost the whole slot so the frame and artwork remain legible.
-        int inset = Math.max(1, Math.min(width, height) / 24);
-        int maxWidth = Math.max(1, width - inset * 2);
-        int maxHeight = Math.max(1, height - inset * 2);
-        float fit = Math.min(maxWidth / (float) source[0], maxHeight / (float) source[1]);
-        int drawWidth = Math.max(1, Math.round(source[0] * fit));
-        int drawHeight = Math.max(1, Math.round(source[1] * fit));
+        // The panel already has its own carved socket. The supplied 128x128
+        // command PNGs are also framed tiles; drawing the whole tile inside the
+        // socket creates a second rim and makes the weapon look off-center.
+        // Sample only the inner artwork field, leaving the console's own socket
+        // visible as the single frame. Keep the source crop symmetric.
+        int sourceInsetX = Math.round(source[0] * 0.125F);
+        int sourceInsetY = Math.round(source[1] * 0.125F);
+        int sourceW = Math.max(1, source[0] - sourceInsetX * 2);
+        int sourceH = Math.max(1, source[1] - sourceInsetY * 2);
+        int destInsetX = Math.max(5, width / 8);
+        int destInsetY = Math.max(5, height / 8);
+        int maxWidth = Math.max(1, width - destInsetX * 2);
+        int maxHeight = Math.max(1, height - destInsetY * 2);
+        float fit = Math.min(maxWidth / (float) sourceW, maxHeight / (float) sourceH);
+        int drawWidth = Math.max(1, Math.round(sourceW * fit));
+        int drawHeight = Math.max(1, Math.round(sourceH * fit));
         int drawX = x + (width - drawWidth) / 2;
         int drawY = y + (height - drawHeight) / 2;
-        // The source rectangle is the FULL 128x128 tile. drawWidth/drawHeight
-        // are destination dimensions only. The short overload above accidentally
-        // used destination pixels as the source UV extent, sampling just the
-        // upper-left fragment of every icon when fitting it into a small slot.
         g.blit(texture, drawX, drawY, drawWidth, drawHeight,
-                0.0F, 0.0F, source[0], source[1], source[0], source[1]);
+                (float) sourceInsetX, (float) sourceInsetY, sourceW, sourceH, source[0], source[1]);
     }
 
 
