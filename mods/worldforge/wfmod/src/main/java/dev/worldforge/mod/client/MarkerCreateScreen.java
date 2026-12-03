@@ -54,20 +54,20 @@ public final class MarkerCreateScreen extends Screen {
         renderBackground(g);
         int panelW = Math.max(1, Math.min(620, width - 24)), panelH = Math.max(1, Math.min(470, height - 24));
         int left = (width - panelW) / 2, top = (height - panelH) / 2;
-        g.fill(left, top, left + panelW, top + panelH, 0xF0201A16);
-        g.renderOutline(left, top, panelW, panelH, 0xFFB58A4B);
-        g.renderOutline(left + 3, top + 3, panelW - 6, panelH - 6, 0xFF6D4D2D);
-        g.drawString(font, "СОЗДАНИЕ ОБЪЕКТА МИРА", left + 16, top + 13, 0xFFFFD98B, false);
-        g.drawString(font, "Координаты: " + blockX + " / " + blockZ, left + 16, top + 29, 0xFFB7A78D, false);
+        g.fill(left, top, left + panelW, top + panelH, 0xF0080D14);
+        g.renderOutline(left, top, panelW, panelH, 0xFFE6C068);
+        g.renderOutline(left + 3, top + 3, panelW - 6, panelH - 6, 0xFF34495B);
+        g.drawString(font, "СОЗДАНИЕ ОБЪЕКТА МИРА", left + 16, top + 13, 0xFFE8EEF5, false);
+        g.drawString(font, "Координаты: " + blockX + " / " + blockZ, left + 16, top + 29, 0xFF8292A5, false);
 
         int typeY = top + 60;
-        g.drawString(font, "ТИП ОБЪЕКТА", left + 16, typeY, 0xFFBBA98B, false);
+        g.drawString(font, "ТИП ОБЪЕКТА", left + 16, typeY, 0xFF8292A5, false);
         drawChoice(g, left + 16, typeY + 15, 30, 25, "‹", mouseX, mouseY);
         drawChoice(g, left + 52, typeY + 15, 240, 25, type(), mouseX, mouseY);
         drawChoice(g, left + 298, typeY + 15, 30, 25, "›", mouseX, mouseY);
 
         int profileY = typeY + 54;
-        g.drawString(font, "ВИЗУАЛЬНЫЙ ПРОФИЛЬ", left + 16, profileY, 0xFFBBA98B, false);
+        g.drawString(font, "ВИЗУАЛЬНЫЙ ПРОФИЛЬ", left + 16, profileY, 0xFF8292A5, false);
         int autoY = profileY + 15;
         drawChoice(g, left + 16, autoY, panelW - 32, 26,
                 "auto".equals(selectedProfile) ? "✓  АВТОМАТИЧЕСКИ · по типу объекта" : "АВТОМАТИЧЕСКИ · по типу объекта",
@@ -87,8 +87,8 @@ public final class MarkerCreateScreen extends Screen {
             int y = listY + (row - scroll) * (rowH + gap);
             boolean selected = entry.id().equals(selectedProfile);
             boolean hover = mouseX >= x && mouseX < x + cardW && mouseY >= y && mouseY < y + rowH;
-            g.fill(x, y, x + cardW, y + rowH, selected ? 0xFF66502F : hover ? 0xFF51402B : 0xFF30271F);
-            g.renderOutline(x, y, cardW, rowH, selected ? 0xFFE5BD76 : 0xFF806342);
+            g.fill(x, y, x + cardW, y + rowH, selected ? 0xFF253948 : hover ? 0xFF1D2A37 : 0xFF101923);
+            g.renderOutline(x, y, cardW, rowH, selected ? 0xFFE6C068 : 0xFF34495B);
             String previewId = entry.previewTexture().isBlank()
                     ? entry.profile().mapTexture() : entry.previewTexture();
             ResourceLocation preview = ResourceLocation.tryParse(previewId);
@@ -100,26 +100,26 @@ public final class MarkerCreateScreen extends Screen {
                     var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(itemId);
                     if (item.isPresent() && !item.get().getDefaultInstance().isEmpty()) {
                         g.renderItem(item.get().getDefaultInstance(), x + 11, y + 9);
-                        g.drawCenteredString(font, "2D", x + 19, y + 30, 0xFFE0C18B);
+                        g.drawCenteredString(font, "2D", x + 19, y + 30, 0xFFE6C068);
                     }
                 }
             }
-            g.drawString(font, entry.displayName(), x + 38, y + 7, 0xFFFFE0A0, false);
-            g.drawString(font, entry.id(), x + 38, y + 22, 0xFFB6A58B, false);
+            g.drawString(font, entry.displayName(), x + 38, y + 7, 0xFFE6C068, false);
+            g.drawString(font, entry.id(), x + 38, y + 22, 0xFF8292A5, false);
         }
         g.disableScissor();
 
         int nameY = top + panelH - 72;
-        g.drawString(font, "НАЗВАНИЕ", left + 16, nameY - 13, 0xFFBBA98B, false);
-        g.drawString(font, "Создать", left + panelW - 76, top + panelH - 19, 0xFFFFD98B, false);
+        g.drawString(font, "НАЗВАНИЕ", left + 16, nameY - 13, 0xFF8292A5, false);
+        g.drawString(font, "Создать", left + panelW - 76, top + panelH - 19, 0xFFE8EEF5, false);
         super.render(g, mouseX, mouseY, partialTick);
     }
 
     private void drawChoice(GuiGraphics g, int x, int y, int w, int h, String label, int mx, int my) {
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        g.fill(x, y, x + w, y + h, hover ? 0xFF59452D : 0xFF342A20);
-        g.renderOutline(x, y, w, h, 0xFF927348);
-        g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, 0xFFFFE0A0);
+        g.fill(x, y, x + w, y + h, hover ? 0xFF253948 : 0xFF172330);
+        g.renderOutline(x, y, w, h, 0xFF34495B);
+        g.drawCenteredString(font, label, x + w / 2, y + (h - 8) / 2, 0xFFE6C068);
     }
 
     @Override
