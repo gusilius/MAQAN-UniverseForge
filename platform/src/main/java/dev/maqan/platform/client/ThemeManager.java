@@ -281,12 +281,20 @@ public final class ThemeManager {
         // Geometry is optional: legacy MAQAN skins keep their proven native hitboxes.
         // A resource pack opts into manifest-driven placement by supplying all groups.
         if (groups == null) return;
-        for (String group : new String[]{"formations", "commands", "groups"}) {
-            JsonArray entries = groups.getAsJsonArray(group);
-            if (entries == null || entries.size() == 0)
-                throw new IllegalStateException("Missing rtsButtons/" + group);
-            int expected = "formations".equals(group) ? 9 : 10;
-            if (entries.size() != expected)
+        // Button groups are extensible. Built-in groups keep their historical
+        // sizes, while custom themes/add-ons may declare their own panel groups
+        // without modifying ThemeManager or CommandScreen.
+        for (Map.Entry<String, com.google.gson.JsonElement> groupEntry : groups.entrySet()) {
+            String group = groupEntry.getKey();
+            if (!group.matches("[a-z0-9_-]{1,48}") || !groupEntry.getValue().isJsonArray())
+                throw new IllegalStateException("Invalid rtsButtons group: " + group);
+            JsonArray entries = groupEntry.getValue().getAsJsonArray();
+            if (entries.size() == 0 || entries.size() > 64)
+                throw new IllegalStateException("rtsButtons/" + group + " must contain 1..64 buttons");
+            int expected = "formations".equals(group) ? 9 : "groups".equals(group) ? 10 : -1;
+            if ("commands".equals(group) && (entries.size() < 1 || entries.size() > 24))
+                throw new IllegalStateException("rtsButtons/commands must contain 1..24 buttons");
+            if (expected > 0 && entries.size() != expected)
                 throw new IllegalStateException("Expected " + expected + " rtsButtons/" + group);
             int[][] parsed = new int[entries.size()][4];
             for (int i = 0; i < entries.size(); i++) {
