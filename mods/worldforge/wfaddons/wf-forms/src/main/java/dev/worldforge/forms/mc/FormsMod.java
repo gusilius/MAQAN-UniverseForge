@@ -59,7 +59,8 @@ public class FormsMod {
     private static long ticks;
     private static final Map<UUID, Long> rageUntil = new HashMap<>();
 
-    public FormsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public FormsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             FORMS.publish();
             if (ModList.get().isLoaded("wf_origins")) OriginsHook.install();
