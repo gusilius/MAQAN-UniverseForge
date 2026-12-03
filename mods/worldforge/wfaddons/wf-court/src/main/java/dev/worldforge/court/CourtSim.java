@@ -876,8 +876,9 @@ public final class CourtSim {
     }
 
     public String text(Pending p) {
+        if (p == null) return "";
         EventDef e = events.get(p.event);
-        if (e == null || p == null) return "";
+        if (e == null) return "";
         try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(p.character)) {
             if (lease == null) return "";
             Character character = lease.get();
