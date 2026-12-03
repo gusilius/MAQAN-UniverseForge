@@ -88,7 +88,7 @@ public class QuestsMod {
 
     static Item itemOf(String id) {
         if (id.equals("gold")) return Items.GOLD_NUGGET;
-        ResourceLocation rl = id.contains(":") ? new ResourceLocation(id) : new ResourceLocation("minecraft", id);
+        ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
         return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
     }
 
