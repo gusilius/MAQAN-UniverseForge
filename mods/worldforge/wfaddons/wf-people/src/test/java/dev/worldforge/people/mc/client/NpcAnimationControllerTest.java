@@ -11,8 +11,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class NpcAnimationControllerTest {
     @Test void resolvesManifestAliasBeforeBuiltInSemanticAliases() {
         var definition = new NpcModelCatalog.Definition(
-                new ResourceLocation("maqan", "worker"),
-                new ResourceLocation("maqan", "models/worker.glb"), null, 1,
+                ResourceLocation.tryBuild("maqan", "worker"),
+                ResourceLocation.tryBuild("maqan", "models/worker.glb"), null, 1,
                 Map.of("idle", "rest_custom"));
         var rest = new GlbModelLoader.Animation("rest_custom", List.of(
                 new GlbModelLoader.AnimationSampler(new float[]{0, 1},
@@ -30,8 +30,8 @@ class NpcAnimationControllerTest {
                 List.of(new GlbModelLoader.Animation("stand_work_lumber_1", List.of(), List.of())),
                 0, 0, 0);
         var definition = new NpcModelCatalog.Definition(
-                new ResourceLocation("maqan", "worker"),
-                new ResourceLocation("maqan", "models/worker.glb"), null, 1, Map.of());
+                ResourceLocation.tryBuild("maqan", "worker"),
+                ResourceLocation.tryBuild("maqan", "models/worker.glb"), null, 1, Map.of());
         assertEquals("stand_work_lumber_1", NpcAnimationController.resolveClip(definition, model, "work"));
     }
 }
