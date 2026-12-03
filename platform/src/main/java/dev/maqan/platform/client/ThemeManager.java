@@ -1182,6 +1182,7 @@ public final class ThemeManager {
             case "hitShape"->Math.floorMod(current+delta,3);
             case "background"->cycleColor(current,delta,new int[]{0x354B6073,0x55301D18,0x554C3520,0x55304030,0x55303050,0x00000000});
             case "outline"->cycleColor(current,delta,new int[]{0xFFE6C068,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
+            case "textColor"->cycleColor(current,delta,new int[]{0xFFE8E0CF,0xFFFFD36B,0xFF8BC7E8,0xFF91C78B,0xFFD58BE8,0xFFE58B8B,0xFFB8C1CC});
             default->current;
         };
         if(next==current)return false;
