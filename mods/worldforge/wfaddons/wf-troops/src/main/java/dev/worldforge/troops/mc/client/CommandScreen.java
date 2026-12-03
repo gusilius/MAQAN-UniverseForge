@@ -119,6 +119,17 @@ public final class CommandScreen extends Screen {
 
 
     private static boolean showUnitOverlays = true;
+    // F8 layout editor. Geometry is delegated to ThemeManager so draw and hitboxes stay in lockstep.
+    private boolean layoutEditorOpen, layoutEditorGrid = true, layoutEditorDragging, layoutEditorResizing;
+    private String layoutEditorSelected = "";
+    private double layoutEditorMouseX, layoutEditorMouseY, layoutEditorStartX, layoutEditorStartY;
+    private int[] layoutEditorStartBounds;
+    private static final String[] LAYOUT_EDITOR_KEYS = {
+            "console", "minimap", "portrait",
+            "command_0", "command_1", "command_2", "command_3",
+            "command_4", "command_5", "command_7", "command_8",
+            "command_9", "command_10", "command_11"
+    };
     private boolean dragging, midDrag, zoomDragging;
     // Commit selection on mouse-down so hosted screens remain usable if the shell
     // loses the matching release event. A real drag may still replace it on release.
@@ -1927,10 +1938,89 @@ public final class CommandScreen extends Screen {
         }
     }
 
+    private int[] layoutEditorBounds(String key) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("editorBounds",String.class,int.class,int.class)
+                    .invoke(null,key,width,height);
+            if(value instanceof int[] r && r.length==4 && r[2]>0 && r[3]>0)return r;
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+        return new int[]{0,0,0,0};
+    }
+
+    private void layoutEditorSet(String key,int x,int y,int w,int h) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            manager.getMethod("editorSetBounds",String.class,int.class,int.class,int.class,int.class,int.class,int.class)
+                    .invoke(null,key,width,height,x,y,w,h);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+    }
+
+    private void layoutEditorSave() {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object saved=manager.getMethod("saveUserLayout").invoke(null);
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
+                    Boolean.TRUE.equals(saved)?"Раскладка сохранена: config/maqan/ui_layout.json":"Не удалось сохранить раскладку"),true);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+    }
+
+    private void layoutEditorUndo() {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            boolean undone=Boolean.TRUE.equals(manager.getMethod("editorUndo").invoke(null));
+            if(!undone && minecraft.player!=null)minecraft.player.displayClientMessage(
+                    Component.literal("История изменений пуста"),true);
+        } catch(ReflectiveOperationException | LinkageError ignored) { }
+    }
+
+    private boolean layoutEditorClick(double x,double y) {
+        for(int i=LAYOUT_EDITOR_KEYS.length-1;i>=0;i--) {
+            String key=LAYOUT_EDITOR_KEYS[i]; int[] r=layoutEditorBounds(key);
+            if(r[2]<=0||x<r[0]||x>=r[0]+r[2]||y<r[1]||y>=r[1]+r[3])continue;
+            layoutEditorSelected=key; layoutEditorStartBounds=r.clone();
+            layoutEditorStartX=x; layoutEditorStartY=y;
+            layoutEditorResizing=x>=r[0]+r[2]-12 && y>=r[1]+r[3]-12;
+            layoutEditorDragging=!layoutEditorResizing;
+            return true;
+        }
+        layoutEditorSelected="";
+        return true;
+    }
+
+    private void drawLayoutEditor(GuiGraphics g) {
+        if(!layoutEditorOpen)return;
+        g.fill(8,8,Math.min(width-8,390),74,0xE810141D);
+        g.renderOutline(8,8,Math.min(width-16,382),66,0xFFE4C47B);
+        g.drawString(font,"РЕДАКТОР RTS · F8 закрыть",18,16,0xFFFFD98A);
+        g.drawString(font,"ЛКМ — выбрать/переместить · угол — размер",18,29,0xFFE8E2D5);
+        g.drawString(font,"G — сетка · Ctrl+Z — отмена · Ctrl+S — сохранить",18,42,0xFFE8E2D5);
+        g.drawString(font,"Выбрано: "+(layoutEditorSelected.isEmpty()?"—":layoutEditorSelected),18,55,0xFF9CC8E8);
+        if(layoutEditorGrid) {
+            for(int x=0;x<width;x+=16)g.fill(x,0,x+1,height,0x227A9AB8);
+            for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
+        }
+        for(String key:LAYOUT_EDITOR_KEYS) {
+            int[] r=layoutEditorBounds(key); if(r[2]<=0||r[3]<=0)continue;
+            boolean selected=key.equals(layoutEditorSelected);
+            int color=selected?0xFFFFD36B:0xAA74C7E8;
+            g.fill(r[0],r[1],r[0]+r[2],r[1]+1,color);
+            g.fill(r[0],r[1]+r[3]-1,r[0]+r[2],r[1]+r[3],color);
+            g.fill(r[0],r[1],r[0]+1,r[1]+r[3],color);
+            g.fill(r[0]+r[2]-1,r[1],r[0]+r[2],r[1]+r[3],color);
+            g.fill(r[0]+r[2]-7,r[1]+r[3]-7,r[0]+r[2],r[1]+r[3],color);
+            g.drawString(font,key,r[0]+3,r[1]+3,color);
+        }
+    }
+
     // ---------- ввод ----------
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         mx = x; my = y;
+        if(layoutEditorOpen) {
+            if(button==0)return layoutEditorClick(x,y);
+            return true;
+        }
         if (workPaletteOpen) {
             if (button == 0) {
                 if (insideWorkPalette(x, y)) {
@@ -2192,6 +2282,10 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
+        if(layoutEditorOpen) {
+            if(button==0){layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorStartBounds=null;}
+            return true;
+        }
         if (button == 1 && formationDrag) {
             formationDrag = false;
             Vec3 end = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
@@ -2450,6 +2544,20 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         mx = x; my = y;
+        if(layoutEditorOpen && button==0 && (layoutEditorDragging||layoutEditorResizing)
+                && layoutEditorStartBounds!=null) {
+            int sx=(int)Math.round(x-layoutEditorStartX), sy=(int)Math.round(y-layoutEditorStartY);
+            int[] r=layoutEditorStartBounds;
+            if(layoutEditorResizing) layoutEditorSet(layoutEditorSelected,r[0],r[1],
+                    Math.max(24,r[2]+sx),Math.max(24,r[3]+sy));
+            else {
+                int nx=r[0]+sx, ny=r[1]+sy;
+                if(layoutEditorGrid){nx=Math.round(nx/16.0F)*16;ny=Math.round(ny/16.0F)*16;}
+                layoutEditorSet(layoutEditorSelected,nx,ny,r[2],r[3]);
+            }
+            return true;
+        }
+        if(layoutEditorOpen)return true;
         if (button == 1 && formationDrag) {
             formationDragEnd = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (formationDragEnd == null) formationDragEnd = formationDragStart;
@@ -2507,6 +2615,18 @@ public final class CommandScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if(embeddedInMaqan && key==GLFW.GLFW_KEY_F8) {
+            layoutEditorOpen=!layoutEditorOpen;
+            layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorSelected="";
+            return true;
+        }
+        if(layoutEditorOpen) {
+            if(key==GLFW.GLFW_KEY_ESCAPE||key==GLFW.GLFW_KEY_F8){layoutEditorOpen=false;return true;}
+            if(key==GLFW.GLFW_KEY_G){layoutEditorGrid=!layoutEditorGrid;return true;}
+            if(hasControlDown()&&key==GLFW.GLFW_KEY_S){layoutEditorSave();return true;}
+            if(hasControlDown()&&key==GLFW.GLFW_KEY_Z){layoutEditorUndo();return true;}
+            return true;
+        }
         if (!heightEditing) {
             int group = key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9
                     ? key - GLFW.GLFW_KEY_1 : key == GLFW.GLFW_KEY_0 ? 9 : -1;
@@ -2842,7 +2962,7 @@ public final class CommandScreen extends Screen {
         if (embeddedInMaqan) drawMiniMap(g);
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
-
+        drawLayoutEditor(g);
 
         if (workMode >= 0 || picked != null) {
             String hint = workMode >= 0
