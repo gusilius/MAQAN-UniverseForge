@@ -662,6 +662,8 @@ public final class ThemeManager {
             case "ui_wf_trade_root", "ui_wf_war_root" -> { w = 780; h = 460; }
             case "ui_wf_shop_root" -> { w = 640; h = 400; }
             case "ui_wf_treasury_root" -> { w = 780; h = 450; }
+            case "ui_wf_dialogue_root" -> { w = 720; h = 210; }
+            case "ui_wf_eventlog_root", "ui_wf_ledger_root" -> { w = 900; h = 440; }
             default -> { return null; }
         }
         return new int[]{(REFERENCE_WIDTH - w) / 2, (REFERENCE_HEIGHT - h) / 2, w, h};
