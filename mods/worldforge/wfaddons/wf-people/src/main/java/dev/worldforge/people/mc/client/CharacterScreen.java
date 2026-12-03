@@ -160,7 +160,6 @@ public class CharacterScreen extends Screen {
         publishWorkspaceSelection(c);
         int W = Math.max(1,Math.min(W0,width-8)), H = Math.max(1,Math.min(H0,height-8));
         int x = Math.max(0,(width-W)/2), y = Math.max(0,(height-H)/2);
-        float fit = Math.max(0.001F, Math.min(1.0F, Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
         int[] root = WFUi.interfaceElementBounds("wf_people", "root", width, height,
                 new int[]{x, y, W, H});
         float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
@@ -186,7 +185,11 @@ public class CharacterScreen extends Screen {
         boolean hi=WFUi.over(mx,my,invX,y+4,68,12);
         WFUi.button(g,font,invX,y+4,68,12,inventoryOpen?"ДАННЫЕ":"ИНВЕНТАРЬ",true,false,hi);
         hits.add(new Hit(invX,y+4,68,12,"inventory-toggle",null,null));
-        if (c == null) { g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD); return; }
+        if (c == null) {
+            g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD);
+            g.pose().popPose();
+            return;
+        }
 
         List<String> tip = new ArrayList<>();
         int bodyX=x+6, bodyW=W-12;
