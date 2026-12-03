@@ -81,8 +81,8 @@ public class ProgressScreen extends Screen {
     /** One shared viewport for drawing, hit-testing and the F8 layout editor. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, 860, 500, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 860, fit)),
-                Math.round(WFUi.fitOffsetY(height, 500, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 860, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 500, fit)),
                 Math.max(1, Math.round(860 * fit)), Math.max(1, Math.round(500 * fit))};
         return WFUi.interfaceElementBounds("wf_progress", "root", width, height, fallback);
     }
