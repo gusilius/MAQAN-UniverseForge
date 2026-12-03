@@ -71,7 +71,8 @@ public class TradeMod {
     private static Map<String, Set<String>> adjacency = new HashMap<>();
     private static int adjacencyDay = -999;
 
-    public TradeMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public TradeMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             armyLoaded = ModList.get().isLoaded("wf_army");
             registerActions();
