@@ -45,12 +45,12 @@ public class MapBiomeSource extends BiomeSource {
             Registry<Biome> reg = WorldForgeMod.biomeRegistry();
             if (reg == null) throw new IllegalStateException("WorldForge: реестр биомов ещё не готов");
             MapData m = WorldForgeMod.map(mapName);
-            Holder<Biome> fallback = reg.getHolderOrThrow(ResourceKey.create(Registries.BIOME, new ResourceLocation("minecraft", "plains")));
+            Holder<Biome> fallback = reg.getHolderOrThrow(ResourceKey.create(Registries.BIOME, ResourceLocation.withDefaultNamespace("plains")));
             List<Holder<Biome>> out = new ArrayList<>();
             for (int i = 0; i < m.keys.length; i++) {
                 Holder<Biome> pick = fallback;
                 for (String id : m.candidates[i]) {
-                    ResourceLocation rl = new ResourceLocation(id);
+                    ResourceLocation rl = ResourceLocation.tryParse(id);
                     if (reg.containsKey(rl)) {
                         pick = reg.getHolderOrThrow(ResourceKey.create(Registries.BIOME, rl));
                         break;
@@ -75,7 +75,7 @@ public class MapBiomeSource extends BiomeSource {
         Registry<Biome> reg = WorldForgeMod.biomeRegistry();
         if (reg == null) throw new IllegalStateException("WorldForge: biome registry is not ready");
         return reg.getHolderOrThrow(ResourceKey.create(Registries.BIOME,
-                new ResourceLocation("minecraft", "plains")));
+                ResourceLocation.withDefaultNamespace("plains")));
     }
 
     @Override
