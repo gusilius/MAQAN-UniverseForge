@@ -157,7 +157,7 @@ public final class MapTextures {
             }
         }
         DynamicTexture nt = new DynamicTexture(ni);
-        ResourceLocation nid = new ResourceLocation("worldforge", "map/" + (counter++));
+        ResourceLocation nid = ResourceLocation.fromNamespaceAndPath("worldforge", "map/" + (counter++));
         mc.getTextureManager().register(nid, nt);
         ResourceLocation old = id;
         id = nid;
