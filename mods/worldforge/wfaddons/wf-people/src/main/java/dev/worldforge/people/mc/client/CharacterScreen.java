@@ -171,7 +171,7 @@ public class CharacterScreen extends Screen {
         g.pose().translate(offsetX, offsetY, 0.0D);
         g.pose().scale(scale, scale, 1.0F);
         boolean compact = W < 690 || H < 330;
-        WFUi.panel(g, font, x, y, W, H, c == null ? "Персонаж" : "Персонаж  ·  " + c.name);
+        WFUi.panel(g, font, x, y, W, H, c == null ? "Персонаж" : "Персонаж  ·  " + c.name, "root");
         // кнопки окна
         int bx = x + W - 22;
         boolean hc = WFUi.over(mx, my, bx, y + 4, 14, 12);
