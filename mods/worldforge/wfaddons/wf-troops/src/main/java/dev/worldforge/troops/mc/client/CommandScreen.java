@@ -1815,17 +1815,20 @@ public final class CommandScreen extends Screen {
                         :over?"hover":(action.isBlank()||"none".equalsIgnoreCase(action)?"disabled":"normal");
                 int[] style=customButtonStateStyle(id,b,state);
                 float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
-                buttonHover=approach(buttonHover,over?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*16.0F));
+                int[] animation=customButtonAnimation(id,b);
+                float animationStep=Math.min(1.0F,dockVisualDeltaSeconds*1000.0F/Math.max(60,animation[0]));
+                buttonHover=approach(buttonHover,over?1.0F:0.0F,animationStep);
+                float easedHover=easeButtonProgress(buttonHover,animation[1]);
                 dockHoverProgress.put(buttonHoverKey,buttonHover);
                 int baseBackground=style[4];
                 int baseAlpha=(baseBackground>>>24)&0xFF;
                 int configuredAlpha=Math.max(0,Math.min(255,baseAlpha*style[3]/100));
-                int hoverAlpha=Math.min(255,configuredAlpha+(int)(buttonHover*36));
+                int hoverAlpha=Math.min(255,configuredAlpha+(int)(easedHover*36));
                 int background=(baseBackground&0x00FFFFFF)|(hoverAlpha<<24);
                 if(hoverAlpha>0)g.fill(br[0],br[1],br[0]+br[2],br[1]+br[3],background);
                 if(!icon.isBlank()&&actionIcon(icon)!=null)drawCustomStyledIcon(g,icon,br,style);
                 else g.drawCenteredString(font,font.plainSubstrByWidth(label,Math.max(1,br[2]-6)),br[0]+br[2]/2,br[1]+(br[3]-9)/2,0xFFE8E0CF);
-                if(over)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
+                if(easedHover>0.01F)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
             }
         }
     }
@@ -1833,6 +1836,29 @@ public final class CommandScreen extends Screen {
     private int[] customButtonStyle(String id,int index) {
         Object value=themeCall("customPanelButtonStyle",new Class<?>[]{String.class,int.class},id,index);
         return value instanceof int[] style&&style.length==7?style:new int[]{100,0,0,100,0x354B6073,0xFFE6C068,0};
+    }
+
+    private int[] customButtonAnimation(String id,int index) {
+        Object value=themeCall("customPanelButtonAnimation",new Class<?>[]{String.class,int.class},id,index);
+        return value instanceof int[] a&&a.length>=2?a:new int[]{180,3};
+    }
+
+    private float easeButtonProgress(float value,int easing) {
+        float t=Math.max(0.0F,Math.min(1.0F,value));
+        return switch(Math.floorMod(easing,4)) {
+            case 1 -> t*t;
+            case 2 -> 1.0F-(1.0F-t)*(1.0F-t);
+            case 3 -> t*t*(3.0F-2.0F*t);
+            default -> t;
+        };
+    }
+
+    private void editorAdjustSelectedButtonAnimation(String field,int delta) {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Сначала выберите пользовательскую кнопку");return;}
+        boolean ok=Boolean.TRUE.equals(themeCall("editorAdjustCustomButtonAnimation",
+                new Class<?>[]{String.class,int.class,String.class,int.class},id,index,field,delta));
+        editorNotify(ok?"Параметр анимации изменён":"Параметр анимации достиг предела");
     }
 
     private int[] customButtonStateStyle(String id,int index,String state) {
@@ -2552,6 +2578,7 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"Выберите кнопку: A — действие · I — иконка",18,56,0xFFB6C3D0);
         g.drawString(font,"Выбор кнопки: [ / ] — размер · стрелки — сдвиг · O — прозрачность · H — форма клика",18,68,0xFFB6C3D0);
         g.drawString(font,"Состояние: "+EDITOR_BUTTON_STATES[editorButtonStateIndex]+" · V — сменить · B — фон · N — контур",18,80,0xFFE6C068);
+        g.drawString(font,"Анимация: T — длительность · E — easing",18,92,0xFFB6C3D0);
         drawEditorButton(g,18,62,70,"ОТМЕНА",false);
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
@@ -3285,6 +3312,8 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
             if(key==GLFW.GLFW_KEY_P){if(layoutEditorIconPickerOpen)layoutEditorIconPickerOpen=false;else editorOpenIconPicker();return true;}
             if(key==GLFW.GLFW_KEY_V){editorCycleButtonState();return true;}
+            if(key==GLFW.GLFW_KEY_T){editorAdjustSelectedButtonAnimation("duration",hasShiftDown()?-1:1);return true;}
+            if(key==GLFW.GLFW_KEY_E){editorAdjustSelectedButtonAnimation("easing",1);return true;}
             if(key==GLFW.GLFW_KEY_LEFT_BRACKET){editorAdjustSelectedStateStyle("scale",-1);return true;}
             if(key==GLFW.GLFW_KEY_RIGHT_BRACKET){editorAdjustSelectedStateStyle("scale",1);return true;}
             if(key==GLFW.GLFW_KEY_O){editorAdjustSelectedStateStyle("opacity",hasShiftDown()?1:-1);return true;}
