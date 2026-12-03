@@ -36,20 +36,20 @@ public final class VisualCatalogScreen extends Screen {
         int panelW = Math.max(1, Math.min(650, width - 28));
         int panelH = Math.max(1, Math.min(500, height - 28));
         int left = (width - panelW) / 2, top = (height - panelH) / 2;
-        g.fill(left, top, left + panelW, top + panelH, 0xF0201A16);
-        g.renderOutline(left, top, panelW, panelH, 0xFFB58A4B);
-        g.renderOutline(left + 3, top + 3, panelW - 6, panelH - 6, 0xFF6D4D2D);
-        g.drawString(font, "КАТАЛОГ ВИЗУАЛОВ", left + 16, top + 13, 0xFFFFD98B, false);
-        g.drawString(font, markerName + " · " + markerType, left + 16, top + 29, 0xFFE0D0B4, false);
+        g.fill(left, top, left + panelW, top + panelH, 0xF0080D14);
+        g.renderOutline(left, top, panelW, panelH, 0xFFE6C068);
+        g.renderOutline(left + 3, top + 3, panelW - 6, panelH - 6, 0xFF34495B);
+        g.drawString(font, "КАТАЛОГ ВИЗУАЛОВ", left + 16, top + 13, 0xFFE8EEF5, false);
+        g.drawString(font, markerName + " · " + markerType, left + 16, top + 29, 0xFF8292A5, false);
         g.drawString(font, "ЛКМ — выбрать · ↑/↓ — прокрутка · Enter — первый профиль · Esc — назад",
-                left + 16, top + 43, 0xFF9D927F, false);
+                left + 16, top + 43, 0xFF8292A5, false);
 
         int autoY = top + 62;
         boolean autoHover = mouseX >= left + 12 && mouseX < left + panelW - 12
                 && mouseY >= autoY && mouseY < autoY + 27;
-        g.fill(left + 12, autoY, left + panelW - 12, autoY + 27, autoHover ? 0xFF55432D : 0xFF342A20);
-        g.renderOutline(left + 12, autoY, panelW - 24, 27, 0xFFC59B5D);
-        g.drawString(font, "АВТОМАТИЧЕСКИ · подобрать по типу объекта", left + 22, autoY + 9, 0xFFFFE2A0, false);
+        g.fill(left + 12, autoY, left + panelW - 12, autoY + 27, autoHover ? 0xFF253948 : 0xFF172330);
+        g.renderOutline(left + 12, autoY, panelW - 24, 27, 0xFFE6C068);
+        g.drawString(font, "АВТОМАТИЧЕСКИ · подобрать по типу объекта", left + 22, autoY + 9, 0xFFE6C068, false);
 
         int contentTop = autoY + 35;
         int contentBottom = top + panelH - 14;
@@ -67,25 +67,25 @@ public final class VisualCatalogScreen extends Screen {
             int y = contentTop + (row - scroll) * (rowH + gap);
             WorldObjectVisualCatalog.Entry entry = choices.get(i);
             boolean hovered = mouseX >= x && mouseX < x + cardW && mouseY >= y && mouseY < y + rowH;
-            g.fill(x, y, x + cardW, y + rowH, hovered ? 0xFF59452D : 0xFF30271F);
-            g.renderOutline(x, y, cardW, rowH, hovered ? 0xFFE3B86E : 0xFF806342);
+            g.fill(x, y, x + cardW, y + rowH, hovered ? 0xFF253948 : 0xFF101923);
+            g.renderOutline(x, y, cardW, rowH, hovered ? 0xFFE6C068 : 0xFF34495B);
             drawPreview(g, entry, x + 7, y + 8);
             int textX = x + 38;
-            g.drawString(font, entry.displayName(), textX, y + 7, 0xFFFFE0A0, false);
-            g.drawString(font, entry.id(), textX, y + 20, 0xFFB6A58B, false);
+            g.drawString(font, entry.displayName(), textX, y + 7, 0xFFE6C068, false);
+            g.drawString(font, entry.id(), textX, y + 20, 0xFF8292A5, false);
             String description = entry.description().isBlank()
                     ? "LOD " + entry.profile().iconLod() + " → " + entry.profile().modelLod()
                     : entry.description();
-            g.drawString(font, font.plainSubstrByWidth(description, cardW - 48), textX, y + 34, 0xFF988D7B, false);
+            g.drawString(font, font.plainSubstrByWidth(description, cardW - 48), textX, y + 34, 0xFF8292A5, false);
         }
         g.disableScissor();
-        g.drawString(font, "Профилей: " + choices.size(), left + 14, top + panelH - 11, 0xFF9D927F, false);
+        g.drawString(font, "Профилей: " + choices.size(), left + 14, top + panelH - 11, 0xFF8292A5, false);
         super.render(g, mouseX, mouseY, partialTick);
     }
 
     private void drawPreview(GuiGraphics g, WorldObjectVisualCatalog.Entry entry, int x, int y) {
-        g.fill(x - 3, y - 3, x + 27, y + 27, 0xFF211A15);
-        g.renderOutline(x - 3, y - 3, 30, 30, 0xFF927348);
+        g.fill(x - 3, y - 3, x + 27, y + 27, 0xFF080D14);
+        g.renderOutline(x - 3, y - 3, 30, 30, 0xFF34495B);
         String previewId = entry.previewTexture().isBlank()
                 ? entry.profile().mapTexture() : entry.previewTexture();
         ResourceLocation preview = ResourceLocation.tryParse(previewId);
@@ -100,13 +100,13 @@ public final class VisualCatalogScreen extends Screen {
             var value = BuiltInRegistries.ITEM.getOptional(id);
             if (value.isPresent() && !value.get().getDefaultInstance().isEmpty()) {
                 g.renderItem(new ItemStack(value.get()), x + 4, y + 2);
-                g.drawCenteredString(font, "2D", x + 12, y + 20, 0xFFE0C18B);
+                g.drawCenteredString(font, "2D", x + 12, y + 20, 0xFFE6C068);
                 return;
             }
         }
-        g.fill(x + 5, y + 5, x + 19, y + 19, 0xFFB58A4B);
-        g.drawCenteredString(font, entry.profile().icon().substring(0, 1).toUpperCase(), x + 12, y + 8, 0xFF211A15);
-        g.drawCenteredString(font, "—", x + 12, y + 20, 0xFFE0C18B);
+        g.fill(x + 5, y + 5, x + 19, y + 19, 0xFFE6C068);
+        g.drawCenteredString(font, entry.profile().icon().substring(0, 1).toUpperCase(), x + 12, y + 8, 0xFF080D14);
+        g.drawCenteredString(font, "—", x + 12, y + 20, 0xFFE6C068);
     }
 
     @Override
