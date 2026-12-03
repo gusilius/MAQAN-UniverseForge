@@ -2503,9 +2503,10 @@ public final class CommandScreen extends Screen {
         boolean orkDock = usesOrkConsoleDock();
         int[] bounds = miniMapBounds();
         if (bounds[2] <= 40 || bounds[3] <= 40) return;
-        // Ork bounds are already the inner map viewport in source-art coordinates.
-        // Legacy skins still use their outer minimap plate and inset.
-        int inset = orkDock ? 3 : miniMapInset();
+        // Ork bounds already describe the exact recessed viewport from the
+        // console artwork. A second inset shrinks the live map away from its
+        // carved edge and makes the minimap look undersized.
+        int inset = orkDock ? 0 : miniMapInset();
         int x = bounds[0] + inset, y = bounds[1] + inset;
         int w = Math.max(1, bounds[2] - inset * 2), h = Math.max(1, bounds[3] - inset * 2);
         if (!orkDock) {
