@@ -1636,6 +1636,12 @@ public final class CommandScreen extends Screen {
         boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonAction",new Class<?>[]{String.class,int.class},id,index));
         editorNotify(ok?"Действие кнопки изменено":"Не удалось изменить действие");
     }
+
+    private void editorCycleSelectedIcon() {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();if(id.isBlank()||index<0)return;
+        boolean ok=Boolean.TRUE.equals(themeCall("editorCycleButtonIcon",new Class<?>[]{String.class,int.class},id,index));
+        editorNotify(ok?"Иконка кнопки изменена":"Не удалось изменить иконку");
+    }
     private void editorNotify(String message) {
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(message),true);
     }
@@ -2393,6 +2399,7 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"MAQAN  /  РЕДАКТОР РАСКЛАДКИ",18,18,0xFFFFD995);
         g.drawString(font,"F8 — закрыть   ·   перетаскивание — переместить",18,33,0xFFE0E7EF);
         g.drawString(font,"Углы — размер   ·   Ctrl+Z — отмена   ·   Ctrl+S — сохранить",18,46,0xFFB6C3D0);
+        g.drawString(font,"Выберите кнопку: A — действие · I — иконка",18,56,0xFFB6C3D0);
         drawEditorButton(g,18,62,70,"ОТМЕНА",false);
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
@@ -3089,6 +3096,7 @@ public final class CommandScreen extends Screen {
             if(hasControlDown()&&key==GLFW.GLFW_KEY_D){editorDuplicateSelected();return true;}
             if(key==GLFW.GLFW_KEY_DELETE||key==GLFW.GLFW_KEY_BACKSPACE){editorDeleteSelected();return true;}
             if(key==GLFW.GLFW_KEY_A){editorCycleSelectedAction();return true;}
+            if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_E){editorExportTheme();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_I){editorImportTheme();return true;}
             return true;
