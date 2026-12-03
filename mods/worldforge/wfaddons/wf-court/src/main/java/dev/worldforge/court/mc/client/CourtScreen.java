@@ -161,8 +161,8 @@ public class CourtScreen extends Screen {
     /** Shared viewport transform keeps the court and every hit target inside the window. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, W, H, 4);
-        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
-                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+        int[] fallback = {(int) (int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
                 Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
         return WFUi.interfaceElementBounds("wf_court", "root", width, height, fallback);
     }
