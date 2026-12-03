@@ -56,6 +56,7 @@ public final class ThemeManager {
     /** Player-owned geometry overrides; coordinates are stored in the 1368x760 logical viewport. */
     private static final Map<String, int[]> USER_LAYOUT = new LinkedHashMap<>();
     private static final java.util.ArrayDeque<Map<String, int[]>> LAYOUT_UNDO = new java.util.ArrayDeque<>();
+    private static final java.util.ArrayDeque<Map<String, JsonObject>> PANEL_UNDO = new java.util.ArrayDeque<>();
     /** User-authored panels and controls; independent of any shipped faction skin. */
     private static final Map<String, JsonObject> USER_PANELS = new LinkedHashMap<>();
     private static boolean userLayoutLoaded;
@@ -627,7 +628,9 @@ public final class ThemeManager {
     /** Start one undo transaction when the user grabs an element, not on every drag frame. */
     public static synchronized void editorBeginEdit() {
         LAYOUT_UNDO.push(copyUserLayout());
+        PANEL_UNDO.push(copyUserPanels());
         while (LAYOUT_UNDO.size() > 32) LAYOUT_UNDO.removeLast();
+        while (PANEL_UNDO.size() > 32) PANEL_UNDO.removeLast();
     }
 
     /** Move/resize an element in screen pixels, then store it in reference-viewport coordinates. */
@@ -677,8 +680,41 @@ public final class ThemeManager {
     }
 
     public static synchronized boolean editorUndo() {
-        if (LAYOUT_UNDO.isEmpty()) return false;
-        USER_LAYOUT.clear(); USER_LAYOUT.putAll(LAYOUT_UNDO.pop()); return true;
+        if (LAYOUT_UNDO.isEmpty() && PANEL_UNDO.isEmpty()) return false;
+        if (!LAYOUT_UNDO.isEmpty()) { USER_LAYOUT.clear(); USER_LAYOUT.putAll(LAYOUT_UNDO.pop()); }
+        if (!PANEL_UNDO.isEmpty()) { USER_PANELS.clear(); USER_PANELS.putAll(PANEL_UNDO.pop()); }
+        return true;
+    }
+
+    private static Map<String,JsonObject> copyUserPanels() {
+        Map<String,JsonObject> copy=new LinkedHashMap<>();
+        USER_PANELS.forEach((id,panel)->copy.put(id,panel.deepCopy()));
+        return copy;
+    }
+
+    public static synchronized void editorSetCustomPanelBounds(String id,int width,int height,int x,int y,int w,int h) {
+        initialize(); JsonObject panel=USER_PANELS.get(id);
+        if(panel==null||width<=0||height<=0||w<64||h<48)return;
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        float ox=(width-REFERENCE_WIDTH*scale)*0.5F, oy=(height-REFERENCE_HEIGHT*scale)*0.5F;
+        int lx=Math.round((x-ox)/scale),ly=Math.round((y-oy)/scale);
+        int lw=Math.max(64,Math.round(w/scale)),lh=Math.max(48,Math.round(h/scale));
+        lx=Math.max(0,Math.min(REFERENCE_WIDTH-lw,lx));ly=Math.max(0,Math.min(REFERENCE_HEIGHT-lh,ly));
+        panel.addProperty("x",lx);panel.addProperty("y",ly);panel.addProperty("w",lw);panel.addProperty("h",lh);
+    }
+
+    public static synchronized void editorSetCustomButtonBounds(String id,int index,int width,int height,int x,int y,int w,int h) {
+        initialize(); JsonObject panel=USER_PANELS.get(id);
+        if(panel==null||index<0||index>=panel.getAsJsonArray("buttons").size())return;
+        JsonObject button=panel.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        int[] parent=customPanelBounds(id,width,height);
+        float scale=Math.min(width/(float)REFERENCE_WIDTH,height/(float)REFERENCE_HEIGHT);
+        int bx=Math.max(0,Math.round((x-parent[0])/scale)),by=Math.max(0,Math.round((y-parent[1])/scale));
+        int bw=Math.max(12,Math.round(w/scale)),bh=Math.max(12,Math.round(h/scale));
+        int pw=panel.get("w").getAsInt(),ph=panel.get("h").getAsInt();
+        bw=Math.min(bw,pw-bx);bh=Math.min(bh,ph-by);
+        if(bw<12||bh<12)return;
+        button.addProperty("x",bx);button.addProperty("y",by);button.addProperty("w",bw);button.addProperty("h",bh);
     }
 
     public static synchronized void editorReset() {
