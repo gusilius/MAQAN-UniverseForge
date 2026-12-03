@@ -174,7 +174,7 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
         if (parsed == null) return null;
         return raw.indexOf(':') >= 0
                 ? parsed
-                : new ResourceLocation(manifest.getNamespace(), parsed.getPath());
+                : ResourceLocation.tryBuild(manifest.getNamespace(), parsed.getPath());
     }
 
     @Override
