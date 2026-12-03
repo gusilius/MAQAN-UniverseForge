@@ -341,7 +341,7 @@ public final class ThemeManager {
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(96 / (float) ORK_CONSOLE.width() * art[2]));
         int h = Math.max(1, Math.round(92 / (float) ORK_CONSOLE.height() * art[3]));
-        return new int[]{x,y,w,h};
+        return applyUserBounds("command_" + index, width, height, new int[]{x,y,w,h});
     }
 
     /** The same manifest rectangle drives both drawing and mouse hit-testing. */
@@ -763,7 +763,7 @@ public final class ThemeManager {
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
         int h = Math.max(1, Math.round(sh / (float) ORK_CONSOLE.height() * art[3]));
-        return new int[]{x, y, w, h};
+        return applyUserBounds("minimap", width, height, new int[]{x, y, w, h});
     }
 
     /** Exact scaled bounds for a frame element such as the lower-left minimap plate. */
@@ -813,7 +813,7 @@ public final class ThemeManager {
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
         int h = Math.max(1, Math.round(sh / (float) ORK_CONSOLE.height() * art[3]));
-        return new int[]{x, y, w, h};
+        return applyUserBounds("portrait", width, height, new int[]{x, y, w, h});
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element,
