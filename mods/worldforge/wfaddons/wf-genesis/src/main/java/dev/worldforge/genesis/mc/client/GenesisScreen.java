@@ -118,29 +118,23 @@ public class GenesisScreen extends Screen {
     // ------------------------------------------------------------------ отрисовка
 
     private double uiScale() {
-        // The design is authored in a 960x540 logical workspace. Scale it as a
-        // single surface so panels, hit targets, preview and text stay aligned
-        // on smaller GUI-scaled viewports instead of clipping past the edges.
-        return Math.min(1.0, Math.min(Math.max(1, width - 16) / (double) W,
-                Math.max(1, height - 16) / (double) H));
+        return dev.worldforge.mod.client.WFUi.fitScale(width, height, W, H, 8);
     }
 
     private int uiLeft(double scale) {
-        return (int) Math.round((width - W * scale) / 2.0);
+        return (int) Math.round(dev.worldforge.mod.client.WFUi.fitOffsetX(width, W, (float) scale));
     }
 
     private int uiTop(double scale) {
-        return (int) Math.round((height - H * scale) / 2.0);
+        return (int) Math.round(dev.worldforge.mod.client.WFUi.fitOffsetY(height, H, (float) scale));
     }
 
     private double toUiX(double mouseX) {
-        double scale = uiScale();
-        return (mouseX - uiLeft(scale)) / scale;
+        return dev.worldforge.mod.client.WFUi.toLogicalX(mouseX, width, W, (float) uiScale());
     }
 
     private double toUiY(double mouseY) {
-        double scale = uiScale();
-        return (mouseY - uiTop(scale)) / scale;
+        return dev.worldforge.mod.client.WFUi.toLogicalY(mouseY, height, H, (float) uiScale());
     }
 
     @Override
