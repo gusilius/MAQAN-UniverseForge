@@ -225,6 +225,11 @@ public final class CommandScreen extends Screen {
     private int editorButtonStateIndex;
     private long dockVisualFrameNanos;
     private float dockVisualDeltaSeconds = 1.0F / 60.0F;
+    private float panelEntranceProgress;
+    private String animationPreviewKey = "";
+    private float animationPreviewProgress;
+    private boolean animationPreviewRunning;
+    private int animationPreviewDurationMs=180;
     public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
     private double dragX, dragY, mx, my;
     // Logical UI coordinates are distinct from the full game viewport used for world picking.
@@ -1781,6 +1786,11 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawCustomPanels(GuiGraphics g,int mouseX,int mouseY) {
+        panelEntranceProgress=approach(panelEntranceProgress,1.0F,Math.min(1.0F,dockVisualDeltaSeconds*1000.0F/260.0F));
+        if(animationPreviewRunning) {
+            animationPreviewProgress=Math.min(1.0F,animationPreviewProgress+dockVisualDeltaSeconds*1000.0F/Math.max(60,animationPreviewDurationMs));
+            if(animationPreviewProgress>=1.0F)animationPreviewRunning=false;
+        }
         int count=customPanelCount();
         for(int p=0;p<count;p++) {
             Object idValue=themeCall("customPanelId",new Class<?>[]{int.class},p);
@@ -1792,13 +1802,15 @@ public final class CommandScreen extends Screen {
             boolean hovered=mouseX>=r[0]&&mouseX<r[0]+r[2]&&mouseY>=r[1]&&mouseY<r[1]+r[3];
             panelHover=approach(panelHover,hovered?1.0F:0.0F,Math.min(1.0F,dockVisualDeltaSeconds*12.0F));
             dockHoverProgress.put(panelHoverKey,panelHover);
-            int panelAlpha=0xD0+(int)(panelHover*0x18);
+            int panelAlpha=Math.max(0,Math.min(255,Math.round((0xD0+panelHover*0x18)*panelEntranceProgress)));
             g.fill(r[0],r[1],r[0]+r[2],r[1]+r[3],(panelAlpha<<24)|0x00101721);
-            g.fill(r[0],r[1],r[0]+r[2],r[1]+2,panelHover>0.02F?0xFFFFD98A:0xFFE6C068);
-            g.renderOutline(r[0],r[1],r[2],r[3],panelHover>0.02F?0xFFE6C068:0xFF69798B);
+            int edgeAlpha=Math.max(0,Math.min(255,Math.round(255*panelEntranceProgress)));
+            int edgeColor=(edgeAlpha<<24)|(panelHover>0.02F?0x00FFD98A:0x00E6C068);
+            g.fill(r[0],r[1],r[0]+r[2],r[1]+2,edgeColor);
+            g.renderOutline(r[0],r[1],r[2],r[3],(edgeAlpha<<24)|(panelHover>0.02F?0x00E6C068:0x0069798B));
             Object titleValue=themeCall("customPanelTitle",new Class<?>[]{String.class},id);
             String title=titleValue instanceof String t?t:"";
-            g.drawString(font,font.plainSubstrByWidth(title,Math.max(1,r[2]-16)),r[0]+8,r[1]+7,0xFFFFD88B,false);
+            g.drawString(font,font.plainSubstrByWidth(title,Math.max(1,r[2]-16)),r[0]+8,r[1]+7,(edgeAlpha<<24)|0x00FFD88B,false);
             Object buttonCount=themeCall("customPanelButtonCount",new Class<?>[]{String.class},id);
             int buttons=buttonCount instanceof Integer n?n:0;
             for(int b=0;b<buttons;b++) {
@@ -1814,6 +1826,11 @@ public final class CommandScreen extends Screen {
                         :activeCustomButtonKeys.contains(buttonHoverKey)?"active"
                         :over?"hover":(action.isBlank()||"none".equalsIgnoreCase(action)?"disabled":"normal");
                 int[] style=customButtonStateStyle(id,b,state);
+                if(animationPreviewRunning&&animationPreviewKey.equals(buttonHoverKey)) {
+                    float pulse=1.0F+0.18F*(float)Math.sin(animationPreviewProgress*Math.PI);
+                    style=style.clone();style[0]=Math.max(40,Math.min(160,Math.round(style[0]*pulse)));
+                    style[3]=Math.max(0,Math.min(100,Math.round(style[3]*(0.72F+0.28F*animationPreviewProgress))));
+                }
                 float buttonHover=dockHoverProgress.getOrDefault(buttonHoverKey,0.0F);
                 int[] animation=customButtonAnimation(id,b);
                 float animationStep=Math.min(1.0F,dockVisualDeltaSeconds*1000.0F/Math.max(60,animation[0]));
@@ -1851,6 +1868,16 @@ public final class CommandScreen extends Screen {
             case 3 -> t*t*(3.0F-2.0F*t);
             default -> t;
         };
+    }
+
+    private void editorPreviewSelectedButtonAnimation() {
+        String id=editorSelectedPanelId();int index=editorSelectedButtonIndex();
+        if(id.isBlank()||index<0){editorNotify("Выберите кнопку для предпросмотра");return;}
+        int[] timing=customButtonAnimation(id,index);
+        animationPreviewKey="custom-button:"+id+":"+index;
+        animationPreviewDurationMs=Math.max(60,timing[0]);
+        animationPreviewProgress=0.0F;animationPreviewRunning=true;
+        editorNotify("Предпросмотр анимации запущен");
     }
 
     private void editorAdjustSelectedButtonAnimation(String field,int delta) {
@@ -2578,7 +2605,12 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"Выберите кнопку: A — действие · I — иконка",18,56,0xFFB6C3D0);
         g.drawString(font,"Выбор кнопки: [ / ] — размер · стрелки — сдвиг · O — прозрачность · H — форма клика",18,68,0xFFB6C3D0);
         g.drawString(font,"Состояние: "+EDITOR_BUTTON_STATES[editorButtonStateIndex]+" · V — сменить · B — фон · N — контур",18,80,0xFFE6C068);
-        g.drawString(font,"Анимация: T — длительность · E — easing",18,92,0xFFB6C3D0);
+        g.drawString(font,"Анимация: T — длительность · E — easing · R — предпросмотр",18,92,0xFFB6C3D0);
+        int timelineX=536,timelineY=18,timelineW=Math.max(90,Math.min(220,panelW-548));
+        g.fill(timelineX,timelineY,timelineX+timelineW,timelineY+7,0xFF263442);
+        g.fill(timelineX,timelineY,timelineX+Math.round(timelineW*(animationPreviewRunning?animationPreviewProgress:0.0F)),timelineY+7,0xFFE6BD72);
+        g.renderOutline(timelineX,timelineY,timelineW,7,0xFF718396);
+        g.drawString(font,animationPreviewRunning?"PREVIEW":"TIMELINE",timelineX,timelineY+10,0xFFB6C3D0);
         drawEditorButton(g,18,62,70,"ОТМЕНА",false);
         drawEditorButton(g,94,62,80,"СОХРАНИТЬ",true);
         drawEditorButton(g,180,62,80,"СБРОСИТЬ",false);
@@ -3312,6 +3344,7 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_I){editorCycleSelectedIcon();return true;}
             if(key==GLFW.GLFW_KEY_P){if(layoutEditorIconPickerOpen)layoutEditorIconPickerOpen=false;else editorOpenIconPicker();return true;}
             if(key==GLFW.GLFW_KEY_V){editorCycleButtonState();return true;}
+            if(key==GLFW.GLFW_KEY_R){editorPreviewSelectedButtonAnimation();return true;}
             if(key==GLFW.GLFW_KEY_T){editorAdjustSelectedButtonAnimation("duration",hasShiftDown()?-1:1);return true;}
             if(key==GLFW.GLFW_KEY_E){editorAdjustSelectedButtonAnimation("easing",1);return true;}
             if(key==GLFW.GLFW_KEY_LEFT_BRACKET){editorAdjustSelectedStateStyle("scale",-1);return true;}
