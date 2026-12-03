@@ -186,8 +186,8 @@ public class CourtScreen extends Screen {
         TitleData.Realm re = d().realms.get(realm);
         Character ruler = s.ruler(realm);
         WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год", "root_panel");
-        Character mine = s.me.isEmpty() ? null : s.reg.get(s.me);
-        if (mine != null) { String yo = "Вы: " + mine.name; g.drawString(font, yo, x + W - 10 - font.width(yo), y + 7 + 12, WFUi.GOLD); }
+        String mineName = characterName(s.me, "");
+        if (!mineName.isEmpty()) { String yo = "Вы: " + mineName; g.drawString(font, yo, x + W - 10 - font.width(yo), y + 7 + 12, WFUi.GOLD); }
         String[] labels = TABS.clone();
         int pend = (int) s.pending.stream().filter(p -> p.realm.equals(realm)).count();
         if (pend > 0) labels[4] = "События (" + pend + ")";
@@ -530,14 +530,11 @@ public class CourtScreen extends Screen {
             if (title == null) continue;
             String holderId = String.valueOf(title.props.getOrDefault("holderCharacterId",
                     title.props.getOrDefault("politics.holder_character", "")));
-            Character holder = holderId.isBlank() ? null : s.reg.get(holderId);
-            String holderName = holder == null ? (holderId.isBlank() ? "Не назначен" : holderId) : holder.name;
+            String holderName = characterName(holderId, holderId.isBlank() ? "Не назначен" : holderId);
             String claims = String.valueOf(title.props.getOrDefault("politics.claimants", ""));
             List<String> claimantIds = claims.isBlank() ? List.of() : Arrays.asList(claims.split(";"));
-            String claimantNames = claimantIds.stream().map(id -> {
-                Character c = s.reg.get(id);
-                return c == null ? id : c.name + (c.house.isBlank() ? "" : " " + c.house);
-            }).limit(3).collect(java.util.stream.Collectors.joining(", "));
+            String claimantNames = claimantIds.stream().map(id -> characterNameAndHouse(id, id))
+                    .limit(3).collect(java.util.stream.Collectors.joining(", "));
             WFUi.rowBg(g, x + 4, y - 2, cw - 8, 19, title.id, false,
                     WFUi.over(mx, my, x + 4, y - 2, cw - 8, 19));
             String rank = title.tier >= 0 && title.tier < d().tiers.size() ? d().tiers.get(title.tier).name : "Титул";
@@ -553,11 +550,9 @@ public class CourtScreen extends Screen {
             Object lastHeir = title.props.get("succession.last_heir");
             Object lastYear = title.props.get("succession.last_year");
             if (lastHeir != null) {
-                Character successor = s.reg.get(String.valueOf(lastHeir));
-                Character predecessor = lastDeceased == null ? null : s.reg.get(String.valueOf(lastDeceased));
                 titleDetails.add("Последнее наследование: " + (lastYear == null ? "год неизвестен" : lastYear));
-                titleDetails.add("Предшественник: " + (predecessor == null ? String.valueOf(lastDeceased) : predecessor.name));
-                titleDetails.add("Наследник: " + (successor == null ? String.valueOf(lastHeir) : successor.name));
+                titleDetails.add("Предшественник: " + (lastDeceased == null ? "неизвестен" : characterName(String.valueOf(lastDeceased), String.valueOf(lastDeceased))));
+                titleDetails.add("Наследник: " + characterName(String.valueOf(lastHeir), String.valueOf(lastHeir)));
             }
             hit(x + 4, y - 2, cw - 8, 19, null, title.name, titleDetails);
             y += 21;
@@ -634,8 +629,8 @@ public class CourtScreen extends Screen {
         int ry = top + 20;
         for (Scheme sc : s.schemes.values()) {
             if (ruler == null || !sc.owner.equals(ruler.id)) continue;
-            Character t = s.reg.get(sc.target);
-            g.drawString(font, sc.kind.title + ": " + (t == null ? "?" : t.name), x + 8, ry, WFUi.TX);
+            String targetName = characterName(sc.target, "?");
+            g.drawString(font, sc.kind.title + ": " + targetName, x + 8, ry, WFUi.TX);
             WFUi.bar(g, x + 8, ry + 13, lw - 150, 5, sc.progress / sc.kind.days, WFUi.GOLD);
             g.drawString(font, "успех " + Math.round(s.schemeChance(sc) * 100) + "%  тайна " + Math.round(sc.secrecy * 100) + "%", x + lw - 136, ry + 11, WFUi.MUTED);
             final int id = sc.id;
@@ -791,6 +786,23 @@ public class CourtScreen extends Screen {
 
     // ------------------------------------------------------------------ События
 
+    /** Read-only UI projection: copy display data while the Character is pinned. */
+    private String characterName(String id, String fallback) {
+        if (id == null || id.isBlank()) return fallback;
+        try (var lease = s.reg.acquire(id)) {
+            return lease == null ? fallback : lease.get().name;
+        }
+    }
+
+    private String characterNameAndHouse(String id, String fallback) {
+        if (id == null || id.isBlank()) return fallback;
+        try (var lease = s.reg.acquire(id)) {
+            if (lease == null) return fallback;
+            Character character = lease.get();
+            return character.name + (character.house.isBlank() ? "" : " " + character.house);
+        }
+    }
+
     private static String who(Object w) {
         return switch (String.valueOf(w)) { case "liege" -> "сюзерена"; case "vassals" -> "вассалов"; case "spouse" -> "супруга(и)"; case "council" -> "совета"; default -> String.valueOf(w); };
     }
@@ -861,10 +873,14 @@ public class CourtScreen extends Screen {
         if (current == null) {
             g.drawString(font, "Регент не назначен. Двор должен выбрать совершеннолетнего советника.", x + 12, top + 68, WFUi.BAD);
         } else {
-            Character regent = s.reg.get(current.regent);
-            g.drawString(font, "Регент: " + (regent == null ? "не назначен" : regent.name), x + 12, top + 68,
-                    regent == null ? WFUi.BAD : WFUi.GOOD);
-            int support = regent == null ? 0 : s.regencyCouncilSupport(realm, regent);
+            String regentName = characterName(current.regent, "не назначен");
+            final int support;
+            try (var regentLease = s.reg.acquire(current.regent)) {
+                support = regentLease == null ? 0 : s.regencyCouncilSupport(realm, regentLease.get());
+            }
+            boolean hasRegent = !regentName.equals("не назначен");
+            g.drawString(font, "Регент: " + regentName, x + 12, top + 68,
+                    hasRegent ? WFUi.GOOD : WFUi.BAD);
             g.drawString(font, "Поддержка совета: " + support + "/4"
                             + (support >= 3 ? " · устойчивая" : support <= 1 ? " · оспаривается" : " · шаткая"),
                     x + 12, top + 82, support >= 3 ? WFUi.GOOD : support <= 1 ? WFUi.BAD : WFUi.MUTED);
