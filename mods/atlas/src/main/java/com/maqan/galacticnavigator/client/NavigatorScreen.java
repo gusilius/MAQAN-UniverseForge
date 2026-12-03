@@ -2637,7 +2637,7 @@ public class NavigatorScreen extends Screen {
                 mapPoints.put(qualifiedMoonId, new Point(mxp, myp, moonRadius + 5));
                 if (qualifiedMoonId.equals(selectedNodeId) || qualifiedMoonId.equals(selectedId)) {
                     SolarSystemRenderer.orbit(g, mxp, myp, moonRadius + 7, (moonRadius + 7) * .72,
-                            0xCC69CDE2, 1);
+                            0xCCE6C068, 1);
                 }
                 if (Math.hypot(mx - mxp, my - myp) <= moonRadius + 5) {
                     hovered = new Node(qualifiedMoonId, moon.label, "atlas_body:moon", moon.entries);
@@ -2651,7 +2651,7 @@ public class NavigatorScreen extends Screen {
                 mapPoints.put(qualifiedStarId, new Point(cx, cy, starRadius + 6));
                 if (qualifiedStarId.equals(selectedNodeId) || qualifiedStarId.equals(selectedId)) {
                     SolarSystemRenderer.orbit(g, cx, cy, starRadius + 9, (starRadius + 9) * .72,
-                            0xCC69CDE2, 1);
+                            0xCCE6C068, 1);
                 }
                 if (Math.hypot(mx - cx, my - cy) <= starRadius + 6) {
                     hovered = new Node(qualifiedStarId, star.label, "atlas_body:star", star.entries);
@@ -2844,7 +2844,7 @@ public class NavigatorScreen extends Screen {
                     }
                     if (qualifiedStarId.equals(selectedNodeId)) {
                         SolarSystemRenderer.orbit(g, sx, sy, starRadius + 8,
-                                (starRadius + 8) * .72, 0xCC69CDE2, 1);
+                                (starRadius + 8) * .72, 0xCCE6C068, 1);
                     }
                 }
             } else {
@@ -2890,7 +2890,7 @@ public class NavigatorScreen extends Screen {
                         bodyFallbackColor(data, kindColor("planet")));
                 if (qualifiedPlanetId.equals(selectedNodeId) || qualifiedPlanetId.equals(selectedId)) {
                     SolarSystemRenderer.orbit(g, px, py, bodyRadius + 5, (bodyRadius + 5) * .72,
-                            0xCC69CDE2, 1);
+                            0xCCE6C068, 1);
                 }
                 if (Math.hypot(mouseX - px, mouseY - py) <= bodyRadius + 5) {
                     String bodyKind = isStarData(data) ? "star"
@@ -2940,7 +2940,7 @@ public class NavigatorScreen extends Screen {
                         bodyFallbackColor(moon.getValue(), kindColor("moon")));
                 if (qualifiedMoonId.equals(selectedNodeId) || qualifiedMoonId.equals(selectedId)) {
                     SolarSystemRenderer.orbit(g, mx, my, moonRadius + 5, (moonRadius + 5) * .72,
-                            0xCC69CDE2, 1);
+                            0xCCE6C068, 1);
                 }
                 if (Math.hypot(mouseX - mx, mouseY - my) <= moonRadius + 5)
                     hoveredBody = new Node(systemEntry.getKey() + "::" + moon.getKey(),
