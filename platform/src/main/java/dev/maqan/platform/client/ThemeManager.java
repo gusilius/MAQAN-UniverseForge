@@ -620,8 +620,14 @@ public final class ThemeManager {
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float ox = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float oy = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        return new int[]{Math.round(ox + logical[0] * scale), Math.round(oy + logical[1] * scale),
-                Math.max(8, Math.round(logical[2] * scale)), Math.max(8, Math.round(logical[3] * scale))};
+        // Saved layouts may come from a larger monitor or an older UI scale.
+        // Clamp the live rectangle to the current GUI viewport before either drawing
+        // or hit-testing consumes it; never let a stored override strand controls off-screen.
+        int w = Math.max(8, Math.min(width, Math.round(logical[2] * scale)));
+        int h = Math.max(8, Math.min(height, Math.round(logical[3] * scale)));
+        int x = Math.max(0, Math.min(width - w, Math.round(ox + logical[0] * scale)));
+        int y = Math.max(0, Math.min(height - h, Math.round(oy + logical[1] * scale)));
+        return new int[]{x, y, w, h};
     }
 
     /** Editor API: the same live bounds used by rendering and hit testing. */
@@ -651,6 +657,11 @@ public final class ThemeManager {
             case "ui_wf_army_root", "ui_wf_court_root" -> { w = 780; h = 460; }
             case "ui_wf_people_root" -> { w = 760; h = 450; }
             case "ui_wf_settlements_root" -> { w = 640; h = 400; }
+            case "ui_wf_origins_root", "ui_wf_progress_root" -> { w = 860; h = 500; }
+            case "ui_wf_quests_root" -> { w = 760; h = 450; }
+            case "ui_wf_trade_root", "ui_wf_war_root" -> { w = 780; h = 460; }
+            case "ui_wf_shop_root" -> { w = 640; h = 400; }
+            case "ui_wf_treasury_root" -> { w = 780; h = 450; }
             default -> { return null; }
         }
         return new int[]{(REFERENCE_WIDTH - w) / 2, (REFERENCE_HEIGHT - h) / 2, w, h};
