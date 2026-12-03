@@ -873,12 +873,17 @@ public class CourtScreen extends Screen {
         if (current == null) {
             g.drawString(font, "Регент не назначен. Двор должен выбрать совершеннолетнего советника.", x + 12, top + 68, WFUi.BAD);
         } else {
-            String regentName = characterName(current.regent, "не назначен");
-            final int support;
+            String regentName = "не назначен";
+            int support = 0;
+            boolean hasRegent = false;
             try (var regentLease = s.reg.acquire(current.regent)) {
-                support = regentLease == null ? 0 : s.regencyCouncilSupport(realm, regentLease.get());
+                if (regentLease != null) {
+                    Character regent = regentLease.get();
+                    regentName = regent.name;
+                    support = s.regencyCouncilSupport(realm, regent);
+                    hasRegent = true;
+                }
             }
-            boolean hasRegent = !regentName.equals("не назначен");
             g.drawString(font, "Регент: " + regentName, x + 12, top + 68,
                     hasRegent ? WFUi.GOOD : WFUi.BAD);
             g.drawString(font, "Поддержка совета: " + support + "/4"
