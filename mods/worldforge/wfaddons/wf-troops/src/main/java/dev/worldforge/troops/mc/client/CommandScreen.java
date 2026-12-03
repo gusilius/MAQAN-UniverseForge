@@ -2509,18 +2509,7 @@ public final class CommandScreen extends Screen {
         g.drawCenteredString(font,label,x+w/2,y+5,accent?0xFFFFE6B0:0xFFE3EAF0);
     }
 
-    private double layoutEditorScale() {
-        return Math.max(0.001D, Math.min(1.0D,
-                Math.min((width - 16.0D) / 850.0D, (height - 136.0D) / 136.0D)));
-    }
-
-    private double layoutEditorOffsetX(double scale) { return (width - 850.0D * scale) * 0.5D; }
-    private double layoutEditorOffsetY(double scale) { return (height - 136.0D * scale) * 0.5D; }
-
     private boolean layoutEditorClick(double x,double y) {
-        double editorScale = layoutEditorScale();
-        x = (x - layoutEditorOffsetX(editorScale)) / editorScale;
-        y = (y - layoutEditorOffsetY(editorScale)) / editorScale;
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
             if(x>=px+6&&x<px+250&&y>=py+24&&y<py+132) {
@@ -2604,15 +2593,6 @@ public final class CommandScreen extends Screen {
 
     private void drawLayoutEditor(GuiGraphics g) {
         if(!layoutEditorOpen)return;
-        double editorScale = layoutEditorScale();
-        g.pose().pushPose();
-        g.pose().translate(layoutEditorOffsetX(editorScale), layoutEditorOffsetY(editorScale), 0.0D);
-        g.pose().scale((float) editorScale, (float) editorScale, 1.0F);
-        drawLayoutEditorContents(g);
-        g.pose().popPose();
-    }
-
-    private void drawLayoutEditorContents(GuiGraphics g) {
         if(layoutEditorGrid) {
             for(int x=0;x<width;x+=16)g.fill(x,0,x+1,height,0x227A9AB8);
             for(int y=0;y<height;y+=16)g.fill(0,y,width,y+1,0x227A9AB8);
