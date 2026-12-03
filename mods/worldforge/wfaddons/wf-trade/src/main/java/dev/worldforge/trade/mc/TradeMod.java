@@ -71,8 +71,8 @@ public class TradeMod {
     private static Map<String, Set<String>> adjacency = new HashMap<>();
     private static int adjacencyDay = -999;
 
-    public TradeMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+    public TradeMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             armyLoaded = ModList.get().isLoaded("wf_army");
             registerActions();
             if (ModList.get().isLoaded("wf_dialogue")) { DialogueLink.register(); LOGGER.info("wf_trade: мост к wf_dialogue подключён"); }
