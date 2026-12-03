@@ -48,20 +48,23 @@ public class TreasuryScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        // Render the authored 780x450 layout in a uniformly fitted logical viewport.
-        // Minecraft's width/height are already GUI-scaled, so this also covers GUI Scale 2-4.
-        float scale = Math.max(0.01F, Math.min(1.0F,
-                Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
-        double offsetX = (width - W * scale) * 0.5D;
-        double offsetY = (height - H * scale) * 0.5D;
-        int logicalWidth = Math.max(W, (int) Math.ceil(width / scale));
-        int logicalHeight = Math.max(H, (int) Math.ceil(height / scale));
+        // The treasury uses the same editable root geometry and viewport transform
+        // as the other WorldForge screens. The same rectangle drives input below.
+        float fit = WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
+                Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        double offsetX = root[0], offsetY = root[1];
         mx = (int) Math.floor((mx - offsetX) / scale);
         my = (int) Math.floor((my - offsetY) / scale);
+        g.enableScissor(root[0], root[1], root[0] + root[2], root[1] + root[3]);
         g.pose().pushPose();
         g.pose().translate(offsetX, offsetY, 0);
         g.pose().scale(scale, scale, 1.0F);
-        int x = (logicalWidth - W) / 2, y = (logicalHeight - H) / 2;
+        int logicalWidth = W, logicalHeight = H;
+        int x = 0, y = 0;
         String realm = str(m, "realm");
         WFUi.panel(g, font, x, y, W, H, "Казна и города  ·  " + realm);
         int top = y + 24, bodyH = H - 34, lw = 300;
@@ -138,16 +141,19 @@ public class TreasuryScreen extends Screen {
         }
         super.render(g, mx, my, pt);
         g.pose().popPose();
+        g.disableScissor();
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
-        float scale = Math.max(0.01F, Math.min(1.0F,
-                Math.min((width - 8.0F) / W, (height - 8.0F) / H)));
-        double offsetX = (width - W * scale) * 0.5D;
-        double offsetY = (height - H * scale) * 0.5D;
-        mx = (mx - offsetX) / scale;
-        my = (my - offsetY) / scale;
+        float fit = WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
+                Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        mx = (mx - root[0]) / scale;
+        my = (my - root[1]) / scale;
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }
