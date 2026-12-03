@@ -200,6 +200,7 @@ public final class WFUi {
         }
         if(!editorIsOpen(screenId))return false;
         if(key==GLFW.GLFW_KEY_ESCAPE){editorOpen=false;dragging=false;return true;}
+        if(key==GLFW.GLFW_KEY_S){commitEditorLayout(screenId,layoutWidth,layoutHeight);return true;}
         if(key==GLFW.GLFW_KEY_C){cycleSelectedColor(screenId,"textColor",1);return true;}
         if(key==GLFW.GLFW_KEY_B){cycleSelectedColor(screenId,"background",1);return true;}
         if(key==GLFW.GLFW_KEY_F){cycleSelectedFont(screenId, (modifiers&GLFW.GLFW_MOD_SHIFT)!=0?-1:1);return true;}
@@ -216,11 +217,12 @@ public final class WFUi {
         if(!editorIsOpen(screenId))return false;
         if(button!=0)return true;
         String found="";
-        for(Map.Entry<String,int[]> entry:frameBounds.entrySet()){
+        for(Map.Entry<String,String> entry:frameLabels.entrySet()){
             String key=entry.getKey();
             if(!key.startsWith(screenId+":"))continue;
-            int[] b=entry.getValue();
-            if(over((int)x,(int)y,b[0],b[1],b[2],b[3]))found=key.substring(screenId.length()+1);
+            String id=key.substring(screenId.length()+1);
+            int[] b=frameBounds.get(key);
+            if(b!=null&&over((int)x,(int)y,b[0],b[1],b[2],b[3]))found=id;
         }
         if(!found.isEmpty())selectedElement=found;
         return true;
@@ -230,7 +232,8 @@ public final class WFUi {
         if(selectedElement.isEmpty())return null;
         int[] b=previewBounds.get(screenId+":"+selectedElement);
         if(b!=null)return b.clone();
-        return null;
+        b=frameBounds.get(screenId+":"+selectedElement);
+        return b==null?null:b.clone();
     }
 
     private static void nudgeSelected(String screenId,int dx,int dy) {
@@ -280,7 +283,7 @@ public final class WFUi {
         g.drawString(font,font.plainSubstrByWidth("Выбрано: "+name,panelW-16),px+8,py+20,TX);
         g.drawString(font,"Стрелки — перемещение · Shift — шаг 10",px+8,py+34,MUTED);
         g.drawString(font,"+/- — размер · C — цвет · B — фон · F — шрифт",px+8,py+47,MUTED);
-        g.drawString(font,"Escape или F8 — закрыть",px+8,py+60,MUTED);
+        g.drawString(font,"S — сохранить · Escape/F8 — закрыть",px+8,py+60,MUTED);
         int[] b=selectedBounds(screenId);
         if(b!=null){g.fill(b[0],b[1],b[0]+b[2],b[1]+1,0xFFFFFF00);g.fill(b[0],b[1]+b[3]-1,b[0]+b[2],b[1]+b[3],0xFFFFFF00);
             g.fill(b[0],b[1],b[0]+1,b[1]+b[3],0xFFFFFF00);g.fill(b[0]+b[2]-1,b[1],b[0]+b[2],b[1]+b[3],0xFFFFFF00);}
@@ -505,17 +508,11 @@ public final class WFUi {
 
     /** Вкладки в ряд. Возвращает правый край. Клик определяйте через {@link #tabAt}. */
     public static int tabs(GuiGraphics g, Font f, int x, int y, String[] labels, int active, int mx, int my) {
-        int cx = x;
-        for (int i = 0; i < labels.length; i++) {
-            int w = f.width(labels[i]) + 20;
-            boolean on = i == active;
-            boolean hover = over(mx, my, cx, y, w, 18);
-            if (on) g.fill(cx, y, cx + w, y + 18, 0x302A7185);
-            else if (hover) g.fill(cx, y, cx + w, y + 18, 0x182A7185);
-            g.fill(cx, y, cx + w, y + 1, on ? GOLD : HI);
-            if (on) g.fill(cx + 4, y + 16, cx + w - 4, y + 18, GOLD);
-            g.drawString(f, labels[i], cx + 10, y + 5, on ? GOLD : MUTED);
-            cx += w + 2;
+        int cx=x;
+        for(int i=0;i<labels.length;i++){
+            int w=f.width(labels[i])+20;
+            button(g,f,cx,y,w,18,labels[i],true,i==active,over(mx,my,cx,y,w,18));
+            cx+=w+2;
         }
         return cx;
     }
