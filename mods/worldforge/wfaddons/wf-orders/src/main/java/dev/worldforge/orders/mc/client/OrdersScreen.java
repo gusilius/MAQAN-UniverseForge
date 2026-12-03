@@ -71,8 +71,8 @@ public class OrdersScreen extends Screen {
     /** Shared editable root viewport: rendering and all hit targets use one transform. */
     private int[] uiBounds() {
         float fit = WFUi.fitScale(width, height, 760, 450, 8);
-        int[] fallback = {Math.round(WFUi.fitOffsetX(width, 760, fit)),
-                Math.round(WFUi.fitOffsetY(height, 450, fit)),
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 760, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 450, fit)),
                 Math.max(1, Math.round(760 * fit)), Math.max(1, Math.round(450 * fit))};
         return WFUi.interfaceElementBounds("wf_orders", "root", width, height, fallback);
     }
