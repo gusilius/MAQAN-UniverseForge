@@ -114,7 +114,8 @@ public class TroopsMod {
     private static MinecraftServer server;
     private static int ticks;
 
-    public TroopsMod(net.minecraftforge.eventbus.api.IEventBus modEventBus) {
+    public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         IEventBus bus = modEventBus;
         ENTITIES.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
