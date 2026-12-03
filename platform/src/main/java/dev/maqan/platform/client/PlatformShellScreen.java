@@ -2430,7 +2430,11 @@ public final class PlatformShellScreen extends Screen {
         if (workspaceManagerVisible || notificationCenterVisible || settingsVisible || contextMenuVisible) return true;
         if (keyCode == GLFW.GLFW_KEY_F6) { toggleWorkspacePanel("timeline"); return true; }
         if (immersiveRts() && keyCode == GLFW.GLFW_KEY_F7) { toggleWorkspacePanel("navigation"); return true; }
-        if (immersiveRts() && keyCode == GLFW.GLFW_KEY_F8) { toggleWorkspacePanel("inspector"); return true; }
+        // F8 is reserved for the embedded RTS layout editor, not the Inspector panel.
+        if (immersiveRts() && keyCode == GLFW.GLFW_KEY_F8) {
+            Screen view = activeView();
+            if (view != null && view.keyPressed(keyCode, scanCode, modifiers)) return true;
+        }
         if (immersiveRts() && keyCode == GLFW.GLFW_KEY_F9) { toggleWorkspacePanel("tools"); return true; }
         if ((immersiveRts() || immersiveMapWorkspace()) && keyCode == GLFW.GLFW_KEY_F10) {
             boolean open=!settingsVisible;closeTransientOverlays();settingsVisible=open;return true;
