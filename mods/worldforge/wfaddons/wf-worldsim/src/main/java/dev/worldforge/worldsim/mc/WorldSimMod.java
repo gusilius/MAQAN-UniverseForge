@@ -261,7 +261,10 @@ public final class WorldSimMod {
         try {
             Class<?> runtime = Class.forName("dev.maqan.platform.client.WorkspaceRuntime");
             Class<?> severity = Class.forName("dev.maqan.platform.client.WorkspaceRuntime$Severity");
-            Object info = java.lang.Enum.valueOf((Class) severity, "INFO");
+            Object info = java.util.Arrays.stream(severity.getEnumConstants())
+                    .filter(value -> ((Enum<?>) value).name().equals("INFO"))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Workspace severity INFO is unavailable"));
             String entityId = event.realms == null || event.realms.isEmpty() ? "" : event.realms.get(0);
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             String worldId = server == null ? "" : server.overworld().dimension().location().toString();
