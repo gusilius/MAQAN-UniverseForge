@@ -785,6 +785,7 @@ public final class ThemeManager {
                                                                       int x,int y,int w,int h) {
         if(!validPanelId(screenId)||!validPanelId(elementId))return;
         editorSetBounds("ui_"+screenId+"_"+elementId,width,height,x,y,w,h);
+        saveUserLayout();
     }
 
     public static synchronized String interfaceTheme(String screenId,String fallbackThemeId) {
@@ -828,6 +829,23 @@ public final class ThemeManager {
         if(element.has(property)&&value.equals(element.get(property).getAsString()))return false;
         beginDiscreteEditorMutation();element.addProperty(property,value);elements.add(elementId,element);
         profile.add("elements",elements);finishDiscreteEditorMutation();return true;
+    }
+
+    public static synchronized String interfaceElementAction(String screenId,String elementId) {
+        JsonObject element=interfaceElementProfile(screenId,elementId);
+        return element.has("action")?element.get("action").getAsString():"";
+    }
+
+    public static synchronized boolean editorSetInterfaceElementAction(String screenId,String elementId,String actionId) {
+        if(actionId==null||actionId.length()>160)return false;
+        return editorSetInterfaceElementProperty(screenId,elementId,"action",actionId);
+    }
+
+    public static synchronized int interfaceElementColor(String screenId,String elementId,String property,int fallback) {
+        JsonObject element=interfaceElementProfile(screenId,elementId);
+        if(!element.has(property))return fallback;
+        try{return (int)Long.decode(element.get(property).getAsString()).longValue();}
+        catch(RuntimeException ignored){return fallback;}
     }
 
     /** Resolve a named visual state with element-level fallback. */
