@@ -345,7 +345,9 @@ public final class ThemeManager {
         int col = index % 4, row = index / 4;
         // Match the four columns and three rows of carved sockets on the right.
         // These are inner clickable rectangles; artwork, hover and click share them.
-        int sx = 1592 + col * 106, sy = 124 + row * 102;
+        // Slight optical correction: center the glyphs in the carved sockets.
+        // The same corrected rectangle is consumed by rendering and hit testing.
+        int sx = 1584 + col * 106, sy = 132 + row * 102;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
@@ -886,6 +888,32 @@ public final class ThemeManager {
         beginDiscreteEditorMutation();
         s.addProperty(key,next);states.add(state,s);b.add("states",states);
         finishDiscreteEditorMutation();return true;
+    }
+
+    /** Animation profile: duration in milliseconds and easing id (0 linear, 1 in, 2 out, 3 in-out). */
+    public static synchronized int[] customPanelButtonAnimation(String id,int index) {
+        initialize();JsonObject p=customPanel(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size())return new int[]{180,3};
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        JsonObject a=b.has("animation")&&b.get("animation").isJsonObject()?b.getAsJsonObject("animation"):new JsonObject();
+        return new int[]{a.has("durationMs")?Math.max(60,Math.min(1200,a.get("durationMs").getAsInt())):180,
+                a.has("easing")?Math.floorMod(a.get("easing").getAsInt(),4):3};
+    }
+
+    public static synchronized boolean editorAdjustCustomButtonAnimation(String id,int index,String field,int delta) {
+        initialize();JsonObject p=USER_PANELS.get(id);
+        if(p==null||index<0||index>=p.getAsJsonArray("buttons").size()||delta==0)return false;
+        JsonObject b=p.getAsJsonArray("buttons").get(index).getAsJsonObject();
+        JsonObject a=b.has("animation")&&b.get("animation").isJsonObject()?b.getAsJsonObject("animation"):new JsonObject();
+        int current=field.equals("duration")?(a.has("durationMs")?a.get("durationMs").getAsInt():180)
+                :(a.has("easing")?a.get("easing").getAsInt():3);
+        int next=field.equals("duration")?Math.max(60,Math.min(1200,current+delta*30)):Math.floorMod(current+delta,4);
+        if(next==current)return false;
+        beginDiscreteEditorMutation();
+        if(field.equals("duration"))a.addProperty("durationMs",next);
+        else if(field.equals("easing"))a.addProperty("easing",next);
+        else return false;
+        b.add("animation",a);finishDiscreteEditorMutation();return true;
     }
 
     public static synchronized boolean editorAdjustCustomButtonStyle(String id,int index,String field,int delta) {
