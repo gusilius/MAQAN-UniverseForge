@@ -2,6 +2,8 @@ package dev.worldforge.mod.client;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * Единый набор оформления WorldForge и всех его аддонов: цвета и простые детали (рамка со скосом как у слотов инвентаря,
@@ -73,6 +75,63 @@ public final class WFUi {
         } catch (ReflectiveOperationException | LinkageError ignored) {
             // The shared editor is optional when an add-on runs by itself.
         }
+    }
+
+
+    /** Resolve a per-element color override from the canonical MAQAN profile store. */
+    public static int styledColor(String screenId,String elementId,String property,int fallback) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementColor",String.class,String.class,String.class,int.class)
+                    .invoke(null,screenId,elementId,property,fallback);
+            return value instanceof Integer color?color:fallback;
+        } catch(ReflectiveOperationException|LinkageError ignored) { return fallback; }
+    }
+
+    /** Resolve a per-element font id. The resource pack remains responsible for supplying the font JSON. */
+    public static String styledFont(String screenId,String elementId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            Object value=manager.getMethod("interfaceElementFont",String.class,String.class).invoke(null,screenId,elementId);
+            return value instanceof String id&&!id.isBlank()?id:"minecraft:default";
+        } catch(ReflectiveOperationException|LinkageError ignored) { return "minecraft:default"; }
+    }
+
+    /** Draw text using the same persisted font/color profile that the editor changes. */
+    public static void drawStyledText(GuiGraphics graphics,Font fallbackFont,String screenId,String elementId,
+                                      String text,int x,int y,int fallbackColor) {
+        if(graphics==null||fallbackFont==null||text==null)return;
+        int color=styledColor(screenId,elementId,"textColor",fallbackColor);
+        ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
+        Component component=Component.literal(text).withStyle(style->style.withFont(
+                fontId==null?new ResourceLocation("minecraft","default"):fontId));
+        graphics.drawString(fallbackFont,component,x,y,color);
+    }
+
+    public static void drawStyledCenteredText(GuiGraphics graphics,Font fallbackFont,String screenId,String elementId,
+                                              String text,int centerX,int y,int fallbackColor) {
+        if(graphics==null||fallbackFont==null||text==null)return;
+        int color=styledColor(screenId,elementId,"textColor",fallbackColor);
+        ResourceLocation fontId=ResourceLocation.tryParse(styledFont(screenId,elementId));
+        Component component=Component.literal(text).withStyle(style->style.withFont(
+                fontId==null?new ResourceLocation("minecraft","default"):fontId));
+        graphics.drawCenteredString(fallbackFont,component,centerX,y,color);
+    }
+
+    public static boolean setStyledFont(String screenId,String elementId,String fontId) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            return Boolean.TRUE.equals(manager.getMethod("editorSetInterfaceElementFont",String.class,String.class,String.class)
+                    .invoke(null,screenId,elementId,fontId));
+        } catch(ReflectiveOperationException|LinkageError ignored) { return false; }
+    }
+
+    public static boolean adjustStyledColor(String screenId,String elementId,String property,int delta) {
+        try {
+            Class<?> manager=Class.forName("dev.maqan.platform.client.ThemeManager");
+            return Boolean.TRUE.equals(manager.getMethod("editorAdjustInterfaceElementColor",String.class,String.class,String.class,int.class)
+                    .invoke(null,screenId,elementId,property,delta));
+        } catch(ReflectiveOperationException|LinkageError ignored) { return false; }
     }
 
     /** Fit a single-line label without allowing it to cross its component bounds. */
