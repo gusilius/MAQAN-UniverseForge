@@ -155,7 +155,7 @@ public class GenesisScreen extends Screen {
         g.pose().scale((float) scale, (float) scale, 1.0F);
 
         int x = 0, y = 0;
-        WFUi.panel(g, font, x, y, W, H, "Создание персонажа", "root", "root");
+        WFUi.panel(g, font, x, y, W, H, "Создание персонажа", "root");
         // шаги
         int sy = y + 28;
         for (int i = 0; i < STEPS.length; i++) {
