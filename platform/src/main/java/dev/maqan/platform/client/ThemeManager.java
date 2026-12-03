@@ -558,7 +558,8 @@ public final class ThemeManager {
         if (!Files.isRegularFile(file)) return;
         try (InputStreamReader reader = new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)) {
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-            if (root.has("schemaVersion") && root.get("schemaVersion").getAsInt() == 1) {
+            int layoutVersion = root.has("schemaVersion") ? root.get("schemaVersion").getAsInt() : 0;
+            if (layoutVersion == 1 || layoutVersion == 2) {
                 JsonObject elements = root.getAsJsonObject("elements");
                 if (elements != null) for (Map.Entry<String, com.google.gson.JsonElement> e : elements.entrySet()) {
                     if (!e.getValue().isJsonArray()) continue;
@@ -570,6 +571,13 @@ public final class ThemeManager {
                             && x + w <= REFERENCE_WIDTH * 2 && y + h <= REFERENCE_HEIGHT * 2)
                         USER_LAYOUT.put(e.getKey(), new int[]{x,y,w,h});
                 }
+                // Schema 1 stored the portrait card at the old stretched 150x195
+                // size. Migrate only the untouched default so custom user edits survive.
+                int[] oldPortrait = USER_LAYOUT.get("portrait");
+                if (layoutVersion == 1 && oldPortrait != null
+                        && oldPortrait[0] == 459 && oldPortrait[1] == 583
+                        && oldPortrait[2] == 75 && oldPortrait[3] == 98)
+                    USER_LAYOUT.put("portrait", new int[]{460,583,73,98});
             }
         } catch (Exception invalid) {
             System.err.println("[MAQAN] Ignoring invalid config/maqan/ui_layout.json: " + invalid.getMessage());
@@ -670,7 +678,7 @@ public final class ThemeManager {
         try {
             Path file=userLayoutPath();
             Files.createDirectories(file.getParent());
-            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",1);
+            JsonObject root=new JsonObject(); root.addProperty("schemaVersion",2);
             root.addProperty("referenceWidth",REFERENCE_WIDTH); root.addProperty("referenceHeight",REFERENCE_HEIGHT);
             JsonObject elements=new JsonObject();
             USER_LAYOUT.forEach((k,v)->{ JsonArray a=new JsonArray(); for(int n:v)a.add(n); elements.add(k,a); });
@@ -840,7 +848,9 @@ public final class ThemeManager {
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
         // Portrait frame belongs in the tall recessed skull alcove, not on the
         // central wooden plank. The source aspect ratio is preserved by the renderer.
-        int sx = 610, sy = 126, sw = 150, sh = 195;
+        // Match the 128x171 Ork-Unit.png frame's native aspect ratio. The
+        // former 150x195 rectangle stretched the portrait rim horizontally.
+        int sx = 612, sy = 126, sw = 146, sh = 195;
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
