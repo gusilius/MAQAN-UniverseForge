@@ -82,7 +82,7 @@ public final class CommandScreen extends Screen {
         };
         ResourceLocation location;
         if (relative != null) {
-            location = new ResourceLocation("maqan", "textures/gui/rts/icons/" + relative);
+            location = ResourceLocation.tryBuild("maqan", "textures/gui/rts/icons/" + relative);
         } else {
             // Custom resource-pack icon: namespace:path.png (path may already
             // include textures/). Restrict paths to PNG texture resources.
@@ -92,7 +92,7 @@ public final class CommandScreen extends Screen {
             String texturePath = custom.getPath().startsWith("textures/")
                     ? custom.getPath() : "textures/" + custom.getPath();
             if (!texturePath.toLowerCase(Locale.ROOT).endsWith(".png")) return null;
-            location = new ResourceLocation(custom.getNamespace(), texturePath);
+            location = ResourceLocation.tryBuild(custom.getNamespace(), texturePath);
         }
         var resource = manager.getResource(location);
         if (resource.isEmpty()) return null;
@@ -1861,7 +1861,7 @@ public final class CommandScreen extends Screen {
                     String fontId=customPanelButtonFont(id,b);
                     ResourceLocation fontLocation=ResourceLocation.tryParse(fontId);
                     Component styled=Component.literal(font.plainSubstrByWidth(label,Math.max(1,br[2]-6)))
-                            .withStyle(textStyle->textStyle.withFont(fontLocation==null?new ResourceLocation("minecraft","default"):fontLocation));
+                            .withStyle(textStyle->textStyle.withFont(fontLocation==null?ResourceLocation.withDefaultNamespace("default"):fontLocation));
                     g.drawCenteredString(font,styled,br[0]+br[2]/2,br[1]+(br[3]-9)/2,customPanelButtonTextColor(id,b));
                 }
                 if(easedHover>0.01F)g.renderOutline(br[0]+1,br[1]+1,Math.max(1,br[2]-2),Math.max(1,br[3]-2),style[5]);
@@ -2252,7 +2252,7 @@ public final class CommandScreen extends Screen {
             unitFrameTexture = null;
         }
         if (unitFrameTexture != null) return unitFrameTexture;
-        ResourceLocation candidate = new ResourceLocation("maqan",
+        ResourceLocation candidate = ResourceLocation.tryBuild("maqan",
                 "textures/gui/rts/icons/unit/ork-unit.png");
         if (manager.getResource(candidate).isEmpty()) return null;
         unitFrameTexture = candidate;
