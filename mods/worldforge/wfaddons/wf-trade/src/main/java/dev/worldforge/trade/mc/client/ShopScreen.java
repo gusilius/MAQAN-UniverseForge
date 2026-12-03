@@ -42,10 +42,26 @@ public class ShopScreen extends Screen {
         hits.add(new Hit(x, y, w, 15, en ? r : null, tip));
     }
 
+    /** Shared adaptive viewport; rendering and pointer hitboxes use identical bounds. */
+    private int[] uiBounds() {
+        float fit=WFUi.fitScale(width,height,640,400,8);
+        int[] fallback={Math.round(WFUi.fitOffsetX(width,640,fit)),Math.round(WFUi.fitOffsetY(height,400,fit)),
+                Math.max(1,Math.round(640*fit)),Math.max(1,Math.round(400*fit))};
+        return WFUi.interfaceElementBounds("wf_shop","root",width,height,fallback);
+    }
+    private float uiScale(){int[] b=uiBounds();return Math.max(0.001F,Math.min(b[2]/(float)640,b[3]/(float)400));}
+    private double uiX(float s){return uiBounds()[0];}
+    private double uiY(float s){return uiBounds()[1];}
+    private double toUiX(double x,float s){return (x-uiX(s))/s;}
+    private double toUiY(double y,float s){return (y-uiY(s))/s;}
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale=uiScale(); mx=(int)Math.round(toUiX(mx,scale)); my=(int)Math.round(toUiY(my,scale));
+        int[] bounds=uiBounds(); g.enableScissor(bounds[0],bounds[1],bounds[0]+bounds[2],bounds[1]+bounds[3]);
+        g.pose().pushPose(); g.pose().translate(uiX(scale),uiY(scale),0.0D); g.pose().scale(scale,scale,1.0F);
+        int x=0,y=0;
         int id = (int) dbl(m, "id");
         WFUi.panel(g, font, x, y, W, H, str(m, "name") + "  ·  " + str(m, "realm") + "  ·  наценка " + (int) dbl(m, "margin") + "%");
         int top = y + 24, bodyH = H - 34, lw = 330;
@@ -67,7 +83,7 @@ public class ShopScreen extends Screen {
         int rx = x + lw + 20, rw = W - lw - 30;
         WFUi.bevel(g, rx, top, rw, bodyH, true);
         g.drawString(font, "В кассе торговца: " + (long) dbl(m, "cash") + " зол.", rx + 10, top + 8, WFUi.TX);
-        if (goods.isEmpty()) { super.render(g, mx, my, pt); return; }
+        if (goods.isEmpty()) { super.render(g, mx, my, pt); g.pose().popPose(); g.disableScissor(); return; }
         Map<String, Object> gd = goods.get(Math.min(sel, goods.size() - 1));
         String gid = str(gd, "id");
         g.drawString(font, str(gd, "name"), rx + 10, top + 28, WFUi.GOLD);
@@ -85,12 +101,14 @@ public class ShopScreen extends Screen {
             if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose(); g.disableScissor();
     }
 
-    @Override public boolean mouseScrolled(double mx, double my, double d) { scroll -= (int) Math.signum(d) * 2; return true; }
+    @Override public boolean mouseScrolled(double mx, double my, double d) { float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale); scroll -= (int) Math.signum(d) * 2; return true; }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
+        float scale=uiScale(); mx=toUiX(mx,scale); my=toUiY(my,scale);
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }
