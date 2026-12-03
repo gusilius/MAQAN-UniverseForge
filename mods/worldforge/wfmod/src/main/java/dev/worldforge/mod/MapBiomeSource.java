@@ -68,7 +68,7 @@ public class MapBiomeSource extends BiomeSource {
         // Registry discovery is cheap and does not decode the planet's raster.
         // Actual map-specific biome selection starts only after first player visit.
         Registry<Biome> reg = WorldForgeMod.biomeRegistry();
-        return reg == null ? Stream.empty() : reg.holders();
+        return reg == null ? Stream.empty() : reg.holders().map(holder -> (Holder<Biome>) holder);
     }
 
     private Holder<Biome> fallbackBiome() {
