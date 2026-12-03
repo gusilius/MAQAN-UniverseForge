@@ -80,11 +80,18 @@ public class ArmyScreen extends Screen {
     private void hit(int x, int y, int w, int h, Runnable run, String title, List<String> tip) { hits.add(new Hit(x, y, w, h, run, title, tip)); }
 
     /** Shared adaptive transform: authored content and pointer hitboxes use identical geometry. */
-    private float uiScale() { return WFUi.fitScale(width, height, W, H, 4); }
-    private double uiOffsetX(float scale) { return WFUi.fitOffsetX(width, W, scale); }
-    private double uiOffsetY(float scale) { return WFUi.fitOffsetY(height, H, scale); }
-    private double toUiX(double x, float scale) { return WFUi.toLogicalX(x, width, W, scale); }
-    private double toUiY(double y, float scale) { return WFUi.toLogicalY(y, height, H, scale); }
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, W, H, 4);
+        int[] fallback = {Math.round(WFUi.fitOffsetX(width, W, fit)),
+                Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        return WFUi.interfaceElementBounds("wf_army", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) W, b[3] / (float) H)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
 
 
 
