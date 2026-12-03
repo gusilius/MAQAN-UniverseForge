@@ -155,6 +155,7 @@ public class CharacterScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
+        WFUi.beginInterfaceFrame("wf_people",W0,H0);
         hits.clear();
         Character c = ch(focus);
         publishWorkspaceSelection(c);
@@ -187,6 +188,7 @@ public class CharacterScreen extends Screen {
         hits.add(new Hit(invX,y+4,68,12,"inventory-toggle",null,null));
         if (c == null) {
             g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD);
+            WFUi.renderEditor(g,font,"wf_people",W0,H0);
             g.pose().popPose();
             return;
         }
@@ -219,7 +221,9 @@ public class CharacterScreen extends Screen {
             if(inventoryOpen)inventory(g,c,rx,ct,rw,colH,mx,my);else actions(g,c,rx,ct,rw,colH,mx,my,tip);
         }
         if (!tip.isEmpty()) WFUi.tooltip(g, font, width, height, mx, my, tip);
+        WFUi.renderEditor(g,font,"wf_people",W0,H0);
         g.pose().popPose();
+
     }
 
     private void header(GuiGraphics g, Character c, int x, int y, int w, int mx, int my) {
@@ -670,9 +674,11 @@ public class CharacterScreen extends Screen {
         float scale = Math.max(0.001F, Math.min(root[2] / (float) logicalW, root[3] / (float) logicalH));
         double ox = root[0] - logicalX * (double) scale, oy = root[1] - logicalY * (double) scale;
         mx = (mx - ox) / scale; my = (my - oy) / scale;
+        if (WFUi.editorMouseClicked("wf_people",mx,my,button)) return true;
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
-            if (!WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) continue;
+            int[] hb=WFUi.adjustHitBounds("wf_people",h.x,h.y,h.w,h.h);
+            if (!WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3])) continue;
             Character c = ch(focus), actor = ch(actorId);
             switch (h.kind) {
                 case "close" -> onClose();
@@ -781,6 +787,7 @@ public class CharacterScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (WFUi.editorKeyPressed("wf_people",key,mods)) return true;
         if (key == 259 && !history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; return true; }   // Backspace
         return super.keyPressed(key, scan, mods);
     }
