@@ -174,6 +174,7 @@ public class CourtScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
+        WFUi.beginInterfaceFrame("wf_court",W,H);
         hits.clear();
         float scale = uiScale();
         mx = (int) Math.round(toUiX(mx, scale));
@@ -220,7 +221,9 @@ public class CourtScreen extends Screen {
             }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_court",W,H);
         g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Совет
@@ -925,13 +928,21 @@ public class CourtScreen extends Screen {
         float scale = uiScale();
         mx = toUiX(mx, scale);
         my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_court",mx,my,button)) return true;
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hh = hits.get(i);
-                if (WFUi.over((int) mx, (int) my, hh.x, hh.y, hh.w, hh.h) && hh.run != null) { hh.run.run(); return true; }
+                int[] hb=WFUi.adjustHitBounds("wf_court",hh.x,hh.y,hh.w,hh.h);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && hh.run != null) { hh.run.run(); return true; }
             }
         }
         return super.mouseClicked(mx, my, button);
+    }
+
+    @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_court",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
     }
 
     @Override
