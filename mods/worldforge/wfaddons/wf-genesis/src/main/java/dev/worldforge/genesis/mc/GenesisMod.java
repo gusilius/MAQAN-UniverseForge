@@ -552,7 +552,7 @@ public class GenesisMod {
                     + "; clear " + (remaining - freeCapacity) + " item capacity and retry after server reconciliation");
         }
         while (remaining > 0) {
-            ItemStack stack = new ItemStack(it, Math.min(remaining, it.getMaxStackSize()));
+            ItemStack stack = new ItemStack(it, Math.min(remaining, new ItemStack(it).getMaxStackSize()));
             stack.getOrCreateTag().putString("wf_genesis_grant", grantId);
             int count = stack.getCount();
             if (!sp.getInventory().add(stack)) {
