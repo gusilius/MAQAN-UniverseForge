@@ -274,7 +274,7 @@ public final class CharacterAccessService {
                 if (persistence == null)
                     throw new IllegalStateException("Character persistence coordinator is not attached for " + id);
                 Lease lease = access.acquireGlobal(id);
-                if (lease == null || authority.getGlobal(id) != lease.get()) {
+                if (lease == null || !id.equals(lease.get().globalId)) {
                     if (lease != null) lease.close();
                     throw new IllegalStateException("Character identity changed while acquiring " + id);
                 }
@@ -345,7 +345,7 @@ public final class CharacterAccessService {
                 if (localId == null) throw new IllegalArgumentException("Unknown Character UUID: " + id);
                 Lease lease = owner.access().acquire(localId);
                 if (lease == null || !id.equals(lease.get().globalId)
-                        || (authority != null && authority.getGlobal(id) != lease.get())) {
+                        || (authority != null && !id.equals(lease.get().globalId))) {
                     if (lease != null) lease.close();
                     throw new IllegalStateException("Character identity changed while acquiring " + id);
                 }
