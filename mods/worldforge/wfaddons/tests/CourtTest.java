@@ -138,7 +138,7 @@ public class CourtTest {
         for (TitleData.Realm r : s.d.realmList()) if (!r.subjectIds.isEmpty()) { realm = r.id; break; }
         if (realm == null) realm = s.d.realmList().get(0).id;
         var seats = Council.seats(s.reg, s.defs, realm);
-        ok(seats.size() == 4 && seats.stream().allMatch(x -> x.holder != null), "в совете 4 места, все заняты (кастелян - по баронствам)");
+        ok(seats.size() == 4 && seats.stream().allMatch(x -> x.occupied()), "в совете 4 места, все заняты (кастелян - по баронствам)");
         var eff = s.council(realm);
         ok(eff.containsKey("income_pct") && eff.containsKey("levy_pct"), "эффекты совета: " + eff);
         Character steward = s.reg.holder("steward", Courts.realmPlace(realm));
@@ -399,7 +399,7 @@ public class CourtTest {
         CourtSim cs = new CourtSim(vs.d, null, creg, vs.defs, new NameBank(), 0L, 300);
         for (String ev : vs.eventSources()) cs.addEvent(ev);
         cs.fromJson(view[1]);
-        ok(Council.seats(creg, cs.defs, vr).size() == 4 && Council.seats(creg, cs.defs, vr).stream().allMatch(x -> x.holder != null), "на клиенте совет собирается");
+        ok(Council.seats(creg, cs.defs, vr).size() == 4 && Council.seats(creg, cs.defs, vr).stream().allMatch(x -> x.occupied()), "на клиенте совет собирается");
         ok(cs.pending.stream().anyMatch(p -> p.realm.equals(vr) && !cs.text(p).isEmpty()), "на клиенте видно событие");
         ok(cs.ruler(vr) != null && cs.opinion(cs.ruler(vs.d.realmList().get(4).id).id, cs.ruler(vr).id) == vs.opinion(cs.ruler(vs.d.realmList().get(4).id).id, cs.ruler(vr).id), "мнения на клиенте те же");
 
