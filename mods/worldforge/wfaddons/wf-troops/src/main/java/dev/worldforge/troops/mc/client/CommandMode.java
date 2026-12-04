@@ -41,6 +41,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import org.lwjgl.glfw.GLFW;
 
@@ -457,7 +458,7 @@ public final class CommandMode {
         }
     }
 
-    static String typeOf(LivingEntity e) { return e.getType().builtInRegistryHolder().key().location().toString() + (e instanceof TroopEntity t ? ":" + t.unitId() : ""); }
+    static String typeOf(LivingEntity e) { return ForgeRegistries.ENTITY_TYPES.getKey(e.getType()).toString() + (e instanceof TroopEntity t ? ":" + t.unitId() : ""); }
 
     private static final Map<Class<?>,Map<String,Method>> OPTIONAL_WORKER_METHODS=new ConcurrentHashMap<>();
     static boolean isWorkerEntity(LivingEntity e){
