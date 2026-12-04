@@ -544,7 +544,7 @@ public class GenesisMod {
             if (stack.isEmpty()) freeCapacity += it.getDefaultMaxStackSize();
             else if (stack.is(it) && stack.hasTag()
                     && grantId.equals(stack.getTag().getString("wf_genesis_grant"))) {
-                freeCapacity += Math.max(0, it.getMaxStackSize() - stack.getCount());
+                freeCapacity += Math.max(0, new ItemStack(it).getMaxStackSize() - stack.getCount());
             }
         }
         if (freeCapacity < remaining) {

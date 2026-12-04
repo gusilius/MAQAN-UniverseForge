@@ -462,7 +462,7 @@ public final class CommandMode {
 
     private static final Map<Class<?>,Map<String,Method>> OPTIONAL_WORKER_METHODS=new ConcurrentHashMap<>();
     static boolean isWorkerEntity(LivingEntity e){
-        return e!=null&&"wf_settle:worker".equals(e.getType().builtInRegistryHolder().key().location().toString());
+        return e!=null&&"wf_settle:worker".equals(ForgeRegistries.ENTITY_TYPES.getKey(e.getType()).toString());
     }
     static boolean isOwnedNpcEntity(LivingEntity e){
         return e!=null&&"wf_people:npc".equals(e.getType().builtInRegistryHolder().key().location().toString());
