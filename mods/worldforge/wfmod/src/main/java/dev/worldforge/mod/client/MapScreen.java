@@ -5,7 +5,6 @@ import dev.worldforge.mod.Markers;
 import dev.worldforge.mod.TitleData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -18,6 +17,7 @@ import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -1186,7 +1186,7 @@ public class MapScreen extends Screen {
                     ? visual.mapItem() : marker.visualItem.trim();
             ResourceLocation parsed = ResourceLocation.tryParse(itemId);
             if (parsed != null) {
-                ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(parsed));
+                ItemStack stack = new ItemStack(ForgeRegistries.ITEMS.get(parsed));
                 if (!stack.isEmpty()) g.renderItem(stack, x + 17, y + 18);
             } else {
                 g.drawCenteredString(font, "◇", x + 26, y + 22, 0xFFF0C85A);
@@ -1312,7 +1312,7 @@ public class MapScreen extends Screen {
         if (!renderedLeader && zoom >= visual.modelLod() && !itemVisual.isBlank()) {
             ResourceLocation itemId = ResourceLocation.tryParse(itemVisual);
             if (itemId != null) {
-                ItemStack iconStack = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
+                ItemStack iconStack = new ItemStack(ForgeRegistries.ITEMS.get(itemId));
                 if (!iconStack.isEmpty()) {
                     int iconSize = Math.max(12, Math.min(32, size - 6));
                     g.pose().pushPose();
