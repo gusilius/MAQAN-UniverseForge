@@ -623,7 +623,7 @@ public class WFWorker extends PathfinderMob {
                 BlockState at = worker.level().getBlockState(step);
                 BlockState floor = worker.level().getBlockState(step.below());
                 if ((at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty()
-                        && floor.isSolid() && worker.level().getBlockState(step.above()).isAir()) return true;
+                        && floor.isFaceSturdy(worker.level(), step.below(), net.minecraft.core.Direction.UP) && worker.level().getBlockState(step.above()).isAir()) return true;
             }
             return false;
         }
@@ -641,7 +641,7 @@ public class WFWorker extends PathfinderMob {
                 if (!isChunkLoaded(level, step) || !isChunkLoaded(level, step.below())) continue;
                 BlockState at = level.getBlockState(step);
                 if (!(at.isAir() || at.canBeReplaced()) || !at.getFluidState().isEmpty()
-                        || !level.getBlockState(step.below()).isSolid() || !level.getBlockState(step.above()).isAir()) continue;
+                        || !level.getBlockState(step.below()).isFaceSturdy(level, step.below(), net.minecraft.core.Direction.UP) || !level.getBlockState(step.above()).isAir()) continue;
                 if (!level.setBlock(step, scaffold, 3)) continue;
                 colony.temporaryScaffolds.put(step.immutable(), material);
                 placed = true;
@@ -658,7 +658,7 @@ public class WFWorker extends PathfinderMob {
             if (!isChunkLoaded(worker.level(), feet) || !isChunkLoaded(worker.level(), feet.below())) return false;
             BlockState at = worker.level().getBlockState(feet);
             BlockState floor = worker.level().getBlockState(feet.below());
-            return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
+            return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isFaceSturdy(worker.level(), step.below(), net.minecraft.core.Direction.UP);
         }
 
         /** Search a small local window, then sweep the larger selected area by persistent waypoints. */
@@ -897,7 +897,7 @@ public class WFWorker extends PathfinderMob {
                 int desired = order.heightAt(pos.getX(), pos.getZ(), order.level);
                 if (desired <= level.getMinBuildHeight() || desired >= level.getMaxBuildHeight()) return false;
                 if (state.isAir()) {
-                    if (order.soil <= 0 || !level.getBlockState(pos.below()).isSolid()) return false;
+                    if (order.soil <= 0 || !level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)) return false;
                     if (!level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 3)) return false;
                     order.soil--;
                     return true;
