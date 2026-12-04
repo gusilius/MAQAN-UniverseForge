@@ -19,7 +19,7 @@ import dev.worldforge.quests.QuestDefs;
 import dev.worldforge.quests.Quests;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -90,7 +90,7 @@ public class QuestsMod {
     static Item itemOf(String id) {
         if (id.equals("gold")) return Items.GOLD_NUGGET;
         ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     public static int day() { return (int) WorldForgeApi.clock().dayNumber(); }
@@ -257,7 +257,7 @@ public class QuestsMod {
     public void onKill(LivingDeathEvent e) {
         if (!(e.getSource().getEntity() instanceof ServerPlayer p)) return;
         String id = p.getUUID().toString();
-        String type = BuiltInRegistries.ENTITY_TYPE.getKey(e.getEntity().getType()).getPath();
+        String type = ForgeRegistries.ENTITY_TYPES.getKey(e.getEntity().getType()).getPath();
         QUESTS.report(id, "kill", e.getEntity() instanceof Enemy ? "hostile" : type, 1, day());
         if (e.getEntity() instanceof Enemy) QUESTS.report(id, "kill", type, 1, day());
     }
