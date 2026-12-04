@@ -46,6 +46,12 @@ import java.util.*;
  * государств, пока игрок рядом). Логика цен и касс - в Shops/Trade; здесь только сущности, команды /wftrade shop и сохранение.
  */
 public final class WorldLayer {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final Shops SHOPS = new Shops(TradeMod.TRADE);
     static final String SHOP_TAG = "wf_shop", CARAVAN_TAG = "wf_caravan", BANDIT_TAG = "wf_bandit";
     private static final double SHOW_RADIUS = 110, HIDE_RADIUS = 150;
@@ -133,7 +139,7 @@ public final class WorldLayer {
             ServerLevel lv = levelOf(server, s.dim);
             if (lv == null) continue;
             BlockPos pos = BlockPos.containing(s.x, s.y, s.z);
-            if (!lv.hasChunkAt(pos)) continue;
+            if (!isChunkLoaded(lv, pos)) continue;
             if (findShopkeeper(lv, s) != null) continue;
             Villager v = EntityType.VILLAGER.create(lv);
             if (v == null) continue;
@@ -283,7 +289,7 @@ public final class WorldLayer {
             }
             if (lv == null || best > (VISIBLE.containsKey(c.id) ? HIDE_RADIUS : SHOW_RADIUS)) continue;
             BlockPos probe = BlockPos.containing(head.x(), 64, head.z());
-            if (!lv.hasChunkAt(probe)) continue;
+            if (!isChunkLoaded(lv, probe)) continue;
             active.add(c.id);
             List<UUID> ids = VISIBLE.computeIfAbsent(c.id, k -> new ArrayList<>());
             if (ids.isEmpty()) spawnCaravan(lv, c, head, ids);
@@ -353,7 +359,7 @@ public final class WorldLayer {
             }
             boolean here = BANDITS.containsKey(a.id);
             if (lv == null || best > (here ? HIDE_RADIUS : SHOW_RADIUS)) { if (here) clearBandits(server, a.id); continue; }
-            if (here || !lv.hasChunkAt(BlockPos.containing(site[0], 64, site[1]))) continue;
+            if (here || !isChunkLoaded(lv, BlockPos.containing(site[0], 64, site[1]))) continue;
             List<UUID> ids = new ArrayList<>();
             int left = a.strength - a.slain;
             for (int i = 0; i < left; i++) {
