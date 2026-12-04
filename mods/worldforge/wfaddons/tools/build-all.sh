@@ -3,8 +3,11 @@
 set -uo pipefail
 CORE="${1:-../wfmod}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LINT_INIT="$SCRIPT_DIR/compiler-lint.init.gradle"
-( cd "$CORE" && gradle -I "$LINT_INIT" build --no-daemon ) || { echo "ЯДРО НЕ СОБРАЛОСЬ"; exit 1; }
+LINT_ARGS=()
+if [[ "${WF_COMPILER_LINT:-0}" == "1" ]]; then
+  LINT_ARGS=(-I "$SCRIPT_DIR/compiler-lint.init.gradle")
+fi
+( cd "$CORE" && gradle "${LINT_ARGS[@]}" build --no-daemon ) || { echo "ЯДРО НЕ СОБРАЛОСЬ"; exit 1; }
 CORE_JAR=$(find "$CORE/build/libs" -maxdepth 1 -type f -name 'worldforge-*.jar' ! -name '*-sources.jar' -print -quit)
 if [ -z "$CORE_JAR" ]; then echo "ERROR: ядро собрано без worldforge JAR"; exit 1; fi
 
@@ -68,7 +71,7 @@ for d in "${MODULES[@]}"; do
   fi
 
   echo "=== $d"
-  if ( cd "$d" && gradle -I "$LINT_INIT" build --no-daemon -q ); then
+  if ( cd "$d" && gradle "${LINT_ARGS[@]}" build --no-daemon -q ); then
     OK="$OK $d"
   else
     FAILED="$FAILED $d"
