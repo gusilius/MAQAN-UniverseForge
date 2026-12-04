@@ -97,7 +97,7 @@ final class PeopleCommands {
             double radius=2.5+ring*2.0;
             int x=(int)Math.floor(player.getX()+Math.cos(angle)*radius);
             int z=(int)Math.floor(player.getZ()+Math.sin(angle)*radius);
-            if(!level.hasChunkAt(new BlockPos(x,level.getMinBuildHeight()+1,z))){
+            if(!isChunkLoaded(level, new BlockPos(x,level.getMinBuildHeight()+1,z))){
                 for(WFNpc body:prepared)body.discard();
                 source.sendFailure(Component.literal("Создание отменено: зона появления выходит за загруженные чанки."));
                 return 0;
@@ -180,6 +180,12 @@ final class PeopleCommands {
         final int spawnedCount=spawned;
         source.sendSuccess(()->Component.literal("Создано NPC: "+spawnedCount+" · Character ID и тела связаны · владелец: "+player.getGameProfile().getName()),true);
         return spawnedCount;
+    }
+
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
     }
 
     private static int listProfessions(CommandSourceStack source) {
