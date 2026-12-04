@@ -549,6 +549,11 @@ public final class CharacterRegistry {
         return localId == null ? null : resolveMaterialized(localId);
     }
 
+    /** Internal compatibility bridge for deprecated world-authority accessors. */
+    synchronized Character resolveForLegacyAuthorityByGlobalId(String globalId) {
+        return characterByGlobalId(globalId);
+    }
+
     /** Rebuilds the world-wide family projection once before a yearly life-cycle pass. */
     public void prepareKinIndex(long day) {
         CharacterAuthority current = authority;
@@ -1476,7 +1481,12 @@ public final class CharacterRegistry {
     public boolean unlocked(RoleDefs defs, String place, String capability) {
         for (Role r : defs.all()) {
             if (!r.unlocks.contains(capability)) continue;
-            if (!holders(r.id, place).isEmpty()) return true;
+            for (String holderId : holderIds(r.id, place)) {
+                try (CharacterAccessService.Lease lease = acquire(holderId)) {
+                    Character holder = lease == null ? null : lease.get();
+                    if (holder != null && holder.alive && holder.has(r.id, place)) return true;
+                }
+            }
         }
         return false;
     }
