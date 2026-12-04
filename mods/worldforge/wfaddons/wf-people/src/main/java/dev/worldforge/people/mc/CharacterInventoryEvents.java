@@ -208,7 +208,7 @@ public final class CharacterInventoryEvents {
         for (int i = 0; i < physical.getContainerSize(); i++) {
             ItemStack stack = physical.getItem(i);
             if (stack.isEmpty()) continue;
-            var key = net.minecraft.core.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
+            var key = ForgeRegistries.ITEMS.getKey(stack.getItem());
             if (key == null) return false;
             stacks.add(new CharacterInventory.Item(key.toString(), stack.getCount(),
                     stack.save(new CompoundTag()).toString()));
