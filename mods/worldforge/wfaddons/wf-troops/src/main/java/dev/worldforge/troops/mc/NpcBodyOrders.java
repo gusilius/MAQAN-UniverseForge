@@ -3,6 +3,7 @@ package dev.worldforge.troops.mc;
 import dev.worldforge.mod.api.ActionResult;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -15,7 +16,7 @@ final class NpcBodyOrders {
 
     private static boolean isNpc(Entity entity) {
         return entity != null && "wf_people:npc".equals(
-                entity.getType().builtInRegistryHolder().key().location().toString());
+                ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()).toString());
     }
 
     private static String owner(Entity entity) {
