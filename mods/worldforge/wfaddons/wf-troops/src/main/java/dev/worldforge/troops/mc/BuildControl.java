@@ -13,7 +13,7 @@ import dev.worldforge.settle.mc.SettleMod;
 import dev.worldforge.settle.mc.WFWorker;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.entity.Entity;
 
 import java.util.*;
@@ -107,7 +107,7 @@ final class BuildControl {
                 if (isChunkLoaded(p.serverLevel(), pos) && p.serverLevel().getBlockState(pos).equals(entry.state())) continue;
                 Map<String, Object> ghost = new LinkedHashMap<>();
                 ghost.put("x", pos.getX()); ghost.put("y", pos.getY()); ghost.put("z", pos.getZ());
-                ghost.put("block", BuiltInRegistries.BLOCK.getKey(entry.state().getBlock()).toString());
+                ghost.put("block", ForgeRegistries.BLOCKS.getKey(entry.state().getBlock()).toString());
                 construction.add(ghost);
             }
         }
