@@ -145,7 +145,7 @@ public class WFNpc extends PathfinderMob {
                 || !(level() instanceof ServerLevel serverLevel)) return false;
         BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
                 serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
-        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
+        if (!isChunkLoaded(serverLevel, requestedColumn)) return false;
         queuedMoveOrders.clear();
         commandedFinalX = x;
         commandedFinalZ = z;
@@ -183,7 +183,7 @@ public class WFNpc extends PathfinderMob {
         if (!(level() instanceof ServerLevel serverLevel)) return false;
         BlockPos requestedColumn = new BlockPos(net.minecraft.util.Mth.floor(x),
                 serverLevel.getMinBuildHeight() + 1, net.minecraft.util.Mth.floor(z));
-        if (!serverLevel.hasChunkAt(requestedColumn)) return false;
+        if (!isChunkLoaded(serverLevel, requestedColumn)) return false;
         if (!hasCommandedMove || commandedBlock != null) return commandMove(x, z);
         if (queuedMoveOrders.size() >= 32) return false;
         queuedMoveOrders.addLast(new Vec3(x, 0.0D, z));
@@ -240,7 +240,7 @@ public class WFNpc extends PathfinderMob {
                     if (Math.max(Math.abs(ox), Math.abs(oz)) != radius) continue;
                     int tx = bx + ox, tz = bz + oz;
                     BlockPos sample = new BlockPos(tx, level.getMinBuildHeight() + 1, tz);
-                    if (!level.hasChunkAt(sample)) continue;
+                    if (!isChunkLoaded(level, sample)) continue;
                     int ty = level.getHeight(
                             net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz);
                     BlockPos feet = new BlockPos(tx, ty, tz);
@@ -367,14 +367,14 @@ public class WFNpc extends PathfinderMob {
     public boolean commandBlock(int x,int y,int z,int mode){
         if(level().isClientSide||mode<1||mode>2)return false;
         BlockPos target=new BlockPos(x,y,z);
-        if(!level().hasChunkAt(target)||level().getBlockState(target).isAir())return false;
+        if(!isChunkLoaded(level(), target)||level().getBlockState(target).isAir())return false;
         if (mode == 1 && level().getBlockState(target).is(BlockTags.LEAVES)) {
             BlockPos nearest = null;
             double bestLogDistance = Double.MAX_VALUE;
             for (int dy = -4; dy <= 10; dy++) for (int dx = -8; dx <= 8; dx++)
                 for (int dz = -8; dz <= 8; dz++) {
                     BlockPos candidate = target.offset(dx, dy, dz);
-                    if (!level().hasChunkAt(candidate) || !level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                    if (!isChunkLoaded(level(), candidate) || !level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
                     double distance = dx * dx + dy * dy + dz * dz;
                     if (distance < bestLogDistance) { bestLogDistance = distance; nearest = candidate.immutable(); }
                 }
@@ -394,7 +394,7 @@ public class WFNpc extends PathfinderMob {
         double best = Double.POSITIVE_INFINITY;
         for (int[] d : new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}) {
             int ax = x + d[0], az = z + d[1];
-            if (!level().hasChunkAt(new BlockPos(ax, level().getMinBuildHeight() + 1, az))) continue;
+            if (!isChunkLoaded(level(), new BlockPos(ax, level().getMinBuildHeight() + 1, az))) continue;
             // Search down from the target/base level for a real standing position.
             for (int ay = Math.min(interactionBaseY + 1, level().getMaxBuildHeight() - 2);
                  ay > level().getMinBuildHeight(); ay--) {
@@ -437,7 +437,7 @@ public class WFNpc extends PathfinderMob {
                 if(dx==0&&dy==0&&dz==0)continue;
                 BlockPos next=current.offset(dx,dy,dz);
                 if(Math.abs(next.getX()-clicked.getX())>8||Math.abs(next.getZ()-clicked.getZ())>8
-                        ||Math.abs(next.getY()-clicked.getY())>24||!level.hasChunkAt(next)
+                        ||Math.abs(next.getY()-clicked.getY())>24||!isChunkLoaded(level, next)
                         ||seen.contains(next)||!level.getBlockState(next).is(BlockTags.LOGS))continue;
                 seen.add(next.immutable());open.addLast(next.immutable());
             }
@@ -481,7 +481,7 @@ public class WFNpc extends PathfinderMob {
 
     private void tickCommandedBlock(ServerLevel level){
         if(commandedBlock==null)return;
-        if(!level.hasChunkAt(commandedBlock)){notifyController("приказ отменён: целевой блок выгружен");commandStop();return;}
+        if(!isChunkLoaded(level, commandedBlock)){notifyController("приказ отменён: целевой блок выгружен");commandStop();return;}
         double dx=commandedMoveX-getX(),dz=commandedMoveZ-getZ();
         if(dx*dx+dz*dz>2.25D)return;
         if(lastCommandedBlockAction!=Long.MIN_VALUE&&level.getGameTime()-lastCommandedBlockAction<2)return;
@@ -500,7 +500,7 @@ public class WFNpc extends PathfinderMob {
             commandedBlockFailed=false;
             return;
         }
-        if(!level.hasChunkAt(target)){commandedBlockFailed=true;commandedBlocks.removeFirst();clearCommandedBlockProgress();return;}
+        if(!isChunkLoaded(level, target)){commandedBlockFailed=true;commandedBlocks.removeFirst();clearCommandedBlockProgress();return;}
         if(commandedBlockMode==1){
             net.minecraft.world.level.block.state.BlockState state=level.getBlockState(target);
             if(state.isAir() || !state.is(BlockTags.LOGS)){
@@ -649,6 +649,11 @@ public class WFNpc extends PathfinderMob {
         }
     }
 
+    /** Checks the same already-loaded chunk as the deprecated BlockPos overload. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.hasChunkAt(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
     /** Holds a player-issued path above autonomous strolling until the order is reached. */
     private static final class ManualMoveGoal extends Goal {
         private final WFNpc npc;
@@ -673,7 +678,7 @@ public class WFNpc extends PathfinderMob {
             int x = net.minecraft.util.Mth.floor(npc.commandedMoveX);
             int z = net.minecraft.util.Mth.floor(npc.commandedMoveZ);
             BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
-            if (!level.hasChunkAt(sample)) {
+            if (!isChunkLoaded(level, sample)) {
                 npc.hasCommandedMove = false;
                 npc.commandedBlock = null;
                 npc.commandedBlocks.clear();
@@ -930,7 +935,7 @@ public class WFNpc extends PathfinderMob {
         clearCommandedBlockProgress();
         if (tag.contains("wf_work_progress_pos") && commandedBlock != null) {
             BlockPos progressPos = BlockPos.of(tag.getLong("wf_work_progress_pos"));
-            if (progressPos.equals(commandedBlock) && level().hasChunkAt(progressPos)) {
+            if (progressPos.equals(commandedBlock) && isChunkLoaded(level(), progressPos)) {
                 commandedProgressBlock = progressPos.immutable();
                 commandedBlockProgress = Math.max(0, Math.min(199, tag.getInt("wf_work_progress")));
             }
