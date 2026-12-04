@@ -18,6 +18,7 @@ import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.item.SwordItem;
 import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.common.TierSortingRegistry;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -461,7 +462,7 @@ public final class ResidentEquipment {
             ItemStack copy = offered.copy();
             copy.setCount(1);
             int tier = copy.getItem() instanceof TieredItem tiered
-                    ? Math.max(0, Math.min(4, tiered.getTier().getLevel())) : 0;
+                    ? Math.max(0, Math.min(4, TierSortingRegistry.getSortedTiers().indexOf(tiered.getTier()))) : 0;
             if (tier > maxTier(person, colony, worker, expected))
                 return ActionResult.fail("Этот инструмент пока слишком высокого уровня. Нужны уровень персонажа и навык " + expected.skill + " выше.");
             ItemStack previous = load(person);
