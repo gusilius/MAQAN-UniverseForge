@@ -665,6 +665,60 @@ public final class CharacterAuthority {
         return Collections.unmodifiableList(result);
     }
 
+    /**
+     * Returns the exact ordered kin candidate set for a materialized Character as canonical IDs.
+     * This preserves legacy map-local links and one-sided spouse links without exposing references.
+     */
+    public synchronized List<String> kinCandidateGlobalIds(Character person) {
+        refreshIndex();
+        if (person == null) return List.of();
+        LinkedHashSet<CharacterIdentity> matches = new LinkedHashSet<>();
+        String fatherGlobal = familyId(person, "family.father_global_id");
+        String motherGlobal = familyId(person, "family.mother_global_id");
+        String spouseGlobal = familyId(person, "family.spouse_global_id");
+        boolean hasGlobalChildren = person.props.get("family.children_global_ids") instanceof List<?>;
+
+        CharacterIdentity personIdentity = byGlobalId.get(person.globalId);
+        String localMap = personIdentity == null ? "" : personIdentity.mapId();
+        if (fatherGlobal.isBlank()) fatherGlobal = legacyGlobalId(person.father, localMap);
+        if (motherGlobal.isBlank()) motherGlobal = legacyGlobalId(person.mother, localMap);
+        if (!fatherGlobal.isBlank()) {
+            addFamilyMatches(matches, familyGlobal, fatherGlobal);
+            addGlobalIdentityMatch(matches, fatherGlobal);
+        }
+        if (!motherGlobal.isBlank()) {
+            addFamilyMatches(matches, familyGlobal, motherGlobal);
+            addGlobalIdentityMatch(matches, motherGlobal);
+        }
+
+        addFamilyMatches(matches, familyGlobal, person.globalId);
+        if (hasGlobalChildren) {
+            Object globalChildren = person.props.get("family.children_global_ids");
+            for (Object rawId : (List<?>) globalChildren)
+                if (rawId instanceof String id) addGlobalIdentityMatch(matches, id);
+        }
+        for (String childId : person.children)
+            addLegacyIdentityMatchLocal(matches, childId, localMap);
+
+        if (spouseGlobal.isBlank()) spouseGlobal = legacyGlobalId(person.spouse, localMap);
+        if (!spouseGlobal.isBlank()) {
+            addFamilyMatches(matches, familyBySpouseGlobal, spouseGlobal);
+            addGlobalIdentityMatch(matches, spouseGlobal);
+        }
+        addFamilyMatches(matches, familyBySpouseGlobal, person.globalId);
+
+        List<CharacterIdentity> ordered = new ArrayList<>(matches);
+        ordered.removeIf(identity -> !identity.equals(byGlobalId.get(identity.globalCharacterId())));
+        ordered.sort(Comparator
+                .comparingInt((CharacterIdentity identity) -> identity.mapId().equals(localMap) ? 0 : 1)
+                .thenComparing(CharacterIdentity::mapId)
+                .thenComparingInt(identity -> legacySequence(identity.characterId()))
+                .thenComparing(CharacterIdentity::globalCharacterId));
+        List<String> result = new ArrayList<>(ordered.size());
+        for (CharacterIdentity identity : ordered) result.add(identity.globalCharacterId());
+        return List.copyOf(result);
+    }
+
     /** Returns canonical UUIDs of indexed relatives without hydrating Character objects. */
     public synchronized List<String> kinCandidateGlobalIds(String globalId) {
         if (globalId == null || globalId.isBlank()) return List.of();
