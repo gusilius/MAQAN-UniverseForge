@@ -10,7 +10,7 @@ import dev.worldforge.mod.api.WorldForgeApi;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -80,7 +80,7 @@ public class FormsMod {
 
     private static Item itemOf(String id) {
         ResourceLocation rl = id.contains(":") ? ResourceLocation.tryParse(id) : ResourceLocation.withDefaultNamespace(id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     public static final Forms.Hooks HOOKS = new Forms.Hooks0() {
@@ -113,7 +113,7 @@ public class FormsMod {
         boolean sun = !night && lv.canSeeSky(pos) && !lv.isRaining();
         boolean holy = false;
         for (BlockPos b : BlockPos.betweenClosed(pos.offset(-6, -3, -6), pos.offset(6, 3, 6))) { if (lv.getBlockState(b).is(net.minecraft.world.level.block.Blocks.BELL)) { holy = true; break; } }
-        String hand = BuiltInRegistries.ITEM.getKey(p.getMainHandItem().getItem()).getPath();
+        String hand = ForgeRegistries.ITEMS.getKey(p.getMainHandItem().getItem()).getPath();
         boolean silver = hand.contains("silver");
         boolean rage = rageUntil.getOrDefault(p.getUUID(), 0L) > ticks;
         return new Forms.Env(day, night, lv.getMoonPhase() == 0, sun, holy, silver, rage, false, p.isInWater(), lv.getMaxLocalRawBrightness(pos) < 5);
@@ -174,7 +174,7 @@ public class FormsMod {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
         rageUntil.put(p.getUUID(), ticks + 200);
         if (e.getSource().getEntity() instanceof LivingEntity src && !(src instanceof ServerPlayer)) {
-            String type = BuiltInRegistries.ENTITY_TYPE.getKey(src.getType()).getPath();
+            String type = ForgeRegistries.ENTITY_TYPES.getKey(src.getType()).getPath();
             FORMS.expose(owner(p), "mob", type, day());
         }
     }
