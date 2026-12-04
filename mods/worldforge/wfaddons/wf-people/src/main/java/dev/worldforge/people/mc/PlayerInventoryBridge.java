@@ -43,8 +43,9 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            Character character = PeopleMod.playerCharacter(player.getUUID());
-            if (character == null) return; // Genesis may create the Character later in this session.
+            try (CharacterAccessService.Lease lease = PeopleMod.playerCharacterLease(player.getUUID())) {
+                Character character = lease == null ? null : lease.get();
+                if (character == null) return; // Genesis may create the Character later in this session.
             try {
                 if (Boolean.TRUE.equals(character.props.get(INITIALIZED))) {
                     if (!sync(player))
@@ -55,6 +56,7 @@ public final class PlayerInventoryBridge {
                         player.getGameProfile().getName(), ex.toString(), ex);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "Инвентарь персонажа не удалось синхронизировать. Предметы не удалены; сообщите администратору."));
+            }
             }
         }
     }
@@ -94,9 +96,10 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            Character character = PeopleMod.playerCharacter(player.getUUID());
-            if (character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED))
-                    && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
+            try (CharacterAccessService.Lease lease = PeopleMod.playerCharacterLease(player.getUUID())) {
+                Character character = lease == null ? null : lease.get();
+                if (character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED))
+                        && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
                 if (!projectNow(player))
                     throw new IllegalStateException("Respawn inventory projection could not be durably saved");
             } catch (RuntimeException ex) {
@@ -104,6 +107,7 @@ public final class PlayerInventoryBridge {
                         player.getGameProfile().getName(), ex.toString(), ex);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "Не удалось восстановить инвентарь персонажа после смерти; имущество осталось в реестре персонажа."));
+            }
             }
         }
     }
@@ -127,12 +131,12 @@ public final class PlayerInventoryBridge {
 
     /** Re-project the canonical ledger into the live Minecraft player inventory. */
     public static boolean projectNow(ServerPlayer player) {
-        Character character = PeopleMod.playerCharacter(player.getUUID());
-        if (character == null) return false;
+        String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+        if (globalId == null) return false;
         try {
             boolean[] persisted = {false};
-            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(character.globalId), participants -> {
-                Character canonical = participants.get(character.globalId);
+            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(globalId), participants -> {
+                Character canonical = participants.get(globalId);
                 restore(player, canonical);
                 persisted[0] = rebaseAfterRestore(player, canonical);
                 return true;
@@ -150,12 +154,12 @@ public final class PlayerInventoryBridge {
     private record SyncOutcome(boolean success, boolean changed) { }
 
     private static boolean sync(ServerPlayer player) {
-        Character character = PeopleMod.playerCharacter(player.getUUID());
-        if (character == null || player.getServer() == null) return false;
+        String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+        if (globalId == null || player.getServer() == null) return false;
         try {
             boolean[] success = {false};
-            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(character.globalId), participants -> {
-                SyncOutcome outcome = syncLeased(player, participants.get(character.globalId));
+            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(globalId), participants -> {
+                SyncOutcome outcome = syncLeased(player, participants.get(globalId));
                 success[0] = outcome.success();
                 return outcome.changed();
             });
@@ -205,7 +209,7 @@ public final class PlayerInventoryBridge {
                     character.globalId, List.of(previousSnapshot, previousLedger, fingerprint), minute);
             var task = dev.worldforge.mod.api.WorldForgeApi.actionExecution().execute(
                     request,
-                    req -> PeopleMod.playerCharacter(player.getUUID()) == character && !player.isRemoved()
+                    req -> character.globalId.equals(PeopleMod.playerCharacterGlobalId(player.getUUID())) && !player.isRemoved()
                             ? null : "Player Character is no longer bound to this online player",
                     (req, attempt) -> {
                         character.props.put(SYNC_DIRTY, true);
