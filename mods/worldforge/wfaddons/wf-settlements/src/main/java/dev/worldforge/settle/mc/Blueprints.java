@@ -2,7 +2,7 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.settle.Defs;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
@@ -75,7 +75,7 @@ public final class Blueprints {
         ListTag size = tag.getList("size", Tag.TAG_INT);
         ListTag paletteTag = tag.contains("palette", Tag.TAG_LIST) ? tag.getList("palette", Tag.TAG_COMPOUND) : tag.getList("palettes", Tag.TAG_LIST).getList(0);
         List<BlockState> palette = new ArrayList<>();
-        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), paletteTag.getCompound(i)));
+        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(ForgeRegistries.BLOCKS, paletteTag.getCompound(i)));
         List<Entry> list = new ArrayList<>();
         ListTag blocks = tag.getList("blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocks.size(); i++) {
