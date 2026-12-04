@@ -541,10 +541,10 @@ public class GenesisMod {
         int freeCapacity = 0;
         for (int slot = 0; slot < sp.getInventory().getContainerSize(); slot++) {
             ItemStack stack = sp.getInventory().getItem(slot);
-            if (stack.isEmpty()) freeCapacity += it.getDefaultMaxStackSize();
+            if (stack.isEmpty()) freeCapacity += new ItemStack(it).getMaxStackSize();
             else if (stack.is(it) && stack.hasTag()
                     && grantId.equals(stack.getTag().getString("wf_genesis_grant"))) {
-                freeCapacity += Math.max(0, new ItemStack(it).getMaxStackSize() - stack.getCount());
+                freeCapacity += Math.max(0, stack.getMaxStackSize() - stack.getCount());
             }
         }
         if (freeCapacity < remaining) {
