@@ -28,16 +28,8 @@ public final class CharacterInventoryTransactions {
                                                    Character owner, Character actor, String containerId,
                                                    String itemId, String data, int sourceSlot, int amount,
                                                    boolean deposit, Persister persister) {
-        Objects.requireNonNull(authority, "authority");
-        Objects.requireNonNull(owner, "owner");
-        Objects.requireNonNull(actor, "actor");
-        boolean[] result = {false};
-        CharacterAccessService.mutateGlobals(authority,
-                java.util.List.of(owner.globalId, actor.globalId), characters ->
-                        result[0] = executeExact(transactionId, authority,
-                                characters.get(owner.globalId), characters.get(actor.globalId),
-                                containerId, itemId, data, sourceSlot, amount, deposit, persister));
-        return result[0];
+        return executeExact(transactionId, authority, owner, actor, containerId, itemId,
+                data, sourceSlot, amount, deposit, persister);
     }
 
     public static boolean executeExact(String transactionId, CharacterAuthority authority,
@@ -46,9 +38,24 @@ public final class CharacterInventoryTransactions {
                                        boolean deposit, Persister persister) {
         Objects.requireNonNull(authority); Objects.requireNonNull(owner);
         Objects.requireNonNull(actor); Objects.requireNonNull(persister);
+        if (owner.globalId == null || actor.globalId == null
+                || owner.globalId.isBlank() || actor.globalId.isBlank()) return false;
+        boolean[] result = {false};
+        CharacterAccessService.mutateGlobals(authority, java.util.List.of(owner.globalId, actor.globalId), people -> {
+            Character canonicalOwner = people.get(owner.globalId);
+            Character canonicalActor = people.get(actor.globalId);
+            if (canonicalOwner != owner || canonicalActor != actor) return;
+            result[0] = executeExactPinned(transactionId, authority, canonicalOwner, canonicalActor,
+                    containerId, itemId, data, sourceSlot, amount, deposit, persister);
+        });
+        return result[0];
+    }
+
+    private static boolean executeExactPinned(String transactionId, CharacterAuthority authority,
+                                              Character owner, Character actor, String containerId,
+                                              String itemId, String data, int sourceSlot, int amount,
+                                              boolean deposit, Persister persister) {
         if (transactionId == null || transactionId.isBlank() || amount < 1 || !actor.alive
-                || authority.getGlobal(owner.globalId) != owner
-                || authority.getGlobal(actor.globalId) != actor
                 || !CharacterInventory.canAccessContainer(owner, containerId, actor)
                 || CharacterInventory.hasPendingTransfer(owner)
                 || CharacterInventory.hasPendingTransfer(actor)) return false;
@@ -157,8 +164,8 @@ public final class CharacterInventoryTransactions {
     }
 
     /** Validate marker provenance before recovery is allowed to mutate either endpoint. */
-    private static boolean validMarker(CharacterAuthority authority, String propertyKey,
-                                       Map<String, Object> marker, Character person, String role) {
+    private static boolean validMarker(String propertyKey, Map<String, Object> marker,
+                                       Character person, String role, Map<String, Character> people) {
         Object tx = marker.get("transaction_id");
         Object operation = marker.get("operation");
         Object sourceRaw = marker.get("source_global_id");
@@ -196,9 +203,9 @@ public final class CharacterInventoryTransactions {
             return false;
         }
 
-        Character source = authority.getGlobal(sourceId);
-        Character destination = authority.getGlobal(destinationId);
-        Character owner = authority.getGlobal(ownerId);
+        Character source = people.get(sourceId);
+        Character destination = people.get(destinationId);
+        Character owner = people.get(ownerId);
         if (source == null || destination == null || owner == null
                 || !source.globalId.equals(sourceId)
                 || !destination.globalId.equals(destinationId)
@@ -245,7 +252,7 @@ public final class CharacterInventoryTransactions {
                             ? null : markerRecord(destination, key);
                     if (source == destination) {
                         if (sourceMarker == null) return false;
-                        if (!validMarker(authority, key, sourceMarker, source, "both")) {
+                        if (!validMarker(key, sourceMarker, source, "both", people)) {
                             valid[0] = false;
                             return false;
                         }
@@ -254,12 +261,12 @@ public final class CharacterInventoryTransactions {
                         return true;
                     }
                     if (sourceMarker == null && destinationMarker == null) return false;
-                    if (sourceMarker != null && !validMarker(authority, key, sourceMarker, source, "source")) {
+                    if (sourceMarker != null && !validMarker(key, sourceMarker, source, "source", people)) {
                         valid[0] = false;
                         return false;
                     }
                     if (destinationMarker != null
-                            && !validMarker(authority, key, destinationMarker, destination, "destination")) {
+                            && !validMarker(key, destinationMarker, destination, "destination", people)) {
                         valid[0] = false;
                         return false;
                     }
