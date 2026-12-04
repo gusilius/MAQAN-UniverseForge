@@ -43,6 +43,13 @@ import net.minecraft.world.level.ChunkPos;
  * canonical villagers, employment and demographic count in UniverseForge.
  */
 public final class VanillaVillageAdapter {
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
+
     private static final int RECONCILE_RADIUS = 64;
     private static final int MAX_INFRASTRUCTURE_CHUNKS_PER_TICK = 1;
     private static final Map<String, ArrayDeque<ChunkPos>> PENDING_INFRASTRUCTURE = new LinkedHashMap<>();
@@ -315,7 +322,7 @@ public final class VanillaVillageAdapter {
     }
 
     private static void reconcileResidents(ServerLevel level, Colony colony) {
-        if (colony == null || colony.s == null || !level.hasChunkAt(new BlockPos(colony.cx, 64, colony.cz))) return;
+        if (colony == null || colony.s == null || !isChunkLoaded(level, new BlockPos(colony.cx, 64, colony.cz))) return;
         CharacterRegistry registry = PeopleMod.registryFor(level);
         if (registry == null) return;
 
@@ -455,7 +462,7 @@ public final class VanillaVillageAdapter {
         int farmland = 0;
         for (int x = minX; x < minX + 16; x++) for (int z = minZ; z < minZ + 16; z++) {
             BlockPos probe = new BlockPos(x, level.getMinBuildHeight(), z);
-            if (!level.hasChunkAt(probe)) return;
+            if (!isChunkLoaded(level, probe)) return;
             int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             for (int y = Math.max(level.getMinBuildHeight(), surface - 4);
                  y <= Math.min(level.getMaxBuildHeight() - 1, surface + 8); y++) {
