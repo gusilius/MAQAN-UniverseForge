@@ -422,7 +422,7 @@ public final class CharacterAuthority {
         if (matches == null || matches.size() != 1) return null;
         CharacterIdentity identity = matches.iterator().next();
         CharacterRegistry owner = registries.get(identity.mapId());
-        return owner == null ? null : owner.get(identity.characterId());
+        return owner == null ? null : owner.resolveForLegacyAuthority(identity.characterId());
     }
 
     public record EstateIncoming(String heirGlobalId, String deceasedGlobalId) { }
@@ -659,7 +659,7 @@ public final class CharacterAuthority {
         List<Character> result = new ArrayList<>(ordered.size());
         for (CharacterIdentity identity : ordered) {
             CharacterRegistry ownerRegistry = registries.get(identity.mapId());
-            Character candidate = ownerRegistry == null ? null : ownerRegistry.get(identity.characterId());
+            Character candidate = ownerRegistry == null ? null : ownerRegistry.resolveForLegacyAuthority(identity.characterId());
             if (candidate != null) result.add(candidate);
         }
         return Collections.unmodifiableList(result);
