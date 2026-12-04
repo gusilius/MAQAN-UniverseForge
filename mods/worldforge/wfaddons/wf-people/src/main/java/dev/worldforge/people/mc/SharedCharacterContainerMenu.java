@@ -68,16 +68,18 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        Character actor = PeopleMod.playerCharacter(opener.getUUID());
-        if (!PeopleMod.identityPartitionsReady()
-                || player != opener || !player.level().hasChunkAt(position)
-                || player.distanceToSqr(position.getX() + 0.5, position.getY() + 0.5,
-                        position.getZ() + 0.5) > 64.0
-                || actor == null || !owner.alive
-                || !CharacterInventory.canAccessContainer(owner, containerId, actor)
-                || !hasMatchingBlockMetadata(player, position)) return false;
-        return partnerPosition == null || player.level().hasChunkAt(partnerPosition)
-                && hasMatchingBlockMetadata(player, partnerPosition);
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(opener.getUUID())) {
+            Character actor = actorLease == null ? null : actorLease.get();
+            if (!PeopleMod.identityPartitionsReady()
+                    || player != opener || !player.level().hasChunkAt(position)
+                    || player.distanceToSqr(position.getX() + 0.5, position.getY() + 0.5,
+                            position.getZ() + 0.5) > 64.0
+                    || actor == null || !owner.alive
+                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)
+                    || !hasMatchingBlockMetadata(player, position)) return false;
+            return partnerPosition == null || player.level().hasChunkAt(partnerPosition)
+                    && hasMatchingBlockMetadata(player, partnerPosition);
+        }
     }
 
     private boolean hasMatchingBlockMetadata(Player player, BlockPos pos) {
@@ -109,17 +111,19 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
     }
 
     private void performSlotAction(ServerPlayer player, int menuSlot, boolean oneItem) {
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
-        if (!PeopleMod.identityPartitionsReady()) {
-            player.sendSystemMessage(Component.literal("Общее хранилище заблокировано: восстановление реестров персонажей не завершено."));
-            return;
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+            Character actor = actorLease == null ? null : actorLease.get();
+            if (!PeopleMod.identityPartitionsReady()) {
+                player.sendSystemMessage(Component.literal("Общее хранилище заблокировано: восстановление реестров персонажей не завершено."));
+                return;
+            }
+            if (actor == null || !owner.alive
+                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)) return;
+            if (menuSlot < 54) withdraw(player, actor, menuSlot, oneItem);
+            else deposit(player, actor, menuSlot, oneItem);
+            refreshView();
+            broadcastChanges();
         }
-        if (actor == null || !owner.alive
-                || !CharacterInventory.canAccessContainer(owner, containerId, actor)) return;
-        if (menuSlot < 54) withdraw(player, actor, menuSlot, oneItem);
-        else deposit(player, actor, menuSlot, oneItem);
-        refreshView();
-        broadcastChanges();
     }
 
     private void withdraw(ServerPlayer player, Character actor, int index, boolean oneItem) {
