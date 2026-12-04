@@ -13,7 +13,7 @@ import dev.worldforge.court.CourtSim;
 import dev.worldforge.court.mc.CourtMod;
 import dev.worldforge.people.mc.PeopleMod;
 import dev.worldforge.relations.Relations;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,7 +43,7 @@ public final class RelationsMc {
 
     private static Item item(String id) {
         ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     public static int dayNumber() { return (int) WorldForgeApi.clock().dayNumber(); }
@@ -51,7 +51,7 @@ public final class RelationsMc {
     /** Ценность предмета как подарка (1-10): сокровища дороги, еда и цветы дешёвы. */
     static int giftValue(ItemStack st) {
         if (st.isEmpty()) return 0;
-        String id = BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+        String id = ForgeRegistries.ITEMS.getKey(st.getItem()).getPath();
         if (id.contains("netherite") || id.equals("nether_star") || id.equals("enchanted_golden_apple")) return 10;
         if (id.contains("diamond") || id.equals("emerald_block") || id.equals("totem_of_undying")) return 9;
         if (id.contains("emerald") || id.equals("gold_block")) return 7;
