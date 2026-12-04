@@ -32,6 +32,8 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.chunk.ChunkStatus;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -138,6 +140,11 @@ public class WFWorker extends PathfinderMob {
     public void remove(RemovalReason reason) {
         releaseCanonicalCharacter();
         super.remove(reason);
+    }
+
+    /** Checks only an already-present FULL chunk; false never schedules a chunk load. */
+    private static boolean isChunkLoaded(LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.FULL, false) != null;
     }
 
     public WFWorker(EntityType<? extends WFWorker> type, Level level) {
@@ -300,7 +307,7 @@ public class WFWorker extends PathfinderMob {
             BlockPos resourceTarget = null;
             if (area != null) {
                 if (--workScan <= 0 || cachedWorkTarget == null
-                        || !w.level().hasChunkAt(cachedWorkTarget)
+                        || !isChunkLoaded(w.level(), cachedWorkTarget)
                         || !isWorkTarget(w.level().getBlockState(cachedWorkTarget), area.mode)
                         || ("level".equals(area.mode) && cachedWorkTarget.getY() <= area.heightAt(cachedWorkTarget.getX(), cachedWorkTarget.getZ(), area.level))) {
                     cachedWorkTarget = findWorkTarget(w, c, area);
@@ -320,7 +327,7 @@ public class WFWorker extends PathfinderMob {
             if (area != null) {
                 if (resourceTarget != null) {
                     if (!resourceTarget.equals(cachedApproachFor)
-                            || (cachedApproachTarget != null && !w.level().hasChunkAt(cachedApproachTarget))
+                            || (cachedApproachTarget != null && !isChunkLoaded(w.level(), cachedApproachTarget))
                             || --approachRetry <= 0) {
                         cachedApproachFor = resourceTarget.immutable();
                         cachedApproachTarget = workApproachTarget(w, resourceTarget);
@@ -341,7 +348,7 @@ public class WFWorker extends PathfinderMob {
                         c.s.updateWorker(wk, current -> current.status = "участок обработан");
                     } else {
                         int tx = waypoint.getX(), tz = waypoint.getZ();
-                        int ty = w.level().hasChunkAt(new BlockPos(tx, w.getBlockY(), tz))
+                        int ty = isChunkLoaded(w.level(), new BlockPos(tx, w.getBlockY(), tz))
                                 ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                                 : w.getBlockY();
                         target = new BlockPos(tx, ty, tz);
@@ -366,7 +373,7 @@ public class WFWorker extends PathfinderMob {
                 int tx = c.cx + (int) Math.floor(wk.orderX);
                 int tz = c.cz + (int) Math.floor(wk.orderZ);
                 BlockPos probe = new BlockPos(tx, w.getBlockY(), tz);
-                int ty = w.level().hasChunkAt(probe)
+                int ty = isChunkLoaded(w.level(), probe)
                         ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : w.getBlockY();
                 target = new BlockPos(tx, ty, tz);
@@ -374,7 +381,7 @@ public class WFWorker extends PathfinderMob {
                 int tx = c.cx + (int) Math.floor(wk.lifeTargetX);
                 int tz = c.cz + (int) Math.floor(wk.lifeTargetZ);
                 BlockPos probe = new BlockPos(tx, w.getBlockY(), tz);
-                int ty = w.level().hasChunkAt(probe)
+                int ty = isChunkLoaded(w.level(), probe)
                         ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : w.getBlockY();
                 target = new BlockPos(tx, ty, tz);
@@ -544,7 +551,7 @@ public class WFWorker extends PathfinderMob {
             for (int x = worker.getBlockX() - 6; x <= worker.getBlockX() + 6; x++)
                 for (int z = worker.getBlockZ() - 6; z <= worker.getBlockZ() + 6; z++) {
                     BlockPos probe = new BlockPos(x, worker.getBlockY(), z);
-                    if (!worker.level().hasChunkAt(probe)) continue;
+                    if (!isChunkLoaded(worker.level(), probe)) continue;
                     int surface = worker.level().getHeight(
                             net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                     BlockPos feet = new BlockPos(x, surface, z);
@@ -612,7 +619,7 @@ public class WFWorker extends PathfinderMob {
                     || rise < 1 || rise > 4) return false;
             for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos step = worker.blockPosition().relative(direction);
-                if (!worker.level().hasChunkAt(step) || !worker.level().hasChunkAt(step.below())) continue;
+                if (!isChunkLoaded(worker.level(), step) || !isChunkLoaded(worker.level(), step.below())) continue;
                 BlockState at = worker.level().getBlockState(step);
                 BlockState floor = worker.level().getBlockState(step.below());
                 if ((at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty()
@@ -631,7 +638,7 @@ public class WFWorker extends PathfinderMob {
             boolean placed = false;
             for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos step = worker.blockPosition().relative(direction);
-                if (!level.hasChunkAt(step) || !level.hasChunkAt(step.below())) continue;
+                if (!isChunkLoaded(level, step) || !isChunkLoaded(level, step.below())) continue;
                 BlockState at = level.getBlockState(step);
                 if (!(at.isAir() || at.canBeReplaced()) || !at.getFluidState().isEmpty()
                         || !level.getBlockState(step.below()).isSolid() || !level.getBlockState(step.above()).isAir()) continue;
@@ -648,7 +655,7 @@ public class WFWorker extends PathfinderMob {
         }
 
         private static boolean standable(WFWorker worker, BlockPos feet) {
-            if (!worker.level().hasChunkAt(feet) || !worker.level().hasChunkAt(feet.below())) return false;
+            if (!isChunkLoaded(worker.level(), feet) || !isChunkLoaded(worker.level(), feet.below())) return false;
             BlockState at = worker.level().getBlockState(feet);
             BlockState floor = worker.level().getBlockState(feet.below());
             return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
@@ -714,7 +721,7 @@ public class WFWorker extends PathfinderMob {
             for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
                 if (!order.containsColumn(x, z)) continue;
                 BlockPos probe = new BlockPos(x, workerY, z);
-                if (!worker.level().hasChunkAt(probe)) continue;
+                if (!isChunkLoaded(worker.level(), probe)) continue;
                 if ("level".equals(order.mode)) {
                     int desired = order.heightAt(x, z, order.level);
                     int surface = worker.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
@@ -776,7 +783,7 @@ public class WFWorker extends PathfinderMob {
             BlockPos best = null;
             for (Colony.WorkPoint point : capturedLogs) {
                 BlockPos candidate = new BlockPos(point.x(), point.y(), point.z());
-                if (!worker.level().hasChunkAt(candidate)
+                if (!isChunkLoaded(worker.level(), candidate)
                         || !worker.level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
                 if (best == null || candidate.getY() < best.getY()
                         || candidate.getY() == best.getY()
@@ -798,7 +805,7 @@ public class WFWorker extends PathfinderMob {
                 if (Math.abs(current.getX() - selected.getX()) > 8
                         || Math.abs(current.getZ() - selected.getZ()) > 8
                         || Math.abs(current.getY() - selected.getY()) > 24
-                        || !seen.add(current) || !worker.level().hasChunkAt(current)
+                        || !seen.add(current) || !isChunkLoaded(worker.level(), current)
                         || !worker.level().getBlockState(current).is(BlockTags.LOGS)) continue;
                 if (current.getY() < best.getY()
                         || (current.getY() == best.getY()
@@ -808,7 +815,7 @@ public class WFWorker extends PathfinderMob {
                     for (int dz = -1; dz <= 1; dz++) {
                         if (dx == 0 && dy == 0 && dz == 0) continue;
                         BlockPos next = current.offset(dx, dy, dz);
-                        if (!seen.contains(next) && worker.level().hasChunkAt(next)
+                        if (!seen.contains(next) && isChunkLoaded(worker.level(), next)
                                 && worker.level().getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
                     }
             }
@@ -848,7 +855,7 @@ public class WFWorker extends PathfinderMob {
         }
 
         private static boolean performWorkInternal(WFWorker worker, Colony colony, Colony.WorkOrder order, BlockPos pos) {
-            if (!(worker.level() instanceof net.minecraft.server.level.ServerLevel level) || !level.hasChunkAt(pos)) return false;
+            if (!(worker.level() instanceof net.minecraft.server.level.ServerLevel level) || !isChunkLoaded(level, pos)) return false;
             BlockState state = level.getBlockState(pos);
             if (!isWorkTarget(state, order.mode)) return false;
             if (!ResidentEquipment.readyForWork(worker, order.mode)) return false;
@@ -964,13 +971,13 @@ public class WFWorker extends PathfinderMob {
                 queue.add(selected.immutable());
                 while (!queue.isEmpty() && logs.size() < 256) {
                     BlockPos current = queue.removeFirst();
-                    if (!logs.add(current) || !level.hasChunkAt(current)
+                    if (!logs.add(current) || !isChunkLoaded(level, current)
                             || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
                     for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
                         for (int dz = -1; dz <= 1; dz++) {
                             if (dx == 0 && dy == 0 && dz == 0) continue;
                             BlockPos next = current.offset(dx, dy, dz);
-                            if (!logs.contains(next) && level.hasChunkAt(next)
+                            if (!logs.contains(next) && isChunkLoaded(level, next)
                                     && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
                         }
                 }
@@ -1005,7 +1012,7 @@ public class WFWorker extends PathfinderMob {
                 worker.clearFelling();
                 return true;
             }
-            if (!level.hasChunkAt(log) || !level.getBlockState(log).is(BlockTags.LOGS)) {
+            if (!isChunkLoaded(level, log) || !level.getBlockState(log).is(BlockTags.LOGS)) {
                 level.destroyBlockProgress(worker.getId(), log, -1);
                 worker.fellingLogs.removeFirst();
                 worker.fellingProgress = 0;
