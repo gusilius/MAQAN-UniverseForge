@@ -163,7 +163,7 @@ public final class ResidentEquipment {
             person.props.remove(ROLE_KEY);
             return;
         }
-        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        String itemId = ForgeRegistries.ITEMS.getKey(stack.getItem()).toString();
         CharacterInventory.setEquipment(person, "mainhand",
                 new CharacterInventory.Item(itemId, 1, stack.save(new CompoundTag()).toString()), false);
         // Remove the old parallel field after its data has been migrated to the shared ledger.
@@ -178,7 +178,7 @@ public final class ResidentEquipment {
         if (equipped != null) {
             try {
                 if (!equipped.data().isBlank()) return ItemStack.of(TagParser.parseTag(equipped.data()));
-                Item item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(equipped.id()));
+                Item item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(equipped.id()));
                 return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, equipped.count());
             } catch (Exception ignored) { return ItemStack.EMPTY; }
         }
@@ -188,7 +188,7 @@ public final class ResidentEquipment {
         try {
             ItemStack legacy = ItemStack.of(TagParser.parseTag(nbt));
             if (!legacy.isEmpty()) {
-                String itemId = BuiltInRegistries.ITEM.getKey(legacy.getItem()).toString();
+                String itemId = ForgeRegistries.ITEMS.getKey(legacy.getItem()).toString();
                 CharacterInventory.setEquipment(person, "mainhand",
                         new CharacterInventory.Item(itemId, 1, legacy.save(new CompoundTag()).toString()), false);
             }
@@ -219,7 +219,7 @@ public final class ResidentEquipment {
                     if (!saved.data().isBlank()) stack = ItemStack.of(TagParser.parseTag(saved.data()));
                     if (stack.isEmpty()) {
                         ResourceLocation id = ResourceLocation.tryParse(saved.id());
-                        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+                        Item item = id == null ? Items.AIR : ForgeRegistries.ITEMS.getValue(id);
                         if (item != null && item != Items.AIR) stack = new ItemStack(item, 1);
                     }
                 } catch (CommandSyntaxException | RuntimeException ignored) { stack = ItemStack.EMPTY; }
