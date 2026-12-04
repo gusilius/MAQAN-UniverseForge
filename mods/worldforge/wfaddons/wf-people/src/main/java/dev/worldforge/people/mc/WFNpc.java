@@ -649,9 +649,14 @@ public class WFNpc extends PathfinderMob {
         }
     }
 
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
     /** Checks the same already-loaded chunk as the deprecated BlockPos overload. */
     private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
-        return level.hasChunkAt(pos.getX() >> 4, pos.getZ() >> 4);
+        return isChunkLoaded(level, pos.getX() >> 4, pos.getZ() >> 4);
     }
 
     /** Holds a player-issued path above autonomous strolling until the order is reached. */
