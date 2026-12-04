@@ -16,7 +16,7 @@ import dev.worldforge.troops.mc.TroopsMod;
 import dev.worldforge.troops.mc.TroopEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1333,7 +1333,7 @@ public final class CommandScreen extends Screen {
         if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && living.isAlive()) {
                 if (CommandMode.isWorkerEntity(living)) workers++;
-                else if ("wf_people:npc".equals(living.getType().builtInRegistryHolder().key().location().toString())) people++;
+                else if ("wf_people:npc".equals(ForgeRegistries.ENTITY_TYPES.getKey(living.getType()).toString())) people++;
             }
             if (entity instanceof TroopEntity troop && troop.isAlive()) troops++;
         }
@@ -3215,7 +3215,7 @@ public final class CommandScreen extends Screen {
             String itemId = minimapBuildingItem(building.def.category);
             ResourceLocation item = ResourceLocation.tryParse(itemId);
             ItemStack stack = item == null ? ItemStack.EMPTY
-                    : new ItemStack(BuiltInRegistries.ITEM.get(item));
+                    : new ItemStack(ForgeRegistries.ITEMS.getValue(item));
             if (!stack.isEmpty()) {
                 int iconSize = Math.max(6, Math.min(12, Math.max(bw, bh)));
                 g.pose().pushPose();
