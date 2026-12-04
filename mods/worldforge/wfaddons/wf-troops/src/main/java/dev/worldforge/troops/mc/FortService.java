@@ -26,6 +26,12 @@ import java.util.*;
 
 /** Осады: раз в секунду считает урон по стенам, огонь башен и захват; команды /wftroops fort ... */
 final class FortService {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private FortService() {}
 
     static ServerLevel level(MinecraftServer server, String dim) {
@@ -35,7 +41,7 @@ final class FortService {
     static void step(MinecraftServer server, int ticks) {
         for (Forts.Fort f : new ArrayList<>(TroopsMod.FORTS.all())) {
             ServerLevel lv = level(server, f.dim);
-            if (lv == null || !lv.hasChunkAt(BlockPos.containing(f.x, 64, f.z))) continue;
+            if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
             double r = f.radius + 40;
             List<TroopEntity> troops = lv.getEntitiesOfClass(TroopEntity.class, new AABB(f.x - r, lv.getMinBuildHeight(), f.z - r, f.x + r, lv.getMaxBuildHeight(), f.z + r));
             double siege = 0;
