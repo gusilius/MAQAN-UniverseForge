@@ -465,7 +465,7 @@ public final class CommandMode {
         return e!=null&&"wf_settle:worker".equals(ForgeRegistries.ENTITY_TYPES.getKey(e.getType()).toString());
     }
     static boolean isOwnedNpcEntity(LivingEntity e){
-        return e!=null&&"wf_people:npc".equals(e.getType().builtInRegistryHolder().key().location().toString());
+        return e!=null&&"wf_people:npc".equals(ForgeRegistries.ENTITY_TYPES.getKey(e.getType()).toString());
     }
     private static String npcControllerId(LivingEntity entity){
         if(!isOwnedNpcEntity(entity))return "";
