@@ -12,7 +12,6 @@ import dev.worldforge.people.CharacterAccessService;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,6 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -208,7 +208,7 @@ public final class CharacterInventoryEvents {
         for (int i = 0; i < physical.getContainerSize(); i++) {
             ItemStack stack = physical.getItem(i);
             if (stack.isEmpty()) continue;
-            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+            var key = net.minecraft.core.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
             if (key == null) return false;
             stacks.add(new CharacterInventory.Item(key.toString(), stack.getCount(),
                     stack.save(new CompoundTag()).toString()));
@@ -356,7 +356,7 @@ public final class CharacterInventoryEvents {
             player.sendSystemMessage(Component.literal("Не удалось синхронизировать ваш Character-инвентарь; предмет не передан."));
             return 0;
         }
-        String itemId = BuiltInRegistries.ITEM.getKey(held.getItem()).toString();
+        String itemId = ForgeRegistries.ITEMS.getKey(held.getItem()).toString();
         int amount = equip == 1 ? 1 : held.getCount();
         if (!CharacterInventory.transferByGlobalId(PeopleMod.authority(), actor.globalId, npc.globalId, itemId, amount)) {
             player.sendSystemMessage(Component.literal("Передача отклонена: предмет не найден в каноническом инвентаре или персонаж занят другой операцией."));
