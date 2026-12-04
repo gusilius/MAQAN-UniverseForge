@@ -78,7 +78,8 @@ public final class CharacterInventoryEvents {
         }
         if (!(clickedEntity instanceof BlockEntity) || clickedEntity == null) return;
 
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+        Character actor = actorLease == null ? null : actorLease.get();
         if (actor == null) return; // Vanilla storage remains available before Genesis creates the canonical player Character.
         if (!PeopleMod.identityPartitionsReady()) {
             player.sendSystemMessage(Component.literal("Общие хранилища закрыты: не все реестры персонажей восстановлены."));
@@ -174,6 +175,7 @@ public final class CharacterInventoryEvents {
                 Component.literal("Character Storage")));
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
+        }
     }
 
     private static String compatibleMetadata(CompoundTag primary, CompoundTag secondary, String key) {
