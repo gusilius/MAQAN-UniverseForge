@@ -77,7 +77,7 @@ public final class PoliticalMapBootstrap {
             node.landPixels = counts[cell]; node.sumX = sumX[cell]; node.sumZ = sumZ[cell];
             levels.get(0).add(node); baseByCell[cell] = node;
         }
-        for (int level = 1; level < levels.length; level++) {
+        for (int level = 1; level < levels.size(); level++) {
             Map<Long, Node> grouped = new LinkedHashMap<>();
             for (Node child : levels.get(level - 1)) {
                 int gx = child.gx / 2, gz = child.gz / 2;
@@ -109,10 +109,10 @@ public final class PoliticalMapBootstrap {
         }
         List<Object> titleRows = new ArrayList<>();
         Map<Node, String> keys = new java.util.IdentityHashMap<>();
-        for (int level = 0; level < levels.length; level++) for (Node node : levels.get(level))
+        for (int level = 0; level < levels.size(); level++) for (Node node : levels.get(level))
             keys.put(node, "emergent:" + TIER_KEYS[level] + "/" + node.gx + "/" + node.gz);
 
-        for (int level = 0; level < levels.length; level++) for (Node node : levels.get(level)) {
+        for (int level = 0; level < levels.size(); level++) for (Node node : levels.get(level)) {
             double nx = (node.centerX() + 0.5) / width;
             double nz = (node.centerZ() + 0.5) / height;
             long area = Math.max(1L, Math.round(node.landPixels * blocksPerPixel * blocksPerPixel));
