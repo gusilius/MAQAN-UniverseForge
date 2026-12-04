@@ -99,8 +99,8 @@ public final class MarkerCreateScreen extends Screen {
                 ResourceLocation itemId = ResourceLocation.tryParse(entry.profile().mapItem());
                 if (itemId != null) {
                     var item = ForgeRegistries.ITEMS.getValue(itemId);
-                    if (item.isPresent() && !item.get().getDefaultInstance().isEmpty()) {
-                        g.renderItem(item.get().getDefaultInstance(), x + 11, y + 9);
+                    if (item != null && !item.getDefaultInstance().isEmpty()) {
+                        g.renderItem(item.getDefaultInstance(), x + 11, y + 9);
                         g.drawCenteredString(font, "2D", x + 19, y + 30, 0xFFE6C068);
                     }
                 }
