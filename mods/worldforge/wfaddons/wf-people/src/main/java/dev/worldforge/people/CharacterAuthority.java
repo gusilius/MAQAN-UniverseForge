@@ -279,7 +279,7 @@ public final class CharacterAuthority {
     private Character resolve(CharacterIdentity identity) {
         if (identity == null || !identity.equals(byGlobalId.get(identity.globalCharacterId()))) return null;
         CharacterRegistry owner = registries.get(identity.mapId());
-        return owner == null ? null : owner.get(identity.characterId());
+        return owner == null ? null : owner.peekMaterialized(identity.characterId());
     }
 
     /** @deprecated Unpinned compatibility reference; use acquireGlobal(identity.globalCharacterId()). */
