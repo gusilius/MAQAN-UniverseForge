@@ -43,20 +43,27 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            try (CharacterAccessService.Lease lease = PeopleMod.playerCharacterLease(player.getUUID())) {
+            String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+            if (globalId == null) return; // Genesis may create the Character later in this session.
+            boolean initialized;
+            try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
                 Character character = lease == null ? null : lease.get();
-                if (character == null) return; // Genesis may create the Character later in this session.
+                if (character == null) return;
+                initialized = Boolean.TRUE.equals(character.props.get(INITIALIZED));
+            }
             try {
-                if (Boolean.TRUE.equals(character.props.get(INITIALIZED))) {
+                if (initialized) {
                     if (!sync(player))
                         throw new IllegalStateException("Player inventory reconciliation is blocked; both saved copies were retained");
-                } else importLegacy(player, character);
+                } else try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+                    Character character = lease == null ? null : lease.get();
+                    if (character != null) importLegacy(player, character);
+                }
             } catch (RuntimeException ex) {
                 LOGGER.error("wf_people: player inventory bridge could not reconcile {}: {}",
                         player.getGameProfile().getName(), ex.toString(), ex);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "Инвентарь персонажа не удалось синхронизировать. Предметы не удалены; сообщите администратору."));
-            }
             }
         }
     }
@@ -96,10 +103,13 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            try (CharacterAccessService.Lease lease = PeopleMod.playerCharacterLease(player.getUUID())) {
+            String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+            boolean initialized = false;
+            if (globalId != null) try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
                 Character character = lease == null ? null : lease.get();
-                if (character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED))
-                        && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
+                initialized = character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED));
+            }
+            if (initialized && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
                 if (!projectNow(player))
                     throw new IllegalStateException("Respawn inventory projection could not be durably saved");
             } catch (RuntimeException ex) {
@@ -107,7 +117,6 @@ public final class PlayerInventoryBridge {
                         player.getGameProfile().getName(), ex.toString(), ex);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "Не удалось восстановить инвентарь персонажа после смерти; имущество осталось в реестре персонажа."));
-            }
             }
         }
     }
