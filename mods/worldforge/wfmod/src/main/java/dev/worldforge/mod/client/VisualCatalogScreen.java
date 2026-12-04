@@ -97,7 +97,7 @@ public final class VisualCatalogScreen extends Screen {
         String item = entry.profile().mapItem();
         ResourceLocation id = ResourceLocation.tryParse(item);
         if (id != null) {
-            var value = ForgeRegistries.ITEMS.getOptional(id);
+            var value = ForgeRegistries.ITEMS.getValue(id);
             if (value.isPresent() && !value.get().getDefaultInstance().isEmpty()) {
                 g.renderItem(new ItemStack(value.get()), x + 4, y + 2);
                 g.drawCenteredString(font, "2D", x + 12, y + 20, 0xFFE6C068);
