@@ -27,7 +27,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -42,6 +42,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.MinecraftForge;
@@ -454,7 +455,7 @@ public class GenesisMod {
             String grantBase = "genesis:" + sp.getUUID();
             give(sp, Items.GOLD_NUGGET, st.gold() * 10, grantBase + ":gold");
             for (var e : st.items().entrySet()) {
-                Item it = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
+                Item it = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(e.getKey().contains(":") ? e.getKey() : "minecraft:" + e.getKey()));
                 if (it != Items.AIR) give(sp, it, e.getValue(), grantBase + ":item:" + e.getKey());
                 else LOGGER.warn("wf_genesis: нет предмета {}", e.getKey());
             }
@@ -540,7 +541,7 @@ public class GenesisMod {
         int freeCapacity = 0;
         for (int slot = 0; slot < sp.getInventory().getContainerSize(); slot++) {
             ItemStack stack = sp.getInventory().getItem(slot);
-            if (stack.isEmpty()) freeCapacity += it.getMaxStackSize();
+            if (stack.isEmpty()) freeCapacity += it.getDefaultMaxStackSize();
             else if (stack.is(it) && stack.hasTag()
                     && grantId.equals(stack.getTag().getString("wf_genesis_grant"))) {
                 freeCapacity += Math.max(0, it.getMaxStackSize() - stack.getCount());
@@ -601,7 +602,7 @@ public class GenesisMod {
             case "camp" -> {
                 BlockPos where = scatter(lv, spawn, 300, 900, rng);
                 teleport(sp, lv, where);
-                if (lv.getBlockState(where.below()).isSolid()) lv.setBlock(where, Blocks.CAMPFIRE.defaultBlockState(), 3);
+                if (lv.getBlockState(where.below()).isFaceSturdy(lv, where.below(), Direction.UP)) lv.setBlock(where, Blocks.CAMPFIRE.defaultBlockState(), 3);
             }
             default -> teleport(sp, lv, scatter(lv, spawn, 150, 800, rng));
         }
