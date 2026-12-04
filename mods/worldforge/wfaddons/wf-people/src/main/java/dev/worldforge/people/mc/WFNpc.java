@@ -35,13 +35,13 @@ import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Map;
 import java.util.EnumSet;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
 
 /** Тело персонажа: только изображение. Истина о человеке лежит в CharacterRegistry, здесь хранится лишь id. */
 public class WFNpc extends PathfinderMob {
@@ -587,8 +587,8 @@ public class WFNpc extends PathfinderMob {
                 if (stack.isEmpty()) {
                     ResourceLocation id = ResourceLocation.tryParse(item.id());
                     if (id != null) {
-                        net.minecraft.world.item.Item registered = BuiltInRegistries.ITEM.get(id);
-                        if (registered != net.minecraft.world.item.Items.AIR)
+                        net.minecraft.world.item.Item registered = ForgeRegistries.ITEMS.getValue(id);
+                        if (registered != null && registered != net.minecraft.world.item.Items.AIR)
                             stack = new ItemStack(registered, item.count());
                     }
                     if (!stack.isEmpty() && !item.data().isBlank()) try {
