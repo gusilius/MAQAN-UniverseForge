@@ -4,7 +4,6 @@ import com.mojang.logging.LogUtils;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterAccessService;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
@@ -343,7 +343,7 @@ public final class PlayerInventoryBridge {
     private static CharacterInventory.Item encode(ItemStack stack) { return encode(stack, -1); }
 
     private static CharacterInventory.Item encode(ItemStack stack, int slot) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
         if (id == null) throw new IllegalStateException("Unregistered item in player inventory");
         return new CharacterInventory.Item(id.toString(), stack.getCount(), stack.save(new CompoundTag()).toString(), slot);
     }
@@ -399,15 +399,15 @@ public final class PlayerInventoryBridge {
     private static ItemStack decode(CharacterInventory.Item item) {
         ResourceLocation id = ResourceLocation.tryParse(item.id());
         if (id == null) throw new IllegalStateException("Invalid item id " + item.id());
-        Item registered = BuiltInRegistries.ITEM.get(id);
-        if (registered == net.minecraft.world.item.Items.AIR)
+        Item registered = ForgeRegistries.ITEMS.getValue(id);
+        if (registered == null || registered == net.minecraft.world.item.Items.AIR)
             throw new IllegalStateException("Unknown item " + item.id());
         try {
             if (!item.data().isBlank()) {
                 CompoundTag tag = TagParser.parseTag(item.data());
                 if (tag.contains("id")) {
                     ItemStack decoded = ItemStack.of(tag);
-                    if (decoded.isEmpty() || !id.equals(BuiltInRegistries.ITEM.getKey(decoded.getItem())))
+                    if (decoded.isEmpty() || !id.equals(ForgeRegistries.ITEMS.getKey(decoded.getItem())))
                         throw new IllegalStateException("Stored item NBT ID does not match canonical item ID " + item.id());
                     decoded.setCount(item.count());
                     return decoded;
