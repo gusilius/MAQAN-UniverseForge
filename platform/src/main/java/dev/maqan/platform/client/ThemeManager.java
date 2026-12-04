@@ -89,7 +89,7 @@ public final class ThemeManager {
         try {
             Minecraft mc = Minecraft.getInstance();
             Resource manifest = mc.getResourceManager()
-                    .getResource(new ResourceLocation("maqan", "gui/builtin_layout.json"))
+                    .getResource(ResourceLocation.fromNamespaceAndPath("maqan", "gui/builtin_layout.json"))
                     .orElseThrow(() -> new IllegalStateException("Missing assets/maqan/gui/builtin_layout.json"));
             JsonObject root;
             try (InputStreamReader reader = new InputStreamReader(manifest.open(), StandardCharsets.UTF_8)) {
@@ -240,7 +240,7 @@ public final class ThemeManager {
      * without distortion; all hitboxes are mapped from the same source pixels.
      */
     private static void loadOrkConsole(ResourceManager manager) {
-        ResourceLocation location = new ResourceLocation("maqan", "textures/gui/rts/panels/ork-theme.png");
+        ResourceLocation location = ResourceLocation.fromNamespaceAndPath("maqan", "textures/gui/rts/panels/ork-theme.png");
         Optional<Resource> resource = manager.getResource(location);
         if (resource.isEmpty()) return;
         try (InputStream stream = resource.get().open()) {
@@ -489,7 +489,7 @@ public final class ThemeManager {
                 || filename.startsWith("/") || filename.contains("\\")) {
             throw new IllegalStateException("Unsafe built-in theme texture path: " + theme + "/" + filename);
         }
-        ResourceLocation location = new ResourceLocation(namespace, basePath + filename);
+        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(namespace, basePath + filename);
         if (manager.getResource(location).isEmpty())
             throw new IllegalStateException("Missing bundled theme texture " + location);
         return location;
