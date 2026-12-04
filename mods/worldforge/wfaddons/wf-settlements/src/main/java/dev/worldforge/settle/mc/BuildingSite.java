@@ -69,7 +69,7 @@ public final class BuildingSite {
                 continue;
             }
             if (site == null) {
-                if (!lv.hasChunkAt(new BlockPos(wx, 64, wz))) continue;
+                if (!isChunkLoaded(lv, new BlockPos(wx, 64, wz))) continue;
                 site = new Colony.Site();
                 site.def = b.def.id;
                 site.sx = plan.sx(); site.sy = plan.sy(); site.sz = plan.sz();
@@ -97,7 +97,7 @@ public final class BuildingSite {
                 if (builderCapacity <= 0.0D && !site.assisted.contains(site.placed)) break;
                 Blueprints.Entry en = plan.blocks().get(site.placed);
                 BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
-                if (!lv.hasChunkAt(pos)) break;                                                       // чанк выгружен - ждём
+                if (!isChunkLoaded(lv, pos)) break;                                                       // чанк выгружен - ждём
                 if (builderCapacity > 0.0D && buildersNearBlock(lv, c, b, pos) == 0
                         && !site.assisted.contains(site.placed)) break;                               // не строить через всю площадку из одной точки
                 if (site.assisted.remove(site.placed)) {
@@ -181,7 +181,7 @@ public final class BuildingSite {
         while (iterator.hasNext()) {
             Map.Entry<BlockPos, String> entry = iterator.next();
             BlockPos step = entry.getKey();
-            if (!level.hasChunkAt(step)) continue;
+            if (!isChunkLoaded(level, step)) continue;
             BlockState expected = "wood".equals(entry.getValue())
                     ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
             if (!level.getBlockState(step).equals(expected)) {
@@ -293,7 +293,7 @@ public final class BuildingSite {
         if(warehouse!=null)return colony.workPoint(level,warehouse);
         int x=colony.cx,z=colony.cz;
         BlockPos probe=new BlockPos(x,worker.getBlockY(),z);
-        if(!level.hasChunkAt(probe))return null;
+        if(!isChunkLoaded(level, probe))return null;
         int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
         return new BlockPos(x,y,z);
     }
@@ -366,11 +366,17 @@ public final class BuildingSite {
             .orElseGet(() -> colony.workPoint(level, building));
     }
 
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private static boolean builderStandable(ServerLevel level, BlockPos feet) {
-        if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.below())) return false;
+        if (!isChunkLoaded(level, feet) || !isChunkLoaded(level, feet.below())) return false;
         BlockState at = level.getBlockState(feet);
         BlockState floor = level.getBlockState(feet.below());
-        return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
+        return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isFaceSturdy(level, feet.below(), net.minecraft.core.Direction.UP);
     }
     /** Skill-weighted physical work capacity; generalists contribute, specialists work faster. */
     private static double builderWorkCapacity(ServerLevel level, Colony colony, Building building) {
@@ -380,7 +386,7 @@ public final class BuildingSite {
         if(plan==null||!plan.valid()||site.placed>=plan.blocks().size())return 0.0D;
         Blueprints.Entry next=plan.blocks().get(site.placed);
         BlockPos target=new BlockPos(site.x+next.x(),site.y+next.y(),site.z+next.z());
-        if(!level.hasChunkAt(target))return 0.0D;
+        if(!isChunkLoaded(level, target))return 0.0D;
         double capacity=0.0D;
         // This is a hot simulation path: measure workers against the next block directly.
         // Do not run A* path creation once per resident on every settlement tick.
@@ -548,7 +554,7 @@ public final class BuildingSite {
             Blueprints.Entry en = plan.blocks().get(i);
             if (en.y() == 0) continue;                                                                // пол остаётся фундаментом
             BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
-            if (lv.hasChunkAt(pos) && lv.getBlockState(pos) == en.state()) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            if (isChunkLoaded(lv, pos) && lv.getBlockState(pos) == en.state()) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         }
     }
 }
