@@ -331,11 +331,11 @@ public final class CharacterAuthority {
         CharacterIdentity identity = byGlobalId.get(globalCharacterId);
         if (identity != null) {
             CharacterRegistry owner = registries.get(identity.mapId());
-            Character indexed = owner == null ? null : owner.getByGlobalId(globalCharacterId);
+            Character indexed = owner == null ? null : owner.resolveForLegacyAuthorityByGlobalId(globalCharacterId);
             if (indexed != null) return indexed;
         }
         for (CharacterRegistry registry : registries.values()) {
-            Character person = registry.getByGlobalId(globalCharacterId);
+            Character person = registry.resolveForLegacyAuthorityByGlobalId(globalCharacterId);
             if (person != null) return person;
         }
         return null;
