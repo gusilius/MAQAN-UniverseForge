@@ -240,12 +240,18 @@ final class NpcSpawner {
         return best;
     }
 
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private static WFNpc spawn(ServerLevel level, Target t, Character character, ServerPlayer controller) {
         Random rnd = new Random(character.id.hashCode() * 31L + t.spawnRoleId().hashCode());
         double ang = rnd.nextDouble() * Math.PI * 2;
         double rad = t.role().noble ? 2 + rnd.nextDouble() * 5 : 4 + rnd.nextDouble() * 16;
         int x = (int) Math.floor(t.x() + Math.cos(ang) * rad), z = (int) Math.floor(t.z() + Math.sin(ang) * rad);
-        if (!level.hasChunkAt(new BlockPos(x, level.getMinBuildHeight() + 1, z))) return null;        // не грузим чанки ради людей
+        if (!isChunkLoaded(level, new BlockPos(x, level.getMinBuildHeight() + 1, z))) return null;        // не грузим чанки ради людей
         int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
         if (y <= level.getMinBuildHeight() + 1) return null;
         BlockState below = level.getBlockState(new BlockPos(x, y - 1, z));
