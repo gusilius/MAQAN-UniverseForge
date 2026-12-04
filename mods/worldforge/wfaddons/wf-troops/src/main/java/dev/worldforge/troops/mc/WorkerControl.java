@@ -21,6 +21,12 @@ import java.util.Set;
 
 /** Управление рабочими и ремесленниками из командного режима. Загружается только если есть wf_settle. */
 final class WorkerControl {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private WorkerControl() {}
 
     /** Есть ли среди выбранных рабочие (иначе пакет игнорируется молча: он уходит при каждом ПКМ по земле). */
@@ -40,19 +46,19 @@ final class WorkerControl {
 
     private static List<Colony.WorkPoint> collectTreeLogs(ServerLevel level, BlockPos seed) {
         List<Colony.WorkPoint> logs = new ArrayList<>();
-        if (!level.hasChunkAt(seed) || !level.getBlockState(seed).is(BlockTags.LOGS)) return logs;
+        if (!isChunkLoaded(level, seed) || !level.getBlockState(seed).is(BlockTags.LOGS)) return logs;
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         Set<Long> seen = new HashSet<>();
         queue.add(seed.immutable());
         while (!queue.isEmpty() && logs.size() < 256) {
             BlockPos current = queue.removeFirst();
-            if (!seen.add(current.asLong()) || !level.hasChunkAt(current)
+            if (!seen.add(current.asLong()) || !isChunkLoaded(level, current)
                     || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
             logs.add(new Colony.WorkPoint(current.getX(), current.getY(), current.getZ()));
             for (int dx=-1;dx<=1;dx++) for (int dy=-1;dy<=1;dy++) for (int dz=-1;dz<=1;dz++) {
                 if (dx==0&&dy==0&&dz==0) continue;
                 BlockPos next=current.offset(dx,dy,dz);
-                if (!seen.contains(next.asLong()) && level.hasChunkAt(next)
+                if (!seen.contains(next.asLong()) && isChunkLoaded(level, next)
                         && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
             }
         }
