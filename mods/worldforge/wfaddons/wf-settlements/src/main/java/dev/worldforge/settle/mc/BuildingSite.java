@@ -8,7 +8,6 @@ import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.mc.PeopleMod;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import dev.worldforge.mod.api.SimulationLod;
@@ -22,6 +21,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -137,14 +137,14 @@ public final class BuildingSite {
 
     private static String materialName(BlockState state) {
         Item item=state.getBlock().asItem();
-        return item==Items.AIR?BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()
-                :BuiltInRegistries.ITEM.getKey(item).toString();
+        return item==Items.AIR?ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString()
+                :ForgeRegistries.ITEMS.getKey(item).toString();
     }
 
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
                                                               Building building,BlockState state) {
         Item item=state.getBlock().asItem();
-        String itemId=item==Items.AIR?"":BuiltInRegistries.ITEM.getKey(item).toString();
+        String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
             if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
             java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
@@ -168,7 +168,7 @@ public final class BuildingSite {
         // Item-bearing schematic blocks are delivered to the builder's personal inventory
         // before placement. Only blocks without an item form use fractional raw stock directly.
         if(item!=Items.AIR)return null;
-        String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
         String resource=SchemCost.resourceForBlock(blockId);
         double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
         if(colony.s.consumeResource(resource,amount))return new MaterialPayment(null,"",resource,amount);
@@ -253,8 +253,8 @@ public final class BuildingSite {
     private static RequiredMaterial requiredMaterial(BlockState state) {
         Item item=state.getBlock().asItem();
         if(item==Items.AIR)return null;
-        String itemId=BuiltInRegistries.ITEM.getKey(item).toString();
-        String blockId=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        String itemId=ForgeRegistries.ITEMS.getKey(item).toString();
+        String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
         return new RequiredMaterial(itemId,SchemCost.resourceForBlock(blockId).equals("stone")?"stone":"wood",
                 1.0D/SchemCost.BLOCKS_PER_UNIT);
     }
