@@ -555,8 +555,15 @@ public final class CharacterRegistry {
     /** Returns bounded family candidates; callers still apply the canonical kinship predicate. */
     public List<Character> kinCandidates(Character person) {
         CharacterAuthority current = authority;
-        if (current == null) return List.of();
-        return current.kinCandidates(person);
+        if (current == null || person == null || person.globalId == null || person.globalId.isBlank()) return List.of();
+        List<String> relatedIds = current.kinCandidateGlobalIds(person.globalId);
+        if (relatedIds.isEmpty()) return List.of();
+        List<Character> candidates = new ArrayList<>(relatedIds.size());
+        for (String globalId : relatedIds) {
+            Character candidate = characterByGlobalId(globalId);
+            if (candidate != null) candidates.add(candidate);
+        }
+        return candidates;
     }
 
     /**
