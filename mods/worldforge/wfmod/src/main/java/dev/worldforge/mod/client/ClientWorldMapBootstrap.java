@@ -48,7 +48,7 @@ public final class ClientWorldMapBootstrap {
                 int worldX = originX + (int) Math.round((x + 0.5 - WIDTH * 0.5) * BLOCKS_PER_PIXEL);
                 int worldZ = originZ + (int) Math.round((z + 0.5 - HEIGHT * 0.5) * BLOCKS_PER_PIXEL);
                 BlockPos probe = new BlockPos(worldX, mc.level.getMinBuildHeight(), worldZ);
-                if (!mc.level.hasChunkAt(probe)) continue;
+                if (!mc.level.hasChunk(worldX >> 4, worldZ >> 4)) continue;
 
                 int surfaceY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, worldX, worldZ);
                 BlockPos surface = new BlockPos(worldX, Math.max(mc.level.getMinBuildHeight(), surfaceY - 1), worldZ);
