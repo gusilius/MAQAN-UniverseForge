@@ -40,6 +40,13 @@ import java.util.UUID;
  * spawning. The same server tick is measured from START to END.
  */
 public final class SettlementStressLab {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private static final String PREFIX = "wfsettle_stress_";
     private static final String BOT_NAME = "MAQANStressBot";
     private static final int BATCH_SIZE = 16;
@@ -153,7 +160,7 @@ public final class SettlementStressLab {
         int centerZ = (int) Math.floor(originZ);
         int baseY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, centerX, centerZ);
         BlockPos probe = new BlockPos(centerX, level.getMinBuildHeight(), centerZ);
-        if (!level.hasChunkAt(probe))
+        if (!isChunkLoaded(level, probe))
             throw new IllegalStateException("The bot spawn chunk is not loaded; refusing to force-load a test chunk");
 
         // A small, deterministic work pad in the already-loaded player chunk.
@@ -161,7 +168,7 @@ public final class SettlementStressLab {
         for (int dx = -10; dx <= 10; dx++) {
             for (int dz = -10; dz <= 10; dz++) {
                 int x = centerX + dx, z = centerZ + dz;
-                if (!level.hasChunkAt(new BlockPos(x, level.getMinBuildHeight(), z))) continue;
+                if (!isChunkLoaded(level, new BlockPos(x, level.getMinBuildHeight(), z))) continue;
                 level.setBlock(new BlockPos(x, baseY - 1, z), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
                 for (int dy = 0; dy <= 3; dy++)
                     level.setBlock(new BlockPos(x, baseY + dy, z), Blocks.AIR.defaultBlockState(), 3);
@@ -332,7 +339,7 @@ public final class SettlementStressLab {
     private int remoteChunksLoaded() {
         int count = 0;
         for (Colony colony : remote) {
-            if (level.hasChunkAt(new BlockPos(colony.cx, level.getMinBuildHeight(), colony.cz))) count++;
+            if (isChunkLoaded(level, new BlockPos(colony.cx, level.getMinBuildHeight(), colony.cz))) count++;
         }
         return count;
     }

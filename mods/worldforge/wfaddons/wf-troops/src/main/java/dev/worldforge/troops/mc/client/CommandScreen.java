@@ -41,6 +41,13 @@ import java.io.InputStream;
  * Все клавиши забирает экран, поэтому «F» не меняет руки, а цифры не листают панель предметов.
  */
 public final class CommandScreen extends Screen {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final String BUILD_VIEW = "wf_troops:builds";
     private static final String[][] CATS = {{"housing", "Жильё"}, {"food", "Еда"}, {"industry", "Производство"}, {"storage", "Склад"}, {"military", "Армия"},
             {"trade", "Торговля"}, {"civic", "Общество"}, {"schem", "Схемы"}, {"other", "Прочее"}};
@@ -3161,7 +3168,7 @@ public final class CommandScreen extends Screen {
                         int bx=(int)Math.floor(centerX+(col-cols/2)*4.0D);
                         int bz=(int)Math.floor(centerZ+(row-rows/2)*4.0D);
                         BlockPos probe=new BlockPos(bx,minecraft.level.getMinBuildHeight(),bz);
-                        if(!minecraft.level.hasChunkAt(probe)){
+                        if(!isChunkLoaded(minecraft.level, probe)){
                             sampled[row*cols+col]=0xFF202A32;
                             continue;
                         }
@@ -3983,7 +3990,7 @@ public final class CommandScreen extends Screen {
         for (int dy = -3; dy <= 7; dy++) for (int dx = -6; dx <= 6; dx++)
             for (int dz = -6; dz <= 6; dz++) {
                 BlockPos candidate = clicked.offset(dx, dy, dz);
-                if (!minecraft.level.hasChunkAt(candidate)
+                if (!isChunkLoaded(minecraft.level, candidate)
                         || !minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
                 double distance = dx * dx + dy * dy + dz * dz;
                 if (distance < best) { best = distance; nearest = candidate.immutable(); }
@@ -4010,7 +4017,7 @@ public final class CommandScreen extends Screen {
             for (int dy = -4; dy <= 10; dy++) for (int dx = -8; dx <= 8; dx++)
                 for (int dz = -8; dz <= 8; dz++) {
                     BlockPos p = clicked.offset(dx, dy, dz);
-                    if (!minecraft.level.hasChunkAt(p) || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
+                    if (!isChunkLoaded(minecraft.level, p) || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
                     double d = dx * dx + dy * dy + dz * dz;
                     if (d < best) { best = d; nearest = p.immutable(); }
                 }
@@ -4036,7 +4043,7 @@ public final class CommandScreen extends Screen {
             long key = p.asLong();
             if (!seen.add(key)) continue;
             if (Math.abs(p.getX()-seed.getX())>8 || Math.abs(p.getZ()-seed.getZ())>8
-                    || Math.abs(p.getY()-seed.getY())>24 || !minecraft.level.hasChunkAt(p)
+                    || Math.abs(p.getY()-seed.getY())>24 || !isChunkLoaded(minecraft.level, p)
                     || !minecraft.level.getBlockState(p).is(BlockTags.LOGS)) continue;
             visited++;
             trunkLogs.add(p.immutable());
@@ -4058,7 +4065,7 @@ public final class CommandScreen extends Screen {
             if(dx==0&&dy==0&&dz==0)continue;
             BlockPos leaf=log.offset(dx,dy,dz);
             if(Math.abs(leaf.getX()-seed.getX())>12||Math.abs(leaf.getY()-seed.getY())>28
-                    ||Math.abs(leaf.getZ()-seed.getZ())>12||!minecraft.level.hasChunkAt(leaf)
+                    ||Math.abs(leaf.getZ()-seed.getZ())>12||!isChunkLoaded(minecraft.level, leaf)
                     ||!minecraft.level.getBlockState(leaf).is(BlockTags.LEAVES))continue;
             if(leafSeen.add(leaf.asLong()))leafQueue.addLast(leaf.immutable());
         }
@@ -4074,7 +4081,7 @@ public final class CommandScreen extends Screen {
                 BlockPos next=leaf.offset(dx,dy,dz);
                 if(leafSeen.contains(next.asLong())||Math.abs(next.getX()-seed.getX())>12
                         ||Math.abs(next.getY()-seed.getY())>28||Math.abs(next.getZ()-seed.getZ())>12
-                        ||!minecraft.level.hasChunkAt(next)||!minecraft.level.getBlockState(next).is(BlockTags.LEAVES))continue;
+                        ||!isChunkLoaded(minecraft.level, next)||!minecraft.level.getBlockState(next).is(BlockTags.LEAVES))continue;
                 leafSeen.add(next.asLong());
                 if(leafSeen.size()<512)leafQueue.addLast(next.immutable());
             }
@@ -4112,7 +4119,7 @@ public final class CommandScreen extends Screen {
         for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) {
             int top=minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z)-1;
             BlockPos candidate=new BlockPos(x,top,z);
-            if(!minecraft.level.hasChunkAt(candidate) || !minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
+            if(!isChunkLoaded(minecraft.level, candidate) || !minecraft.level.getBlockState(candidate).is(BlockTags.LOGS)) continue;
             TreeBounds tree=treeBounds(candidate);
             if(tree!=null) found.putIfAbsent(tree.trunk().asLong(),tree.trunk());
             if(found.size()>=48) break;

@@ -24,6 +24,13 @@ import java.util.LinkedHashSet;
 
 /** Поселение в мире: симуляция + центр (x, z) + состояние стройки блоками по каждому зданию. Здания хранят смещения от центра. */
 public final class Colony {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     /** Состояние стройки одного здания в мире: угол (x, y, z) - минимальный, размеры, сколько блоков чертежа уже поставлено. */
     public static final class Site {
         public String def = "";
@@ -200,7 +207,7 @@ public final class Colony {
         Site st = sites.get(b.uid);
         int x = st != null ? st.x + st.sx / 2 : worldX(b);
         int z = st != null ? st.z + st.sz : worldZ(b) - b.def.sizeZ / 2 + b.def.sizeZ;
-        int y = level.hasChunkAt(new BlockPos(x, 64, z)) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : 64;
+        int y = isChunkLoaded(level, new BlockPos(x, 64, z)) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : 64;
         return new BlockPos(x, y, z);
     }
 
@@ -218,7 +225,7 @@ public final class Colony {
             int wx = cx + gx * SettlementMap.CELL_SIZE + SettlementMap.CELL_SIZE / 2;
             int wz = cz + gz * SettlementMap.CELL_SIZE + SettlementMap.CELL_SIZE / 2;
             BlockPos probe = new BlockPos(wx, level.getMinBuildHeight(), wz);
-            if (!level.hasChunkAt(probe)) continue;
+            if (!isChunkLoaded(level, probe)) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
             BlockPos surface = new BlockPos(wx, Math.max(level.getMinBuildHeight(), y - 1), wz);
             var state = level.getBlockState(surface);

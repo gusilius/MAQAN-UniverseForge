@@ -19,6 +19,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Тела рабочих: по одному WFWorker на Worker, пока рядом (64 блока) есть игрок; когда игроки ушли (80 блоков) - тела убираются. */
 public final class Bodies {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private Bodies() {}
 
     public static final double SPAWN = SimulationLod.WORKER_SPAWN_RADIUS, DESPAWN = SimulationLod.WORKER_RETAIN_RADIUS;
@@ -237,7 +244,7 @@ public final class Bodies {
                 }
                 int x = colony.cx + (int)Math.floor(localX);
                 int z = colony.cz + (int)Math.floor(localZ);
-                if (!level.hasChunkAt(new BlockPos(x, level.getMinBuildHeight(), z))) continue;
+                if (!isChunkLoaded(level, new BlockPos(x, level.getMinBuildHeight(), z))) continue;
                 int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                 WFWorker entity = SettleMod.WORKER.get().create(level);
                 if (entity == null) continue;

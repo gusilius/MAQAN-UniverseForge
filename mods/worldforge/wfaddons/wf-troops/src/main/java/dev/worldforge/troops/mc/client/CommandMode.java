@@ -59,6 +59,13 @@ import java.util.prefs.BackingStoreException;
  */
 @Mod.EventBusSubscriber(modid = TroopsMod.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class CommandMode {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private CommandMode() {}
 
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
@@ -585,7 +592,7 @@ public final class CommandMode {
             double z = origin.z + direction.z * distance;
             int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
             BlockPos sample = new BlockPos(bx, mc.level.getMinBuildHeight() + 1, bz);
-            if (!mc.level.hasChunkAt(sample))
+            if (!isChunkLoaded(mc.level, sample))
                 return new TerrainPick(null, "UNLOADED_CHUNK " + (bx >> 4) + " " + (bz >> 4));
             int surfaceY = mc.level.getHeight(
                     net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);

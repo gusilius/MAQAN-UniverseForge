@@ -28,6 +28,13 @@ import java.util.UUID;
 
 /** Server-authoritative vanilla chest screen backed by a Character-owned inventory container. */
 public final class SharedCharacterContainerMenu extends ChestMenu {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private final ServerPlayer opener;
     private final CharacterAccessService.Lease ownerLease;
     private final Character owner;
@@ -71,13 +78,13 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
         try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(opener.getUUID())) {
             Character actor = actorLease == null ? null : actorLease.get();
             if (!PeopleMod.identityPartitionsReady()
-                    || player != opener || !player.level().hasChunkAt(position)
+                    || player != opener || !isChunkLoaded(player.level(), position)
                     || player.distanceToSqr(position.getX() + 0.5, position.getY() + 0.5,
                             position.getZ() + 0.5) > 64.0
                     || actor == null || !owner.alive
                     || !CharacterInventory.canAccessContainer(owner, containerId, actor)
                     || !hasMatchingBlockMetadata(player, position)) return false;
-            return partnerPosition == null || player.level().hasChunkAt(partnerPosition)
+            return partnerPosition == null || isChunkLoaded(player.level(), partnerPosition)
                     && hasMatchingBlockMetadata(player, partnerPosition);
         }
     }

@@ -71,6 +71,13 @@ import java.util.concurrent.TimeUnit;
  */
 @Mod(SettleMod.MOD_ID)
 public class SettleMod {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final String MOD_ID = "wf_settle";
     public static final Logger LOGGER = LogUtils.getLogger();
     public static final int STEP_TICKS = 20, SITE_TICKS = 10, SAVE_EVERY = 6000;
@@ -719,14 +726,14 @@ public class SettleMod {
             List<Object> path = new ArrayList<>();
             for (double[] point : route) {
                 int px=(int)Math.floor(point[0]), pz=(int)Math.floor(point[1]);
-                int py=level.hasChunkAt(new net.minecraft.core.BlockPos(px,level.getMinBuildHeight(),pz))
+                int py=isChunkLoaded(level, new net.minecraft.core.BlockPos(px,level.getMinBuildHeight(),pz))
                         ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,px,pz) : 64;
                 path.add(atlasVertex(point[0],py+0.15,point[1]));
             }
             double[] head = SettlementCaravans.routePositionForSnapshot(route, shipment.progress(),
                     shipment.fromX, shipment.fromZ, shipment.toX, shipment.toZ);
             int hx=(int)Math.floor(head[0]), hz=(int)Math.floor(head[1]);
-            int hy=level.hasChunkAt(new net.minecraft.core.BlockPos(hx,level.getMinBuildHeight(),hz))
+            int hy=isChunkLoaded(level, new net.minecraft.core.BlockPos(hx,level.getMinBuildHeight(),hz))
                     ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,hx,hz) : 64;
             Map<String,String> attrs=new LinkedHashMap<>();
             attrs.put("shipment_id",Long.toString(shipment.id));
@@ -1482,7 +1489,7 @@ public class SettleMod {
         ServerLevel level = colony.level(server);
         if (level == null) return false;
         BlockPos probe = new BlockPos(colony.cx, level.getMinBuildHeight(), colony.cz);
-        if (!level.hasChunkAt(probe)) return false;
+        if (!isChunkLoaded(level, probe)) return false;
         AUTONOMOUS_INFRASTRUCTURE_LAST_ATTEMPT_TICK.put(settlementId, ticks);
 
         Settlement settlement = colony.s;
@@ -1610,7 +1617,7 @@ public class SettleMod {
         ServerLevel level = colony.level(server);
         if (level == null) return;
         BlockPos anchor = new BlockPos(colony.cx, level.getMinBuildHeight(), colony.cz);
-        if (!level.hasChunkAt(anchor)) return;
+        if (!isChunkLoaded(level, anchor)) return;
         enqueueAutonomousInfrastructure(settlementId);
     }
 
