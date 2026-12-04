@@ -78,7 +78,7 @@ public class TroopsMod {
     public static final String MOD_ID = "wf_troops";
     public static final Logger LOGGER = LogUtils.getLogger();
     private static final String PROTO = "3";
-    public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(new ResourceLocation(MOD_ID, "main"), () -> PROTO,
+    public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(ResourceLocation.fromNamespaceAndPath(MOD_ID, "main"), () -> PROTO,
             PROTO::equals, PROTO::equals);
 
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MOD_ID);
