@@ -350,6 +350,9 @@ public final class CharacterRegistry {
     /** Internal non-hydrating lookup used by the storage/access boundary. */
     synchronized Character peekMaterialized(String localId) { return byId.get(localId); }
 
+    /** Legacy authority bridge: resolves an indexed identity and hydrates it when necessary. */
+    synchronized Character resolveForLegacyAuthority(String localId) { return resolveMaterialized(localId); }
+
     public synchronized String globalIdForLocalId(String localId) { return globalIdByLocalId.get(localId); }
 
     /** Reverse UUID directory lookup; does not materialize or hydrate the Character object. */
