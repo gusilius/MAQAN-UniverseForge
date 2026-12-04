@@ -20,6 +20,12 @@ import java.util.*;
 
 /** Стройка из командного режима: меню зданий для камеры сверху и закладка здания в точке, куда указал игрок. Загружается только если есть wf_settle. */
 final class BuildControl {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     static final String VIEW = "wf_troops:builds";
 
     private BuildControl() {}
@@ -98,7 +104,7 @@ final class BuildControl {
             for (int i = Math.max(0, site.placed); i < plan.blocks().size(); i++) {
                 Blueprints.Entry entry = plan.blocks().get(i);
                 BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
-                if (p.serverLevel().hasChunkAt(pos) && p.serverLevel().getBlockState(pos).equals(entry.state())) continue;
+                if (isChunkLoaded(p.serverLevel(), pos) && p.serverLevel().getBlockState(pos).equals(entry.state())) continue;
                 Map<String, Object> ghost = new LinkedHashMap<>();
                 ghost.put("x", pos.getX()); ghost.put("y", pos.getY()); ghost.put("z", pos.getZ());
                 ghost.put("block", BuiltInRegistries.BLOCK.getKey(entry.state().getBlock()).toString());
