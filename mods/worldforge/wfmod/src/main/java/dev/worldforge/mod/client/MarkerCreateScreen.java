@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
@@ -97,7 +98,7 @@ public final class MarkerCreateScreen extends Screen {
             } else {
                 ResourceLocation itemId = ResourceLocation.tryParse(entry.profile().mapItem());
                 if (itemId != null) {
-                    var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(itemId);
+                    var item = net.minecraft.core.registries.ForgeRegistries.ITEMS.getOptional(itemId);
                     if (item.isPresent() && !item.get().getDefaultInstance().isEmpty()) {
                         g.renderItem(item.get().getDefaultInstance(), x + 11, y + 9);
                         g.drawCenteredString(font, "2D", x + 19, y + 30, 0xFFE6C068);
