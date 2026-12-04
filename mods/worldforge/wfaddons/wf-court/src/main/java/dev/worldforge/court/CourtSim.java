@@ -416,11 +416,8 @@ public final class CourtSim {
     public int regencyCouncilSupport(String realm, Character candidate) {
         if (candidate == null) return 0;
         int support = 0;
-        for (Council.Seat seat : Council.seats(reg, defs, realm)) {
-            Character councillor = seat.holder;
-            if (councillor != null && councillor != candidate && opinion(councillor.id, candidate.id) >= -10)
-                support++;
-        }
+        for (Council.Seat seat : Council.seats(reg, defs, realm))
+            if (seat.occupied() && !seat.holderId.equals(candidate.id) && opinion(seat.holderId, candidate.id) >= -10) support++;
         return support;
     }
 
@@ -852,10 +849,20 @@ public final class CourtSim {
             for (EventDef e : events.values()) {
                 Character who = rl;
                 if (e.who.equals("council")) {
-                    List<Character> cs = new ArrayList<>();
-                    for (Council.Seat s : Council.seats(reg, defs, re.id)) if (s.holder != null) cs.add(s.holder);
-                    if (cs.isEmpty()) continue;
-                    who = cs.get(r.nextInt(cs.size()));
+                    List<String> councilIds = Council.seats(reg, defs, re.id).stream().filter(Council.Seat::occupied).map(seat -> seat.holderId).toList();
+                    if (councilIds.isEmpty()) continue;
+                    String selectedId = councilIds.get(r.nextInt(councilIds.size()));
+                    final boolean[] handled = {false};
+                    withCharacterLease(reg, selectedId, councillor -> {
+                        if (councillor == null || cooldown.getOrDefault(councillor.id + "|" + e.id, 0) > year()
+                                || !cond(e, councillor, re.id) || r.nextDouble() * 100 >= e.weight) return;
+                        cooldown.put(councillor.id + "|" + e.id, year() + e.cooldownYears);
+                        if (human) { pending.add(new Pending(nextId++, re.id, councillor.id, e.id, day)); say("Событие для " + realmName(re.id) + ": " + e.title); }
+                        else resolveAi(e, councillor, re.id, r);
+                        handled[0] = true;
+                    });
+                    if (handled[0]) break;
+                    continue;
                 }
                 if (cooldown.getOrDefault(who.id + "|" + e.id, 0) > year() || !cond(e, who, re.id)) continue;
                 if (r.nextDouble() * 100 >= e.weight) continue;
@@ -917,15 +924,15 @@ public final class CourtSim {
                     String label = String.valueOf(fx.getOrDefault("label", "Событие"));
                     String who = String.valueOf(fx.get("who"));
                     TitleData.Realm re = d.realms.get(realm);
-                    List<Character> from = new ArrayList<>();
+                    Set<String> fromIds = new LinkedHashSet<>();
                     switch (who) {
-                        case "liege" -> { if (re != null && re.overlordId != null) from.add(ruler(re.overlordId)); }
-                        case "vassals" -> { if (re != null) for (String s : re.subjectIds) from.add(ruler(s)); }
-                        case "spouse" -> { if (!c.spouse.isEmpty()) from.add(reg.get(c.spouse)); }
-                        case "council" -> { for (Council.Seat s : Council.seats(reg, defs, realm)) if (s.holder != null && s.holder != c) from.add(s.holder); }
+                        case "liege" -> { if (re != null && re.overlordId != null) { Character f = ruler(re.overlordId); if (f != null) fromIds.add(f.id); } }
+                        case "vassals" -> { if (re != null) for (String id : re.subjectIds) { Character f = ruler(id); if (f != null) fromIds.add(f.id); } }
+                        case "spouse" -> { if (!c.spouse.isEmpty()) fromIds.add(c.spouse); }
+                        case "council" -> { for (Council.Seat seat : Council.seats(reg, defs, realm)) if (seat.occupied() && !seat.holderId.equals(c.id)) fromIds.add(seat.holderId); }
                         default -> { }
                     }
-                    for (Character f : from) if (f != null && f != c) opinions.add(f.id, c.id, label, val, yrs <= 0 ? 0 : year() + yrs);
+                    for (String fromId : fromIds) if (!fromId.equals(c.id)) opinions.add(fromId, c.id, label, val, yrs <= 0 ? 0 : year() + yrs);
                 }
                 case "kill" -> die(c, String.valueOf(fx.getOrDefault("cause", "погиб")));
                 case "gold" -> hooks.gold(realm, ((Number) fx.get("value")).doubleValue());
@@ -1028,7 +1035,7 @@ public final class CourtSim {
         String mine = players.getOrDefault(player, "");
         if (!mine.isEmpty() && reg.get(mine) != null) ids.add(mine);
         for (TitleData.Realm r : d.realmList()) { Character c = ruler(r.id); if (c != null) ids.add(c.id); }
-        for (Council.Seat st : Council.seats(reg, defs, realm)) if (st.holder != null) ids.add(st.holder.id);
+        for (Council.Seat st : Council.seats(reg, defs, realm)) if (st.occupied()) ids.add(st.holderId);
         for (String candidate : regencyCandidates(realm)) { if (ids.size() > 48) break; ids.add(candidate); }
         Character me = ruler(realm);
         for (Scheme sc : schemes.values()) if (me != null && sc.owner.equals(me.id)) { ids.add(sc.owner); ids.add(sc.target); }

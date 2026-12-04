@@ -19,11 +19,21 @@ public final class Council {
 
     public static final class Seat {
         public final Role role;
-        public final Character holder;                          // null - место пустует
-        public final int value;                                  // характеристика носителя (с чертами)
+        public final String holderId;
+        public final String holderName;
+        public final String holderGender;
+        public final int holderBirthYear;
+        public final List<String> holderTraits;
+        public final int value;
         public final String attr;
 
-        Seat(Role role, Character holder, int value, String attr) { this.role = role; this.holder = holder; this.value = value; this.attr = attr; }
+        Seat(Role role, String holderId, String holderName, String holderGender,
+             int holderBirthYear, List<String> holderTraits, int value, String attr) {
+            this.role = role; this.holderId = holderId; this.holderName = holderName;
+            this.holderGender = holderGender; this.holderBirthYear = holderBirthYear;
+            this.holderTraits = List.copyOf(holderTraits); this.value = value; this.attr = attr;
+        }
+        public boolean occupied() { return holderId != null && !holderId.isBlank(); }
 
         public String attrName() { for (int i = 0; i < CharacterStats.ATTRS.length; i++) if (CharacterStats.ATTRS[i].equals(attr)) return CharacterStats.ATTR_NAMES[i]; return attr; }
     }
@@ -46,8 +56,14 @@ public final class Council {
         List<Seat> out = new ArrayList<>();
         for (Role r : defs.all()) {
             if (r.councilAttr.isEmpty() || !r.per.equals("realm")) continue;
-            Character h = reg.holder(r.id, Courts.realmPlace(realm));
-            out.add(new Seat(r, h, h == null ? 0 : CharacterStats.value(h, r.councilAttr), r.councilAttr));
+            List<String> holders = reg.holderIds(r.id, Courts.realmPlace(realm));
+            String holderId = holders.isEmpty() ? "" : holders.get(0);
+            if (holderId.isBlank()) { out.add(new Seat(r, "", "", "", 0, List.of(), 0, r.councilAttr)); continue; }
+            try (var lease = reg.acquire(holderId)) {
+                if (lease == null) { out.add(new Seat(r, "", "", "", 0, List.of(), 0, r.councilAttr)); continue; }
+                Character h = lease.get();
+                out.add(new Seat(r, h.id, h.name, h.gender, h.birthYear, CharacterStats.traits(h), CharacterStats.value(h, r.councilAttr), r.councilAttr));
+            }
         }
         return out;
     }
@@ -56,10 +72,13 @@ public final class Council {
     public static Map<String, Double> effects(CharacterRegistry reg, RoleDefs defs, String realm) {
         Map<String, Double> m = new LinkedHashMap<>();
         Role rulerRole = defs.ruler();
-        Character ruler = rulerRole == null ? null : reg.holder(rulerRole.id, Courts.realmPlace(realm));
+        String rulerId = "";
+        if (rulerRole != null) { List<String> ids = reg.holderIds(rulerRole.id, Courts.realmPlace(realm)); if (!ids.isEmpty()) rulerId = ids.get(0); }
         for (Seat s : seats(reg, defs, realm)) {
-            double v = s.holder == null ? 0 : s.value - 5;
-            if (ruler != null && ruler != s.holder) v += (CharacterStats.value(ruler, s.attr) - 5) * 0.5;
+            double v = s.occupied() ? s.value - 5 : 0;
+            if (!rulerId.isBlank() && !rulerId.equals(s.holderId)) try (var lease = reg.acquire(rulerId)) {
+                if (lease != null) v += (CharacterStats.value(lease.get(), s.attr) - 5) * 0.5;
+            }
             for (Map.Entry<String, Double> e : s.role.councilEffects.entrySet()) m.merge(e.getKey(), e.getValue() * v, Double::sum);
         }
         return m;
