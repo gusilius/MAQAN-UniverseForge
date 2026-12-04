@@ -17,7 +17,7 @@ import dev.worldforge.orders.OrgDef;
 import dev.worldforge.orders.Orders;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -81,7 +81,7 @@ public class OrdersMod {
 
     static Item item(String id) {
         ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     static Item itemOf(String id) { return id.equals(Orders.GOLD) ? Items.GOLD_NUGGET : item(id); }
