@@ -7,7 +7,6 @@ import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.settle.Worker;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
@@ -18,6 +17,7 @@ import net.minecraft.world.item.HoeItem;
 import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.item.SwordItem;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -179,7 +179,7 @@ public final class ResidentEquipment {
             try {
                 if (!equipped.data().isBlank()) return ItemStack.of(TagParser.parseTag(equipped.data()));
                 Item item = BuiltInRegistries.ITEM.get(ResourceLocation.tryParse(equipped.id()));
-                return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, equipped.count());
+                return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, equipped.count());
             } catch (Exception ignored) { return ItemStack.EMPTY; }
         }
         // One-time migration from the previous ResidentEquipment-only storage key.
@@ -220,7 +220,7 @@ public final class ResidentEquipment {
                     if (stack.isEmpty()) {
                         ResourceLocation id = ResourceLocation.tryParse(saved.id());
                         Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
-                        if (item != Items.AIR) stack = new ItemStack(item, 1);
+                        if (item != null && item != Items.AIR) stack = new ItemStack(item, 1);
                     }
                 } catch (CommandSyntaxException | RuntimeException ignored) { stack = ItemStack.EMPTY; }
                 if (!ItemStack.matches(body.getItemBySlot(entry.getValue()), stack))
