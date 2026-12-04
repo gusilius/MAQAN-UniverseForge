@@ -1422,7 +1422,15 @@ public final class ThemeManager {
         float scale = Math.min(width / (float) REFERENCE_WIDTH, height / (float) REFERENCE_HEIGHT);
         float offsetX = (width - REFERENCE_WIDTH * scale) * 0.5F;
         float offsetY = (height - REFERENCE_HEIGHT * scale) * 0.5F;
-        drawChromeElement(graphics, "mm", scale, offsetX, offsetY);
+        int[] rect = RECTANGLES.get("mm");
+        Texture texture = TEXTURES.get("mm");
+        if (rect == null || texture == null) return;
+        int opticalShiftX = Math.round(6 * scale);
+        int x = Math.round(offsetX + rect[0] * scale) + opticalShiftX;
+        int y = Math.round(offsetY + rect[1] * scale);
+        int w = Math.max(1, Math.round((rect[2] - rect[0]) * scale));
+        int h = Math.max(1, Math.round((rect[3] - rect[1]) * scale));
+        drawTextureElement(graphics, texture, "mm", x, y, w, h);
     }
 
     /** Render the exact concept side-window plate at its manifest coordinates. */

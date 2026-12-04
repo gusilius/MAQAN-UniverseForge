@@ -253,8 +253,8 @@ public class CourtTest {
                         && minorCourt.regencyCouncilSupport(minorRealm, adultRegent) == votes.intValue(),
                 "regent council backing is derived from the existing four canonical council seats");
         for (Council.Seat seat : Council.seats(minorCourt.reg, minorCourt.defs, minorRealm))
-            if (seat.holder != null && seat.holder != adultRegent)
-                minorCourt.opinions.add(seat.holder.id, adultRegent.id, "Противостояние регенту", -100, minorCourt.year() + 10);
+            if (seat.occupied() && !seat.holderId.equals(adultRegent.id))
+                minorCourt.opinions.add(seat.holderId, adultRegent.id, "Противостояние регенту", -100, minorCourt.year() + 10);
         minorCourt.tick(30);
         ok(minorCourt.regency(minorRealm).crisis >= 8
                         && minorCourt.regency(minorRealm).crisisStage == 0,
@@ -269,8 +269,8 @@ public class CourtTest {
                 "sustained opposition from the existing royal council escalates into a visible regency crisis");
         int crisisBeforeCompromise = minorCourt.regency(minorRealm).crisis;
         for (Council.Seat seat : Council.seats(minorCourt.reg, minorCourt.defs, minorRealm))
-            if (seat.holder != null && seat.holder != adultRegent)
-                minorCourt.opinions.add(seat.holder.id, adultRegent.id, "Поддержка компромисса", 100, minorCourt.year() + 10);
+            if (seat.occupied() && !seat.holderId.equals(adultRegent.id))
+                minorCourt.opinions.add(seat.holderId, adultRegent.id, "Поддержка компромисса", 100, minorCourt.year() + 10);
         ok(minorCourt.negotiateRegencyCrisis(minorRealm)
                         && minorCourt.regency(minorRealm).crisis < crisisBeforeCompromise,
                 "a council-backed compromise reduces regency crisis pressure through the canonical court");
