@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.UUID;
 import java.util.List;
@@ -223,7 +224,7 @@ final class WorkerControl {
             Colony colony = SettleMod.colony(worker.colonyId);
             return mayControl(player, colony);
         }
-        String type = target.getType().builtInRegistryHolder().key().location().toString();
+        String type = ForgeRegistries.ENTITY_TYPES.getKey(target.getType()).toString();
         if (!"wf_people:npc".equals(type)) return false;
         String owner = "", controller = "";
         try { owner = String.valueOf(target.getClass().getMethod("ownerId").invoke(target)); }
