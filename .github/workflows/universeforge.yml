@@ -92,6 +92,8 @@ jobs:
       - name: Build WorldForge core and every addon once in dependency order
         working-directory: mods/worldforge/wfaddons
         shell: bash
+        env:
+          WF_COMPILER_LINT: "1"
         run: |
           bash tools/build-all.sh ../wfmod
           test -f dist/worldforge-0.1.jar || find dist -maxdepth 1 -type f -name 'worldforge-*.jar' -print -quit | grep -q .
