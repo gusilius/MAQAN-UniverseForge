@@ -75,6 +75,12 @@ import java.util.concurrent.ConcurrentHashMap;
 /** wf-troops: физические солдаты и командный режим (клавиша R): выделить мышкой, приказать, держать строй. */
 @Mod(TroopsMod.MOD_ID)
 public class TroopsMod {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final String MOD_ID = "wf_troops";
     public static final Logger LOGGER = LogUtils.getLogger();
     private static final String PROTO = "3";
@@ -1464,7 +1470,7 @@ public class TroopsMod {
                         continue;
                     }
                     BlockPos position = BlockPos.containing(spawn.x(), spawn.y(), spawn.z());
-                    if (!targetLevel.hasChunkAt(position)) {
+                    if (!isChunkLoaded(targetLevel, position)) {
                         waitingForChunks = true;
                         continue;
                     }
@@ -2049,7 +2055,7 @@ public class TroopsMod {
                             double tx = positions.get(i)[0], tz = positions.get(i)[1];
                             int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
                             BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                            if (!p.serverLevel().hasChunkAt(sample))
+                            if (!isChunkLoaded(p.serverLevel(), sample))
                                 return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
                             int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
                             BlockPos feet = new BlockPos(bx, ty, bz);
@@ -2692,7 +2698,7 @@ public class TroopsMod {
                 }
                 double x = positions.get(i)[0], z = positions.get(i)[1];
                 int bx = (int)Math.floor(x), bz = (int)Math.floor(z);
-                if (!level.hasChunkAt(new BlockPos(bx, level.getMinBuildHeight(), bz))) {
+                if (!isChunkLoaded(level, new BlockPos(bx, level.getMinBuildHeight(), bz))) {
                     for (TroopEntity existing : prepared) existing.discard();
                     troop.discard();
                     player.displayClientMessage(Component.literal("Творческий призыв остановлен: область появления не загружена."), true);
