@@ -72,7 +72,17 @@ public final class PlatformWorkspaceBridge {
                     worldId(), centerX, centerZ, zoom, 0.0, 0.0);
             Class<?> viewType = Class.forName("dev.maqan.platform.client.WorkspaceMapState$ViewType");
             String requested = viewTypeName == null ? "POLITICAL" : viewTypeName.trim().toUpperCase(java.util.Locale.ROOT);
-            Object selected = Enum.valueOf((Class<? extends Enum>) viewType.asSubclass(Enum.class), requested);
+            Object selected = null;
+            Object[] constants = viewType.getEnumConstants();
+            if (constants != null) {
+                for (Object constant : constants) {
+                    if (constant instanceof Enum<?> enumValue && enumValue.name().equals(requested)) {
+                        selected = constant;
+                        break;
+                    }
+                }
+            }
+            if (selected == null) throw new IllegalArgumentException("Unknown map view type: " + requested);
             state.getMethod("setViewType", viewType).invoke(null, selected);
         } catch (ClassNotFoundException ignored) {
             // Optional host not installed.
