@@ -19,7 +19,7 @@ import dev.worldforge.realms.Statecraft;
 import dev.worldforge.realms.mc.RealmsMod;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -121,7 +121,7 @@ public class TradeMod {
 
     private static Item itemOf(String id) {
         ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     static String realmOfPlayer(ServerPlayer p) {
