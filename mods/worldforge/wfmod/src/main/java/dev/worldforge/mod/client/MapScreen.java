@@ -1186,7 +1186,7 @@ public class MapScreen extends Screen {
                     ? visual.mapItem() : marker.visualItem.trim();
             ResourceLocation parsed = ResourceLocation.tryParse(itemId);
             if (parsed != null) {
-                ItemStack stack = new ItemStack(ForgeRegistries.ITEMS.get(parsed));
+                ItemStack stack = new ItemStack(ForgeRegistries.ITEMS.getValue(parsed));
                 if (!stack.isEmpty()) g.renderItem(stack, x + 17, y + 18);
             } else {
                 g.drawCenteredString(font, "◇", x + 26, y + 22, 0xFFF0C85A);
@@ -1312,7 +1312,7 @@ public class MapScreen extends Screen {
         if (!renderedLeader && zoom >= visual.modelLod() && !itemVisual.isBlank()) {
             ResourceLocation itemId = ResourceLocation.tryParse(itemVisual);
             if (itemId != null) {
-                ItemStack iconStack = new ItemStack(ForgeRegistries.ITEMS.get(itemId));
+                ItemStack iconStack = new ItemStack(ForgeRegistries.ITEMS.getValue(itemId));
                 if (!iconStack.isEmpty()) {
                     int iconSize = Math.max(12, Math.min(32, size - 6));
                     g.pose().pushPose();
