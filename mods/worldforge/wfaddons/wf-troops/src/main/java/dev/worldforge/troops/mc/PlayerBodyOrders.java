@@ -20,6 +20,12 @@ import java.util.*;
 
 /** Server-authoritative orders for the actual player entity; movement is collision-resolved and never teleports or loads chunks. */
 final class PlayerBodyOrders {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private enum Kind { MOVE, ATTACK, CHOP, BUILD }
     private static final Map<UUID,Order> ORDERS=new HashMap<>();
     private static final int MAX_VISITED=2600;
@@ -86,7 +92,7 @@ final class PlayerBodyOrders {
         }
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
         BlockPos target=order.block;
-        if(target==null||!level.hasChunkAt(target)){
+        if(target==null||!isChunkLoaded(level, target)){
             ORDERS.remove(player.getUUID());
             player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: целевой блок или чанк недоступен"), true);
             return;
@@ -230,7 +236,7 @@ final class PlayerBodyOrders {
         Collections.reverse(path);return List.copyOf(path);
     }
     private static BlockPos surface(ServerPlayer player,ServerLevel level,int x,int z){
-        BlockPos sample=new BlockPos(x,level.getMinBuildHeight()+1,z);if(!level.hasChunkAt(sample))return null;
+        BlockPos sample=new BlockPos(x,level.getMinBuildHeight()+1,z);if(!isChunkLoaded(level, sample))return null;
         int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
         if(y<=level.getMinBuildHeight()+1||y>=level.getMaxBuildHeight()-2)return null;
         BlockPos feet=new BlockPos(x,y,z);AABB box=player.getBoundingBox().move(x+0.5-player.getX(),y-player.getY(),z+0.5-player.getZ());
