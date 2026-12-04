@@ -4,7 +4,7 @@ import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.SchemCost;
 import dev.worldforge.settle.Schematic;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -89,7 +89,7 @@ public final class SchemLibrary {
                 String str = s.palette.get(i);
                 if (Schematic.isAir(str)) continue;
                 try {
-                    pal[i] = BlockStateParser.parseForBlock(ForgeRegistries.BLOCKS, str, false).blockState();
+                    pal[i] = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), str, false).blockState();
                 } catch (Exception ex) {
                     missing++;
                     SettleMod.LOGGER.warn("wf_settle: схема {}: неизвестный блок {}", k, str);
