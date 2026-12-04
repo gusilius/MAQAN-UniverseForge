@@ -66,8 +66,8 @@ public final class PoliticalMapBootstrap {
             counts[cell]++; sumX[cell] += x; sumZ[cell] += z; totalLand++;
         }
 
-        List<Node>[] levels = new List[4];
-        for (int level = 0; level < levels.length; level++) levels[level] = new ArrayList<>();
+        List<List<Node>> levels = new ArrayList<>(4);
+        for (int level = 0; level < 4; level++) levels.add(new ArrayList<>());
         Node[] baseByCell = new Node[cellCount];
         int nextId = 1;
         for (int z = 0; z < cellsZ; z++) for (int x = 0; x < cellsX; x++) {
@@ -75,17 +75,17 @@ public final class PoliticalMapBootstrap {
             if (counts[cell] == 0) continue;
             Node node = new Node(0, x, z, nextId++);
             node.landPixels = counts[cell]; node.sumX = sumX[cell]; node.sumZ = sumZ[cell];
-            levels[0].add(node); baseByCell[cell] = node;
+            levels.get(0).add(node); baseByCell[cell] = node;
         }
         for (int level = 1; level < levels.length; level++) {
             Map<Long, Node> grouped = new LinkedHashMap<>();
-            for (Node child : levels[level - 1]) {
+            for (Node child : levels.get(level - 1)) {
                 int gx = child.gx / 2, gz = child.gz / 2;
                 long key = (((long) gz) << 32) | (gx & 0xffffffffL);
                 Node parent = grouped.get(key);
                 if (parent == null) {
                     parent = new Node(level, gx, gz, nextId++);
-                    grouped.put(key, parent); levels[level].add(parent);
+                    grouped.put(key, parent); levels.get(level).add(parent);
                 }
                 parent.children.add(child);
                 parent.landPixels += child.landPixels;
@@ -109,10 +109,10 @@ public final class PoliticalMapBootstrap {
         }
         List<Object> titleRows = new ArrayList<>();
         Map<Node, String> keys = new java.util.IdentityHashMap<>();
-        for (int level = 0; level < levels.length; level++) for (Node node : levels[level])
+        for (int level = 0; level < levels.length; level++) for (Node node : levels.get(level))
             keys.put(node, "emergent:" + TIER_KEYS[level] + "/" + node.gx + "/" + node.gz);
 
-        for (int level = 0; level < levels.length; level++) for (Node node : levels[level]) {
+        for (int level = 0; level < levels.length; level++) for (Node node : levels.get(level)) {
             double nx = (node.centerX() + 0.5) / width;
             double nz = (node.centerZ() + 0.5) / height;
             long area = Math.max(1L, Math.round(node.landPixels * blocksPerPixel * blocksPerPixel));
@@ -141,7 +141,7 @@ public final class PoliticalMapBootstrap {
         }
 
         List<Object> realmRows = new ArrayList<>();
-        for (Node kingdom : levels[3]) {
+        for (Node kingdom : levels.get(3)) {
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("emergence.generated", true);
             props.put("emergence.source", "terrain-bootstrap");
