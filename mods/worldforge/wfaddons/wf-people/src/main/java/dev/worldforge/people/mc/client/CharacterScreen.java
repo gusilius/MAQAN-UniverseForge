@@ -14,10 +14,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -407,7 +407,7 @@ public class CharacterScreen extends Screen {
     private void drawItemIcon(GuiGraphics g,String id,int x,int y) {
         ResourceLocation key=ResourceLocation.tryParse(id);
         if(key==null)return;
-        Item item=BuiltInRegistries.ITEM.get(key);
+        Item item=ForgeRegistries.ITEMS.getValue(key);
         if(item==null||item==net.minecraft.world.item.Items.AIR)return;
         g.renderItem(new ItemStack(item),x,y);
     }
