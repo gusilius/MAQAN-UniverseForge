@@ -196,7 +196,13 @@ class SquadRosterTest {
         assertNotNull(merged);
         assertEquals(d, restored.ensureFormationSlot(first.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "d")));
-        assertEquals(java.util.Set.of(a, b, n, w, d).size(), merged.formationSlots.size());
+        assertEquals(b, restored.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
+        assertEquals(n, restored.ensureFormationSlot(first.id, npc));
+        assertEquals(java.util.Set.of(b, n, d).size(), merged.formationSlots.size());
+        assertEquals(a, restored.ensureFormationSlot(separated.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(w, restored.ensureFormationSlot(separated.id, worker));
         assertEquals(merged.formationSlots.size(),
                 new java.util.HashSet<>(merged.formationSlots.values()).size(),
                 "merged squad slots must not overlap");
