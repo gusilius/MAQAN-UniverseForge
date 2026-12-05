@@ -32,10 +32,18 @@ final class TroopController {
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
-            double cx = 0, cz = 0;
-            for (TroopEntity t : alive) { cx += t.getX(); cz += t.getZ(); }
-            cx /= alive.size(); cz /= alive.size();
-            s.cx = cx; s.cz = cz;
+            double liveX = 0, liveZ = 0;
+            for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
+            liveX /= alive.size(); liveZ /= alive.size();
+            Squads.Order activeOrder = s.current();
+            boolean anchoredIdle = s.formationLocked
+                    && (activeOrder == null || activeOrder.kind() == Squads.Kind.HOLD
+                    || activeOrder.kind() == Squads.Kind.STOP);
+            // Do not let stragglers or combat shuffling drag the formation anchor.
+            // It is refreshed while travelling/reforming, then remains fixed at rest.
+            double cx = anchoredIdle ? s.cx : liveX;
+            double cz = anchoredIdle ? s.cz : liveZ;
+            if (!anchoredIdle) { s.cx = cx; s.cz = cz; }
             SquadFrame frame = prepareMorale(s, alive, cx, cz);
             frames.add(frame);
             moraleInputs.add(frame.input());
