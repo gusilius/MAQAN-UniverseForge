@@ -3,7 +3,7 @@ package dev.worldforge.people.mc;
 import com.mojang.logging.LogUtils;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
-import net.minecraft.core.registries.BuiltInRegistries;
+import dev.worldforge.people.CharacterAccessService;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
@@ -42,13 +43,22 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            Character character = PeopleMod.playerCharacter(player.getUUID());
-            if (character == null) return; // Genesis may create the Character later in this session.
+            String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+            if (globalId == null) return; // Genesis may create the Character later in this session.
+            boolean initialized;
+            try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+                Character character = lease == null ? null : lease.get();
+                if (character == null) return;
+                initialized = Boolean.TRUE.equals(character.props.get(INITIALIZED));
+            }
             try {
-                if (Boolean.TRUE.equals(character.props.get(INITIALIZED))) {
+                if (initialized) {
                     if (!sync(player))
                         throw new IllegalStateException("Player inventory reconciliation is blocked; both saved copies were retained");
-                } else importLegacy(player, character);
+                } else try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+                    Character character = lease == null ? null : lease.get();
+                    if (character != null) importLegacy(player, character);
+                }
             } catch (RuntimeException ex) {
                 LOGGER.error("wf_people: player inventory bridge could not reconcile {}: {}",
                         player.getGameProfile().getName(), ex.toString(), ex);
@@ -93,11 +103,14 @@ public final class PlayerInventoryBridge {
     @SubscribeEvent
     public void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            Character character = PeopleMod.playerCharacter(player.getUUID());
-            if (character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED))
-                    && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
-                restore(player, character);
-                if (!rebaseAfterRestore(player, character))
+            String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+            boolean initialized = false;
+            if (globalId != null) try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+                Character character = lease == null ? null : lease.get();
+                initialized = character != null && Boolean.TRUE.equals(character.props.get(INITIALIZED));
+            }
+            if (initialized && SAFE_DEATH_SNAPSHOTS.remove(player.getUUID())) try {
+                if (!projectNow(player))
                     throw new IllegalStateException("Respawn inventory projection could not be durably saved");
             } catch (RuntimeException ex) {
                 LOGGER.error("wf_people: player inventory restore after respawn failed for {}: {}",
@@ -127,11 +140,17 @@ public final class PlayerInventoryBridge {
 
     /** Re-project the canonical ledger into the live Minecraft player inventory. */
     public static boolean projectNow(ServerPlayer player) {
-        Character character = PeopleMod.playerCharacter(player.getUUID());
-        if (character == null) return false;
+        String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+        if (globalId == null) return false;
         try {
-            restore(player, character);
-            return rebaseAfterRestore(player, character);
+            boolean[] persisted = {false};
+            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(globalId), participants -> {
+                Character canonical = participants.get(globalId);
+                restore(player, canonical);
+                persisted[0] = rebaseAfterRestore(player, canonical);
+                return true;
+            });
+            return persisted[0];
         } catch (RuntimeException ex) {
             LOGGER.error("wf_people: could not project canonical inventory for {}: {}",
                     player.getGameProfile().getName(), ex.toString(), ex);
@@ -141,9 +160,27 @@ public final class PlayerInventoryBridge {
 
     public static ItemStack decodeItem(CharacterInventory.Item item) { return decode(item); }
 
+    private record SyncOutcome(boolean success, boolean changed) { }
+
     private static boolean sync(ServerPlayer player) {
-        Character character = PeopleMod.playerCharacter(player.getUUID());
-        if (character == null || player.getServer() == null) return false;
+        String globalId = PeopleMod.playerCharacterGlobalId(player.getUUID());
+        if (globalId == null || player.getServer() == null) return false;
+        try {
+            boolean[] success = {false};
+            CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(globalId), participants -> {
+                SyncOutcome outcome = syncLeased(player, participants.get(globalId));
+                success[0] = outcome.success();
+                return outcome.changed();
+            });
+            return success[0];
+        } catch (RuntimeException ex) {
+            LOGGER.error("wf_people: player inventory snapshot failed for {}: {}",
+                    player.getGameProfile().getName(), ex.toString(), ex);
+            return false;
+        }
+    }
+
+    private static SyncOutcome syncLeased(ServerPlayer player, Character character) {
         try {
             Snapshot snapshot = capture(player);
             String fingerprint = fingerprint(snapshot);
@@ -158,7 +195,7 @@ public final class PlayerInventoryBridge {
             boolean persistenceDirty = Boolean.TRUE.equals(character.props.get(SYNC_DIRTY));
             CharacterInventory.PlayerSyncDecision decision = CharacterInventory.playerSyncDecision(
                     externalLedgerChanged, physicalChanged, persistenceDirty);
-            if (decision == CharacterInventory.PlayerSyncDecision.UNCHANGED) return true;
+            if (decision == CharacterInventory.PlayerSyncDecision.UNCHANGED) return new SyncOutcome(true, false);
             if (decision == CharacterInventory.PlayerSyncDecision.CONFLICT) {
                 // Both copies contain independent changes. Keep both durable snapshots untouched;
                 // a deterministic winner cannot be inferred from fingerprints alone.
@@ -167,7 +204,7 @@ public final class PlayerInventoryBridge {
                     LOGGER.error("wf_people: could not persist conflict marker for player Character {}", character.globalId);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "Конфликт инвентаря: физический инвентарь и Character-ledger изменились независимо. Обе копии сохранены без перезаписи; требуется сверка."));
-                return false;
+                return new SyncOutcome(false, true);
             }
 
             // Failed journal actions are terminal. A retry therefore receives a fresh request ID;
@@ -181,7 +218,7 @@ public final class PlayerInventoryBridge {
                     character.globalId, List.of(previousSnapshot, previousLedger, fingerprint), minute);
             var task = dev.worldforge.mod.api.WorldForgeApi.actionExecution().execute(
                     request,
-                    req -> PeopleMod.playerCharacter(player.getUUID()) == character && !player.isRemoved()
+                    req -> character.globalId.equals(PeopleMod.playerCharacterGlobalId(player.getUUID())) && !player.isRemoved()
                             ? null : "Player Character is no longer bound to this online player",
                     (req, attempt) -> {
                         character.props.put(SYNC_DIRTY, true);
@@ -203,15 +240,20 @@ public final class PlayerInventoryBridge {
                                 ? dev.worldforge.mod.api.ActionResult.ok("Player inventory snapshot saved")
                                 : dev.worldforge.mod.api.ActionResult.fail("Player inventory snapshot could not be saved");
                     }, null, minute, dev.worldforge.mod.WorldForgeMod.actionExecutionFile(player.getServer()));
-            return task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.SUCCEEDED;
+            return new SyncOutcome(task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.SUCCEEDED, true);
         } catch (RuntimeException ex) {
-            LOGGER.error("wf_people: player inventory snapshot failed for {}: {}",
-                    player.getGameProfile().getName(), ex.toString(), ex);
-            return false;
+            throw ex;
         }
     }
 
     private static void importLegacy(ServerPlayer player, Character character) {
+        CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(), List.of(character.globalId), participants -> {
+            importLegacyLeased(player, participants.get(character.globalId));
+            return true;
+        });
+    }
+
+    private static void importLegacyLeased(ServerPlayer player, Character character) {
         Snapshot physical = capture(player);
         // One-time migration: combine old Character-owned entries with the vanilla player save
         // using the maximum count for an identical stack, avoiding duplication of already-ledgered
@@ -301,7 +343,7 @@ public final class PlayerInventoryBridge {
     private static CharacterInventory.Item encode(ItemStack stack) { return encode(stack, -1); }
 
     private static CharacterInventory.Item encode(ItemStack stack, int slot) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        ResourceLocation id = ForgeRegistries.ITEMS.getKey(stack.getItem());
         if (id == null) throw new IllegalStateException("Unregistered item in player inventory");
         return new CharacterInventory.Item(id.toString(), stack.getCount(), stack.save(new CompoundTag()).toString(), slot);
     }
@@ -357,15 +399,15 @@ public final class PlayerInventoryBridge {
     private static ItemStack decode(CharacterInventory.Item item) {
         ResourceLocation id = ResourceLocation.tryParse(item.id());
         if (id == null) throw new IllegalStateException("Invalid item id " + item.id());
-        Item registered = BuiltInRegistries.ITEM.get(id);
-        if (registered == net.minecraft.world.item.Items.AIR)
+        Item registered = ForgeRegistries.ITEMS.getValue(id);
+        if (registered == null || registered == net.minecraft.world.item.Items.AIR)
             throw new IllegalStateException("Unknown item " + item.id());
         try {
             if (!item.data().isBlank()) {
                 CompoundTag tag = TagParser.parseTag(item.data());
                 if (tag.contains("id")) {
                     ItemStack decoded = ItemStack.of(tag);
-                    if (decoded.isEmpty() || !id.equals(BuiltInRegistries.ITEM.getKey(decoded.getItem())))
+                    if (decoded.isEmpty() || !id.equals(ForgeRegistries.ITEMS.getKey(decoded.getItem())))
                         throw new IllegalStateException("Stored item NBT ID does not match canonical item ID " + item.id());
                     decoded.setCount(item.count());
                     return decoded;

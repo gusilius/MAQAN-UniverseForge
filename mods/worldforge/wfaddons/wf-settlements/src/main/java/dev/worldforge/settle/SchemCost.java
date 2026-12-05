@@ -19,11 +19,16 @@ public final class SchemCost {
         return false;
     }
 
+    /** Shared material classification used by both blueprint costing and physical block delivery. */
+    public static String resourceForBlock(String blockId) {
+        return stoneLike(blockId == null ? "" : blockId.toLowerCase(Locale.ROOT)) ? "stone" : "wood";
+    }
+
     /** Стоимость: камнеподобные блоки -> stone, остальное -> wood. */
     public static Map<String, Integer> cost(Map<String, Integer> blockCounts) {
         int stone = 0, wood = 0;
         for (Map.Entry<String, Integer> e : blockCounts.entrySet()) {
-            if (stoneLike(e.getKey())) stone += e.getValue(); else wood += e.getValue();
+            if (resourceForBlock(e.getKey()).equals("stone")) stone += e.getValue(); else wood += e.getValue();
         }
         Map<String, Integer> c = new LinkedHashMap<>();
         if (wood > 0) c.put("wood", Math.max(1, (wood + BLOCKS_PER_UNIT - 1) / BLOCKS_PER_UNIT));

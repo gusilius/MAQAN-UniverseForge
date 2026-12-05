@@ -103,11 +103,13 @@ public class CourtTest {
             family.marry(mother.id, father.id, 300);
             CourtSim familyCourt = new CourtSim(s.d, null, family, s.defs, s.names, seed, 300);
             familyCourt.day = 364;
-            familyCourt.tick(1);
-            if (mother.children.isEmpty()) continue; // choose a deterministic seed that produces the annual birth
+            familyCourt.tick(1); // first annual pass may begin a pregnancy
+            if (!mother.children.isEmpty()) continue;
+            familyCourt.tick(365); // the gestation window must elapse before the birth event
+            if (mother.children.isEmpty()) continue;
             int childrenAfterCourt = mother.children.size();
-            ok(((Number) mother.props.get("family.last_birth_year")).intValue() == 301,
-                    "court birth publishes the shared family-year marker");
+            ok(((Number) mother.props.get("family.last_birth_year")).intValue() == familyCourt.year(),
+                    "court birth publishes the actual shared family-year marker");
             ResidentLifeEvents.yearly(family, 301);
             ok(mother.children.size() == childrenAfterCourt,
                     "settlement family pass does not duplicate a birth already resolved by court simulation");
@@ -115,12 +117,28 @@ public class CourtTest {
         }
         ok(sharedBirthGuard, "shared court/settlement family lifecycle produces a reproducible annual birth for integration testing");
 
+        // A virtual court may be attached before WorldSim creates its first residents.
+        // Empty years must not consume the one-time population lifecycle initialization.
+        CharacterRegistry delayedRegistry = new CharacterRegistry();
+        CourtSim delayedCourt = new CourtSim(s.d, null, delayedRegistry, s.defs, s.names, 29L, 300);
+        delayedCourt.tick(365);
+        boolean deferredWhileEmpty = !delayedCourt.populationLifecycleInitialized();
+        delayedRegistry.create("Первый житель", "Дом", "north", "m", 300);
+        delayedCourt.tick(1);
+        String delayedSave = delayedCourt.toJson();
+        CourtSim delayedReload = new CourtSim(s.d, null, delayedRegistry, s.defs, s.names, 30L, 300);
+        delayedReload.fromJson(delayedSave);
+        ok(deferredWhileEmpty && delayedCourt.populationLifecycleInitialized()
+                        && delayedReload.populationLifecycleInitialized()
+                        && delayedReload.toJson().equals(delayedSave),
+                "court defers its first annual population pass until canonical residents exist and persists that initialization");
+
         // совет
         String realm = null;
         for (TitleData.Realm r : s.d.realmList()) if (!r.subjectIds.isEmpty()) { realm = r.id; break; }
         if (realm == null) realm = s.d.realmList().get(0).id;
         var seats = Council.seats(s.reg, s.defs, realm);
-        ok(seats.size() == 4 && seats.stream().allMatch(x -> x.holder != null), "в совете 4 места, все заняты (кастелян - по баронствам)");
+        ok(seats.size() == 4 && seats.stream().allMatch(x -> x.occupied()), "в совете 4 места, все заняты (кастелян - по баронствам)");
         var eff = s.council(realm);
         ok(eff.containsKey("income_pct") && eff.containsKey("levy_pct"), "эффекты совета: " + eff);
         Character steward = s.reg.holder("steward", Courts.realmPlace(realm));
@@ -194,9 +212,13 @@ public class CourtTest {
         minorCourt.reg.appoint(childHeir.id, rulerRole, rulerPlace);
         minorCourt.d.realms.get(minorRealm).ruler = childHeir.name;
         minorCourt.regencies.clear();
-        List<Character> expectedRegents = minorCourt.regencyCandidates(minorRealm);
-        ok(!expectedRegents.isEmpty(), "the test court has at least one eligible adult regent");
-        adultRegent = expectedRegents.isEmpty() ? adultRegent : expectedRegents.get(0);
+        List<String> expectedRegentIds = minorCourt.regencyCandidates(minorRealm);
+        ok(!expectedRegentIds.isEmpty(), "the test court has at least one eligible adult regent");
+        if (!expectedRegentIds.isEmpty()) {
+            try (var lease = minorCourt.reg.acquire(expectedRegentIds.get(0))) {
+                if (lease != null) adultRegent = lease.get();
+            }
+        }
         minorCourt.tick(30);
         ok(minorCourt.regency(minorRealm) != null
                         && minorCourt.regency(minorRealm).heir.equals(childHeir.id)
@@ -231,8 +253,8 @@ public class CourtTest {
                         && minorCourt.regencyCouncilSupport(minorRealm, adultRegent) == votes.intValue(),
                 "regent council backing is derived from the existing four canonical council seats");
         for (Council.Seat seat : Council.seats(minorCourt.reg, minorCourt.defs, minorRealm))
-            if (seat.holder != null && seat.holder != adultRegent)
-                minorCourt.opinions.add(seat.holder.id, adultRegent.id, "Противостояние регенту", -100, minorCourt.year() + 10);
+            if (seat.occupied() && !seat.holderId.equals(adultRegent.id))
+                minorCourt.opinions.add(seat.holderId, adultRegent.id, "Противостояние регенту", -100, minorCourt.year() + 10);
         minorCourt.tick(30);
         ok(minorCourt.regency(minorRealm).crisis >= 8
                         && minorCourt.regency(minorRealm).crisisStage == 0,
@@ -247,8 +269,8 @@ public class CourtTest {
                 "sustained opposition from the existing royal council escalates into a visible regency crisis");
         int crisisBeforeCompromise = minorCourt.regency(minorRealm).crisis;
         for (Council.Seat seat : Council.seats(minorCourt.reg, minorCourt.defs, minorRealm))
-            if (seat.holder != null && seat.holder != adultRegent)
-                minorCourt.opinions.add(seat.holder.id, adultRegent.id, "Поддержка компромисса", 100, minorCourt.year() + 10);
+            if (seat.occupied() && !seat.holderId.equals(adultRegent.id))
+                minorCourt.opinions.add(seat.holderId, adultRegent.id, "Поддержка компромисса", 100, minorCourt.year() + 10);
         ok(minorCourt.negotiateRegencyCrisis(minorRealm)
                         && minorCourt.regency(minorRealm).crisis < crisisBeforeCompromise,
                 "a council-backed compromise reduces regency crisis pressure through the canonical court");
@@ -377,7 +399,7 @@ public class CourtTest {
         CourtSim cs = new CourtSim(vs.d, null, creg, vs.defs, new NameBank(), 0L, 300);
         for (String ev : vs.eventSources()) cs.addEvent(ev);
         cs.fromJson(view[1]);
-        ok(Council.seats(creg, cs.defs, vr).size() == 4 && Council.seats(creg, cs.defs, vr).stream().allMatch(x -> x.holder != null), "на клиенте совет собирается");
+        ok(Council.seats(creg, cs.defs, vr).size() == 4 && Council.seats(creg, cs.defs, vr).stream().allMatch(x -> x.occupied()), "на клиенте совет собирается");
         ok(cs.pending.stream().anyMatch(p -> p.realm.equals(vr) && !cs.text(p).isEmpty()), "на клиенте видно событие");
         ok(cs.ruler(vr) != null && cs.opinion(cs.ruler(vs.d.realmList().get(4).id).id, cs.ruler(vr).id) == vs.opinion(cs.ruler(vs.d.realmList().get(4).id).id, cs.ruler(vr).id), "мнения на клиенте те же");
 

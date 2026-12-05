@@ -1,0 +1,94 @@
+package dev.worldforge.troops;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SquadRosterTest {
+    @Test
+    void mixedRosterUsesStableTypedIdentitiesAndSurvivesReload() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Company", java.util.List.of("troop-1", "troop-2"));
+
+        assertTrue(squads.addMember(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-global-id")));
+        assertTrue(squads.addMember(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-stable-id")));
+        assertFalse(squads.addMember(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-global-id")));
+
+        String saved = squads.toJson();
+        Squads restored = new Squads();
+        restored.fromJson(saved);
+
+        assertEquals(4, restored.memberCount(restored.get(squad.id)));
+        assertTrue(restored.rosterOf(squad.id).contains(
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-global-id")));
+        assertTrue(restored.rosterOf(squad.id).contains(
+                new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-stable-id")));
+        assertEquals(2, restored.get(squad.id).members.size(),
+                "legacy troop executor projection must remain troop-only");
+    }
+
+    @Test
+    void legacySquadSaveMigratesTroopsIntoTypedRoster() {
+        Squads squads = new Squads();
+        squads.fromJson("{\"v\":\"wf-squads/1\",\"counter\":2,\"squads\":["
+                + "{\"id\":\"s1\",\"owner\":\"owner\",\"members\":[\"a\",\"b\"]}]}");
+
+        assertEquals(2, squads.memberCount(squads.get("s1")));
+        assertEquals(2L, squads.rosterOf("s1").stream()
+                .filter(member -> member.kind() == Squads.MemberKind.TROOP).count());
+    }
+
+    @Test
+    void characterOnlySquadRemainsAfterTroopRemoval() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Company", java.util.List.of("troop-1"));
+        Squads.MemberRef character =
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-id");
+        assertTrue(squads.addMember(squad.id, character));
+
+        squads.remove("troop-1");
+
+        assertNotNull(squads.get(squad.id));
+        assertEquals(java.util.List.of(character), squads.rosterOf(squad.id));
+    }
+    @Test
+    void createMergeAndSplitPreserveMixedCanonicalMembership() {
+        Squads squads = new Squads();
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc-global");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "colony:7");
+        Squads.Squad first = squads.createMixed("owner", "Mixed", java.util.List.of("soldier-a"), java.util.List.of(npc));
+        Squads.Squad second = squads.createMixed("owner", "Workers", java.util.List.of("soldier-b"), java.util.List.of(worker));
+
+        assertTrue(squads.merge(first.id, second.id));
+        assertEquals(4, squads.memberCount(first));
+        assertEquals(2, first.members.size(), "only military entities enter the troop executor projection");
+        assertNull(squads.get(second.id));
+
+        Squads.Squad separated = squads.splitRoster(first.id, java.util.List.of(worker,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "soldier-a")));
+        assertNotNull(separated);
+        assertEquals(2, squads.memberCount(separated));
+        assertEquals(2, squads.memberCount(first));
+        assertTrue(separated.members.contains("soldier-a"));
+        assertFalse(first.members.contains("soldier-a"));
+        assertTrue(squads.rosterOf(separated.id).contains(worker));
+    }
+
+    @Test
+    void mixedCreateRejectsForeignOwnerWithoutChangingExistingSquads() {
+        Squads squads = new Squads();
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "owned-by-other");
+        Squads.Squad foreign = squads.create("other", "Foreign", java.util.List.of("soldier-x"));
+        assertTrue(squads.addMember(foreign.id, npc));
+
+        assertThrows(IllegalStateException.class, () -> squads.createMixed(
+                "owner", "Invalid", java.util.List.of("soldier-y"), java.util.List.of(npc)));
+        assertEquals(java.util.List.of("soldier-x"), foreign.members);
+        assertEquals(java.util.List.of(npc), squads.rosterOf(foreign.id).stream()
+                .filter(member -> member.kind() != Squads.MemberKind.TROOP).toList());
+    }
+
+}

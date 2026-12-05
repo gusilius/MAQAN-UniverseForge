@@ -4,7 +4,8 @@ import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.SchemCost;
 import dev.worldforge.settle.Schematic;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -78,23 +79,29 @@ public final class SchemLibrary {
     public static Set<String> names() { return new TreeSet<>(SCHEMS.keySet()); }
 
     /** Чертёж для строителей: блоки схемы снизу вверх. Неизвестные блоки (нет мода) пропускаются. */
-    public static Blueprints.Plan plan(String base) {
+    public static Blueprints.Plan plan(String base, RegistryAccess registryAccess) {
         return PLANS.computeIfAbsent(base, k -> {
             Schematic s = SCHEMS.get(k);
-            if (s == null) return null;
+            if (s == null) return new Blueprints.Plan(1, 1, 1, List.of(), true,
+                    "Схема «" + k + "» отсутствует в библиотеке");
             BlockState[] pal = new BlockState[s.palette.size()];
             int missing = 0;
             for (int i = 0; i < pal.length; i++) {
                 String str = s.palette.get(i);
                 if (Schematic.isAir(str)) continue;
                 try {
-                    pal[i] = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), str, false).blockState();
+                    pal[i] = BlockStateParser.parseForBlock(registryAccess.lookupOrThrow(Registries.BLOCK), str, false).blockState();
                 } catch (Exception ex) {
                     missing++;
                     SettleMod.LOGGER.warn("wf_settle: схема {}: неизвестный блок {}", k, str);
                 }
             }
-            if (missing > 0) SettleMod.LOGGER.warn("wf_settle: схема {}: пропущено видов блоков: {}", k, missing);
+            if (missing > 0) {
+                String error = "Схема «" + k + "»: " + missing
+                        + " неизвестных типов блоков. Строительство остановлено, чтобы не создавать неполное здание.";
+                SettleMod.LOGGER.error("wf_settle: {}", error);
+                return new Blueprints.Plan(s.sx, s.sy, s.sz, List.of(), true, error);
+            }
             List<Blueprints.Entry> list = new ArrayList<>();
             for (int y = 0; y < s.sy; y++) for (int z = 0; z < s.sz; z++) for (int x = 0; x < s.sx; x++) {
                 BlockState st = pal[s.cells[s.index(x, y, z)]];

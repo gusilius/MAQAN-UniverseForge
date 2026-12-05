@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.api.ActionResult;
 import dev.worldforge.mod.WFNet;
 import dev.worldforge.settle.Building;
+import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.Settlement;
 import dev.worldforge.settle.mc.Colony;
@@ -12,13 +13,19 @@ import dev.worldforge.settle.mc.SettleMod;
 import dev.worldforge.settle.mc.WFWorker;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.entity.Entity;
 
 import java.util.*;
 
 /** Стройка из командного режима: меню зданий для камеры сверху и закладка здания в точке, куда указал игрок. Загружается только если есть wf_settle. */
 final class BuildControl {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     static final String VIEW = "wf_troops:builds";
 
     private BuildControl() {}
@@ -27,8 +34,23 @@ final class BuildControl {
     static void sendList(ServerPlayer p, double x, double z) {
         Colony c = SettleMod.nearest(p.serverLevel(), x, z);
         Map<String, Object> m = new LinkedHashMap<>();
+        List<Object> units=new ArrayList<>();
+        for(var unitEntry:TroopsMod.DEFS.units.entrySet()){
+            var unit=unitEntry.getValue();
+            Map<String,Object> row=new LinkedHashMap<>();
+            row.put("id",unit.id());
+            row.put("name",unit.name());
+            row.put("role",unit.role());
+            row.put("cost",unit.cost());
+            row.put("upkeep",unit.upkeep());
+            row.put("building",TroopsMod.DEFS.recruitmentBuilding(unit));
+            row.put("supply",new LinkedHashMap<>(TroopsMod.DEFS.recruitmentCost(unit)));
+            row.put("description",unit.desc());
+            units.add(row);
+        }
+        m.put("units",units);
         if (c == null || SettleMod.DEFS == null) {
-            m.put("error", "Рядом нет поселения. Основать: /wfsettle found <имя>");
+            m.put("error", "Рядом нет поселения. В творческом режиме найм доступен без поселения; для обычного найма основайте поселение.");
             WFNet.sendView(p, VIEW, Json.write(m));
             return;
         }
@@ -40,6 +62,9 @@ final class BuildControl {
         m.put("colony", c.s.name);
         m.put("cx", c.cx);
         m.put("cz", c.cz);
+        m.put("builderCount", c.s.workers.stream().filter(w -> w.canPerform("builder")).count());
+        m.put("builderSpecialists", c.s.workers.stream()
+                .filter(w -> "builder".equals(w.permanentProfession())).count());
         List<Object> defs = new ArrayList<>();
         for (Defs.Building d : SettleMod.DEFS.buildings.values()) {
             Map<String, Object> e = new LinkedHashMap<>();
@@ -58,22 +83,36 @@ final class BuildControl {
         for (Building b : c.s.buildings) taken.add(Map.of("x", c.worldX(b), "z", c.worldZ(b), "sx", b.def.sizeX, "sz", b.def.sizeZ));
         m.put("taken", taken);
         List<Object> construction = new ArrayList<>();
+        List<Object> constructionProgress = new ArrayList<>();
         for (Building building : c.s.buildings) {
-            if (building.state != Building.State.BUILDING) continue;
             Colony.Site site = c.sites.get(building.uid);
-            if (site == null) continue;
+            if (site == null || (building.state != Building.State.BUILDING && !site.physicalPending)) continue;
             Blueprints.Plan plan = Blueprints.get(p.serverLevel(), building.def);
+            if (!plan.valid() || plan.blocks().isEmpty()) {
+                m.put("constructionError", plan.error() == null || plan.error().isBlank()
+                        ? "Чертёж не содержит доступных блоков" : plan.error());
+                continue;
+            }
+            Map<String,Object> progressRow=new LinkedHashMap<>();
+            progressRow.put("name",building.def.name);
+            progressRow.put("placed",site.placed);
+            progressRow.put("total",plan.blocks().size());
+            progressRow.put("percent",plan.blocks().isEmpty()?100:(int)(100L*site.placed/plan.blocks().size()));
+            progressRow.put("wait",site.materialWait);
+            progressRow.put("builders",c.s.workers.stream().filter(w->w.building==building.uid&&w.workRole().equals("builder")).count());
+            constructionProgress.add(progressRow);
             for (int i = Math.max(0, site.placed); i < plan.blocks().size(); i++) {
                 Blueprints.Entry entry = plan.blocks().get(i);
                 BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
-                if (p.serverLevel().hasChunkAt(pos) && p.serverLevel().getBlockState(pos).equals(entry.state())) continue;
+                if (isChunkLoaded(p.serverLevel(), pos) && p.serverLevel().getBlockState(pos).equals(entry.state())) continue;
                 Map<String, Object> ghost = new LinkedHashMap<>();
                 ghost.put("x", pos.getX()); ghost.put("y", pos.getY()); ghost.put("z", pos.getZ());
-                ghost.put("block", BuiltInRegistries.BLOCK.getKey(entry.state().getBlock()).toString());
+                ghost.put("block", ForgeRegistries.BLOCKS.getKey(entry.state().getBlock()).toString());
                 construction.add(ghost);
             }
         }
         m.put("construction", construction);
+        m.put("constructionProgress",constructionProgress);
         WFNet.sendView(p, VIEW, Json.write(m));
     }
 
@@ -89,15 +128,40 @@ final class BuildControl {
             return ActionResult.fail(ex.getMessage());
         }
         int builders = 0;
+        Set<Integer> assigned = new LinkedHashSet<>();
         for (String id : workerIds) {
             try {
                 Entity e = p.serverLevel().getEntity(UUID.fromString(id));
-                if (!(e instanceof WFWorker w) || w.worker() == null
-                        || !w.colonyId.equals(c.s.id) || !WorkerControl.mayControl(p, w.colony())) continue;
-                c.s.assign(w.workerId, b.uid);
-                builders++;
+                if (!(e instanceof WFWorker body) || body.worker() == null
+                        || !body.colonyId.equals(c.s.id) || !WorkerControl.mayControl(p, body.colony())) continue;
+                // A worker moved from a manual resource zone must not keep the old
+                // WorkOrder: WorkGoal gives that order precedence over the building.
+                c.workOrders.remove(body.workerId);
+                if (assigned.add(body.workerId)) builders++;
             } catch (RuntimeException ignored) {}
         }
-        return ActionResult.ok("Заложено: " + b.def.name + (builders > 0 ? ", строителей отправлено: " + builders : ". Назначьте строителей: выберите рабочих и ПКМ по стройке"));
+        if(!assigned.isEmpty()) {
+            try { c.s.assignBuilderCrew(b.uid,assigned); }
+            catch(RuntimeException ex){return ActionResult.fail("Чертёж заложен, но выбранная бригада не назначена: "+ex.getMessage());}
+        }
+        // A blueprint must not remain permanently PLANNED just because the player
+        // placed it without preselecting workers. Recruit a small crew from idle
+        // generalists/specialists, without interrupting existing jobs or life actions.
+        int crewTarget=Math.max(1,Math.min(32,b.def.builders));
+        if(builders<crewTarget){
+            for(Worker idle:c.s.idleWorkers()){
+                if(builders>=crewTarget)break;
+                if(assigned.contains(idle.id)||c.workOrders.containsKey(idle.id)
+                        ||!idle.canPerform("builder")||idle.manualOrder
+                        ||idle.manualFollow||idle.manualHauler||!idle.lifeAction.isBlank())continue;
+                try{
+                    c.s.assign(idle.id,b.uid);
+                    if(assigned.add(idle.id))builders++;
+                }catch(RuntimeException ignored){}
+            }
+        }
+        String crew=builders>0?", строителей назначено: "+builders
+                :" · свободных строителей пока нет; чертёж ожидает назначения рабочих";
+        return ActionResult.ok("Заложено: " + b.def.name + crew);
     }
 }

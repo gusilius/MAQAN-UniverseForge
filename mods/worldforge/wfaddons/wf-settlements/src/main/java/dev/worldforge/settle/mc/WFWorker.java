@@ -2,6 +2,12 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Worker;
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterAccessService;
+import dev.worldforge.people.CharacterDevelopment;
+import dev.worldforge.people.CharacterStats;
+import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.mc.PeopleMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -26,6 +32,8 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.chunk.ChunkStatus;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +60,92 @@ public class WFWorker extends PathfinderMob {
     public String colonyId = "";
     public int workerId;
     private int age;
+    /** Pins the canonical resident for exactly the lifetime of this physical body. */
+    private CharacterAccessService.Lease canonicalCharacterLease;
+    /** Incremental forestry job state; one log is worked at a time instead of deleting the tree in one tick. */
+    private BlockPos fellingSeed;
+    private final ArrayDeque<BlockPos> fellingLogs = new ArrayDeque<>();
+    private int fellingProgress;
+    private double fellingSkillMultiplier = 1.0D;
+    private void clearFelling() {
+        if (level() instanceof net.minecraft.server.level.ServerLevel server && fellingSeed != null)
+            server.destroyBlockProgress(getId(), fellingLogs.peekFirst() == null ? fellingSeed : fellingLogs.peekFirst(), -1);
+        fellingSeed = null;
+        fellingLogs.clear();
+        fellingProgress = 0;
+        fellingSkillMultiplier = 1.0D;
+    }
+
+    public boolean retainCanonicalCharacter() {
+        if (canonicalCharacterLease != null && !canonicalCharacterLease.isClosed()) return true;
+        String globalId = characterId();
+        if (globalId == null || globalId.isBlank()) return false;
+        CharacterRegistry registry = PeopleMod.authority().registryForGlobal(globalId);
+        if (registry == null) return false;
+        CharacterAccessService.Lease lease = registry.access().acquirePresenceGlobal(globalId);
+        if (lease == null || !globalId.equals(lease.get().globalId)) {
+            if (lease != null) lease.close();
+            return false;
+        }
+        canonicalCharacterLease = lease;
+        return true;
+    }
+
+    /** Construction speed is derived from the canonical Character, not a second worker-side skill store. */
+    public double constructionWorkRate() {
+        Worker resident = worker();
+        if (resident == null || !resident.canPerform("builder")) return 0.0D;
+        double rate = resident.productivity("builder");
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return rate;
+        try {
+            Character person = lease.get();
+            int construction = CharacterStats.skillRank(person, "construction");
+            int engineering = CharacterStats.skillRank(person, "engineering");
+            rate *= 1.0D + Math.min(0.75D, construction * 0.035D)
+                    + Math.min(0.25D, engineering * 0.02D);
+            if (person.traits.contains("diligent") || person.traits.contains("perfectionist")) rate *= 1.05D;
+            if (person.traits.contains("lazy")) rate *= 0.88D;
+            String archetype = CharacterDevelopment.characterClass(person).toLowerCase(java.util.Locale.ROOT);
+            if (archetype.contains("architect") || archetype.contains("engineer") || archetype.contains("builder"))
+                rate *= 1.08D;
+        } catch (RuntimeException ignored) {
+            // A missing/evicted optional profile must never stop an otherwise valid build.
+        }
+        return Math.max(0.65D, Math.min(2.5D, rate));
+    }
+
+    /** Credit only a permanent builder; general workers can build but never gain specialist ranks. */
+    public void recordConstructionBlocks(int blocks) {
+        if (blocks <= 0) return;
+        Worker resident = worker();
+        if (resident == null || resident.generalist()
+                || !"builder".equals(resident.permanentProfession())) return;
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return;
+        try {
+            CharacterStats.trainSkill(lease.get(), "construction", blocks);
+        } catch (IllegalStateException ignored) {
+            // Legacy/generalist Character professions remain valid; they simply do not train specialist skills.
+        }
+    }
+
+    public void releaseCanonicalCharacter() {
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        canonicalCharacterLease = null;
+        if (lease != null) lease.close();
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        releaseCanonicalCharacter();
+        super.remove(reason);
+    }
+
+    /** Checks only an already-present FULL chunk; false never schedules a chunk load. */
+    private static boolean isChunkLoaded(LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.FULL, false) != null;
+    }
 
     public WFWorker(EntityType<? extends WFWorker> type, Level level) {
         super(type, level);
@@ -163,6 +257,9 @@ public class WFWorker extends PathfinderMob {
     static final class WorkGoal extends Goal {
         private final WFWorker w;
         private int repath, swing, idleTimer, workScan;
+        /** Fixed-size nearest-target window avoids allocating/sorting every resource block on each scan. */
+        private final long[] nearestWorkPositions = new long[32];
+        private final double[] nearestWorkDistances = new double[32];
         private BlockPos cachedWorkTarget;
         private BlockPos idle;
         private BlockPos lastPosition;
@@ -210,18 +307,27 @@ public class WFWorker extends PathfinderMob {
             BlockPos resourceTarget = null;
             if (area != null) {
                 if (--workScan <= 0 || cachedWorkTarget == null
-                        || !w.level().hasChunkAt(cachedWorkTarget)
+                        || !isChunkLoaded(w.level(), cachedWorkTarget)
                         || !isWorkTarget(w.level().getBlockState(cachedWorkTarget), area.mode)
-                        || ("level".equals(area.mode) && cachedWorkTarget.getY() <= area.level)) {
+                        || ("level".equals(area.mode) && cachedWorkTarget.getY() <= area.heightAt(cachedWorkTarget.getX(), cachedWorkTarget.getZ(), area.level))) {
                     cachedWorkTarget = findWorkTarget(w, c, area);
                     workScan = 30;
                 }
                 resourceTarget = cachedWorkTarget;
+                // Keep the same tree job active while its trunk is being processed log by log.
+                if ("wood".equals(area.mode) && !w.fellingLogs.isEmpty()) {
+                    resourceTarget = w.fellingLogs.peekFirst();
+                    cachedWorkTarget = resourceTarget.immutable();
+                } else if (!"wood".equals(area.mode) && !w.fellingLogs.isEmpty()) {
+                    w.clearFelling();
+                }
+            } else if (!w.fellingLogs.isEmpty()) {
+                w.clearFelling();
             }
             if (area != null) {
                 if (resourceTarget != null) {
                     if (!resourceTarget.equals(cachedApproachFor)
-                            || (cachedApproachTarget != null && !w.level().hasChunkAt(cachedApproachTarget))
+                            || (cachedApproachTarget != null && !isChunkLoaded(w.level(), cachedApproachTarget))
                             || --approachRetry <= 0) {
                         cachedApproachFor = resourceTarget.immutable();
                         cachedApproachTarget = workApproachTarget(w, resourceTarget);
@@ -242,7 +348,7 @@ public class WFWorker extends PathfinderMob {
                         c.s.updateWorker(wk, current -> current.status = "участок обработан");
                     } else {
                         int tx = waypoint.getX(), tz = waypoint.getZ();
-                        int ty = w.level().hasChunkAt(new BlockPos(tx, w.getBlockY(), tz))
+                        int ty = isChunkLoaded(w.level(), new BlockPos(tx, w.getBlockY(), tz))
                                 ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                                 : w.getBlockY();
                         target = new BlockPos(tx, ty, tz);
@@ -250,23 +356,24 @@ public class WFWorker extends PathfinderMob {
                     }
                 }
             } else if (wk.manualFollow) {
-                net.minecraft.server.MinecraftServer server = w.getServer();
-                net.minecraft.server.level.ServerPlayer owner = null;
-                if (server != null && wk.manualFollowOwner != null && !wk.manualFollowOwner.isBlank()) {
-                    try { owner = server.getPlayerList().getPlayer(UUID.fromString(wk.manualFollowOwner)); }
-                    catch (IllegalArgumentException ignored) { /* follow target is invalid */ }
+                net.minecraft.world.entity.Entity followTarget = null;
+                if (w.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                        && wk.manualFollowOwner != null && !wk.manualFollowOwner.isBlank()) {
+                    try { followTarget = serverLevel.getEntity(UUID.fromString(wk.manualFollowOwner)); }
+                    catch (IllegalArgumentException ignored) { /* persisted follow target is invalid */ }
                 }
-                if (owner == null || owner.serverLevel() != w.level()) {
+                if (!(followTarget instanceof net.minecraft.world.entity.LivingEntity living)
+                        || !living.isAlive() || followTarget.level() != w.level()) {
                     w.getNavigation().stop();
                     w.setTarget(null);
                     return;
                 }
-                target = owner.blockPosition();
+                target = followTarget.blockPosition();
             } else if (wk.manualOrder) {
                 int tx = c.cx + (int) Math.floor(wk.orderX);
                 int tz = c.cz + (int) Math.floor(wk.orderZ);
                 BlockPos probe = new BlockPos(tx, w.getBlockY(), tz);
-                int ty = w.level().hasChunkAt(probe)
+                int ty = isChunkLoaded(w.level(), probe)
                         ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : w.getBlockY();
                 target = new BlockPos(tx, ty, tz);
@@ -274,7 +381,7 @@ public class WFWorker extends PathfinderMob {
                 int tx = c.cx + (int) Math.floor(wk.lifeTargetX);
                 int tz = c.cz + (int) Math.floor(wk.lifeTargetZ);
                 BlockPos probe = new BlockPos(tx, w.getBlockY(), tz);
-                int ty = w.level().hasChunkAt(probe)
+                int ty = isChunkLoaded(w.level(), probe)
                         ? w.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : w.getBlockY();
                 target = new BlockPos(tx, ty, tz);
@@ -359,18 +466,25 @@ public class WFWorker extends PathfinderMob {
                     });
                 }
                 if (area != null && !area.complete && resourceTarget == null && workScan > 0) {
-                    BlockPos waypoint = workWaypoint(w, area);
-                    if (waypoint == null || w.distanceToSqr(waypoint.getX() + 0.5, w.getY(), waypoint.getZ() + 0.5) < 6.25) {
-                        area.cursor++;
-                        int halfX = Math.max(0, Math.min(64, area.halfX < 0 ? area.radius : area.halfX));
-                        int halfZ = Math.max(0, Math.min(64, area.halfZ < 0 ? area.radius : area.halfZ));
-                        int columns = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfX * 2 + 1 + 11) / 12);
-                        int rows = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfZ * 2 + 1 + 11) / 12);
-                        if (area.cursor >= columns * rows) {
-                            if ("level".equals(area.mode) && area.soil > 0) area.cursor = 0;
-                            else area.complete = true;
-                        }
+                    if ("trees".equals(area.shapeType)) {
+                        // findWorkTarget advances only through the selected seed list.
+                        // A missing target completes this order; never scan its AABB.
+                        if (area.cursor >= area.points.size()) area.complete = true;
                         workScan = 0;
+                    } else {
+                        BlockPos waypoint = workWaypoint(w, area);
+                        if (waypoint == null || w.distanceToSqr(waypoint.getX() + 0.5, w.getY(), waypoint.getZ() + 0.5) < 6.25) {
+                            area.cursor++;
+                            int halfX = Math.max(0, Math.min(64, area.halfX < 0 ? area.radius : area.halfX));
+                            int halfZ = Math.max(0, Math.min(64, area.halfZ < 0 ? area.radius : area.halfZ));
+                            int columns = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfX * 2 + 1 + 11) / 12);
+                            int rows = halfX == 0 && halfZ == 0 ? 1 : Math.max(1, (halfZ * 2 + 1 + 11) / 12);
+                            if (area.cursor >= columns * rows) {
+                                if ("level".equals(area.mode) && area.soil > 0) area.cursor = 0;
+                                else area.complete = true;
+                            }
+                            workScan = 0;
+                        }
                     }
                 }
                 if (area != null && resourceTarget != null) {
@@ -388,6 +502,7 @@ public class WFWorker extends PathfinderMob {
                             case "harvest" -> "собирает урожай";
                             case "honey" -> "собирает мёд";
                             case "herbs" -> "собирает лекарственные растения";
+                            case "demolish" -> "сносит блоки в выделенной области";
                             default -> "работает на участке";
                         });
                         if (++swing >= 8) { swing = 0; w.swing(InteractionHand.MAIN_HAND); }
@@ -436,7 +551,7 @@ public class WFWorker extends PathfinderMob {
             for (int x = worker.getBlockX() - 6; x <= worker.getBlockX() + 6; x++)
                 for (int z = worker.getBlockZ() - 6; z <= worker.getBlockZ() + 6; z++) {
                     BlockPos probe = new BlockPos(x, worker.getBlockY(), z);
-                    if (!worker.level().hasChunkAt(probe)) continue;
+                    if (!isChunkLoaded(worker.level(), probe)) continue;
                     int surface = worker.level().getHeight(
                             net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                     BlockPos feet = new BlockPos(x, surface, z);
@@ -458,18 +573,22 @@ public class WFWorker extends PathfinderMob {
 
         /** Search only inside the assigned footprint; the worker never picks an unrelated distant resource node. */
         private static BlockPos workWaypoint(WFWorker worker, Colony.WorkOrder order) {
-            if (order.complete) return null;
+            if (order.complete || "trees".equals(order.shapeType)) return null;
             int halfX = Math.max(0, Math.min(64, order.halfX < 0 ? order.radius : order.halfX));
             int halfZ = Math.max(0, Math.min(64, order.halfZ < 0 ? order.radius : order.halfZ));
             if (halfX == 0 && halfZ == 0)
                 return order.cursor > 0 ? null : new BlockPos(order.x, order.level, order.z);
             int columns = Math.max(1, (halfX * 2 + 1 + 11) / 12);
             int rows = Math.max(1, (halfZ * 2 + 1 + 11) / 12);
-            if (order.cursor >= columns * rows) return null;
-            int index = order.cursor;
-            int x = order.x - halfX + Math.min(halfX * 2, (index % columns) * 12 + 6);
-            int z = order.z - halfZ + Math.min(halfZ * 2, (index / columns) * 12 + 6);
-            return new BlockPos(x, worker.getBlockY(), z);
+            int total = columns * rows;
+            while (order.cursor < total) {
+                int index = order.cursor;
+                int x = order.x - halfX + Math.min(halfX * 2, (index % columns) * 12 + 6);
+                int z = order.z - halfZ + Math.min(halfZ * 2, (index / columns) * 12 + 6);
+                if (order.containsColumn(x, z)) return new BlockPos(x, worker.getBlockY(), z);
+                order.cursor++;
+            }
+            return null;
         }
 
         /** Find a walkable adjacent cell; pathfinding must never be asked to walk into the solid resource block. */
@@ -500,11 +619,11 @@ public class WFWorker extends PathfinderMob {
                     || rise < 1 || rise > 4) return false;
             for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos step = worker.blockPosition().relative(direction);
-                if (!worker.level().hasChunkAt(step) || !worker.level().hasChunkAt(step.below())) continue;
+                if (!isChunkLoaded(worker.level(), step) || !isChunkLoaded(worker.level(), step.below())) continue;
                 BlockState at = worker.level().getBlockState(step);
                 BlockState floor = worker.level().getBlockState(step.below());
                 if ((at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty()
-                        && floor.isSolid() && worker.level().getBlockState(step.above()).isAir()) return true;
+                        && floor.isFaceSturdy(worker.level(), step.below(), net.minecraft.core.Direction.UP) && worker.level().getBlockState(step.above()).isAir()) return true;
             }
             return false;
         }
@@ -519,10 +638,10 @@ public class WFWorker extends PathfinderMob {
             boolean placed = false;
             for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos step = worker.blockPosition().relative(direction);
-                if (!level.hasChunkAt(step) || !level.hasChunkAt(step.below())) continue;
+                if (!isChunkLoaded(level, step) || !isChunkLoaded(level, step.below())) continue;
                 BlockState at = level.getBlockState(step);
                 if (!(at.isAir() || at.canBeReplaced()) || !at.getFluidState().isEmpty()
-                        || !level.getBlockState(step.below()).isSolid() || !level.getBlockState(step.above()).isAir()) continue;
+                        || !level.getBlockState(step.below()).isFaceSturdy(level, step.below(), net.minecraft.core.Direction.UP) || !level.getBlockState(step.above()).isAir()) continue;
                 if (!level.setBlock(step, scaffold, 3)) continue;
                 colony.temporaryScaffolds.put(step.immutable(), material);
                 placed = true;
@@ -536,61 +655,144 @@ public class WFWorker extends PathfinderMob {
         }
 
         private static boolean standable(WFWorker worker, BlockPos feet) {
-            if (!worker.level().hasChunkAt(feet) || !worker.level().hasChunkAt(feet.below())) return false;
+            if (!isChunkLoaded(worker.level(), feet) || !isChunkLoaded(worker.level(), feet.below())) return false;
             BlockState at = worker.level().getBlockState(feet);
             BlockState floor = worker.level().getBlockState(feet.below());
-            return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
+            return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty()
+                    && floor.isFaceSturdy(worker.level(), feet.below(), net.minecraft.core.Direction.UP);
         }
 
         /** Search a small local window, then sweep the larger selected area by persistent waypoints. */
-        private static BlockPos findWorkTarget(WFWorker worker, Colony colony, Colony.WorkOrder order) {
+        private BlockPos findWorkTarget(WFWorker worker, Colony colony, Colony.WorkOrder order) {
             if (order.complete) return null;
             int halfX = Math.max(0, Math.min(64, order.halfX < 0 ? order.radius : order.halfX));
             int halfZ = Math.max(0, Math.min(64, order.halfZ < 0 ? order.radius : order.halfZ));
+            if ("trees".equals(order.shapeType)) {
+                // Keep the ordered list authoritative. A tree can span multiple
+                // storage-sized felling batches, so its original trunk seed may be
+                // gone while logs from that same tree remain.
+                while (order.cursor < order.points.size()) {
+                    Colony.WorkPoint point = order.points.get(order.cursor);
+                    List<Colony.WorkPoint> capturedLogs = order.cursor < order.treeLogs.size()
+                            ? order.treeLogs.get(order.cursor) : List.of(point);
+                    BlockPos remaining = remainingTreeLog(worker, capturedLogs);
+                    if (remaining == null) {
+                        order.cursor++;
+                        continue;
+                    }
+                    BlockPos trunk = treeBaseTarget(worker, remaining);
+                    if (!isWorkTarget(worker.level().getBlockState(trunk), "wood")) {
+                        order.cursor++;
+                        continue;
+                    }
+                    if (workApproachTarget(worker, trunk) == null
+                            && !canPlaceTemporaryStep(worker, colony, trunk)) {
+                        Worker resident=colony.s.worker(worker.workerId);
+                        if(resident!=null)colony.s.updateWorker(resident,current ->
+                                current.status="не может подойти к дереву: нужен свободный проход или безопасная ступень");
+                        return null;
+                    }
+                    return trunk;
+                }
+                order.complete = true;
+                return null;
+            }
             int scan = halfX == 0 && halfZ == 0 ? 0 : 8;
             int minX = Math.max(order.x - halfX, worker.getBlockX() - scan);
             int maxX = Math.min(order.x + halfX, worker.getBlockX() + scan);
             int minZ = Math.max(order.z - halfZ, worker.getBlockZ() - scan);
             int maxZ = Math.min(order.z + halfZ, worker.getBlockZ() + scan);
             if (halfX == 0 && halfZ == 0) { minX = maxX = order.x; minZ = maxZ = order.z; }
-            int yCenter = order.level > worker.level().getMinBuildHeight() && order.level < worker.level().getMaxBuildHeight()
+            int yCenter = order.level >= worker.level().getMinBuildHeight() && order.level < worker.level().getMaxBuildHeight()
                     ? order.level : worker.getBlockY();
             boolean exactBlock = halfX == 0 && halfZ == 0;
-            int yRange = exactBlock ? 0 : "ore".equals(order.mode) ? 32 : "stone".equals(order.mode) ? 20 : 10;
+            int polygonRelief = "polygon".equals(order.shapeType)
+                    ? order.points.stream().mapToInt(point -> Math.abs(point.y() - order.level)).max().orElse(0) : 0;
+            int boxRelief = "box".equals(order.shapeType)
+                    ? Math.max(Math.abs(order.level - order.minY), Math.abs(order.maxY - order.level)) : 0;
+            int yRange = exactBlock ? 0
+                    : Math.max(boxRelief, Math.max(polygonRelief + 32,
+                        ("ore".equals(order.mode) || "wood".equals(order.mode) || "demolish".equals(order.mode)) ? 32
+                        : "stone".equals(order.mode) ? 20 : 10));
             int fromY = exactBlock ? yCenter : Math.max(worker.level().getMinBuildHeight(), yCenter - yRange);
             int toY = exactBlock ? yCenter : Math.min(worker.level().getMaxBuildHeight() - 1, yCenter + yRange);
-            List<BlockPos> candidates = new ArrayList<>();
+            java.util.Arrays.fill(nearestWorkDistances, Double.POSITIVE_INFINITY);
+            int candidateCount = 0;
+            int workerY = worker.getBlockY();
             for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
-                BlockPos probe = new BlockPos(x, worker.getBlockY(), z);
-                if (!worker.level().hasChunkAt(probe)) continue;
+                if (!order.containsColumn(x, z)) continue;
+                BlockPos probe = new BlockPos(x, workerY, z);
+                if (!isChunkLoaded(worker.level(), probe)) continue;
                 if ("level".equals(order.mode)) {
+                    int desired = order.heightAt(x, z, order.level);
                     int surface = worker.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                    BlockPos candidate = surface > order.level ? new BlockPos(x, surface, z)
-                            : surface < order.level && order.soil > 0 ? new BlockPos(x, surface + 1, z) : null;
-                    if (candidate != null) candidates.add(candidate);
+                    int candidateY = surface > desired ? surface
+                            : surface < desired && order.soil > 0 ? surface + 1 : Integer.MIN_VALUE;
+                    if (candidateY != Integer.MIN_VALUE)
+                        candidateCount = retainNearest(x, candidateY, z, worker, candidateCount);
                     continue;
                 }
-                for (int y = fromY; y <= toY; y++) {
+                for (int y = Math.max(fromY, order.minY); y <= Math.min(toY, order.maxY); y++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    if (!isWorkTarget(worker.level().getBlockState(pos), order.mode)) continue;
-                    candidates.add(pos);
+                    BlockState candidateState = worker.level().getBlockState(pos);
+                    if (isWorkTarget(candidateState, order.mode)) {
+                        // Do not route workers to protected inventories/machines or unbreakable blocks.
+                        // Filtering here prevents a rejected target from being selected forever.
+                        boolean safeDemolitionTarget = !"demolish".equals(order.mode)
+                                || (worker.level().getBlockEntity(pos) == null
+                                    && candidateState.getDestroySpeed(worker.level(), pos) >= 0.0F);
+                        if (safeDemolitionTarget)
+                            candidateCount = retainNearest(x, y, z, worker, candidateCount);
+                    }
                 }
             }
-            if (candidates.isEmpty()) return null;
-            // Do not give up because the closest block is behind a wall or over a gap.
-            // Try nearby candidates in distance order and choose the first with a real safe approach.
-            candidates.sort(java.util.Comparator.comparingDouble(pos ->
-                    worker.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)));
-            Set<BlockPos> evaluated = new HashSet<>();
-            int checked = 0;
-            for (BlockPos candidate : candidates) {
+            if (candidateCount == 0) return null;
+            // Keep a wider nearest window so several logs from one tree do not hide
+            // the next distinct tree; preserve the old eight-unique-target reachability budget.
+            Set<Long> evaluated = new HashSet<>(candidateCount * 2);
+            int reachableCandidates = 0;
+            for (int i = 0; i < candidateCount && reachableCandidates < 8; i++) {
+                BlockPos candidate = BlockPos.of(nearestWorkPositions[i]);
                 BlockPos selected = "wood".equals(order.mode) ? treeBaseTarget(worker, candidate) : candidate;
-                if (!evaluated.add(selected.immutable())) continue;
+                if (!evaluated.add(selected.asLong())) continue;
                 if (workApproachTarget(worker, selected) != null) return selected;
                 if (canPlaceTemporaryStep(worker, colony, selected)) return selected;
-                if (++checked >= 8) break;
+                reachableCandidates++;
             }
             return null;
+        }
+
+        private int retainNearest(int x, int y, int z, WFWorker worker, int count) {
+            double distance = worker.distanceToSqr(x + 0.5, y + 0.5, z + 0.5);
+            int insert = count;
+            for (int i = 0; i < count; i++) {
+                if (distance < nearestWorkDistances[i]) { insert = i; break; }
+            }
+            if (insert >= nearestWorkPositions.length) return count;
+            int nextCount = Math.min(count + 1, nearestWorkPositions.length);
+            for (int i = nextCount - 1; i > insert; i--) {
+                nearestWorkDistances[i] = nearestWorkDistances[i - 1];
+                nearestWorkPositions[i] = nearestWorkPositions[i - 1];
+            }
+            nearestWorkDistances[insert] = distance;
+            nearestWorkPositions[insert] = BlockPos.asLong(x, y, z);
+            return nextCount;
+        }
+
+        /** Select only the still-present logs captured for this exact tree at assignment time. */
+        private static BlockPos remainingTreeLog(WFWorker worker, List<Colony.WorkPoint> capturedLogs) {
+            BlockPos best = null;
+            for (Colony.WorkPoint point : capturedLogs) {
+                BlockPos candidate = new BlockPos(point.x(), point.y(), point.z());
+                if (!isChunkLoaded(worker.level(), candidate)
+                        || !worker.level().getBlockState(candidate).is(BlockTags.LOGS)) continue;
+                if (best == null || candidate.getY() < best.getY()
+                        || candidate.getY() == best.getY()
+                        && worker.distanceToSqr(candidate.getX()+0.5,candidate.getY()+0.5,candidate.getZ()+0.5)
+                        < worker.distanceToSqr(best.getX()+0.5,best.getY()+0.5,best.getZ()+0.5))
+                    best = candidate.immutable();
+            }
+            return best;
         }
 
         /** Resolve a clicked upper log to the lowest reachable trunk block so workers do not try to climb the canopy. */
@@ -599,9 +801,12 @@ public class WFWorker extends PathfinderMob {
             ArrayDeque<BlockPos> queue = new ArrayDeque<>();
             queue.add(selected.immutable());
             BlockPos best = selected;
-            while (!queue.isEmpty()) {
+            while (!queue.isEmpty() && seen.size() < 256) {
                 BlockPos current = queue.removeFirst();
-                if (!seen.add(current) || !worker.level().hasChunkAt(current)
+                if (Math.abs(current.getX() - selected.getX()) > 8
+                        || Math.abs(current.getZ() - selected.getZ()) > 8
+                        || Math.abs(current.getY() - selected.getY()) > 24
+                        || !seen.add(current) || !isChunkLoaded(worker.level(), current)
                         || !worker.level().getBlockState(current).is(BlockTags.LOGS)) continue;
                 if (current.getY() < best.getY()
                         || (current.getY() == best.getY()
@@ -611,7 +816,7 @@ public class WFWorker extends PathfinderMob {
                     for (int dz = -1; dz <= 1; dz++) {
                         if (dx == 0 && dy == 0 && dz == 0) continue;
                         BlockPos next = current.offset(dx, dy, dz);
-                        if (!seen.contains(next) && worker.level().hasChunkAt(next)
+                        if (!seen.contains(next) && isChunkLoaded(worker.level(), next)
                                 && worker.level().getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
                     }
             }
@@ -637,6 +842,9 @@ public class WFWorker extends PathfinderMob {
                         && state.getValue(net.minecraft.world.level.block.BeehiveBlock.HONEY_LEVEL) >= 5;
                 case "herbs" -> state.is(BlockTags.FLOWERS) || state.is(Blocks.BROWN_MUSHROOM)
                         || state.is(Blocks.RED_MUSHROOM) || state.is(Blocks.CRIMSON_FUNGUS) || state.is(Blocks.WARPED_FUNGUS);
+                // Demolition is an explicit player-assigned task. findWorkTarget additionally
+                // excludes block entities and blocks with negative destroy speed.
+                case "demolish" -> !state.isAir() && state.getFluidState().isEmpty();
                 default -> false;
             };
         }
@@ -648,12 +856,14 @@ public class WFWorker extends PathfinderMob {
         }
 
         private static boolean performWorkInternal(WFWorker worker, Colony colony, Colony.WorkOrder order, BlockPos pos) {
-            if (!(worker.level() instanceof net.minecraft.server.level.ServerLevel level) || !level.hasChunkAt(pos)) return false;
+            if (!(worker.level() instanceof net.minecraft.server.level.ServerLevel level) || !isChunkLoaded(level, pos)) return false;
             BlockState state = level.getBlockState(pos);
             if (!isWorkTarget(state, order.mode)) return false;
             if (!ResidentEquipment.readyForWork(worker, order.mode)) return false;
             if (worker.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 9.0) return false;
-            if ("clear".equals(order.mode)) {
+            if ("clear".equals(order.mode) || "demolish".equals(order.mode)) {
+                // Never dismantle inventories, machines or protected block entities.
+                if (level.getBlockEntity(pos) != null || state.getDestroySpeed(level, pos) < 0.0F) return false;
                 return level.destroyBlock(pos, false, worker);
             }
             if ("wood".equals(order.mode)) return fellWholeTree(worker, colony, level, pos);
@@ -685,10 +895,10 @@ public class WFWorker extends PathfinderMob {
                 return true;
             }
             if ("level".equals(order.mode)) {
-                int desired = order.level;
+                int desired = order.heightAt(pos.getX(), pos.getZ(), order.level);
                 if (desired <= level.getMinBuildHeight() || desired >= level.getMaxBuildHeight()) return false;
                 if (state.isAir()) {
-                    if (order.soil <= 0 || !level.getBlockState(pos.below()).isSolid()) return false;
+                    if (order.soil <= 0 || !level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)) return false;
                     if (!level.setBlock(pos, Blocks.DIRT.defaultBlockState(), 3)) return false;
                     order.soil--;
                     return true;
@@ -718,53 +928,132 @@ public class WFWorker extends PathfinderMob {
          * selects which tree to fell; once selected, the whole tree is completed even if its crown
          * extends beyond the rectangle.
          */
+        /**
+         * Stateful forestry: identify one connected tree once, then work one log at a time.
+         * Leaves are left to Minecraft's normal decay logic; they are never bulk-deleted.
+         */
+        private static double characterForestryBonus(WFWorker worker) {
+            String globalId = worker.characterId();
+            if (globalId == null || globalId.isBlank()) return 1.0D;
+            try {
+                CharacterRegistry registry = PeopleMod.authority().registryForGlobal(globalId);
+                if (registry == null) return 1.0D;
+                try (CharacterAccessService.Lease lease = registry.access().acquirePresenceGlobal(globalId)) {
+                    if (lease == null) return 1.0D;
+                    Character character = lease.get();
+                    double bonus = 1.0D + Math.min(0.5D,
+                            Math.max(0, CharacterDevelopment.level(character) - 1) * 0.01D);
+                    String characterClass = CharacterDevelopment.characterClass(character).toLowerCase(java.util.Locale.ROOT);
+                    if (characterClass.contains("lumber") || characterClass.contains("woodcut")
+                            || characterClass.contains("forester") || characterClass.contains("ranger")) bonus *= 1.15D;
+                    bonus += Math.min(0.30D, Math.max(0, CharacterStats.skillRank(character, "survival")) * 0.02D);
+                    for (Character.Post post : character.posts)
+                        if ("lumberjack".equalsIgnoreCase(post.role) || "woodcutter".equalsIgnoreCase(post.role)
+                                || "forester".equalsIgnoreCase(post.role)) bonus *= 1.10D;
+                    if (character.traits.contains("diligent") || character.traits.contains("industrious")) bonus *= 1.05D;
+                    if (character.traits.contains("lazy")) bonus *= 0.85D;
+                    return Math.max(0.65D, Math.min(2.0D, bonus));
+                }
+            } catch (RuntimeException ignored) {
+                return 1.0D;
+            }
+        }
+
         private static boolean fellWholeTree(WFWorker worker, Colony colony,
                                              net.minecraft.server.level.ServerLevel level, BlockPos selected) {
-            if (!level.getBlockState(selected).is(BlockTags.LOGS)) return false;
-            Set<BlockPos> logs = new HashSet<>();
-            ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-            queue.add(selected.immutable());
-            while (!queue.isEmpty()) {
-                BlockPos current = queue.removeFirst();
-                if (!logs.add(current) || !level.hasChunkAt(current)
-                        || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
-                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dy == 0 && dz == 0) continue;
-                        BlockPos next = current.offset(dx, dy, dz);
-                        if (!logs.contains(next) && level.hasChunkAt(next)
-                                && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
-                    }
+            if (worker.fellingLogs.isEmpty()) {
+                if (worker.fellingSeed != null) {
+                    worker.clearFelling();
+                    return true;
+                }
+                if (!level.getBlockState(selected).is(BlockTags.LOGS)) return false;
+                Set<BlockPos> logs = new HashSet<>();
+                ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+                queue.add(selected.immutable());
+                while (!queue.isEmpty() && logs.size() < 256) {
+                    BlockPos current = queue.removeFirst();
+                    if (!logs.add(current) || !isChunkLoaded(level, current)
+                            || !level.getBlockState(current).is(BlockTags.LOGS)) continue;
+                    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            if (dx == 0 && dy == 0 && dz == 0) continue;
+                            BlockPos next = current.offset(dx, dy, dz);
+                            if (!logs.contains(next) && isChunkLoaded(level, next)
+                                    && level.getBlockState(next).is(BlockTags.LOGS)) queue.addLast(next);
+                        }
+                }
+                if (logs.isEmpty()) return false;
+                int freeCapacity = (int) Math.max(0, Math.floor(
+                        colony.s.capacity("wood") - colony.s.amount("wood")));
+                if (freeCapacity <= 0) {
+                    Worker resident = colony.s.worker(worker.workerId);
+                    if (resident != null) colony.s.updateWorker(resident, current ->
+                            current.status = "склад древесины заполнен");
+                    return false;
+                }
+                // Work from the trunk base upward. If storage is nearly full, fell only
+                // the amount that fits; the remaining logs stay valid targets for the next pass.
+                List<BlockPos> ordered = new ArrayList<>(logs);
+                ordered.sort(java.util.Comparator.comparingInt((BlockPos pos) -> pos.getY())
+                        .thenComparingInt(pos -> pos.distManhattan(selected)));
+                int batchSize = Math.min(freeCapacity, ordered.size());
+                if (batchSize < ordered.size()) {
+                    Worker resident = colony.s.worker(worker.workerId);
+                    if (resident != null) colony.s.updateWorker(resident, current ->
+                            current.status = "вырубает дерево частями: место на складе ограничено");
+                }
+                worker.fellingSeed = selected.immutable();
+                worker.fellingLogs.addAll(ordered.subList(0, batchSize));
+                worker.fellingProgress = 0;
+                worker.fellingSkillMultiplier = characterForestryBonus(worker);
             }
-            if (logs.isEmpty()) return false;
-            String resource = "wood";
-            int freeCapacity = (int) Math.max(0,
-                    Math.floor(colony.s.capacity(resource) - colony.s.amount(resource)));
-            if (freeCapacity < logs.size()) {
-                Worker resident = colony.s.worker(worker.workerId);
-                if (resident != null) colony.s.updateWorker(resident, current -> current.status = "нужно место на складе для всего дерева (" + logs.size() + " древесины)");
+
+            BlockPos log = worker.fellingLogs.peekFirst();
+            if (log == null) {
+                worker.clearFelling();
+                return true;
+            }
+            if (!isChunkLoaded(level, log) || !level.getBlockState(log).is(BlockTags.LOGS)) {
+                level.destroyBlockProgress(worker.getId(), log, -1);
+                worker.fellingLogs.removeFirst();
+                worker.fellingProgress = 0;
+                return worker.fellingLogs.isEmpty();
+            }
+            if (worker.distanceToSqr(log.getX() + 0.5D, log.getY() + 0.5D, log.getZ() + 0.5D) > 9.0D)
+                return false;
+
+            BlockState state = level.getBlockState(log);
+            float hardness = state.getDestroySpeed(level, log);
+            if (hardness < 0.0F || level.getBlockEntity(log) != null) {
+                worker.clearFelling();
                 return false;
             }
-            int felled = 0;
-            for (BlockPos log : logs) {
-                if (!level.hasChunkAt(log) || !level.getBlockState(log).is(BlockTags.LOGS)) continue;
-                if (level.destroyBlock(log, false, worker)) felled++;
+            net.minecraft.world.item.ItemStack tool = worker.getMainHandItem();
+            double toolSpeed = Math.max(0.5D, tool.getDestroySpeed(state));
+            if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
+            Worker resident = colony.s.worker(worker.workerId);
+            double professionSpeed = (resident == null ? 1.0D
+                    : Math.max(0.65D, resident.productivity("lumberjack"))) * worker.fellingSkillMultiplier;
+            int requiredTicks = Math.max(18, Math.min(240,
+                    (int) Math.ceil(Math.max(0.1F, hardness) * 45.0D / (toolSpeed * professionSpeed))));
+            worker.fellingProgress++;
+            if (worker.fellingProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
+            int crack = Math.min(9, worker.fellingProgress * 10 / requiredTicks);
+            level.destroyBlockProgress(worker.getId(), log, crack);
+            if (worker.fellingProgress < requiredTicks) return false;
+
+            level.destroyBlockProgress(worker.getId(), log, -1);
+            if (!level.destroyBlock(log, false, worker)) {
+                worker.clearFelling();
+                return false;
             }
-            if (felled == 0) return false;
-            colony.s.receiveResource(resource, felled);
-            // Remove only leaves belonging to this tree's crown, never neighbouring trunks.
-            Set<BlockPos> leaves = new HashSet<>();
-            for (BlockPos log : logs) {
-                for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++)
-                    for (int dz = -4; dz <= 4; dz++) {
-                        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 7) continue;
-                        BlockPos leaf = log.offset(dx, dy, dz);
-                        if (level.hasChunkAt(leaf) && level.getBlockState(leaf).is(BlockTags.LEAVES))
-                            leaves.add(leaf);
-                    }
+            colony.s.receiveResource("wood", 1);
+            worker.fellingLogs.removeFirst();
+            worker.fellingProgress = 0;
+            if (worker.fellingLogs.isEmpty()) {
+                worker.clearFelling();
+                return true;
             }
-            for (BlockPos leaf : leaves) if (level.hasChunkAt(leaf)
-                    && level.getBlockState(leaf).is(BlockTags.LEAVES)) level.destroyBlock(leaf, false, worker);
             return true;
         }
 
