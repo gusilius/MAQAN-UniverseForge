@@ -265,9 +265,34 @@ final class WorkerControl {
         if (packet.queue()) { try { yaw = Double.parseDouble(packet.target()); } catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения рабочих"); } centerX = packet.x(); centerZ = packet.z(); }
         if (!Double.isFinite(centerX) || !Double.isFinite(centerZ) || !Double.isFinite(yaw)) return ActionResult.fail("Координаты построения рабочих некорректны");
         Formations.Type type = Formations.Type.values()[Math.floorMod(packet.arg(), Formations.Type.values().length)];
-        List<double[]> destinations = Formations.place(Formations.slots(type, selected.size(), 1.6D), centerX, centerZ, yaw); int accepted = 0;
-        for (int i = 0; i < selected.size(); i++) { WFWorker body = selected.get(i); Colony colony = body.colony(); if (colony == null || body.worker() == null) continue;
-            double[] destination = destinations.get(i); try { colony.s.moveTo(body.workerId, destination[0] - colony.cx, destination[1] - colony.cz, false); colony.workOrders.remove(body.workerId); accepted++; } catch (RuntimeException ignored) { } }
+        int formationSize = selected.size();
+        for (WFWorker body : selected) {
+            Squads.MemberRef member = memberRef(player, body);
+            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
+            if (squad != null) {
+                for (Squads.MemberRef rosterMember : squad.roster)
+                    TroopsMod.SQUADS.ensureFormationSlot(squad.id, rosterMember);
+                formationSize = Math.max(formationSize, squad.roster.size());
+            }
+        }
+        List<double[]> destinations = Formations.place(Formations.slots(type, formationSize, 1.6D),
+                centerX, centerZ, yaw);
+        int accepted = 0;
+        for (int i = 0; i < selected.size(); i++) {
+            WFWorker body = selected.get(i); Colony colony = body.colony();
+            if (colony == null || body.worker() == null) continue;
+            Squads.MemberRef member = memberRef(player, body);
+            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
+            int slot = squad == null ? i : TroopsMod.SQUADS.ensureFormationSlot(squad.id, member);
+            if (slot < 0 || slot >= destinations.size()) slot = i % destinations.size();
+            double[] destination = destinations.get(slot);
+            try {
+                colony.s.moveTo(body.workerId, destination[0] - colony.cx,
+                        destination[1] - colony.cz, false);
+                colony.workOrders.remove(body.workerId);
+                accepted++;
+            } catch (RuntimeException ignored) { }
+        }
         String message = "Строй рабочих: " + accepted + "/" + selected.size() + " · " + type.title;
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(message), true); return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
     }
