@@ -29,6 +29,9 @@ final class TroopController {
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
+            // Assign slots in canonical roster order, including members whose chunks
+            // are currently unloaded. Loading order must never reshuffle the ranks.
+            for (String memberId : s.members) TroopsMod.SQUADS.ensureFormationSlot(s.id, memberId);
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
@@ -39,10 +42,11 @@ final class TroopController {
             boolean anchoredIdle = s.formationLocked
                     && (activeOrder == null || activeOrder.kind() == Squads.Kind.HOLD
                     || activeOrder.kind() == Squads.Kind.STOP);
+            boolean fixedDestination = activeOrder != null && activeOrder.kind() == Squads.Kind.REFORM;
             // Do not let stragglers or combat shuffling drag the formation anchor.
             // It is refreshed while travelling/reforming, then remains fixed at rest.
-            double cx = anchoredIdle ? s.cx : liveX;
-            double cz = anchoredIdle ? s.cz : liveZ;
+            double cx = anchoredIdle ? s.cx : fixedDestination ? activeOrder.x() : liveX;
+            double cz = anchoredIdle ? s.cz : fixedDestination ? activeOrder.z() : liveZ;
             if (!anchoredIdle) { s.cx = cx; s.cz = cz; }
             SquadFrame frame = prepareMorale(s, alive, cx, cz);
             frames.add(frame);
@@ -90,20 +94,15 @@ final class TroopController {
                     if (!reform) {
                         if (!far) yaw = s.yaw; else s.yaw = yaw;
                     }
-                    List<String> roles = new ArrayList<>();
-                    List<double[]> local = new ArrayList<>();
-                    double rad = Math.toRadians(yaw), rx = Math.cos(rad), rz = Math.sin(rad);
-                    for (TroopEntity t : alive) {
-                        roles.add(t.def() == null ? "melee" : t.def().role());
-                        local.add(new double[]{-(t.getX() - cx) * rx - (t.getZ() - cz) * rz, 0});
-                    }
-                    Formations.Plan plan = Formations.plan(s.formation, alive.size(), SPACING, roles, local, o.x(), o.z(), yaw);
-                    List<double[]> world = plan.world(); int[] as = plan.assignment();
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            o.x(), o.z(), yaw);
                     double sum = 0, maxDistance = 0;
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.FULL) : TroopEntity.Engage.NONE;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        double[] w = world.get(as[i]);
+                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        double[] w = world.get(slot);
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw; t.forced = null; t.engage = eng;
                         double distance = Math.hypot(w[0] - t.getX(), w[1] - t.getZ());
                         sum += distance;
@@ -126,10 +125,13 @@ final class TroopController {
                         destination = owner == null ? new double[]{cx, cz} : new double[]{owner.getX(), owner.getZ()};
                     }
                     double yaw = Formations.yawTo(cx, cz, destination[0], destination[1]);
-                    List<double[]> world = Formations.plan(s.formation, alive.size(), SPACING, List.of(), List.of(), destination[0], destination[1], yaw).world();
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            destination[0], destination[1], yaw);
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        double[] point = world.get(i);
+                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        double[] point = world.get(slot);
                         t.hasDest = true; t.destX = point[0]; t.destZ = point[1];
                         t.destYaw = yaw; t.forced = null; t.engage = TroopEntity.Engage.NONE;
                     }
@@ -147,10 +149,13 @@ final class TroopController {
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) { TroopsMod.SQUADS.completeCurrent(s.id); break; }
                     double yaw = target.getYRot() + 180;
-                    List<double[]> world = Formations.plan(s.formation, alive.size(), SPACING, List.of(), List.of(), target.getX(), target.getZ(), yaw).world();
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            target.getX(), target.getZ(), yaw);
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        t.hasDest = true; t.destX = world.get(i)[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = world.get(i)[1] - Math.cos(Math.toRadians(yaw)) * 3;
+                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        t.hasDest = true; t.destX = world.get(slot)[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = world.get(slot)[1] - Math.cos(Math.toRadians(yaw)) * 3;
                         t.destYaw = Double.NaN; t.forced = null; t.engage = defaultEngage;
                     }
                 }
@@ -167,20 +172,10 @@ final class TroopController {
     private static void holdFormation(Squads.Squad squad, List<TroopEntity> alive,
                                       double cx, double cz) {
         double yaw = squad.yaw;
-        double rad = Math.toRadians(yaw), rx = Math.cos(rad), rz = Math.sin(rad);
-        List<String> roles = new ArrayList<>(alive.size());
-        List<double[]> local = new ArrayList<>(alive.size());
-        for (TroopEntity troop : alive) {
-            roles.add(troop.def() == null ? "melee" : troop.def().role());
-            local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
-        }
-        Formations.Plan plan = Formations.plan(squad.formation, alive.size(), SPACING,
-                roles, local, cx, cz, yaw);
-        List<double[]> world = plan.world();
-        int[] assignment = plan.assignment();
+        List<double[]> world = stableWorldSlots(squad, Math.max(1, squad.formationSlots.size()), cx, cz, yaw);
         for (int i = 0; i < alive.size(); i++) {
             TroopEntity troop = alive.get(i);
-            int slot = assignment.length > i ? assignment[i] : i;
+            int slot = TroopsMod.SQUADS.ensureFormationSlot(squad.id, troop.getUUID().toString());
             if (slot < 0 || slot >= world.size()) slot = i % world.size();
             double[] point = world.get(slot);
             troop.hasDest = true;
@@ -190,6 +185,13 @@ final class TroopController {
             troop.forced = null;
             troop.engage = TroopEntity.Engage.RANGE;
         }
+    }
+
+    /** Deterministic world positions indexed by persistent member slot, never by load order. */
+    private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
+                                                     double cx, double cz, double yaw) {
+        int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE, count));
+        return Formations.place(Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
     }
 
     private record SquadFrame(Squads.Squad squad, List<TroopEntity> alive,
