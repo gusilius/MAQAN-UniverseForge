@@ -2102,16 +2102,10 @@ public class TroopsMod {
                 ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
                         ? WorkerControl.formation(p, formationPacket) : null;
                 if (!liveTroops.isEmpty()) {
-                    List<String> roles = new ArrayList<>();
-                    List<double[]> local = new ArrayList<>();
-                    double rad = Math.toRadians(facing), rx = Math.cos(rad), rz = Math.sin(rad);
-                    for (TroopEntity troop : liveTroops) {
-                        roles.add(troop.def() == null ? "melee" : troop.def().role());
-                        local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
-                    }
-                    Formations.Plan formationPlan = Formations.plan(formation, liveTroops.size(), 1.6D,
-                            roles, local, cx, cz, facing);
-                    for (double[] point : formationPlan.world()) {
+                    int formationSize = Math.max(liveTroops.size(), squad.roster.size());
+                    List<double[]> formationWorld = Formations.place(
+                            Formations.slots(formation, formationSize, 1.6D), cx, cz, facing);
+                    for (double[] point : formationWorld) {
                         int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
                         BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
                         if (!isChunkLoaded(p.serverLevel(), sample))
