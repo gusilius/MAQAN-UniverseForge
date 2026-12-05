@@ -820,75 +820,110 @@ public class PeopleMod {
     }
 
     /** Persist only the registry that owns this Character; unrelated map failures must not block a safe death snapshot. */
-    private record EstateWalTransfer(Character deceased, Character heir, String transferId) { }
+    /** Stable identity-only succession descriptor; never retains an unpinned Character. */
+    private record EstateWalTransfer(String deceasedGlobalId, String heirGlobalId, String transferId) { }
 
-    /** Finds only an active, not-yet-WAL-committed succession involving this Character. */
+    /**
+     * Finds only an active, not-yet-WAL-committed succession involving this Character.
+     * Both endpoints are inspected under scoped leases; the returned descriptor contains IDs only.
+     */
     private static EstateWalTransfer estateWalTransfer(Character character) {
-        Object pending = character.props.get("estate.transfer_pending");
-        Object receipt = character.props.get("estate.transfer_receipt");
-        Object recipient = character.props.get("estate.recipient_global_id");
-        if ((pending instanceof String || receipt instanceof String) && recipient instanceof String recipientId) {
-            String transferId = pending instanceof String value ? value : (String) receipt;
-            if (!transferId.equals(character.props.get("estate.transfer_wal_committed"))) {
-                Character heir = AUTHORITY.getGlobal(recipientId);
-                if (heir != null && character.globalId.equals(heir.props.get("estate.incoming." + transferId)))
-                    return new EstateWalTransfer(character, heir, transferId);
+        if (character == null || character.globalId == null || character.globalId.isBlank()) return null;
+        try (CharacterAccessService.Lease subjectLease = AUTHORITY.acquireGlobal(character.globalId)) {
+            if (subjectLease == null || subjectLease.get() != character) return null;
+            Character subject = subjectLease.get();
+            Object pending = subject.props.get("estate.transfer_pending");
+            Object receipt = subject.props.get("estate.transfer_receipt");
+            Object recipient = subject.props.get("estate.recipient_global_id");
+            if ((pending instanceof String || receipt instanceof String)
+                    && recipient instanceof String recipientId) {
+                String transferId = pending instanceof String value ? value : (String) receipt;
+                if (!transferId.equals(subject.props.get("estate.transfer_wal_committed"))) {
+                    try (CharacterAccessService.Lease heirLease = AUTHORITY.acquireGlobal(recipientId)) {
+                        if (heirLease != null && subject.globalId.equals(
+                                heirLease.get().props.get("estate.incoming." + transferId))) {
+                            return new EstateWalTransfer(subject.globalId, recipientId, transferId);
+                        }
+                    }
+                }
             }
+            for (Map.Entry<String, Object> property : subject.props.entrySet()) {
+                if (!property.getKey().startsWith("estate.incoming.")
+                        || !(property.getValue() instanceof String sourceGlobalId)) continue;
+                String transferId = property.getKey().substring("estate.incoming.".length());
+                try (CharacterAccessService.Lease deceasedLease = AUTHORITY.acquireGlobal(sourceGlobalId)) {
+                    if (deceasedLease == null) continue;
+                    Character deceased = deceasedLease.get();
+                    if (!subject.globalId.equals(deceased.props.get("estate.recipient_global_id"))
+                            || !transferId.equals(deceased.props.getOrDefault("estate.transfer_pending",
+                                    deceased.props.get("estate.transfer_receipt")))
+                            || transferId.equals(deceased.props.get("estate.transfer_wal_committed"))) continue;
+                    return new EstateWalTransfer(sourceGlobalId, subject.globalId, transferId);
+                }
+            }
+            return null;
         }
-        for (Map.Entry<String, Object> property : character.props.entrySet()) {
-            if (!property.getKey().startsWith("estate.incoming.")
-                    || !(property.getValue() instanceof String sourceGlobalId)) continue;
-            String transferId = property.getKey().substring("estate.incoming.".length());
-            Character deceased = AUTHORITY.getGlobal(sourceGlobalId);
-            if (deceased == null || !character.globalId.equals(deceased.props.get("estate.recipient_global_id"))
-                    || !transferId.equals(deceased.props.getOrDefault("estate.transfer_pending",
-                            deceased.props.get("estate.transfer_receipt")))
-                    || transferId.equals(deceased.props.get("estate.transfer_wal_committed"))) continue;
-            return new EstateWalTransfer(deceased, character, transferId);
-        }
-        return null;
     }
 
     /**
      * Succession is a two-partition transaction, not a reason to serialize every population
-     * registry. Force the heir's commit marker and inherited state first, then the emptied
-     * deceased record, and finally its durable receipt. WAL replay plus reconcileEstates()
-     * completes a crash between any two appends without duplicating the estate.
+     * registry. Both canonical endpoints stay leased through snapshot serialization and WAL
+     * forcing, so eviction cannot invalidate either side midway through the transaction.
      */
     private static boolean persistEstateWalTransfer(EstateWalTransfer transfer) {
-        Character deceased = transfer.deceased();
-        Character heir = transfer.heir();
-        CharacterRegistry sourceRegistry = AUTHORITY.registryForGlobal(deceased.globalId);
-        CharacterRegistry heirRegistry = AUTHORITY.registryForGlobal(heir.globalId);
-        CharacterWal sourceWal = sourceRegistry == null ? null : CHARACTER_WALS.get(sourceRegistry);
-        CharacterWal heirWal = heirRegistry == null ? null : CHARACTER_WALS.get(heirRegistry);
-        if (sourceWal == null || heirWal == null) return false;
-        Object previousPending = deceased.props.get("estate.transfer_pending");
-        Object previousReceipt = deceased.props.get("estate.transfer_receipt");
-        try {
-            heirWal.append(heir.globalId, heirRegistry.toJsonRecord(heir).getBytes(StandardCharsets.UTF_8));
-            byte[] pendingSource = sourceRegistry.toJsonRecord(deceased).getBytes(StandardCharsets.UTF_8);
-            deceased.props.put("estate.transfer_receipt", transfer.transferId());
-            deceased.props.remove("estate.transfer_pending");
-            deceased.props.put("estate.transfer_wal_committed", transfer.transferId());
-            byte[] committedSource = sourceRegistry.toJsonRecord(deceased).getBytes(StandardCharsets.UTF_8);
-            // Keep both ordered recovery states, but force them together in one source-WAL batch.
-            // A surviving first frame retains the pending marker; a surviving second frame
-            // additionally records the durable receipt and completes the transfer on replay.
-            sourceWal.appendBatch(List.of(
-                    new CharacterWal.Write(deceased.globalId, pendingSource),
-                    new CharacterWal.Write(deceased.globalId, committedSource)));
-            return true;
-        } catch (Exception failure) {
-            // If the recipient frame reached stable storage, leave a pending source marker:
-            // startup reconciliation will clear it from the already committed heir record.
-            if (heirWal != null) deceased.props.put("estate.transfer_pending", transfer.transferId());
-            if (previousReceipt instanceof String value) deceased.props.put("estate.transfer_receipt", value);
-            else deceased.props.remove("estate.transfer_receipt");
-            deceased.props.remove("estate.transfer_wal_committed");
-            LOGGER.error("wf_people: estate WAL transaction failed deceased={} heir={}; recovery marker retained",
-                    deceased.globalId, heir.globalId, failure);
-            return false;
+        if (transfer == null) return false;
+        try (CharacterAccessService.Lease deceasedLease =
+                     AUTHORITY.acquireGlobal(transfer.deceasedGlobalId());
+             CharacterAccessService.Lease heirLease =
+                     AUTHORITY.acquireGlobal(transfer.heirGlobalId())) {
+            if (deceasedLease == null || heirLease == null) return false;
+            Character deceased = deceasedLease.get();
+            Character heir = heirLease.get();
+            String transferId = transfer.transferId();
+            // Revalidate both sides after reacquiring the leases; a stale descriptor must
+            // never commit a different or already-completed succession.
+            if (!transferId.equals(deceased.props.getOrDefault("estate.transfer_pending",
+                            deceased.props.get("estate.transfer_receipt")))
+                    || transferId.equals(deceased.props.get("estate.transfer_wal_committed"))
+                    || !transfer.heirGlobalId().equals(deceased.props.get("estate.recipient_global_id"))
+                    || !deceased.globalId.equals(heir.props.get("estate.incoming." + transferId))) return false;
+
+            CharacterRegistry sourceRegistry = AUTHORITY.registryForGlobal(transfer.deceasedGlobalId());
+            CharacterRegistry heirRegistry = AUTHORITY.registryForGlobal(transfer.heirGlobalId());
+            CharacterWal sourceWal = sourceRegistry == null ? null : CHARACTER_WALS.get(sourceRegistry);
+            CharacterWal heirWal = heirRegistry == null ? null : CHARACTER_WALS.get(heirRegistry);
+            if (sourceWal == null || heirWal == null) return false;
+
+            Object previousPending = deceased.props.get("estate.transfer_pending");
+            Object previousReceipt = deceased.props.get("estate.transfer_receipt");
+            Object previousCommitted = deceased.props.get("estate.transfer_wal_committed");
+            try {
+                // Recipient first: recovery can safely finish the source-side receipt after a crash.
+                heirWal.append(heir.globalId,
+                        heirRegistry.toJsonRecord(heir).getBytes(StandardCharsets.UTF_8));
+                byte[] pendingSource = sourceRegistry.toJsonRecord(deceased).getBytes(StandardCharsets.UTF_8);
+                deceased.props.put("estate.transfer_receipt", transferId);
+                deceased.props.remove("estate.transfer_pending");
+                deceased.props.put("estate.transfer_wal_committed", transferId);
+                byte[] committedSource = sourceRegistry.toJsonRecord(deceased).getBytes(StandardCharsets.UTF_8);
+                // Keep both ordered recovery states in one forced source-WAL batch.
+                sourceWal.appendBatch(List.of(
+                        new CharacterWal.Write(deceased.globalId, pendingSource),
+                        new CharacterWal.Write(deceased.globalId, committedSource)));
+                return true;
+            } catch (Exception failure) {
+                // Preserve the pending marker so startup reconciliation can finish or retry.
+                if (previousPending instanceof String value) deceased.props.put("estate.transfer_pending", value);
+                else deceased.props.put("estate.transfer_pending", transferId);
+                if (previousReceipt instanceof String value) deceased.props.put("estate.transfer_receipt", value);
+                else deceased.props.remove("estate.transfer_receipt");
+                if (previousCommitted instanceof String value)
+                    deceased.props.put("estate.transfer_wal_committed", value);
+                else deceased.props.remove("estate.transfer_wal_committed");
+                LOGGER.error("wf_people: estate WAL transaction failed deceased={} heir={}; recovery marker retained",
+                        deceased.globalId, heir.globalId, failure);
+                return false;
+            }
         }
     }
 
