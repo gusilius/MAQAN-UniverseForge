@@ -2350,10 +2350,16 @@ public class TroopsMod {
                     Squads.Squad recipient = SQUADS.commandUnits(owner, ids,
                             new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
                     if (recipient == null) continue;
-                    Squads.Squad canonical = entry.getKey();
-                    canonical.formation = requestedFormation;
-                    canonical.formationLocked = true;
-                    canonical.yaw = facing;
+                    // A full squad selection resolves to its canonical squad; a
+                    // partial marquee selection remains an ephemeral execution overlay.
+                    recipient.formation = requestedFormation;
+                    recipient.formationLocked = true;
+                    recipient.yaw = facing;
+                    if (!recipient.transientSelection) {
+                        entry.getKey().formation = requestedFormation;
+                        entry.getKey().formationLocked = true;
+                        entry.getKey().yaw = facing;
+                    }
                     issued += ids.size();
                 }
                 if (issued == 0) return ActionResult.fail("Не удалось создать приказ перестроения");
