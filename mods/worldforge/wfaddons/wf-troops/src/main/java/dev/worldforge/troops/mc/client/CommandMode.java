@@ -72,9 +72,8 @@ public final class CommandMode {
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
     /** Direct command layer while remaining in first-person; LMB selects owned people, RMB issues orders. */
     static final KeyMapping FIRST_PERSON_COMMAND = new KeyMapping("key.wf_troops.first_person_command", GLFW.GLFW_KEY_G, "key.categories.wf_troops");
-    /** Switch RTS selection semantics: individual Warcraft-style units or whole Total War-style squads. */
-    static final KeyMapping SELECTION_MODE = new KeyMapping("key.wf_troops.selection_mode", GLFW.GLFW_KEY_V, "key.categories.wf_troops");
-    static boolean wholeSquadSelection = true;
+    /** One Tab cycle switches the control profile while preserving the persistent army and orders. */
+    static final KeyMapping MODE_CYCLE = new KeyMapping("key.wf_troops.mode_cycle", GLFW.GLFW_KEY_TAB, "key.categories.wf_troops");
     /** Hold Alt to open the contextual radial order wheel while in first-person command mode. */
     static final KeyMapping RADIAL_COMMAND = new KeyMapping("key.wf_troops.radial_command", GLFW.GLFW_KEY_LEFT_ALT, "key.categories.wf_troops");
     static boolean firstPersonCommand;
@@ -420,7 +419,7 @@ public final class CommandMode {
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
         e.register(FIRST_PERSON_COMMAND);
-        e.register(SELECTION_MODE);
+        e.register(MODE_CYCLE);
         e.register(RADIAL_COMMAND);
         MinecraftForge.EVENT_BUS.register(new Runtime());
     }
@@ -545,7 +544,7 @@ public final class CommandMode {
             boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
             String id = target.getUUID().toString();
-            if (wholeSquadSelection) {
+            if (wholeSquadSelection()) {
                 send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
                         "unit:" + id, false, shift ? 1 : 0));
             } else {
@@ -899,6 +898,11 @@ public final class CommandMode {
             SEL.set(List.of(id));
         }
         CommandScreen.setSelectedSquad("");
+    }
+
+    /** Camera-derived selection semantics; the army never changes when the view changes. */
+    static boolean wholeSquadSelection() {
+        return active && RIG.view == CameraRig.View.FREE;
     }
 
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
@@ -1269,14 +1273,19 @@ public final class CommandMode {
                     && radialHeld && !radialSuppressed && !SEL.selected().isEmpty()) {
                 mc.setScreen(new RadialCommandScreen());
             }
-            while (SELECTION_MODE.consumeClick()) {
-                if (active || firstPersonCommand) {
-                    wholeSquadSelection = !wholeSquadSelection;
-                    SEL.clear();
-                    CommandScreen.setSelectedSquad("");
-                    mc.player.displayClientMessage(Component.literal(wholeSquadSelection
-                            ? "Режим Total War: клик выбирает целый постоянный отряд"
-                            : "Режим Warcraft III: клик выбирает отдельного бойца, рамка — группу"), true);
+            while (MODE_CYCLE.consumeClick()) {
+                if (firstPersonCommand && !active && mc.screen == null) {
+                    // Bannerlord -> Warcraft: re-enter the detached tactical camera,
+                    // preserving the current selection, squad rosters and server orders.
+                    enter(mc);
+                } else if (active && RIG.view == CameraRig.View.FREE) {
+                    // Total War -> Bannerlord: return to the player's body, not a new army session.
+                    enterBodyCommand(mc);
+                } else if (active) {
+                    // Warcraft camera profiles -> Total War camera profile.
+                    RIG.transitionTo(CameraRig.View.FREE);
+                    mc.player.displayClientMessage(Component.literal(
+                            "Total War: камера армии · выделение и приказы сохранены"), true);
                 }
             }
             while (FIRST_PERSON_COMMAND.consumeClick()) {
