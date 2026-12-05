@@ -507,7 +507,7 @@ public class WFWorker extends PathfinderMob {
                         });
                         if (++swing >= 8) { swing = 0; w.swing(InteractionHand.MAIN_HAND); }
                     }
-                } else if (area == null && wk.manualOrder) c.s.advanceManualOrder(wk.id);
+                } else if (area == null && wk.manualOrder && !wk.formationHold) c.s.advanceManualOrder(wk.id);
                 if (b != null) w.getLookControl().setLookAt(c.worldX(b) + 0.5, w.getEyeY(), c.worldZ(b) + 0.5);
                 if (working && ++swing >= 15) {
                     swing = 0;
