@@ -29,9 +29,10 @@ final class TroopController {
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
-            // Assign slots in canonical roster order, including members whose chunks
-            // are currently unloaded. Loading order must never reshuffle the ranks.
-            for (String memberId : s.members) TroopsMod.SQUADS.ensureFormationSlot(s.id, memberId);
+            // Assign slots from the complete canonical roster, not from whichever
+            // entity types happen to be loaded this tick.
+            for (Squads.MemberRef member : s.roster)
+                TroopsMod.SQUADS.ensureFormationSlot(s.id, member);
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
@@ -190,7 +191,8 @@ final class TroopController {
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
     private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
                                                      double cx, double cz, double yaw) {
-        int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE, count));
+        int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
+                Math.max(count, squad.roster.size())));
         return Formations.place(Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
     }
 
