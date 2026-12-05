@@ -120,4 +120,37 @@ class SquadRosterTest {
                 squads.fullySelectedSquadIds("owner", java.util.List.of("a", "b", "c")));
     }
 
+    @Test
+    void lockedFormationSurvivesSaveReloadAndSquadSplit() {
+        Squads squads = new Squads();
+        Squads.Squad original = squads.create("owner", "Line", java.util.List.of("a", "b", "c", "d"));
+        original.formation = Formations.Type.LINE;
+        original.formationLocked = true;
+        original.yaw = 90.0D;
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        Squads.Squad loaded = restored.get(original.id);
+        assertNotNull(loaded);
+        assertEquals(Formations.Type.LINE, loaded.formation);
+        assertTrue(loaded.formationLocked);
+        assertEquals(90.0D, loaded.yaw);
+
+        Squads.Squad separated = restored.split(loaded, java.util.List.of("a", "b"));
+        assertNotNull(separated);
+        assertTrue(separated.formationLocked);
+        assertEquals(Formations.Type.LINE, separated.formation);
+        assertTrue(loaded.formationLocked,
+                "the remaining squad must retain its own anchored formation");
+    }
+
+    @Test
+    void formationLockDefaultsOffForLegacySquadSaves() {
+        Squads squads = new Squads();
+        squads.fromJson("{\\"v\\":\\"wf-squads/1\\",\\"counter\\":2,\\"squads\\":["
+                + "{\\"id\\":\\"s1\\",\\"owner\\":\\"owner\\",\\"members\\":[\\"a\\",\\"b\\"]}]}");
+        assertNotNull(squads.get("s1"));
+        assertFalse(squads.get("s1").formationLocked);
+    }
+
 }
