@@ -478,9 +478,12 @@ public final class CharacterInventoryEvents {
             player.sendSystemMessage(Component.literal("Сначала откройте управляемый общий контейнер."));
             return 0;
         }
-        Character owner = PeopleMod.authority().getGlobal(menu.ownerGlobalId());
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
-        Character grantee = PeopleMod.playerCharacter(target.getUUID());
+        try (CharacterAccessService.Lease ownerLease = PeopleMod.authority().acquireGlobal(menu.ownerGlobalId());
+             CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID());
+             CharacterAccessService.Lease granteeLease = PeopleMod.playerCharacterLease(target.getUUID())) {
+        Character owner = ownerLease == null ? null : ownerLease.get();
+        Character actor = actorLease == null ? null : actorLease.get();
+        Character grantee = granteeLease == null ? null : granteeLease.get();
         if (owner == null || actor == null || grantee == null || !owner.globalId.equals(actor.globalId)) {
             player.sendSystemMessage(Component.literal("Доступ может менять только персонаж-владелец; оба аккаунта должны иметь Genesis-персонажа."));
             return 0;
@@ -508,5 +511,6 @@ public final class CharacterInventoryEvents {
         }
         player.sendSystemMessage(Component.literal(grant ? "Доступ предоставлен." : "Доступ отозван."));
         return 1;
+        }
     }
 }
