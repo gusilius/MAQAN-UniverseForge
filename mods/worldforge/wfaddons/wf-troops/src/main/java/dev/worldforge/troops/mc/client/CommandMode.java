@@ -129,6 +129,12 @@ public final class CommandMode {
                     if (!next.remove(id) && next.size() < 200) next.add(id);
                 }
                 SEL.set(next);
+            } else if (result.arg() == 2) {
+                // Idempotent marquee expansion: repeated visible bodies from the
+                // same permanent squad must not toggle that squad off again.
+                List<String> next = new ArrayList<>(SEL.selected());
+                for (String id : result.ids()) if (!next.contains(id) && next.size() < 200) next.add(id);
+                SEL.set(next);
             } else {
                 SEL.set(result.ids());
             }
