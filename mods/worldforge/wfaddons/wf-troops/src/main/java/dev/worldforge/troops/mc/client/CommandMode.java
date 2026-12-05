@@ -72,6 +72,9 @@ public final class CommandMode {
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
     /** Direct command layer while remaining in first-person; LMB selects owned people, RMB issues orders. */
     static final KeyMapping FIRST_PERSON_COMMAND = new KeyMapping("key.wf_troops.first_person_command", GLFW.GLFW_KEY_G, "key.categories.wf_troops");
+    /** Switch RTS selection semantics: individual Warcraft-style units or whole Total War-style squads. */
+    static final KeyMapping SELECTION_MODE = new KeyMapping("key.wf_troops.selection_mode", GLFW.GLFW_KEY_V, "key.categories.wf_troops");
+    static boolean wholeSquadSelection = true;
     /** Hold Alt to open the contextual radial order wheel while in first-person command mode. */
     static final KeyMapping RADIAL_COMMAND = new KeyMapping("key.wf_troops.radial_command", GLFW.GLFW_KEY_LEFT_ALT, "key.categories.wf_troops");
     static boolean firstPersonCommand;
@@ -506,8 +509,12 @@ public final class CommandMode {
                 boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                         || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
                 String id = target.getUUID().toString();
-                send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
-                        "unit:" + id, false, shift ? 1 : 0));
+                if (wholeSquadSelection) {
+                    send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                            "unit:" + id, false, shift ? 1 : 0));
+                } else {
+                    selectIndividual(id, shift);
+                }
             } else if (!down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     && !down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT)) {
                 SEL.clear();
@@ -861,11 +868,27 @@ public final class CommandMode {
             if (!shift) { SEL.clear(); CommandScreen.setSelectedSquad(""); }
             return false;
         }
-        // Resolve the clicked member server-side so the response selects the complete
-        // permanent squad, including its loaded NPC/worker/troop bodies.
-        send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
-                "unit:" + id, false, shift ? 1 : 0));
+        if (wholeSquadSelection) {
+            // Total War mode resolves the clicked member to its complete persistent squad.
+            send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                    "unit:" + id, false, shift ? 1 : 0));
+        } else {
+            // Warcraft mode keeps the clicked entity as an independent tactical unit.
+            selectIndividual(id, shift);
+        }
         return true;
+    }
+
+    private static void selectIndividual(String id, boolean additive) {
+        if (id == null || id.isBlank()) return;
+        if (additive) {
+            List<String> next = new ArrayList<>(SEL.selected());
+            if (!next.remove(id) && next.size() < 200) next.add(id);
+            SEL.set(next);
+        } else {
+            SEL.set(List.of(id));
+        }
+        CommandScreen.setSelectedSquad("");
     }
 
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
@@ -1235,6 +1258,16 @@ public final class CommandMode {
             } else if (firstPersonCommand && !active && mc.screen == null
                     && radialHeld && !radialSuppressed && !SEL.selected().isEmpty()) {
                 mc.setScreen(new RadialCommandScreen());
+            }
+            while (SELECTION_MODE.consumeClick()) {
+                if (active || firstPersonCommand) {
+                    wholeSquadSelection = !wholeSquadSelection;
+                    SEL.clear();
+                    CommandScreen.setSelectedSquad("");
+                    mc.player.displayClientMessage(Component.literal(wholeSquadSelection
+                            ? "Режим Total War: клик выбирает целый постоянный отряд"
+                            : "Режим Warcraft III: клик выбирает отдельного бойца, рамка — группу"), true);
+                }
             }
             while (FIRST_PERSON_COMMAND.consumeClick()) {
                 if (!active && mc.screen == null) {
