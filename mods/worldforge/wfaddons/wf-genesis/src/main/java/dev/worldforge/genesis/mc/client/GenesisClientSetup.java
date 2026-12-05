@@ -38,8 +38,8 @@ public final class GenesisClientSetup {
     @SubscribeEvent
     public static void layers(EntityRenderersEvent.AddLayers e) {
         for (String skin : e.getSkins()) {
-            PlayerRenderer r = Minecraft.getInstance().getEntityRenderDispatcher().getSkinMap().get(skin);
-            if (r != null) r.addLayer(new FeatureLayer(r));
+            var renderer = Minecraft.getInstance().getEntityRenderDispatcher().getSkinMap().get(skin);
+            if (renderer instanceof PlayerRenderer r) r.addLayer(new FeatureLayer(r));
         }
     }
 
