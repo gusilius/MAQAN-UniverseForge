@@ -9,6 +9,7 @@ import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.Courts;
 import dev.worldforge.people.Role;
 import dev.worldforge.people.Succession;
@@ -228,12 +229,20 @@ final class PeopleCommands {
         int n = 0;
         for (Role role : PeopleMod.ROLES.all()) {
             if (!role.per.equals("realm")) continue;
-            for (Character c : reg.holders(role.id, Courts.realmPlace(r.id))) {
-                n++;
-                String extra = "";
-                if (!c.spouse.isEmpty() && reg.get(c.spouse) != null) extra += ", супруг(а): " + PeopleMod.label(reg.get(c.spouse));
-                if (!c.children.isEmpty()) extra += ", детей: " + c.children.size();
-                say(s, role.name + ": " + c.name + (c.house.isEmpty() ? "" : " " + c.house) + " [" + c.id + "], " + (PeopleMod.YEAR - c.birthYear) + " лет" + extra);
+            for (String holderId : reg.holderIds(role.id, Courts.realmPlace(r.id))) {
+                try (CharacterAccessService.Lease holderLease = reg.acquire(holderId)) {
+                    if (holderLease == null) continue;
+                    Character c = holderLease.get();
+                    n++;
+                    String extra = "";
+                    if (!c.spouse.isEmpty()) {
+                        try (CharacterAccessService.Lease spouseLease = reg.acquire(c.spouse)) {
+                            if (spouseLease != null) extra += ", супруг(а): " + PeopleMod.label(spouseLease.get());
+                        }
+                    }
+                    if (!c.children.isEmpty()) extra += ", детей: " + c.children.size();
+                    say(s, role.name + ": " + c.name + (c.house.isEmpty() ? "" : " " + c.house) + " [" + c.id + "], " + (PeopleMod.YEAR - c.birthYear) + " лет" + extra);
+                }
             }
         }
         if (n == 0) say(s, "(пусто)");
@@ -259,13 +268,14 @@ final class PeopleCommands {
             return 0;
         }
         CharacterRegistry reg = PeopleMod.registry(m);
-        Character c = reg.get(best.characterId());
-        if (c == null) {
-            s.sendFailure(Component.literal("Тело без персонажа (id '" + best.characterId() + "')"));
-            return 0;
+        try (CharacterAccessService.Lease characterLease = reg.acquire(best.characterId())) {
+            if (characterLease == null) {
+                s.sendFailure(Component.literal("Тело без персонажа (id '" + best.characterId() + "')"));
+                return 0;
+            }
+            describe(s, m.titles, reg, characterLease.get());
+            return 1;
         }
-        describe(s, m.titles, reg, c);
-        return 1;
     }
 
     private static void describe(CommandSourceStack s, TitleData d, CharacterRegistry reg, Character c) {
@@ -275,7 +285,11 @@ final class PeopleCommands {
             Role r = PeopleMod.ROLES.get(po.role);
             say(s, "Должность: " + (r == null ? po.role : r.name) + " @ " + placeName(d, po.place));
         }
-        if (!c.spouse.isEmpty() && reg.get(c.spouse) != null) say(s, "Супруг(а): " + PeopleMod.label(reg.get(c.spouse)));
+        if (!c.spouse.isEmpty()) {
+            try (CharacterAccessService.Lease spouseLease = reg.acquire(c.spouse)) {
+                if (spouseLease != null) say(s, "Супруг(а): " + PeopleMod.label(spouseLease.get()));
+            }
+        }
         if (!c.children.isEmpty()) say(s, "Детей: " + c.children.size());
         if (!c.traits.isEmpty()) say(s, "Черты: " + String.join(", ", c.traits));
     }
@@ -301,28 +315,30 @@ final class PeopleCommands {
         MapData m = map(s);
         if (m == null) return 0;
         CharacterRegistry reg = PeopleMod.registry(m);
-        Character c = reg.get(id);
-        if (c == null || !c.alive) {
-            s.sendFailure(Component.literal(c == null ? "Нет персонажа " + id : c.name + " уже мёртв"));
-            return 0;
+        try (CharacterAccessService.Lease targetLease = reg.acquire(id)) {
+            Character c = targetLease == null ? null : targetLease.get();
+            if (c == null || !c.alive) {
+                s.sendFailure(Component.literal(c == null ? "Нет персонажа " + id : c.name + " уже мёртв"));
+                return 0;
+            }
+            String name = PeopleMod.label(c);
+            List<Succession.Result> res;
+            try {
+                res = Succession.onDeath(reg, PeopleMod.ROLES, m.titles, EditorManager.editorFor(m), PeopleMod.NAMES, PeopleMod.seed(m), id, PeopleMod.YEAR, PeopleMod.LAW);
+            } catch (RuntimeException ex) {
+                s.sendFailure(Component.literal("Ошибка: " + ex.getMessage()));
+                return 0;
+            }
+            say(s, name + " умер(ла)");
+            List<String> heirs = new ArrayList<>();
+            for (Succession.Result r : res) {
+                heirs.add(r.heir.name + (r.heir.house.isEmpty() ? "" : " " + r.heir.house) + " [" + r.heir.id + "] -> " + placeName(m.titles, r.place) + (r.usurper ? " (узурпатор)" : ""));
+            }
+            for (String h : heirs) say(s, "Наследник: " + h);
+            int refill = Courts.ensure(m.titles, EditorManager.editorFor(m), reg, PeopleMod.ROLES, PeopleMod.NAMES, PeopleMod.seed(m), PeopleMod.YEAR);
+            if (refill > 0) say(s, "Освободившиеся должности заполнены: новых людей " + refill);
+            return 1;
         }
-        String name = PeopleMod.label(c);
-        List<Succession.Result> res;
-        try {
-            res = Succession.onDeath(reg, PeopleMod.ROLES, m.titles, EditorManager.editorFor(m), PeopleMod.NAMES, PeopleMod.seed(m), id, PeopleMod.YEAR, PeopleMod.LAW);
-        } catch (RuntimeException ex) {
-            s.sendFailure(Component.literal("Ошибка: " + ex.getMessage()));
-            return 0;
-        }
-        say(s, name + " умер(ла)");
-        List<String> heirs = new ArrayList<>();
-        for (Succession.Result r : res) {
-            heirs.add(r.heir.name + (r.heir.house.isEmpty() ? "" : " " + r.heir.house) + " [" + r.heir.id + "] -> " + placeName(m.titles, r.place) + (r.usurper ? " (узурпатор)" : ""));
-        }
-        for (String h : heirs) say(s, "Наследник: " + h);
-        int refill = Courts.ensure(m.titles, EditorManager.editorFor(m), reg, PeopleMod.ROLES, PeopleMod.NAMES, PeopleMod.seed(m), PeopleMod.YEAR);
-        if (refill > 0) say(s, "Освободившиеся должности заполнены: новых людей " + refill);
-        return 1;
     }
 
     /** /wfpeople org <id> <организация|none>: делает персонажа представителем организации (диалог wf_orders:master). */
