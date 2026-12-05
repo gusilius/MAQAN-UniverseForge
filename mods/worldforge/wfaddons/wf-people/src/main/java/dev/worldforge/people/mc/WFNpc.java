@@ -345,7 +345,7 @@ public class WFNpc extends PathfinderMob {
         clearCommandedBlockProgress();
         queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;guardOrder=false;followPlayerId="";
-        playerCommandOverridesPost = true;
+        playerCommandOverridesPost = false;
         setTarget(null);getNavigation().stop();
     }
 
@@ -545,7 +545,7 @@ public class WFNpc extends PathfinderMob {
         BlockPos target=commandedBlocks.peekFirst();
         if(target==null){
             clearCommandedBlockProgress();
-            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
+            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;playerCommandOverridesPost=false;getNavigation().stop();
             notifyController(commandedBlockFailed
                     ? "приказ на работу с блоком не выполнен: блок недоступен или действие невозможно"
                     : "приказ на работу с блоком выполнен");
@@ -599,7 +599,7 @@ public class WFNpc extends PathfinderMob {
         }
         if(commandedBlocks.isEmpty()){
             clearCommandedBlockProgress();
-            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;getNavigation().stop();
+            commandedBlock=null;commandedBlockMode=0;hasCommandedMove=false;playerCommandOverridesPost=false;getNavigation().stop();
             notifyController(commandedBlockFailed
                     ? "приказ на работу с блоком не выполнен: блок недоступен или действие невозможно"
                     : "приказ на работу с блоком выполнен");
@@ -733,6 +733,7 @@ public class WFNpc extends PathfinderMob {
             BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
             if (!isChunkLoaded(level, sample)) {
                 npc.hasCommandedMove = false;
+                npc.playerCommandOverridesPost = false;
                 npc.commandedBlock = null;
                 npc.commandedBlocks.clear();
                 npc.commandedBlockMode = 0;
@@ -767,8 +768,9 @@ public class WFNpc extends PathfinderMob {
                     }
                     npc.hasCommandedMove = false;
                     npc.attackMoveOrder = false;
+                    npc.playerCommandOverridesPost = false;
                     npc.getNavigation().stop();
-                    npc.notifyController("маршрут завершён");
+                    npc.notifyController("маршрут завершён; прежняя профессия и пост восстановлены");
                     return;
                 }
                 if (--repath <= 0) {
@@ -776,8 +778,9 @@ public class WFNpc extends PathfinderMob {
                     if (!npc.setNextCommandWaypoint(level)) {
                         if (++failedPaths >= 12) {
                             npc.hasCommandedMove = false;
+                            npc.playerCommandOverridesPost = false;
                             npc.getNavigation().stop();
-                            npc.notifyController("маршрут остановлен: следующий участок недоступен после 12 попыток");
+                            npc.notifyController("маршрут остановлен: следующий участок недоступен после 12 попыток; профессия восстановлена");
                         }
                         return;
                     }
