@@ -1297,6 +1297,7 @@ public final class Settlement {
         }
         w.orderQueue.clear();
         w.manualHauler = false;
+        w.formationHold = false;
         clearLifeAction(w);
         w.manualFollow=false;
         w.manualFollowOwner="";
@@ -1313,6 +1314,19 @@ public final class Settlement {
         if(next==null){w.manualOrder=false;w.status="свободен";return false;}
         w.orderX=next.x();w.orderZ=next.z();w.status="приказ: движение";
         return true;
+    }
+
+    /** A formation post remains active after arrival and is persisted with the worker. */
+    public void holdFormationAt(int workerId, double x, double z) {
+        mutate(() -> {
+            moveToInternal(workerId, x, z, false);
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            w.formationHold = true;
+            w.status = "приказ: удерживать место в строю";
+            markMutation();
+            return null;
+        });
     }
 
     /** Stop means hold here and discard all queued waypoints. */
@@ -2181,7 +2195,7 @@ public final class Settlement {
             m.put("life_social_target", w.lifeSocialTarget); m.put("life_action_duration", w.lifeActionDuration);
             m.put("haul_progress", w.haulProgress);
             m.put("manual_hauler", w.manualHauler);
-            m.put("manual_order", w.manualOrder); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
+            m.put("manual_order", w.manualOrder); m.put("formation_hold", w.formationHold); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
             List<Object> queuedOrders=new ArrayList<>();
             for(Worker.ManualOrder order:w.orderQueue)queuedOrders.add(Map.of("x",order.x(),"z",order.z()));
             m.put("order_queue",queuedOrders);
@@ -2298,7 +2312,7 @@ public final class Settlement {
             if (m.get("haul_progress") instanceof Number hp && Double.isFinite(hp.doubleValue())) w.haulProgress = Math.max(0, Math.min(100, hp.doubleValue()));
             w.manualHauler = Boolean.TRUE.equals(m.get("manual_hauler"));
             if (!Set.of("", "sleeping", "eating", "fleeing", "defending", "socializing").contains(w.lifeAction)) clearLifeAction(w);
-            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
+            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.formationHold = Boolean.TRUE.equals(m.get("formation_hold")) && w.manualOrder; w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
             if (m.get("order_x") instanceof Number ox) w.orderX = ox.doubleValue();
             if (m.get("order_z") instanceof Number oz) w.orderZ = oz.doubleValue();
             if(m.get("order_queue") instanceof List<?> queued){
