@@ -2035,6 +2035,8 @@ public class TroopsMod {
                 if (loaded.isEmpty()) return ActionResult.fail("Участники отряда сейчас не загружены в мире");
                 if (o.arg() == 0) {
                     Squads.Kind kind = Squads.Kind.values()[o.kind()];
+                    if (kind == Squads.Kind.STOP || kind == Squads.Kind.HOLD)
+                        squad.formationLocked = true;
                     boolean hasWorkers = squad.roster.stream().anyMatch(m -> m.kind() == Squads.MemberKind.WORKER);
                     boolean hasTroops = !squad.members.isEmpty();
                     MixedOrders.Plan plan = MixedOrders.plan(kind, hasWorkers, hasTroops);
@@ -2124,6 +2126,7 @@ public class TroopsMod {
                     }
                 }
                 squad.formation = formation;
+                squad.formationLocked = true;
                 squad.yaw = facing;
                 SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
                 return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
@@ -2347,8 +2350,10 @@ public class TroopsMod {
                     Squads.Squad recipient = SQUADS.commandUnits(owner, ids,
                             new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
                     if (recipient == null) continue;
-                    recipient.formation = requestedFormation;
-                    recipient.yaw = facing;
+                    Squads.Squad canonical = entry.getKey();
+                    canonical.formation = requestedFormation;
+                    canonical.formationLocked = true;
+                    canonical.yaw = facing;
                     issued += ids.size();
                 }
                 if (issued == 0) return ActionResult.fail("Не удалось создать приказ перестроения");
