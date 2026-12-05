@@ -191,7 +191,7 @@ public final class Squads {
         if (s == null) return;
         s.members.remove(unit);
         s.roster.remove(new MemberRef(MemberKind.TROOP, unit));
-        if (s.members.isEmpty()) squads.remove(s.id);
+        if (s.members.isEmpty() && s.roster.isEmpty()) squads.remove(s.id);
     }
 
     public void command(String squadId, Order o, boolean queue) {
@@ -292,6 +292,9 @@ public final class Squads {
             if (a.members.size() >= MAX_SIZE) break;
             b.members.remove(member);
             a.members.add(member);
+            MemberRef troopRef = new MemberRef(MemberKind.TROOP, member);
+            if (!a.roster.contains(troopRef)) a.roster.add(troopRef);
+            b.roster.remove(troopRef);
             moved++;
         }
         if (moved == 0) return false;
@@ -299,7 +302,7 @@ public final class Squads {
         a.initial = Math.min(1_000_000, Math.max(oldASize + moved, a.initial + movedInitial));
         b.initial = Math.max(b.members.size(), oldBInitial - movedInitial);
         a.morale = (oldMorale * oldASize + b.morale * moved) / Math.max(1, oldASize + moved);
-        if (b.members.isEmpty()) squads.remove(b.id);
+        if (b.members.isEmpty() && b.roster.isEmpty()) squads.remove(b.id);
         return true;
     }
 
@@ -437,6 +440,7 @@ public final class Squads {
 
         Set<String> seenIds = new HashSet<>();
         Set<String> seenMembers = new HashSet<>();
+        Set<MemberRef> seenRosterMembers = new HashSet<>();
         for (Object value : entries) {
             if (!(value instanceof Map<?, ?> e)) continue;
             String id = e.get("id") instanceof String v ? v.trim() : "";
@@ -489,7 +493,7 @@ public final class Squads {
                         MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
                         String memberId = data.get("id") instanceof String value ? value : "";
                         MemberRef member = new MemberRef(kind, memberId);
-                        if (!s.roster.contains(member) && memberSquadOf(member) == null && s.roster.size() < MAX_SIZE)
+                        if (seenRosterMembers.add(member) && s.roster.size() < MAX_SIZE)
                             s.roster.add(member);
                     } catch (RuntimeException ignored) { }
                 }
@@ -497,7 +501,7 @@ public final class Squads {
             // Upgrade legacy wf-squads/1 troop UUIDs without changing their identity.
             for (String troopId : s.members) {
                 MemberRef ref = new MemberRef(MemberKind.TROOP, troopId);
-                if (!s.roster.contains(ref)) s.roster.add(ref);
+                if (seenRosterMembers.add(ref) && !s.roster.contains(ref)) s.roster.add(ref);
             }
             if (s.members.isEmpty() && s.roster.isEmpty()) continue;
             int requestedInitial = e.get("initial") instanceof Number n
