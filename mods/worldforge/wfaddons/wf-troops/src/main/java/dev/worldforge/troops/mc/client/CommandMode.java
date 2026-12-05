@@ -900,15 +900,20 @@ public final class CommandMode {
     /** Switches only the control profile; it never mutates squad membership, selection or queued orders. */
     static void cycleControlProfile(Minecraft mc) {
         if (mc == null || mc.player == null || mc.level == null) return;
-        if (firstPersonCommand && !active && mc.screen == null) {
-            if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
-            enter(mc);
-        } else if (active && RIG.view == CameraRig.View.FREE) {
+        if (active && RIG.view == CameraRig.View.FREE) {
             enterBodyCommand(mc);
         } else if (active) {
             RIG.transitionTo(CameraRig.View.FREE);
             mc.player.displayClientMessage(Component.literal(
                     "Total War: камера армии · выделение и приказы сохранены"), true);
+        } else if (firstPersonCommand) {
+            // Bannerlord -> Warcraft tactical camera; retain the current unit selection.
+            if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
+            enter(mc);
+        } else {
+            // Ordinary first-person play -> strategic command camera.
+            RIG.setView(CameraRig.View.STRATEGIC);
+            enter(mc);
         }
     }
 
