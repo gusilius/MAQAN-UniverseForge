@@ -147,8 +147,8 @@ class SquadRosterTest {
     @Test
     void formationLockDefaultsOffForLegacySquadSaves() {
         Squads squads = new Squads();
-        squads.fromJson("{\"v\":\"wf-squads/1\",\"counter\":2,\"squads\":[
-                + "{\\"id\\":\\"s1\\",\\"owner\\":\\"owner\\",\\"members\\":[\\"a\\",\\"b\\"]}]}");
+        squads.fromJson("{\"v\":\"wf-squads/1\",\"counter\":2,\"squads\":["
+                + "{\"id\":\"s1\",\"owner\":\"owner\",\"members\":[\"a\",\"b\"]}]}");
         assertNotNull(squads.get("s1"));
         assertFalse(squads.get("s1").formationLocked);
     }
