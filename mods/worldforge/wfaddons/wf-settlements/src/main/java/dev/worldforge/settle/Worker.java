@@ -52,6 +52,8 @@ public final class Worker {
     public boolean moving;                                            // шёл в последнем шаге (не сохраняется)
     /** Ручной приказ RTS: удерживать назначенную точку. */
     public boolean manualOrder;
+    /** A formation slot is a persistent post, not a one-shot move waypoint. */
+    public boolean formationHold;
     /** Follow the settlement ruler/player instead of the assigned workplace. */
     public boolean manualFollow;
     public String manualFollowOwner = "";
