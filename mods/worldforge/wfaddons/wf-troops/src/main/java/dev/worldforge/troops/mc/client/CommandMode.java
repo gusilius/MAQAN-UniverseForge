@@ -900,6 +900,21 @@ public final class CommandMode {
         CommandScreen.setSelectedSquad("");
     }
 
+    /** Switches only the control profile; it never mutates squad membership, selection or queued orders. */
+    static void cycleControlProfile(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.level == null) return;
+        if (firstPersonCommand && !active && mc.screen == null) {
+            if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
+            enter(mc);
+        } else if (active && RIG.view == CameraRig.View.FREE) {
+            enterBodyCommand(mc);
+        } else if (active) {
+            RIG.transitionTo(CameraRig.View.FREE);
+            mc.player.displayClientMessage(Component.literal(
+                    "Total War: камера армии · выделение и приказы сохранены"), true);
+        }
+    }
+
     /** Camera-derived selection semantics; the army never changes when the view changes. */
     static boolean wholeSquadSelection() {
         return active && RIG.view == CameraRig.View.FREE;
@@ -1274,20 +1289,7 @@ public final class CommandMode {
                 mc.setScreen(new RadialCommandScreen());
             }
             while (MODE_CYCLE.consumeClick()) {
-                if (firstPersonCommand && !active && mc.screen == null) {
-                    // Bannerlord -> Warcraft: always return to a Warcraft tactical profile,
-                    // even if the last detached view was the Total War camera.
-                    if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
-                    enter(mc);
-                } else if (active && RIG.view == CameraRig.View.FREE) {
-                    // Total War -> Bannerlord: return to the player's body, not a new army session.
-                    enterBodyCommand(mc);
-                } else if (active) {
-                    // Warcraft camera profiles -> Total War camera profile.
-                    RIG.transitionTo(CameraRig.View.FREE);
-                    mc.player.displayClientMessage(Component.literal(
-                            "Total War: камера армии · выделение и приказы сохранены"), true);
-                }
+                if (mc.screen == null) cycleControlProfile(mc);
             }
             while (FIRST_PERSON_COMMAND.consumeClick()) {
                 if (!active && mc.screen == null) {
