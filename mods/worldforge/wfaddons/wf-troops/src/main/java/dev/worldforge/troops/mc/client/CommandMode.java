@@ -898,21 +898,23 @@ public final class CommandMode {
     }
 
     /** Switches only the control profile; it never mutates squad membership, selection or queued orders. */
+    private static long lastProfileCycleTick = Long.MIN_VALUE;
+
     static void cycleControlProfile(Minecraft mc) {
-        if (mc == null || mc.player == null || mc.level == null) return;
+        if (mc == null || mc.player == null || mc.level == null
+                || (!active && !firstPersonCommand)) return;
+        long tick = mc.level.getGameTime();
+        if (lastProfileCycleTick == tick) return;
+        lastProfileCycleTick = tick;
         if (active && RIG.view == CameraRig.View.FREE) {
             enterBodyCommand(mc);
         } else if (active) {
             RIG.transitionTo(CameraRig.View.FREE);
             mc.player.displayClientMessage(Component.literal(
                     "Total War: камера армии · выделение и приказы сохранены"), true);
-        } else if (firstPersonCommand) {
+        } else {
             // Bannerlord -> Warcraft tactical camera; retain the current unit selection.
             if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
-            enter(mc);
-        } else {
-            // Ordinary first-person play -> strategic command camera.
-            RIG.setView(CameraRig.View.STRATEGIC);
             enter(mc);
         }
     }
@@ -1291,9 +1293,11 @@ public final class CommandMode {
                 mc.setScreen(new RadialCommandScreen());
             }
             while (MODE_CYCLE.consumeClick()) {
-                // In the hosted MAQAN workspace the body camera is shown beneath the
-                // shell, so allow Tab there too; never steal it from inventory/chat screens.
-                if (mc.screen == null || isPlatformWorkspace(mc.screen)) cycleControlProfile(mc);
+                // Tab is reserved for the active command profile only; normal gameplay
+                // keeps Minecraft's scoreboard binding untouched.
+                if (firstPersonCommand && (mc.screen == null || isPlatformWorkspace(mc.screen))
+                        || active && isHostedCommandViewActive(mc))
+                    cycleControlProfile(mc);
             }
             while (TOGGLE.consumeClick()) if (mc.screen == null && !active) {
                 enter(mc);
