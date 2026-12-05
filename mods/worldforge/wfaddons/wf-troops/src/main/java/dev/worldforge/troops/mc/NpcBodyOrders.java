@@ -228,15 +228,30 @@ final class NpcBodyOrders {
             centerX = packet.x();
             centerZ = packet.z();
         }
-        List<dev.worldforge.troops.Formations.Slot> slots = dev.worldforge.troops.Formations.slots(
-                dev.worldforge.troops.Formations.Type.values()[Math.floorMod(packet.arg(),
-                        dev.worldforge.troops.Formations.Type.values().length)], selected.size(), 1.6D);
-        List<double[]> positions = dev.worldforge.troops.Formations.place(slots, centerX, centerZ, yaw);
+        dev.worldforge.troops.Formations.Type formation = dev.worldforge.troops.Formations.Type.values()[
+                Math.floorMod(packet.arg(), dev.worldforge.troops.Formations.Type.values().length)];
+        int formationSize = selected.size();
+        for (Entity entity : selected) {
+            Squads.MemberRef member = memberRef(player, entity);
+            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
+            if (squad != null) {
+                for (Squads.MemberRef rosterMember : squad.roster)
+                    TroopsMod.SQUADS.ensureFormationSlot(squad.id, rosterMember);
+                formationSize = Math.max(formationSize, squad.roster.size());
+            }
+        }
+        List<double[]> positions = dev.worldforge.troops.Formations.place(
+                dev.worldforge.troops.Formations.slots(formation, formationSize, 1.6D),
+                centerX, centerZ, yaw);
         int accepted = 0, rejected = 0;
         List<String> diagnostics = new ArrayList<>();
         for (int i = 0; i < selected.size(); i++) {
             Entity entity = selected.get(i);
-            double[] destination = positions.get(i);
+            Squads.MemberRef member = memberRef(player, entity);
+            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
+            int slot = squad == null ? i : TroopsMod.SQUADS.ensureFormationSlot(squad.id, member);
+            if (slot < 0 || slot >= positions.size()) slot = i % positions.size();
+            double[] destination = positions.get(slot);
             String failure = invoke(entity, "commandMove",
                     new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
             if (failure == null) accepted++;
