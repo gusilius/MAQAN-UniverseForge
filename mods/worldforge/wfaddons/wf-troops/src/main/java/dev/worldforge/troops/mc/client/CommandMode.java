@@ -129,7 +129,9 @@ public final class CommandMode {
             } else {
                 SEL.set(result.ids());
             }
-            CommandScreen.setSelectedSquad(result.target());
+            // Shift-click adds/removes a complete squad, so subsequent commands
+            // must target the whole current selection rather than only the last squad.
+            CommandScreen.setSelectedSquad(result.arg() == 1 ? "" : result.target());
             mc.player.displayClientMessage(Component.literal(result.message()), true);
             return;
         }
