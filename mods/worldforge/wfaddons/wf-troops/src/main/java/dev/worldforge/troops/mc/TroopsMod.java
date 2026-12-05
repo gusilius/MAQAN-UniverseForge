@@ -1856,7 +1856,41 @@ public class TroopsMod {
     }
 
     private static void selectPersistentSquad(ServerPlayer player, OrderPacket order) {
-        Squads.Squad squad = SQUADS.get(order.target());
+        Squads.Squad squad = null;
+        String requested = order.target();
+        if (requested.startsWith("unit:")) {
+            UUID entityId;
+            try { entityId = UUID.fromString(requested.substring(5)); }
+            catch (IllegalArgumentException invalid) { entityId = null; }
+            Entity entity = entityId == null ? null : player.serverLevel().getEntity(entityId);
+            if (entity instanceof TroopEntity troop && troop.isAlive()
+                    && player.getUUID().toString().equals(troop.ownerId())) {
+                squad = SQUADS.squadOf(troop.getUUID().toString());
+            } else {
+                Squads.MemberRef member = NpcBodyOrders.memberRef(player, entity);
+                if (member == null && ModList.get().isLoaded("wf_settle"))
+                    member = WorkerControl.memberRef(player, entity);
+                if (member != null) squad = SQUADS.memberSquadOf(member);
+            }
+            if (squad == null) {
+                boolean owned = entity instanceof TroopEntity troop
+                        && player.getUUID().toString().equals(troop.ownerId())
+                        || NpcBodyOrders.memberRef(player, entity) != null
+                        || ModList.get().isLoaded("wf_settle") && WorkerControl.memberRef(player, entity) != null;
+                List<String> single = owned && entity != null && entity.isAlive()
+                        ? List.of(entity.getUUID().toString()) : List.of();
+                NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                        order.requestId(), !single.isEmpty(), single.isEmpty()
+                        ? "Выбранная сущность не принадлежит игроку"
+                        : "Выбран участник · он не состоит в постоянном отряде",
+                        order.action(), order.kind(), order.arg(), single,
+                        entity == null ? 0 : entity.getX(), player.getY(),
+                        entity == null ? 0 : entity.getZ(), "", false));
+                return;
+            }
+        } else {
+            squad = SQUADS.get(requested);
+        }
         if (squad == null || !player.getUUID().toString().equals(squad.owner) || squad.transientSelection) {
             NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
                     order.requestId(), false, "Отряд не найден или не принадлежит игроку",
@@ -1864,7 +1898,7 @@ public class TroopsMod {
             return;
         }
         List<String> members = resolveLoadedSquadMembers(player, squad);
-        String message = "Выбран " + squad.name + " · загружено " + members.size()
+        String message = "Выбран весь отряд «" + squad.name + "» · загружено " + members.size()
                 + " из " + squad.roster.size() + " участников";
         NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
                 order.requestId(), !members.isEmpty(), message, order.action(), order.kind(),
