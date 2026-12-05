@@ -28,9 +28,9 @@ final class TroopController {
     static void step(MinecraftServer server) {
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
-        for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.all())) {
+        for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
             List<TroopEntity> alive = new ArrayList<>();
-            for (String id : s.members) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
+            for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
             double cx = 0, cz = 0;
             for (TroopEntity t : alive) { cx += t.getX(); cz += t.getZ(); }

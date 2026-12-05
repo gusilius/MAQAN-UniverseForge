@@ -175,20 +175,26 @@ public class TroopsTest {
         Squads.Squad s1 = sq.create("p1", "Гвардия", List.of("a", "b", "c", "d", "e", "f"));
         check(sq.squadOf("c") == s1, "членство");
         Squads.Squad part = sq.commandUnits("p1", List.of("a", "b"), Squads.Order.move(10, 20), false);
-        check(part != s1 && part.members.size() == 2 && s1.members.size() == 4, "часть выделена в новый отряд");
-        check(part.current().kind() == Squads.Kind.MOVE && s1.current() == null, "приказ только части");
+        check(part != s1 && part.transientSelection && part.members.size() == 2 && s1.members.size() == 6,
+                "частичное RTS-выделение не меняет постоянный состав");
+        check(part.current().kind() == Squads.Kind.MOVE && sq.squadOf("a") == s1
+                        && sq.controlledMembers(s1).equals(List.of("c", "d", "e", "f")),
+                "временный приказ перехватывает только выбранных бойцов");
         Squads.Squad all = sq.commandUnits("p1", s1.members, Squads.Order.of(Squads.Kind.HOLD), false);
-        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD, "весь отряд без дробления");
+        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD && sq.controlledMembers(s1).size() == 6,
+                "выбор полного отряда сохраняет постоянную идентичность");
         check(sq.commandUnits("p2", List.of("a"), Squads.Order.move(0, 0), false) == null, "чужие солдаты не слушаются");
         Squads.Squad mix = sq.commandUnits("p1", List.of("a", "c"), Squads.Order.move(1, 1), false);
-        check(mix.members.size() == 2 && sq.squadOf("a") == mix && sq.squadOf("c") == mix, "сводный отряд");
+        check(mix.transientSelection && mix.members.size() == 2 && sq.squadOf("a") == s1
+                        && sq.squadOf("c") == s1 && sq.controlledMembers(s1).size() == 4,
+                "смешанный временный выбор не объединяет постоянный состав");
         check(sq.all().stream().allMatch(s -> !s.members.isEmpty()), "пустые отряды удалены");
         sq.command(mix.id, Squads.Order.move(5, 5), true);
         check(mix.queue.size() == 2, "очередь приказов (Shift)");
         sq.completeCurrent(mix.id);
         check(mix.queue.size() == 1, "приказ выполнен");
         sq.command(mix.id, Squads.Order.of(Squads.Kind.STOP), false);
-        check(mix.queue.isEmpty(), "стоп");
+        check(mix.queue.isEmpty() && sq.controlledMembers(s1).size() == 6, "стоп завершает временный перехват и возвращает управление исходному отряду");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
