@@ -3279,6 +3279,7 @@ public final class CommandScreen extends Screen {
             if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
                 if (CommandMode.wholeSquadSelection) {
+                    if (!shift) CommandMode.SEL.clear();
                     // A Total War marquee expands every intersected permanent squad.
                     // Server responses use arg=2 (idempotent union), so a squad with
                     // several visible members is never accidentally toggled off.
