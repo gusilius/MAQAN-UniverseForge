@@ -317,7 +317,7 @@ public final class Squads {
         n.initial = movedInitial;
         from.initial = Math.max(from.members.size(), oldInitial - movedInitial);
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
-        n.formation=from.formation;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
+        n.formation=from.formation;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
         n.patrolOriginX=from.patrolOriginX;n.patrolOriginZ=from.patrolOriginZ;
         n.patrolDestinationX=from.patrolDestinationX;n.patrolDestinationZ=from.patrolDestinationZ;
         n.patrolReturning=from.patrolReturning;
@@ -330,7 +330,7 @@ public final class Squads {
         LinkedHashSet<MemberRef> moving = new LinkedHashSet<>(selected); moving.removeIf(member -> member == null || !from.roster.contains(member));
         if (moving.isEmpty()) return null;
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
-        target.realm = from.realm; target.formation = from.formation; target.stance = from.stance;
+        target.realm = from.realm; target.formation = from.formation; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
         target.patrolOriginX = from.patrolOriginX; target.patrolOriginZ = from.patrolOriginZ;
         target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
@@ -351,6 +351,7 @@ public final class Squads {
         if (a == null || b == null || a == b || a.transientSelection || b.transientSelection || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
         for (MemberRef member : b.roster) if (a.roster.contains(member)) return false;
         int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial); double oldMorale = a.morale;
+        a.formationLocked = a.formationLocked || b.formationLocked;
         if (a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()) {
             a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
         }
