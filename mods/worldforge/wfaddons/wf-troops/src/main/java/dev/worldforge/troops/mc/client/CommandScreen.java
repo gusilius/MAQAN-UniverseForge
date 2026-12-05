@@ -3683,7 +3683,7 @@ public final class CommandScreen extends Screen {
         }
         if (CommandMode.TOGGLE.matches(key, scan)) { CommandMode.exit(minecraft); return true; }
         boolean ctrl = hasControlDown();
-        // Tab is owned by CommandMode's single profile cycle; do not cycle the camera twice here.
+        if (key == GLFW.GLFW_KEY_TAB) { CommandMode.cycleControlProfile(minecraft); return true; }
         if (key == GLFW.GLFW_KEY_X && minecraft.player!=null
                 &&!CommandMode.SEL.selected().isEmpty()) {
             net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
