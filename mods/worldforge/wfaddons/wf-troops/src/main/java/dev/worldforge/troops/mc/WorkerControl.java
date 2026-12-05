@@ -287,8 +287,8 @@ final class WorkerControl {
             if (slot < 0 || slot >= destinations.size()) slot = i % destinations.size();
             double[] destination = destinations.get(slot);
             try {
-                colony.s.moveTo(body.workerId, destination[0] - colony.cx,
-                        destination[1] - colony.cz, false);
+                colony.s.holdFormationAt(body.workerId, destination[0] - colony.cx,
+                        destination[1] - colony.cz);
                 colony.workOrders.remove(body.workerId);
                 accepted++;
             } catch (RuntimeException ignored) { }
