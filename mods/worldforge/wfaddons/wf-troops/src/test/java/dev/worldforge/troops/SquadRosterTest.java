@@ -210,4 +210,24 @@ class SquadRosterTest {
                 "merged squad slots must not overlap");
     }
 
+    @Test
+    void formationArrivalRequiresEveryMemberToReachTheirOwnSlot() {
+        java.util.List<double[]> targets = java.util.List.of(
+                new double[]{0.0, 0.0}, new double[]{2.0, 0.0}, new double[]{4.0, 0.0});
+        java.util.List<double[]> aligned = java.util.List.of(
+                new double[]{0.2, 0.1}, new double[]{2.1, 0.1}, new double[]{3.9, -0.1});
+        assertTrue(Formations.allArrived(targets, aligned, 0.5));
+
+        java.util.List<double[]> oneStraggler = java.util.List.of(
+                new double[]{0.0, 0.0}, new double[]{2.0, 0.0}, new double[]{12.0, 0.0});
+        assertFalse(Formations.allArrived(targets, oneStraggler, 1.25),
+                "one distant member must keep the formation in reform state");
+        assertFalse(Formations.allArrived(targets, aligned.subList(0, 2), 0.5),
+                "partial loaded roster cannot confirm whole formation arrival");
+        assertFalse(Formations.allArrived(targets,
+                java.util.List.of(new double[]{0.0, 0.0}, new double[]{Double.NaN, 0.0},
+                        new double[]{4.0, 0.0}), 0.5),
+                "invalid coordinates cannot complete a formation");
+    }
+
 }
