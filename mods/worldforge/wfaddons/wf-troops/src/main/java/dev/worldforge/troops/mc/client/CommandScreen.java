@@ -2568,6 +2568,27 @@ public final class CommandScreen extends Screen {
         return null;
     }
 
+    private String unitDetailText(net.minecraft.world.entity.Entity entity) {
+        if (entity == null) return "";
+        List<String> details = new ArrayList<>();
+        String type = ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()).toString();
+        String[] methods = "wf_people:npc".equals(type)
+                ? new String[]{"inspectorProfession", "inspectorRace", "inspectorCulture", "inspectorTraits"}
+                : "wf_settle:worker".equals(type)
+                ? new String[]{"professionId", "statusLabel", "workAreaLabel"}
+                : entity instanceof TroopEntity ? new String[]{"unitId", "moralePct"} : new String[0];
+        for (String method : methods) {
+            try {
+                Object value = entity.getClass().getMethod(method).invoke(entity);
+                if (value == null) continue;
+                String text = value.toString().trim();
+                if (!text.isEmpty() && !"unassigned".equalsIgnoreCase(text) && !"0".equals(text))
+                    details.add(method + ": " + text);
+            } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+        return String.join(" · ", details);
+    }
+
     /** Render live unit models, then the ornamental frame and readable health/name overlays. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
@@ -2617,7 +2638,8 @@ public final class CommandScreen extends Screen {
             } else if (over) {
                 g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0x18FFE7A0);
                 g.renderOutline(x, y, w, h, 0xFFFFE6A0);
-                g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP"), (int) mx, (int) my);
+                String details = unitDetailText(entity);
+                g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP" + (details.isBlank() ? "" : " · " + details)), (int) mx, (int) my);
             }
         }
         if (ids.size() > shown && shown > 0) {

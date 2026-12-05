@@ -324,6 +324,9 @@ public final class Squads {
         if (a == null || b == null || a == b || a.transientSelection || b.transientSelection || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
         for (MemberRef member : b.roster) if (a.roster.contains(member)) return false;
         int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial); double oldMorale = a.morale;
+        if (a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()) {
+            a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
+        }
         for (MemberRef member : new ArrayList<>(b.roster)) { b.roster.remove(member); a.roster.add(member); if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) a.members.add(member.id()); }
         int moved = a.roster.size() - oldASize; if (moved == 0) return false;
         int movedInitial = Math.max(moved, (int) Math.round(oldBInitial * moved / (double) Math.max(1, oldBSize)));

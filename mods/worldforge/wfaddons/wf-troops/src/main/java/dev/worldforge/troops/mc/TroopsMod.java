@@ -2215,8 +2215,16 @@ public class TroopsMod {
                     selected.add(member);
                 }
                 if (source == null || selected.isEmpty()) return ActionResult.fail("Выделите участников существующего постоянного отряда");
+                String previousLeader = source.leaderCharacterId;
+                boolean previousLeaderHero = source.leaderHero; int previousLeaderRank = source.leadershipRank;
                 Squads.Squad split = SQUADS.splitRoster(source.id, selected); if (split == null) return ActionResult.fail("Не удалось разделить выбранный состав");
-                for (String id : split.members) { TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(split.id); }
+                for (String id : split.members) {
+                    TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(split.id);
+                    if (troop != null && !previousLeader.isBlank() && previousLeader.equals(troop.characterId)) {
+                        split.leaderCharacterId = previousLeader; split.leaderHero = previousLeaderHero; split.leadershipRank = previousLeaderRank;
+                        if (previousLeader.equals(source.leaderCharacterId)) { source.leaderCharacterId = ""; source.leaderHero = false; source.leadershipRank = 0; }
+                    }
+                }
                 String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
                 p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
             }
