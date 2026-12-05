@@ -99,7 +99,11 @@ final class TroopController {
                             o.x(), o.z(), yaw);
                     List<double[]> arrivalTargets = new ArrayList<>(alive.size());
                     List<double[]> arrivalPositions = new ArrayList<>(alive.size());
-                    TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.FULL) : TroopEntity.Engage.NONE;
+                    // Advance in assigned ranks; engage threats that reach the line without
+                    // making every soldier abandon its slot to chase the same target.
+                    TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
+                            ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.RANGE)
+                            : TroopEntity.Engage.NONE;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
@@ -112,12 +116,13 @@ final class TroopController {
                     // Each member must reach its own assigned slot. Averages can hide
                     // blocked stragglers and let the formation unlock prematurely.
                     if (Formations.allArrived(arrivalTargets, arrivalPositions, reform ? 1.25 : 1.5)) {
-                        if (reform) {
-                            // The order target is the canonical formation anchor. Never
-                            // replace it with the average of stragglers after completion.
+                        if (reform || o.kind() == Squads.Kind.ATTACK_MOVE) {
+                            // Keep the battle-line anchor after reaching the destination.
+                            // Attack-move transitions into a held formation, never a chase.
                             s.cx = o.x();
                             s.cz = o.z();
                             s.yaw = yaw;
+                            s.formationLocked = true;
                         }
                         TroopsMod.SQUADS.completeCurrent(s.id);
                     }
