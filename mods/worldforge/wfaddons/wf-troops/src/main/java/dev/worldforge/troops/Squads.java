@@ -30,6 +30,8 @@ public final class Squads {
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
         public final List<MemberRef> roster = new ArrayList<>();
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
+        /** Once explicitly formed, members keep their assigned slots while idle/holding. */
+        public boolean formationLocked;
         public final Deque<Order> queue = new ArrayDeque<>();
         public double cx, cz, yaw;
         public int initial;                      // начальный состав: от него считаются потери для морали
@@ -456,6 +458,7 @@ public final class Squads {
                     .append(",\"owner\":").append(jsonString(s.owner))
                     .append(",\"realm\":").append(jsonString(s.realm))
                     .append(",\"formation\":").append(jsonString(s.formation.name()))
+                    .append(",\"formationLocked\":").append(s.formationLocked)
                     .append(",\"stance\":").append(jsonString(s.stance.name()))
                     .append(",\"initial\":").append(Math.max(s.members.size(), s.initial))
                     .append(",\"morale\":").append(Double.isFinite(s.morale) ? Math.max(0, Math.min(1, s.morale)) : 1.0)
@@ -528,6 +531,7 @@ public final class Squads {
             Squad s = new Squad(id, name, owner);
             s.realm = e.get("realm") instanceof String v ? v : "";
             try { s.formation = Formations.Type.valueOf(String.valueOf(e.get("formation"))); } catch (RuntimeException ignored) {}
+            s.formationLocked = Boolean.TRUE.equals(e.get("formationLocked"));
             try { s.stance = Stance.valueOf(String.valueOf(e.get("stance"))); } catch (RuntimeException ignored) {}
             s.cx = finiteNumber(e.get("cx"), 0);
             s.cz = finiteNumber(e.get("cz"), 0);
