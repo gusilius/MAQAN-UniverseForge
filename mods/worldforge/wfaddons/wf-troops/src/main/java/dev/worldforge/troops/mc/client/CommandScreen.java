@@ -3278,7 +3278,7 @@ public final class CommandScreen extends Screen {
             double wx2 = worldX(x), wy2 = worldY(y);
             if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
-                if (CommandMode.wholeSquadSelection) {
+                if (CommandMode.wholeSquadSelection()) {
                     if (!shift) CommandMode.SEL.clear();
                     // A Total War marquee expands every intersected permanent squad.
                     // Server responses use arg=2 (idempotent union), so a squad with
@@ -3683,7 +3683,7 @@ public final class CommandScreen extends Screen {
         }
         if (CommandMode.TOGGLE.matches(key, scan)) { CommandMode.exit(minecraft); return true; }
         boolean ctrl = hasControlDown();
-        if (key == GLFW.GLFW_KEY_TAB) { CommandMode.RIG.cycle(); return true; }
+        // Tab is owned by CommandMode's single profile cycle; do not cycle the camera twice here.
         if (key == GLFW.GLFW_KEY_X && minecraft.player!=null
                 &&!CommandMode.SEL.selected().isEmpty()) {
             net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
