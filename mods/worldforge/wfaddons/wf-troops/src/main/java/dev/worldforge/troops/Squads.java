@@ -6,6 +6,16 @@ import java.util.*;
 public final class Squads {
     public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп"), REFORM("Перестроиться");
         public final String title; Kind(String t) { title = t; } }
+    public enum MemberKind { TROOP, CHARACTER, WORKER }
+    /** Stable roster identity, independent of a currently loaded Minecraft entity. */
+    public record MemberRef(MemberKind kind, String id) {
+        public MemberRef {
+            Objects.requireNonNull(kind, "kind");
+            if (id == null || id.isBlank() || id.length() > 128)
+                throw new IllegalArgumentException("member identity must contain 1..128 characters");
+        }
+    }
+
     public enum Stance { AGGRESSIVE("Агрессивно"), DEFENSIVE("Оборонительно"), HOLD("Не двигаться"), PASSIVE("Не драться");
         public final String title; Stance(String t) { title = t; } public Stance next() { return values()[(ordinal() + 1) % values().length]; } }
 
@@ -17,6 +27,8 @@ public final class Squads {
     public static final class Squad {
         public final String id; public String name; public final String owner; public String realm = "";
         public final List<String> members = new ArrayList<>();
+        /** Typed permanent roster. members remains the legacy troop-execution projection. */
+        public final List<MemberRef> roster = new ArrayList<>();
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
         public final Deque<Order> queue = new ArrayDeque<>();
         public double cx, cz, yaw;
@@ -74,6 +86,8 @@ public final class Squads {
             Squad current = squadOf(member);
             if (current != null && current != squad) remove(member);
             if (!squad.members.contains(member)) squad.members.add(member);
+            MemberRef ref = new MemberRef(MemberKind.TROOP, member);
+            if (!squad.roster.contains(ref)) squad.roster.add(ref);
         }
         squad.initial = Math.max(squad.initial, squad.members.size());
         return squad;
@@ -89,6 +103,7 @@ public final class Squads {
             if (member == null || member.isBlank() || !unique.add(member) || s.members.size() >= MAX_SIZE) continue;
             remove(member);
             s.members.add(member);
+            s.roster.add(new MemberRef(MemberKind.TROOP, member));
         }
         s.initial = s.members.size();
         squads.put(s.id, s);
@@ -112,6 +127,38 @@ public final class Squads {
         squad.leadershipRank = Math.max(0, Math.min(10, rank));
         return true;
     }
+
+    /** Add a canonical Character.globalId or stable worker ID to a permanent squad. */
+    public boolean addMember(String squadId, MemberRef member) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || squad.transientSelection || member == null
+                || squad.roster.size() >= MAX_SIZE || memberSquadOf(member) != null) return false;
+        squad.roster.add(member);
+        return true;
+    }
+
+    /** Removes only a non-troop roster entry; troop lifecycle remains owned by remove(String). */
+    public boolean removeMember(String squadId, MemberRef member) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP) return false;
+        boolean removed = squad.roster.remove(member);
+        if (removed && squad.roster.isEmpty()) squads.remove(squad.id);
+        return removed;
+    }
+
+    public Squad memberSquadOf(MemberRef member) {
+        if (member == null) return null;
+        for (Squad squad : squads.values())
+            if (!squad.transientSelection && squad.roster.contains(member)) return squad;
+        return null;
+    }
+
+    public List<MemberRef> rosterOf(String squadId) {
+        Squad squad = squads.get(squadId);
+        return squad == null ? List.of() : List.copyOf(squad.roster);
+    }
+
+    public int memberCount(Squad squad) { return squad == null ? 0 : squad.roster.size(); }
 
     public Squad get(String id) { return squads.get(id); }
     public Collection<Squad> all() { return squads.values().stream().filter(s -> !s.transientSelection).toList(); }
@@ -143,6 +190,7 @@ public final class Squads {
         Squad s = squadOf(unit);
         if (s == null) return;
         s.members.remove(unit);
+        s.roster.remove(new MemberRef(MemberKind.TROOP, unit));
         if (s.members.isEmpty()) squads.remove(s.id);
     }
 
@@ -305,7 +353,7 @@ public final class Squads {
             Order o = s.current();
             b.append("{\"id\":").append(jsonString(s.id))
                     .append(",\"name\":").append(jsonString(s.name))
-                    .append(",\"n\":").append(s.members.size())
+                    .append(",\"n\":").append(memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"stance\":").append(jsonString(s.stance.title))
                     .append(",\"order\":").append(jsonString(o == null ? "Ожидает" : o.kind().title)).append('}');
@@ -315,7 +363,7 @@ public final class Squads {
 
     // ---- сохранение ----
     public String toJson() {
-        StringBuilder b = new StringBuilder("{\"v\":\"wf-squads/1\",\"counter\":")
+        StringBuilder b = new StringBuilder("{\"v\":\"wf-squads/2\",\"counter\":")
                 .append(Math.max(1, counter)).append(",\"squads\":[");
         boolean first = true;
         for (Squad s : squads.values()) {
@@ -357,6 +405,13 @@ public final class Squads {
             for (int i = 0; i < s.members.size(); i++) {
                 if (i > 0) b.append(',');
                 b.append(jsonString(s.members.get(i)));
+            }
+            b.append("],\"roster\":[");
+            for (int i = 0; i < s.roster.size(); i++) {
+                if (i > 0) b.append(',');
+                MemberRef member = s.roster.get(i);
+                b.append("{\"kind\":").append(jsonString(member.kind().name()))
+                        .append(",\"id\":").append(jsonString(member.id())).append('}');
             }
             b.append("]}");
         }
@@ -427,7 +482,24 @@ public final class Squads {
                     s.members.add(unit);
                 }
             }
-            if (s.members.isEmpty()) continue;
+            if (e.get("roster") instanceof List<?> roster) {
+                for (Object rawMember : roster) {
+                    if (!(rawMember instanceof Map<?, ?> data)) continue;
+                    try {
+                        MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
+                        String memberId = data.get("id") instanceof String value ? value : "";
+                        MemberRef member = new MemberRef(kind, memberId);
+                        if (!s.roster.contains(member) && memberSquadOf(member) == null && s.roster.size() < MAX_SIZE)
+                            s.roster.add(member);
+                    } catch (RuntimeException ignored) { }
+                }
+            }
+            // Upgrade legacy wf-squads/1 troop UUIDs without changing their identity.
+            for (String troopId : s.members) {
+                MemberRef ref = new MemberRef(MemberKind.TROOP, troopId);
+                if (!s.roster.contains(ref)) s.roster.add(ref);
+            }
+            if (s.members.isEmpty() && s.roster.isEmpty()) continue;
             int requestedInitial = e.get("initial") instanceof Number n
                     ? Math.max(0, Math.min(1_000_000, n.intValue())) : s.members.size();
             s.initial = Math.max(s.members.size(), requestedInitial);
