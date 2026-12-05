@@ -94,21 +94,62 @@ public final class CommandMode {
     private static final Map<String, Long> COMMAND_ROUTE_ISSUED = new java.util.HashMap<>();
     private static long lastRouteEntityScanTick = Long.MIN_VALUE;
 
+    /**
+     * Legacy call sites may still request a local preview, but it is intentionally not
+     * rendered as an order route. Only OrderResultPacket can publish a confirmed destination.
+     */
     static void recordMoveOrders(List<String> ids, Vec3 destination, boolean append) {
-        if (ids == null || destination == null || !Double.isFinite(destination.x)
-                || !Double.isFinite(destination.y) || !Double.isFinite(destination.z)) return;
-        for (String id : ids) {
-            if (id == null || id.isBlank()) continue;
-            java.util.ArrayDeque<Vec3> route = COMMAND_ROUTES.computeIfAbsent(id, ignored -> new java.util.ArrayDeque<>());
-            if (!append) route.clear();
-            List<Vec3> preview = append ? List.of(destination) : previewNavigationPath(id, destination);
-            for (Vec3 waypoint : preview) {
-                if (route.isEmpty() || route.peekLast().distanceToSqr(waypoint) > 0.25D)
-                    route.addLast(waypoint);
-            }
-            while (route.size() > 32) route.removeLast();
-            COMMAND_ROUTE_ISSUED.put(id, System.currentTimeMillis());
+        // The server receipt installs the authoritative destination after durable execution.
+    }
+
+    /** Apply a terminal server receipt on the client thread and publish only accepted destinations. */
+    public static void handleOrderResult(dev.worldforge.troops.mc.OrderResultPacket result) {
+        Minecraft mc = Minecraft.getInstance();
+        if (result == null || mc.player == null) return;
+        if (!result.accepted()) {
+            String reason = result.message().isBlank() ? "Сервер отклонил приказ" : result.message();
+            mc.player.displayClientMessage(Component.literal("Приказ отклонён: " + reason), true);
+            TroopsMod.LOGGER.warn("RTS order receipt rejected: request={}, action={}, reason={}",
+                    result.requestId(), result.action(), reason);
+            return;
         }
+
+        boolean stop = result.action() == OrderPacket.ORDER
+                && (result.kind() == Squads.Kind.STOP.ordinal() || result.kind() == Squads.Kind.HOLD.ordinal());
+        stop |= result.action() == OrderPacket.PLAYER_BODY && result.arg() == OrderPacket.BODY_STOP;
+        stop |= result.action() == OrderPacket.WORK_STOP || result.action() == OrderPacket.WORK_HOLD;
+        if (stop) {
+            clearCommandRoutes(result.ids());
+        } else if (isConfirmedMovement(result)) {
+            Vec3 destination = new Vec3(result.x(), result.y(), result.z());
+            if (Double.isFinite(destination.x) && Double.isFinite(destination.y)
+                    && Double.isFinite(destination.z)) {
+                for (String id : result.ids()) {
+                    if (id == null || id.isBlank()) continue;
+                    java.util.ArrayDeque<Vec3> route =
+                            COMMAND_ROUTES.computeIfAbsent(id, ignored -> new java.util.ArrayDeque<>());
+                    if (!result.queue()) route.clear();
+                    if (route.isEmpty() || route.peekLast().distanceToSqr(destination) > 0.25D)
+                        route.addLast(destination);
+                    while (route.size() > 32) route.removeFirst();
+                    COMMAND_ROUTE_ISSUED.put(id, System.currentTimeMillis());
+                }
+            }
+        }
+        String detail = result.message().isBlank() ? "приказ сохранён и принят сервером" : result.message();
+        mc.player.displayClientMessage(Component.literal("Сервер подтвердил: " + detail), true);
+        TroopsMod.LOGGER.info("RTS order receipt accepted: request={}, action={}, units={}",
+                result.requestId(), result.action(), result.ids().size());
+    }
+
+    private static boolean isConfirmedMovement(dev.worldforge.troops.mc.OrderResultPacket result) {
+        if (result.action() == OrderPacket.ORDER)
+            return result.kind() == Squads.Kind.MOVE.ordinal()
+                    || result.kind() == Squads.Kind.PATROL.ordinal()
+                    || result.kind() == Squads.Kind.ATTACK.ordinal();
+        if (result.action() == OrderPacket.PLAYER_BODY)
+            return result.arg() == OrderPacket.BODY_MOVE || result.arg() == OrderPacket.BODY_ATTACK;
+        return result.action() == OrderPacket.WORK;
     }
 
     /**

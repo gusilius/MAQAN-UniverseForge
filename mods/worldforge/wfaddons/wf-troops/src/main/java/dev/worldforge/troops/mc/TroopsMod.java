@@ -59,6 +59,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -83,7 +84,7 @@ public class TroopsMod {
 
     public static final String MOD_ID = "wf_troops";
     public static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTO = "3";
+    private static final String PROTO = "4";
     public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(ResourceLocation.fromNamespaceAndPath(MOD_ID, "main"), () -> PROTO,
             PROTO::equals, PROTO::equals);
 
@@ -125,8 +126,11 @@ public class TroopsMod {
         IEventBus bus = modEventBus;
         ENTITIES.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
-        bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
-                NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle));
+        bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
+            NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
+            NET.registerMessage(1, OrderResultPacket.class, OrderResultPacket::encode,
+                    OrderResultPacket::decode, OrderResultPacket::handle);
+        });
         MinecraftForge.EVENT_BUS.register(this);
         WorldForgeModSnapshotBridge.register();
         dev.worldforge.mod.MapMarkerProviders.register("wf_troops", TroopsMod::collectStrategicMapMarkers);
@@ -1823,7 +1827,7 @@ public class TroopsMod {
         if (o.action() != OrderPacket.BUILD_LIST && (o.ids() == null || o.ids().isEmpty())) {
             LOGGER.warn("RTS order rejected before execution: player={}, request={}, action={}, reason=empty-selection",
                     p.getGameProfile().getName(), o.requestId(), o.action());
-            p.displayClientMessage(Component.literal("Приказ отклонён: сервер получил пустой список подразделений"), true);
+            sendOrderResult(p, o, false, "Сервер получил пустой список подразделений");
             return;
         }
         // BUILD_LIST is a read-only UI query and intentionally does not create a mutation receipt.
@@ -1832,12 +1836,12 @@ public class TroopsMod {
             return;
         }
         if (actionPersistenceBlocked) {
-            p.displayClientMessage(Component.literal("Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка"), true);
+            sendOrderResult(p, o, false, "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
         }
         if (ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o)
                 && dev.worldforge.settle.mc.SettleMod.actionsBlocked()) {
-            p.displayClientMessage(Component.literal("Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка"), true);
+            sendOrderResult(p, o, false, "Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
         }
         String actor = p.getUUID().toString();
@@ -1887,11 +1891,37 @@ public class TroopsMod {
                         return result;
                     }, null, minute,
                     dev.worldforge.mod.WorldForgeMod.actionExecutionFile(p.server));
-            if (task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.FAILED)
-                p.displayClientMessage(Component.literal("Приказ отклонён: " + task.message()), true);
+            boolean accepted = task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.SUCCEEDED;
+            sendOrderResult(p, o, accepted, task.message());
         } catch (RuntimeException ex) {
-            p.displayClientMessage(Component.literal("Не удалось принять приказ: " + ex.getMessage()), true);
+            sendOrderResult(p, o, false, "Не удалось принять приказ: " + ex.getMessage());
         }
+    }
+
+    /** Send a terminal result only after ActionExecutionService has committed its durable receipt. */
+    private static void sendOrderResult(ServerPlayer player, OrderPacket order, boolean accepted, String message) {
+        if (player == null || order == null || order.action() == OrderPacket.BUILD_LIST) return;
+        double x = order.x();
+        double y = player.getY();
+        double z = order.z();
+        if (accepted && order.action() == OrderPacket.ORDER
+                && order.kind() == Squads.Kind.ATTACK.ordinal()) {
+            try {
+                UUID targetId = UUID.fromString(order.target());
+                for (ServerLevel level : player.server.getAllLevels()) {
+                    Entity target = level.getEntity(targetId);
+                    if (target != null && target.isAlive()) {
+                        x = target.getX(); y = target.getY(); z = target.getZ();
+                        break;
+                    }
+                }
+            } catch (IllegalArgumentException ignored) {
+                // A target can disappear between validation and execution; retain the issued coordinates.
+            }
+        }
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), accepted, message, order.action(), order.kind(), order.arg(),
+                order.ids(), x, y, z, order.target(), order.queue()));
     }
 
     private static ActionResult handleOrderDirect(ServerPlayer p, OrderPacket o) {
