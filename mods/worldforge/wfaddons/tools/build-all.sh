@@ -71,7 +71,7 @@ for d in "${MODULES[@]}"; do
   fi
 
   echo "=== $d"
-  if ( cd "$d" && gradle "${LINT_ARGS[@]}" build --no-daemon -q ); then
+  if ( cd "$d" && gradle "${LINT_ARGS[@]}" build --no-daemon ); then
     OK="$OK $d"
   else
     FAILED="$FAILED $d"

@@ -102,6 +102,14 @@ jobs:
           echo "ADDON_JARS=$addon_count EXPECTED_ADDONS=$expected_count"
           test "$addon_count" -eq "$expected_count"
 
+      - name: Upload wf-troops JUnit failure reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wf-troops-junit-${{ github.run_id }}
+          path: mods/worldforge/wfaddons/wf-troops/build/test-results/test/*.xml
+          if-no-files-found: warn
+          retention-days: 14
       - name: Build Atlas and MAQAN Platform; assemble the complete Forge installation
         shell: pwsh
         run: |
