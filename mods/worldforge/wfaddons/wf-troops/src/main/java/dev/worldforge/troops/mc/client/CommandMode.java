@@ -70,8 +70,6 @@ public final class CommandMode {
     private CommandMode() {}
 
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
-    /** Direct command layer while remaining in first-person; LMB selects owned people, RMB issues orders. */
-    static final KeyMapping FIRST_PERSON_COMMAND = new KeyMapping("key.wf_troops.first_person_command", GLFW.GLFW_KEY_G, "key.categories.wf_troops");
     /** One Tab cycle switches the control profile while preserving the persistent army and orders. */
     static final KeyMapping MODE_CYCLE = new KeyMapping("key.wf_troops.mode_cycle", GLFW.GLFW_KEY_TAB, "key.categories.wf_troops");
     /** Hold Alt to open the contextual radial order wheel while in first-person command mode. */
@@ -418,7 +416,6 @@ public final class CommandMode {
     @SubscribeEvent
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
-        e.register(FIRST_PERSON_COMMAND);
         e.register(MODE_CYCLE);
         e.register(RADIAL_COMMAND);
         MinecraftForge.EVENT_BUS.register(new Runtime());
@@ -1290,15 +1287,6 @@ public final class CommandMode {
             }
             while (MODE_CYCLE.consumeClick()) {
                 if (mc.screen == null) cycleControlProfile(mc);
-            }
-            while (FIRST_PERSON_COMMAND.consumeClick()) {
-                if (!active && mc.screen == null) {
-                    firstPersonCommand = !firstPersonCommand;
-                    // This toggles the command overlay only; selection and server orders survive.
-                    mc.player.displayClientMessage(Component.literal(firstPersonCommand
-                            ? "Командование от первого лица: ЛКМ — выбрать, Shift+ЛКМ — добавить, ПКМ — приказ, G — выход"
-                            : "Командование от первого лица выключено"), true);
-                }
             }
             while (TOGGLE.consumeClick()) if (mc.screen == null && !active) {
                 enter(mc);
