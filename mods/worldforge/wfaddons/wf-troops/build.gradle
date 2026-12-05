@@ -92,4 +92,11 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // Keep assertion names and full failure causes in CI logs for actionable regression diagnosis.
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showCauses true
+        showStackTraces true
+    }
 }
