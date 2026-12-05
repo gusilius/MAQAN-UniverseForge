@@ -3278,7 +3278,29 @@ public final class CommandScreen extends Screen {
             double wx2 = worldX(x), wy2 = worldY(y);
             if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
-                CommandMode.SEL.box(all, wx1, wy1, wx2, wy2, shift);
+                if (CommandMode.wholeSquadSelection) {
+                    // A Total War marquee expands every intersected permanent squad.
+                    // Server responses use arg=2 (idempotent union), so a squad with
+                    // several visible members is never accidentally toggled off.
+                    Set<String> requested = new LinkedHashSet<>();
+                    double minX = Math.min(wx1, wx2), maxX = Math.max(wx1, wx2);
+                    double minY = Math.min(wy1, wy2), maxY = Math.max(wy1, wy2);
+                    for (UnitSelection.Screen unit : all) {
+                        if (!unit.visible() || unit.id() == null || !requested.add(unit.id())) continue;
+                        double nx = Math.max(minX, Math.min(maxX, unit.x()));
+                        double ny = Math.max(minY, Math.min(maxY, unit.y()));
+                        double dx = unit.x() - nx, dy = unit.y() - ny;
+                        if (dx * dx + dy * dy > Math.max(0.0D, unit.radius()) * Math.max(0.0D, unit.radius())) {
+                            requested.remove(unit.id());
+                            continue;
+                        }
+                        if (requested.size() <= 200) CommandMode.send(new OrderPacket(
+                                OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                                "unit:" + unit.id(), false, 2));
+                    }
+                } else {
+                    CommandMode.SEL.box(all, wx1, wy1, wx2, wy2, shift);
+                }
             } else if (!selectionAppliedOnPress) {
                 // Fallback for synthetic/hosted input paths that deliver release without press.
                 CommandMode.selectAt(minecraft, wx2, wy2, shift);
