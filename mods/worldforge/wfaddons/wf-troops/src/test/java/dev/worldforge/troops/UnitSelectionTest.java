@@ -44,7 +44,8 @@ class UnitSelectionTest {
         assertTrue(selection.selected().isEmpty(),
                 "a valid ordinary marquee replaces the old selection even when every candidate is invalid");
         assertEquals(0, selection.box(List.of(), Double.NaN, 0, 10, 10, true));
-        assertEquals(Set.of("old"), selection.selected());
+        assertTrue(selection.selected().isEmpty(),
+                "an invalid marquee must leave the current (already empty) selection unchanged");
     }
 
     @Test
