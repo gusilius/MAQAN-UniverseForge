@@ -119,6 +119,28 @@ public final class Formations {
         return out;
     }
 
+    /**
+     * A formation is ready only when every loaded participant is close to its own
+     * persistent slot. Averages are deliberately not used: one straggler must not
+     * make the whole army appear assembled.
+     */
+    public static boolean allArrived(List<double[]> destinations, List<double[]> current,
+                                     double tolerance) {
+        if (destinations == null || current == null || destinations.isEmpty()
+                || destinations.size() != current.size() || !Double.isFinite(tolerance)
+                || tolerance < 0) return false;
+        double limit = tolerance * tolerance;
+        for (int i = 0; i < destinations.size(); i++) {
+            double[] target = destinations.get(i), position = current.get(i);
+            if (target == null || position == null || target.length < 2 || position.length < 2
+                    || !Double.isFinite(target[0]) || !Double.isFinite(target[1])
+                    || !Double.isFinite(position[0]) || !Double.isFinite(position[1])) return false;
+            double dx = target[0] - position[0], dz = target[1] - position[1];
+            if (dx * dx + dz * dz > limit) return false;
+        }
+        return true;
+    }
+
     /** Курс, чтобы смотреть из (fx,fz) на (tx,tz). */
     public static double yawTo(double fx, double fz, double tx, double tz) { return Math.toDegrees(Math.atan2(-(tx - fx), tz - fz)); }
 
