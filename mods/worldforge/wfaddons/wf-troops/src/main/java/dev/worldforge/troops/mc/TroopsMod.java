@@ -2040,7 +2040,9 @@ public class TroopsMod {
                 ActionResult npcFormationResult = o.action() == OrderPacket.FORMATION
                         ? NpcBodyOrders.formation(p, o) : null;
                 Map<Squads.Squad, List<TroopEntity>> selectedBySquad = new LinkedHashMap<>();
+                Set<String> seenTroops = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
+                    if (id == null || !seenTroops.add(id)) continue;
                     TroopEntity troop = LIVE.get(id);
                     if (troop == null || !owner.equals(troop.ownerId())) continue;
                     Squads.Squad canonical = SQUADS.squadOf(id);

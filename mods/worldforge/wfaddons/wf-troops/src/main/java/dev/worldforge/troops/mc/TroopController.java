@@ -85,15 +85,21 @@ final class TroopController {
                     }
                     Formations.Plan plan = Formations.plan(s.formation, alive.size(), SPACING, roles, local, o.x(), o.z(), yaw);
                     List<double[]> world = plan.world(); int[] as = plan.assignment();
-                    double sum = 0;
+                    double sum = 0, maxDistance = 0;
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.FULL) : TroopEntity.Engage.NONE;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         double[] w = world.get(as[i]);
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw; t.forced = null; t.engage = eng;
-                        sum += Math.hypot(w[0] - t.getX(), w[1] - t.getZ());
+                        double distance = Math.hypot(w[0] - t.getX(), w[1] - t.getZ());
+                        sum += distance;
+                        maxDistance = Math.max(maxDistance, distance);
                     }
-                    if (sum / alive.size() < 3.0 && far == false || sum / alive.size() < 2.2) TroopsMod.SQUADS.completeCurrent(s.id);
+                    // A formation is complete only when every member reaches its own slot;
+                    // an average can hide a straggler blocked far behind the group.
+                    if (reform ? maxDistance < 1.25
+                            : (sum / alive.size() < 3.0 && !far || sum / alive.size() < 2.2))
+                        TroopsMod.SQUADS.completeCurrent(s.id);
                 }
                 case RETREAT -> {
                     double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
