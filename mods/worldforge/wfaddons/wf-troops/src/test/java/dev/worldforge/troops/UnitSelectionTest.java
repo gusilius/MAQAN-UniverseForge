@@ -41,8 +41,8 @@ class UnitSelectionTest {
         assertEquals(0, selection.box(
                 List.of(new UnitSelection.Screen("bad", "soldier", Double.NaN, 2, 5, true)),
                 0, 0, 10, 10, false));
-        assertEquals(Set.of("old"), selection.selected(),
-                "invalid marquee coordinates must leave the current selection unchanged");
+        assertTrue(selection.selected().isEmpty(),
+                "a valid ordinary marquee replaces the old selection even when every candidate is invalid");
         assertEquals(0, selection.box(List.of(), Double.NaN, 0, 10, 10, true));
         assertEquals(Set.of("old"), selection.selected());
     }
@@ -64,4 +64,19 @@ class UnitSelectionTest {
         assertTrue(selection.click(units, 10, 10, false, 400));
         assertEquals(Set.of("a", "b"), selection.selected());
     }
+    @Test
+    void shiftClickBreaksTheDoubleClickGesture() {
+        UnitSelection selection = new UnitSelection();
+        List<UnitSelection.Screen> units = List.of(
+                new UnitSelection.Screen("a", "archer", 10, 10, 5, true),
+                new UnitSelection.Screen("b", "archer", 30, 10, 5, true));
+
+        assertTrue(selection.click(units, 10, 10, false, 100));
+        assertTrue(selection.click(units, 30, 10, true, 200));
+        assertTrue(selection.click(units, 10, 10, false, 250));
+
+        assertEquals(Set.of("a"), selection.selected(),
+                "a modifier-click must prevent the next ordinary click from completing an old double-click");
+    }
+
 }
