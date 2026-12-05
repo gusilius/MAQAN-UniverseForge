@@ -91,4 +91,33 @@ class SquadRosterTest {
                 .filter(member -> member.kind() != Squads.MemberKind.TROOP).toList());
     }
 
+    @Test
+    void directSelectionReclaimsEveryFullySelectedSquadButNotPartialSquads() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("c", "d"));
+        Squads.Squad third = squads.create("owner", "Third", java.util.List.of("e", "f"));
+        dev.worldforge.troops.CommandDelegation delegation = new dev.worldforge.troops.CommandDelegation();
+        for (Squads.Squad squad : java.util.List.of(first, second, third)) {
+            assertTrue(delegation.assign(squad.id, dev.worldforge.troops.CommandDelegation.Mode.DELEGATED,
+                    "commander-" + squad.id, "guard", 48, true, false, true));
+        }
+
+        java.util.List<String> fullSelection =
+                squads.fullySelectedSquadIds("owner", java.util.List.of("a", "b", "c", "d", "a"));
+        assertEquals(java.util.List.of(first.id, second.id), fullSelection);
+        for (String squadId : fullSelection) assertTrue(delegation.reclaim(squadId));
+
+        assertEquals(dev.worldforge.troops.CommandDelegation.Mode.PLAYER_DIRECT,
+                delegation.get(first.id).mode());
+        assertEquals(dev.worldforge.troops.CommandDelegation.Mode.PLAYER_DIRECT,
+                delegation.get(second.id).mode());
+        assertEquals(dev.worldforge.troops.CommandDelegation.Mode.DELEGATED,
+                delegation.get(third.id).mode(),
+                "a squad outside the selection must retain its delegated authority");
+
+        assertEquals(java.util.List.of(first.id),
+                squads.fullySelectedSquadIds("owner", java.util.List.of("a", "b", "c")));
+    }
+
 }
