@@ -199,8 +199,10 @@ final class TroopController {
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
     private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
                                                      double cx, double cz, double yaw) {
+        int highestAssignedSlot = squad.formationSlots.values().stream()
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(-1);
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
-                Math.max(count, squad.roster.size())));
+                Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
         return Formations.place(Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
     }
 
