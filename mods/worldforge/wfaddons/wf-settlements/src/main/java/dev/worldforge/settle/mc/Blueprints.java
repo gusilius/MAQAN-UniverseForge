@@ -75,7 +75,7 @@ public final class Blueprints {
         ListTag size = tag.getList("size", Tag.TAG_INT);
         ListTag paletteTag = tag.contains("palette", Tag.TAG_LIST) ? tag.getList("palette", Tag.TAG_COMPOUND) : tag.getList("palettes", Tag.TAG_LIST).getList(0);
         List<BlockState> palette = new ArrayList<>();
-        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(level.registryAccess().registryOrThrow(Registries.BLOCK), paletteTag.getCompound(i)));
+        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(level.registryAccess().lookupOrThrow(Registries.BLOCK), paletteTag.getCompound(i)));
         List<Entry> list = new ArrayList<>();
         ListTag blocks = tag.getList("blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocks.size(); i++) {

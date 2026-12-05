@@ -90,7 +90,7 @@ public final class SchemLibrary {
                 String str = s.palette.get(i);
                 if (Schematic.isAir(str)) continue;
                 try {
-                    pal[i] = BlockStateParser.parseForBlock(registryAccess.registryOrThrow(Registries.BLOCK), str, false).blockState();
+                    pal[i] = BlockStateParser.parseForBlock(registryAccess.lookupOrThrow(Registries.BLOCK), str, false).blockState();
                 } catch (Exception ex) {
                     missing++;
                     SettleMod.LOGGER.warn("wf_settle: схема {}: неизвестный блок {}", k, str);
