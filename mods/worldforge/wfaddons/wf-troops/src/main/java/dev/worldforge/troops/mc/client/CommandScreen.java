@@ -14,6 +14,7 @@ import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
 import dev.worldforge.troops.mc.TroopsMod;
 import dev.worldforge.troops.mc.TroopEntity;
+import net.minecraft.util.Mth;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -4368,27 +4369,82 @@ public final class CommandScreen extends Screen {
         g.drawString(font, sub, tx, ty + 10, col, false);
     }
 
+    /** Compact bottom unit frames share the exact canonical UUID selection used by world picking and orders. */
     private void drawSelection(GuiGraphics g, int h) {
         Minecraft mc = minecraft;
-        Map<String, Integer> counts = new TreeMap<>();
-        for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) {
-            if (en instanceof TroopEntity t && CommandMode.SEL.isSelected(t.getUUID().toString())) counts.merge(t.def() != null ? t.def().name() : t.unitId(), 1, Integer::sum);
-            else if (en instanceof LivingEntity le && CommandMode.SEL.isSelected(le.getUUID().toString())) counts.merge("Рабочий", 1, Integer::sum);
+        if (mc == null || mc.level == null) return;
+        List<String> selected = CommandMode.selected();
+        if (selected.isEmpty()) return;
+
+        Map<String, LivingEntity> visible = new HashMap<>();
+        for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity living && living.isAlive())
+                visible.put(entity.getUUID().toString(), living);
         }
-        int morSum = 0, morN = 0;
-        for (net.minecraft.world.entity.Entity en : mc.level.entitiesForRendering()) if (en instanceof TroopEntity t && CommandMode.SEL.isSelected(t.getUUID().toString())) { morSum += t.moralePct(); morN++; }
-        int rows = Math.min(5, Math.max(1, counts.size()));
-        int top = h - 14 - rows * 11 - 10;
-        g.fill(4, top, 190, h - 4, 0xAA101018);
-        g.drawString(font, "Выбрано: " + CommandMode.SEL.selected().size(), 10, top + 4, 0xFFE6C875, false);
-        if (morN > 0) {
-            int mor = morSum / morN;
-            String ms = "Мораль " + mor + "%" + (mor < 20 ? " - бегут!" : "");
-            g.drawString(font, ms, 186 - font.width(ms), top + 4, mor < 20 ? 0xFFFF5555 : mor < 50 ? 0xFFFFDD55 : 0xFF88DD88, false);
+        if (mc.player != null && mc.player.isAlive())
+            visible.put(mc.player.getUUID().toString(), mc.player);
+
+        final int cardW = 82, cardH = 42, gap = 4, left = 8;
+        int maxCards = Math.max(1, (mc.getWindow().getGuiScaledWidth() - left * 2 + gap) / (cardW + gap));
+        int shown = Math.min(Math.min(selected.size(), 12), maxCards);
+        int totalW = shown * cardW + Math.max(0, shown - 1) * gap;
+        int x = Math.max(left, (mc.getWindow().getGuiScaledWidth() - totalW) / 2);
+        int y = h - cardH - 8;
+
+        int moraleSum = 0, moraleCount = 0;
+        for (int i = 0; i < shown; i++) {
+            String id = selected.get(i);
+            LivingEntity entity = visible.get(id);
+            int bx = x + i * (cardW + gap);
+            boolean present = entity != null;
+            g.fill(bx, y, bx + cardW, y + cardH, present ? 0xDD111923 : 0xAA3A2020);
+            g.renderOutline(bx, y, cardW, cardH, present ? 0xFFB58A45 : 0xFF8A4545);
+            String kind;
+            String name;
+            if (!present) {
+                kind = "Нет связи";
+                name = id.length() > 8 ? id.substring(0, 8) : id;
+            } else if (entity == mc.player) {
+                kind = "Персонаж";
+                name = "Вы";
+            } else if (entity instanceof TroopEntity troop) {
+                kind = "Военный";
+                name = troop.def() != null ? troop.def().name() : troop.unitId();
+                moraleSum += troop.moralePct();
+                moraleCount++;
+            } else {
+                String registryId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
+                if ("wf_people:npc".equals(registryId)) kind = "NPC";
+                else if ("wf_settle:worker".equals(registryId)) kind = "Рабочий";
+                else kind = "Союзник";
+                name = entity.getName().getString();
+            }
+            g.drawString(font, font.plainSubstrByWidth(kind, cardW - 8), bx + 4, y + 4,
+                    present ? 0xFFE6C875 : 0xFFFF8888, false);
+            g.drawString(font, font.plainSubstrByWidth(name, cardW - 8), bx + 4, y + 15,
+                    0xFFF0F0F0, false);
+            if (present) {
+                float health = entity.getMaxHealth() <= 0 ? 0
+                        : Mth.clamp(entity.getHealth() / entity.getMaxHealth(), 0.0F, 1.0F);
+                g.fill(bx + 4, y + 31, bx + cardW - 4, y + 35, 0xFF3A3030);
+                g.fill(bx + 4, y + 31, bx + 4 + Math.round((cardW - 8) * health), y + 35,
+                        health > 0.5F ? 0xFF65B875 : health > 0.2F ? 0xFFD5A34B : 0xFFD65A55);
+            } else {
+                g.drawString(font, "Не загружен", bx + 4, y + 30, 0xFFFF8888, false);
+            }
         }
-        int yy = top + 15;
-        int shown = 0;
-        for (var en : counts.entrySet()) { if (shown++ >= 5) break; g.drawString(font, en.getValue() + " × " + en.getKey(), 10, yy, 0xFFDDDDDD, false); yy += 11; }
+        if (selected.size() > shown) {
+            String overflow = "+" + (selected.size() - shown);
+            int bx = x + shown * (cardW + gap);
+            g.fill(bx, y, bx + 34, y + cardH, 0xDD111923);
+            g.renderOutline(bx, y, 34, cardH, 0xFFB58A45);
+            g.drawString(font, overflow, bx + 5, y + 16, 0xFFE6C875, false);
+        }
+        if (moraleCount > 0) {
+            String morale = "Мораль " + (moraleSum / moraleCount) + "%";
+            int tx = mc.getWindow().getGuiScaledWidth() - font.width(morale) - 10;
+            g.drawString(font, morale, tx, y - 11, 0xFFE6C875, false);
+        }
     }
 
     private void drawBuildPanel(GuiGraphics g, int mxi, int myi) {
