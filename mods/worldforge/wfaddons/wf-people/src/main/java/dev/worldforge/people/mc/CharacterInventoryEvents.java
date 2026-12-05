@@ -111,70 +111,78 @@ public final class CharacterInventoryEvents {
             event.setCancellationResult(InteractionResult.FAIL);
             return;
         }
-        if (!anyMetadata) {
-            sourceKey = sourceKey(event.getLevel().dimension().location().toString(), anchorPos);
-            containerId = "block_" + UUID.nameUUIDFromBytes(sourceKey.getBytes(StandardCharsets.UTF_8))
-                    .toString().replace("-", "");
-            if (!claim(player, actor, physical, containerId, sourceKey)) {
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.FAIL);
-                return;
-            }
-            ownerId = actor.globalId;
-        } else {
-            Character owner = PeopleMod.authority().getGlobal(ownerId);
-            if (owner != null && !owner.alive) {
-                String heirId = String.valueOf(owner.props.getOrDefault("estate.recipient_global_id", ""));
-                Character heir = PeopleMod.authority().getGlobal(heirId);
-                if (heir != null && CharacterInventory.hasContainer(heir, containerId)) {
+        CharacterAccessService.Lease ownerLease = anyMetadata
+                ? PeopleMod.authority().acquireGlobal(ownerId) : null;
+        Character initialOwner = ownerLease == null ? null : ownerLease.get();
+        String heirId = initialOwner != null && !initialOwner.alive
+                ? String.valueOf(initialOwner.props.getOrDefault("estate.recipient_global_id", "")) : "";
+        CharacterAccessService.Lease heirLease = !heirId.isBlank()
+                ? PeopleMod.authority().acquireGlobal(heirId) : null;
+        try (ownerLease; heirLease) {
+            Character owner;
+            if (!anyMetadata) {
+                sourceKey = sourceKey(event.getLevel().dimension().location().toString(), anchorPos);
+                containerId = "block_" + UUID.nameUUIDFromBytes(sourceKey.getBytes(StandardCharsets.UTF_8))
+                        .toString().replace("-", "");
+                if (!claim(player, actor, physical, containerId, sourceKey)) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.FAIL);
+                    return;
+                }
+                ownerId = actor.globalId;
+                owner = actor;
+            } else {
+                owner = initialOwner;
+                Character heir = heirLease == null ? null : heirLease.get();
+                if (owner != null && !owner.alive && heir != null
+                        && CharacterInventory.hasContainer(heir, containerId)) {
                     owner = heir;
                     ownerId = heir.globalId;
                 }
+                if (owner == null || !CharacterInventory.hasContainer(owner, containerId)
+                        || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
+                    player.sendSystemMessage(Component.literal("Контейнер принадлежит другому персонажу или доступ не предоставлен."));
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.FAIL);
+                    return;
+                }
             }
-            if (owner == null || !CharacterInventory.hasContainer(owner, containerId)
-                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
-                player.sendSystemMessage(Component.literal("Контейнер принадлежит другому персонажу или доступ не предоставлен."));
+
+            if (owner == null || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.FAIL);
                 return;
             }
-        }
 
-        Character owner = PeopleMod.authority().getGlobal(ownerId);
-        if (owner == null || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
+            try {
+                // Validate the complete canonical contents before touching either physical chest half.
+                CharacterInventory.containerItems(owner, containerId);
+            } catch (RuntimeException corruptLedger) {
+                player.sendSystemMessage(Component.literal(
+                        "Хранилище заблокировано: данные предметов повреждены. Физические блоки не очищены."));
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.FAIL);
+                return;
+            }
+
+            // Both halves carry the same durable owner/container/source identity. If a chunk save
+            // persisted only one half, the next interaction repairs the missing half from the other.
+            writeMetadata(anchorEntity, ownerId, containerId, sourceKey);
+            if (otherEntity != null) writeMetadata(otherEntity, ownerId, containerId, sourceKey);
+            clearPhysical(physical, clickedEntity, otherEntity);
+
+            SimpleContainer view = new SimpleContainer(54);
+            Character resolvedOwner = owner;
+            String resolvedContainer = containerId;
+            BlockPos menuPosition = anchorPos.immutable();
+            BlockPos menuPartner = partnerPos == null ? null : partnerPos.immutable();
+            NetworkHooks.openScreen(player, new SimpleMenuProvider(
+                    (id, playerInventory, ignored) -> new SharedCharacterContainerMenu(
+                            id, playerInventory, player, resolvedOwner, resolvedContainer, menuPosition, menuPartner, view),
+                    Component.literal("Character Storage")));
             event.setCanceled(true);
-            event.setCancellationResult(InteractionResult.FAIL);
-            return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
         }
-
-        try {
-            // Validate the complete canonical contents before touching either physical chest half.
-            CharacterInventory.containerItems(owner, containerId);
-        } catch (RuntimeException corruptLedger) {
-            player.sendSystemMessage(Component.literal(
-                    "Хранилище заблокировано: данные предметов повреждены. Физические блоки не очищены."));
-            event.setCanceled(true);
-            event.setCancellationResult(InteractionResult.FAIL);
-            return;
-        }
-
-        // Both halves carry the same durable owner/container/source identity. If a chunk save
-        // persisted only one half, the next interaction repairs the missing half from the other.
-        writeMetadata(anchorEntity, ownerId, containerId, sourceKey);
-        if (otherEntity != null) writeMetadata(otherEntity, ownerId, containerId, sourceKey);
-        clearPhysical(physical, clickedEntity, otherEntity);
-
-        SimpleContainer view = new SimpleContainer(54);
-        Character resolvedOwner = owner;
-        String resolvedContainer = containerId;
-        BlockPos menuPosition = anchorPos.immutable();
-        BlockPos menuPartner = partnerPos == null ? null : partnerPos.immutable();
-        NetworkHooks.openScreen(player, new SimpleMenuProvider(
-                (id, playerInventory, ignored) -> new SharedCharacterContainerMenu(
-                        id, playerInventory, player, resolvedOwner, resolvedContainer, menuPosition, menuPartner, view),
-                Component.literal("Character Storage")));
-        event.setCanceled(true);
-        event.setCancellationResult(InteractionResult.SUCCESS);
         }
     }
 
