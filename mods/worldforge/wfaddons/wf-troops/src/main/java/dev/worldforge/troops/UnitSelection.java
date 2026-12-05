@@ -68,7 +68,22 @@ public final class UnitSelection {
         double minX = Math.min(x1, x2), maxX = Math.max(x1, x2), minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
         if (!shift) selected.clear();
         int n = 0;
-        for (Screen s : all) if (valid(s) && s.visible() && s.x() >= minX && s.x() <= maxX && s.y() >= minY && s.y() <= maxY) { selected.add(s.id()); n++; }
+        Set<String> matched = new HashSet<>();
+        for (Screen s : all) {
+            if (!valid(s) || !s.visible() || !matched.add(s.id())) continue;
+            // A projected unit occupies a screen-space footprint, not a single pixel.
+            // Select it when that footprint intersects the drag rectangle, even if
+            // its projected center lies just outside the marquee.
+            double nearestX = Math.max(minX, Math.min(maxX, s.x()));
+            double nearestY = Math.max(minY, Math.min(maxY, s.y()));
+            double dx = s.x() - nearestX;
+            double dy = s.y() - nearestY;
+            double radius = Math.max(0.0D, s.radius());
+            if (dx * dx + dy * dy > radius * radius) continue;
+            if (shift && !selected.remove(s.id())) selected.add(s.id());
+            else if (!shift) selected.add(s.id());
+            n++;
+        }
         return n;
     }
 
