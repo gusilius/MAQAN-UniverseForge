@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
                           boolean queue, int arg, String requestId) {
     public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4;
-    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15;
+    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18;
 
     /** Source-compatible constructor for existing UI and internal call sites. */
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
@@ -24,7 +24,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         b.writeVarInt(p.action);
         b.writeVarInt(Math.min(p.ids.size(), 200));
         for (int i = 0; i < p.ids.size() && i < 200; i++) b.writeUtf(p.ids.get(i), 40);
-        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : 40);
+        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : (p.action == SQUAD_SELECT ? 128 : 40));
         b.writeBoolean(p.queue); b.writeVarInt(p.arg); b.writeUtf(p.requestId, 36);
     }
 
@@ -34,7 +34,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for (int i = 0; i < n; i++) ids.add(b.readUtf(40));
         int kind = b.readVarInt();
         double x = b.readDouble(), z = b.readDouble();
-        String target = b.readUtf(a == WORK_AREA ? 8192 : 40);
+        String target = b.readUtf(a == WORK_AREA ? 8192 : (a == SQUAD_SELECT ? 128 : 40));
         boolean queue = b.readBoolean();
         int arg = b.readVarInt();
         String requestId = b.readUtf(36);
@@ -42,11 +42,23 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     }
 
     public boolean valid() {
-        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:40)||requestId==null||requestId.length()>36)return false;
+        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:(action==SQUAD_SELECT?128:40))||requestId==null||requestId.length()>36)return false;
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
-        if(action<ORDER||action>SPLIT)return false;
+        if(action<ORDER||action>SQUAD_ORDER)return false;
+        if(action==SQUAD_LIST&&(!ids.isEmpty()||!target.isEmpty()))return false;
+        if(action==SQUAD_SELECT&&(!ids.isEmpty()||target.isBlank()))return false;
+        if(action==SQUAD_ORDER&&(ids.size()!=1||arg<0||arg>2))return false;
+        if(action==SQUAD_SELECT&&!target.matches("[A-Za-z0-9_.:-]{1,128}"))return false;
+        if(action==SQUAD_ORDER){
+            if(arg==0&&(kind<0||kind>=dev.worldforge.troops.Squads.Kind.values().length))return false;
+            if(arg==1&&(kind<0||kind>=dev.worldforge.troops.Formations.Type.values().length))return false;
+            if(arg==2&&(kind<0||kind>=dev.worldforge.troops.Squads.Stance.values().length))return false;
+            if(arg==0&&kind==dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()){
+                try{UUID.fromString(target);}catch(RuntimeException ex){return false;}
+            } else if(arg<2&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
+        }
         if(action==PLAYER_BODY){
             if(ids.size()!=1||arg<0||arg>4)return false;
             try{UUID.fromString(ids.get(0));}catch(RuntimeException ex){return false;}

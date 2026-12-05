@@ -16,6 +16,7 @@ public record OrderResultPacket(String requestId, boolean accepted, String messa
                                 double x, double y, double z, String target, boolean queue) {
     private static final int MAX_IDS = 200;
     private static final int MAX_TEXT = 512;
+    private static final int MAX_TARGET = 32768;
 
     public OrderResultPacket {
         requestId = requestId == null ? "" : requestId;
@@ -36,7 +37,7 @@ public record OrderResultPacket(String requestId, boolean accepted, String messa
         buffer.writeDouble(packet.x);
         buffer.writeDouble(packet.y);
         buffer.writeDouble(packet.z);
-        buffer.writeUtf(packet.target, 8192);
+        buffer.writeUtf(packet.target, MAX_TARGET);
         buffer.writeBoolean(packet.queue);
     }
 
@@ -51,7 +52,7 @@ public record OrderResultPacket(String requestId, boolean accepted, String messa
         List<String> ids = new ArrayList<>(count);
         for (int i = 0; i < count; i++) ids.add(buffer.readUtf(40));
         double x = buffer.readDouble(), y = buffer.readDouble(), z = buffer.readDouble();
-        String target = buffer.readUtf(8192);
+        String target = buffer.readUtf(MAX_TARGET);
         boolean queue = buffer.readBoolean();
         return new OrderResultPacket(requestId, accepted, message, action, kind, arg,
                 ids, x, y, z, target, queue);

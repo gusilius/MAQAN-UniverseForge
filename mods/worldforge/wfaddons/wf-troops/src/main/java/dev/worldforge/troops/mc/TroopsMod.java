@@ -1819,8 +1819,63 @@ public class TroopsMod {
         }
     }
 
+    /** Resolve stable squad roster identities to loaded entity UUIDs without loading chunks. */
+    private static List<String> resolveLoadedSquadMembers(ServerPlayer player, Squads.Squad squad) {
+        if (player == null || squad == null) return List.of();
+        Set<Squads.MemberRef> unresolved = new LinkedHashSet<>(squad.roster);
+        List<String> result = new ArrayList<>();
+        for (Entity entity : player.serverLevel().getAllEntities()) {
+            if (entity == null || !entity.isAlive()) continue;
+            Squads.MemberRef ref = null;
+            if (entity instanceof TroopEntity troop && squad.owner.equals(troop.ownerId()))
+                ref = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+            if (ref == null) ref = NpcBodyOrders.memberRef(player, entity);
+            if (ref == null && ModList.get().isLoaded("wf_settle"))
+                ref = WorkerControl.memberRef(player, entity);
+            if (ref != null && unresolved.remove(ref)) result.add(entity.getUUID().toString());
+            if (unresolved.isEmpty()) break;
+        }
+        return result;
+    }
+
+    private static boolean orderTargetsWorkerRoster(ServerPlayer player, OrderPacket order) {
+        if (order == null || !ModList.get().isLoaded("wf_settle")) return false;
+        if (order.action() == OrderPacket.SQUAD_ORDER && !order.ids().isEmpty()) {
+            Squads.Squad squad = SQUADS.get(order.ids().get(0));
+            return squad != null && squad.roster.stream()
+                    .anyMatch(member -> member.kind() == Squads.MemberKind.WORKER);
+        }
+        return WorkerControl.anyWorker(player, order);
+    }
+
+    private static void sendSquadList(ServerPlayer player, OrderPacket order) {
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), true, "Постоянные отряды", order.action(), order.kind(),
+                order.arg(), List.of(), 0, player.getY(), 0,
+                SQUADS.viewCardsJson(player.getUUID().toString()), false));
+    }
+
+    private static void selectPersistentSquad(ServerPlayer player, OrderPacket order) {
+        Squads.Squad squad = SQUADS.get(order.target());
+        if (squad == null || !player.getUUID().toString().equals(squad.owner) || squad.transientSelection) {
+            NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                    order.requestId(), false, "Отряд не найден или не принадлежит игроку",
+                    order.action(), order.kind(), order.arg(), List.of(), 0, player.getY(), 0, "", false));
+            return;
+        }
+        List<String> members = resolveLoadedSquadMembers(player, squad);
+        String message = "Выбран " + squad.name + " · загружено " + members.size()
+                + " из " + squad.roster.size() + " участников";
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), !members.isEmpty(), message, order.action(), order.kind(),
+                order.arg(), members, squad.cx, player.getY(), squad.cz, squad.id, false));
+    }
+
     // ---- приказы от клиента ----
     static void handleOrder(ServerPlayer p, OrderPacket o) {
+        // Read-only permanent-squad queries do not require a physical selection.
+        if (o.action() == OrderPacket.SQUAD_LIST) { sendSquadList(p, o); return; }
+        if (o.action() == OrderPacket.SQUAD_SELECT) { selectPersistentSquad(p, o); return; }
         // BUILD_LIST is the one intentional empty-ID request. All mutations need
         // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
         // with an order that should have moved units.
@@ -1839,7 +1894,7 @@ public class TroopsMod {
             sendOrderResult(p, o, false, "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
         }
-        if (ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o)
+        if (orderTargetsWorkerRoster(p, o)
                 && dev.worldforge.settle.mc.SettleMod.actionsBlocked()) {
             sendOrderResult(p, o, false, "Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
@@ -1859,7 +1914,7 @@ public class TroopsMod {
                             return "Игрок отключился до исполнения приказа";
                         if (actionPersistenceBlocked)
                             return "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка";
-                        if (ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o)
+                        if (orderTargetsWorkerRoster(p, o)
                                 && dev.worldforge.settle.mc.SettleMod.actionsBlocked())
                             return "Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка";
                         return null;
@@ -1883,7 +1938,7 @@ public class TroopsMod {
                             return ActionResult.fail("Приказ применён в памяти, но военные снимки не сохранены; дальнейшие приказы заблокированы до сверки");
                         }
                         if (ModList.get().isLoaded("wf_settle")
-                                && (o.action() == OrderPacket.BUILD || WorkerControl.anyWorker(p, o))
+                                && (o.action() == OrderPacket.BUILD || orderTargetsWorkerRoster(p, o))
                                 && !dev.worldforge.settle.mc.SettleMod.persistActionMutation(p.server)) {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Приказ изменил состояние поселения в памяти, но снимок не сохранён; военные и поселения заблокированы до сверки");
@@ -1901,6 +1956,16 @@ public class TroopsMod {
     /** Send a terminal result only after ActionExecutionService has committed its durable receipt. */
     private static void sendOrderResult(ServerPlayer player, OrderPacket order, boolean accepted, String message) {
         if (player == null || order == null || order.action() == OrderPacket.BUILD_LIST) return;
+        int receiptAction = order.action(), receiptKind = order.kind(), receiptArg = order.arg();
+        List<String> receiptIds = order.ids();
+        if (order.action() == OrderPacket.SQUAD_ORDER) {
+            Squads.Squad squad = order.ids().isEmpty() ? null : SQUADS.get(order.ids().get(0));
+            receiptAction = order.arg() == 0 ? OrderPacket.ORDER
+                    : order.arg() == 1 ? OrderPacket.FORMATION : OrderPacket.STANCE;
+            receiptKind = order.arg() == 0 ? order.kind() : 0;
+            receiptArg = order.arg() == 0 ? 0 : order.kind();
+            receiptIds = resolveLoadedSquadMembers(player, squad);
+        }
         double x = order.x();
         double y = player.getY();
         double z = order.z();
@@ -1920,13 +1985,117 @@ public class TroopsMod {
             }
         }
         NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
-                order.requestId(), accepted, message, order.action(), order.kind(), order.arg(),
-                order.ids(), x, y, z, order.target(), order.queue()));
+                order.requestId(), accepted, message, receiptAction, receiptKind, receiptArg,
+                receiptIds, x, y, z, order.target(), order.queue()));
     }
 
     private static ActionResult handleOrderDirect(ServerPlayer p, OrderPacket o) {
         String owner = p.getUUID().toString();
         switch (o.action()) {
+            case OrderPacket.SQUAD_ORDER -> {
+                if (o.ids().size() != 1) return ActionResult.fail("Не указан постоянный отряд");
+                Squads.Squad squad = SQUADS.get(o.ids().get(0));
+                if (squad == null || !owner.equals(squad.owner) || squad.transientSelection)
+                    return ActionResult.fail("Постоянный отряд не найден или не принадлежит игроку");
+                List<String> loaded = resolveLoadedSquadMembers(p, squad);
+                if (loaded.isEmpty()) return ActionResult.fail("Участники отряда сейчас не загружены в мире");
+                if (o.arg() == 0) {
+                    Squads.Kind kind = Squads.Kind.values()[o.kind()];
+                    boolean hasWorkers = squad.roster.stream().anyMatch(m -> m.kind() == Squads.MemberKind.WORKER);
+                    boolean hasTroops = !squad.members.isEmpty();
+                    MixedOrders.Plan plan = MixedOrders.plan(kind, hasWorkers, hasTroops);
+                    OrderPacket adapterOrder = new OrderPacket(OrderPacket.ORDER, loaded, o.kind(),
+                            o.x(), o.z(), o.target(), o.queue(), 0, o.requestId());
+                    ActionResult npcResult = NpcBodyOrders.command(p, adapterOrder);
+                    ActionResult workerResult = null;
+                    if (plan.workers() != MixedOrders.WorkerAction.NONE) {
+                        int workerAction = switch (plan.workers()) {
+                            case MOVE -> OrderPacket.WORK;
+                            case FOLLOW -> OrderPacket.WORK_FOLLOW;
+                            case HOLD -> OrderPacket.WORK_HOLD;
+                            case STOP -> OrderPacket.WORK_STOP;
+                            default -> OrderPacket.WORK_STOP;
+                        };
+                        workerResult = WorkerControl.command(p, new OrderPacket(workerAction, loaded, 0,
+                                o.x(), o.z(), plan.workers() == MixedOrders.WorkerAction.FOLLOW
+                                ? (o.target().isBlank() ? p.getUUID().toString() : o.target()) : "",
+                                o.queue(), 0, o.requestId()));
+                    }
+                    if (plan.commandTroops()) {
+                        Squads.Order command = kind == Squads.Kind.ATTACK
+                                ? new Squads.Order(kind, 0, 0, o.target())
+                                : new Squads.Order(kind, o.x(), o.z(), o.target());
+                        SQUADS.command(squad.id, command, o.queue());
+                    }
+                    boolean anyAccepted = plan.commandTroops()
+                            || npcResult != null && npcResult.ok
+                            || workerResult != null && workerResult.ok;
+                    if (!anyAccepted) return ActionResult.fail("Ни один исполнитель отряда не принял приказ");
+                    return ActionResult.ok("Приказ «" + kind.title + "» передан постоянному отряду "
+                            + squad.name + " · загружено " + loaded.size() + "/" + squad.roster.size());
+                }
+                if (o.arg() == 2) {
+                    squad.stance = Squads.Stance.values()[o.kind()];
+                    return ActionResult.ok("Стойка «" + squad.stance.title + "» назначена отряду " + squad.name);
+                }
+                Formations.Type formation = Formations.Type.values()[o.kind()];
+                double facing = squad.yaw;
+                if (o.queue()) {
+                    try { facing = Double.parseDouble(o.target()); }
+                    catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
+                } else {
+                    for (String id : loaded) {
+                        Entity entity;
+                        try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
+                        catch (RuntimeException invalid) { entity = null; }
+                        if (entity instanceof TroopEntity troop) { facing = troop.getYRot(); break; }
+                    }
+                }
+                List<TroopEntity> liveTroops = new ArrayList<>();
+                for (String id : squad.members) {
+                    TroopEntity troop = LIVE.get(id);
+                    if (troop != null && troop.isAlive()) liveTroops.add(troop);
+                }
+                double cx = liveTroops.isEmpty() ? squad.cx
+                        : liveTroops.stream().mapToDouble(TroopEntity::getX).average().orElse(squad.cx);
+                double cz = liveTroops.isEmpty() ? squad.cz
+                        : liveTroops.stream().mapToDouble(TroopEntity::getZ).average().orElse(squad.cz);
+                OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
+                        cx, cz, Double.toString(facing), true, formation.ordinal(), o.requestId());
+                ActionResult npcFormation = NpcBodyOrders.formation(p, formationPacket);
+                ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, formationPacket) : null;
+                if (!liveTroops.isEmpty()) {
+                    List<String> roles = new ArrayList<>();
+                    List<double[]> local = new ArrayList<>();
+                    double rad = Math.toRadians(facing), rx = Math.cos(rad), rz = Math.sin(rad);
+                    for (TroopEntity troop : liveTroops) {
+                        roles.add(troop.def() == null ? "melee" : troop.def().role());
+                        local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
+                    }
+                    Formations.Plan formationPlan = Formations.plan(formation, liveTroops.size(), 1.6D,
+                            roles, local, cx, cz, facing);
+                    for (double[] point : formationPlan.world()) {
+                        int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
+                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                        if (!isChunkLoaded(p.serverLevel(), sample))
+                            return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
+                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                        BlockPos feet = new BlockPos(bx, ty, bz), floor = feet.below();
+                        if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                                || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                                || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                                || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                            return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
+                    }
+                }
+                squad.formation = formation;
+                squad.yaw = facing;
+                SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
+                return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
+                        + squad.name + (npcFormation != null && npcFormation.ok ? " · " + npcFormation.message : "")
+                        + (workerFormation != null && workerFormation.ok ? " · " + workerFormation.message : ""));
+            }
             case OrderPacket.PLAYER_BODY -> { return PlayerBodyOrders.issue(p,o); }
             case OrderPacket.NPC_TASK -> { return NpcBodyOrders.work(p,o); }
             case OrderPacket.ORDER -> {

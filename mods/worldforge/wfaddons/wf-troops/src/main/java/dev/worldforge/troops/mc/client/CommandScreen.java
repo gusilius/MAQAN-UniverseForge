@@ -288,20 +288,22 @@ public final class CommandScreen extends Screen {
             List<SquadCard> next = new ArrayList<>();
             if (parsed instanceof List<?> rows) for (Object value : rows) {
                 if (!(value instanceof Map<?, ?> row)) continue;
-                String id = String.valueOf(row.getOrDefault("id", ""));
+                String id = String.valueOf(row.containsKey("id") ? row.get("id") : "");
                 if (id.isBlank()) continue;
-                next.add(new SquadCard(id, String.valueOf(row.getOrDefault("name", "Отряд")),
+                next.add(new SquadCard(id, String.valueOf(row.containsKey("name") ? row.get("name") : "Отряд"),
                         row.get("n") instanceof Number n ? n.intValue() : 0,
-                        String.valueOf(row.getOrDefault("formation", "")),
-                        String.valueOf(row.getOrDefault("stance", "")),
-                        String.valueOf(row.getOrDefault("order", "")),
-                        String.valueOf(row.getOrDefault("leader", ""))));
+                        String.valueOf(row.containsKey("formation") ? row.get("formation") : ""),
+                        String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
+                        String.valueOf(row.containsKey("order") ? row.get("order") : ""),
+                        String.valueOf(row.containsKey("leader") ? row.get("leader") : "")));
             }
             persistentSquadCards = List.copyOf(next);
         } catch (RuntimeException invalid) {
             org.slf4j.LoggerFactory.getLogger("wf_troops").warn("Squad card payload rejected", invalid);
         }
     }
+
+    public static String selectedPersistentSquadId() { return selectedPersistentSquadId; }
 
     public static void setSelectedSquad(String squadId) {
         selectedPersistentSquadId = squadId == null ? "" : squadId;
@@ -3023,6 +3025,7 @@ public final class CommandScreen extends Screen {
             if (minecraft != null && minecraft.level != null && minecraft.player != null) {
                 CommandMode.CursorDebug clickPick =
                         CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+                setSelectedSquad("");
                 boolean selected = CommandMode.selectTarget(minecraft,
                         clickPick == null ? null : clickPick.target(), shift);
                 selectionAppliedOnPress = true;

@@ -376,6 +376,25 @@ public final class Squads {
         return out.append('"').toString();
     }
 
+    /** Compact owner-scoped UI catalogue; member identities are fetched only on explicit selection. */
+    public String viewCardsJson(String owner) {
+        StringBuilder b = new StringBuilder("[");
+        boolean first = true;
+        for (Squad s : of(owner)) {
+            if (!first) b.append(',');
+            first = false;
+            Order order = s.current();
+            b.append("{\"id\":").append(jsonString(s.id))
+                    .append(",\"name\":").append(jsonString(s.name))
+                    .append(",\"n\":").append(memberCount(s))
+                    .append(",\"formation\":").append(jsonString(s.formation.title))
+                    .append(",\"stance\":").append(jsonString(s.stance.title))
+                    .append(",\"order\":").append(jsonString(order == null ? "Ожидает" : order.kind().title))
+                    .append(",\"leader\":").append(jsonString(s.leaderCharacterId)).append('}');
+        }
+        return b.append(']').toString();
+    }
+
     public String viewJson(String owner) {
         StringBuilder b = new StringBuilder("[");
         boolean first = true;

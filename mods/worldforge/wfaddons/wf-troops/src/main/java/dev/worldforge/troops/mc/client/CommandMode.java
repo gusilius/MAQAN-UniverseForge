@@ -106,6 +106,11 @@ public final class CommandMode {
     public static void handleOrderResult(dev.worldforge.troops.mc.OrderResultPacket result) {
         Minecraft mc = Minecraft.getInstance();
         if (result == null || mc.player == null) return;
+        if (result.action() == OrderPacket.SQUAD_LIST) {
+            CommandScreen.setSquadPayload(result.target());
+            mc.player.displayClientMessage(Component.literal(result.message()), true);
+            return;
+        }
         if (!result.accepted()) {
             String reason = result.message().isBlank() ? "Сервер отклонил приказ" : result.message();
             mc.player.displayClientMessage(Component.literal("Приказ отклонён: " + reason), true);
@@ -114,6 +119,12 @@ public final class CommandMode {
             return;
         }
 
+        if (result.action() == OrderPacket.SQUAD_SELECT) {
+            SEL.set(result.ids());
+            CommandScreen.setSelectedSquad(result.target());
+            mc.player.displayClientMessage(Component.literal(result.message()), true);
+            return;
+        }
         boolean stop = result.action() == OrderPacket.ORDER
                 && (result.kind() == Squads.Kind.STOP.ordinal() || result.kind() == Squads.Kind.HOLD.ordinal());
         stop |= result.action() == OrderPacket.PLAYER_BODY && result.arg() == OrderPacket.BODY_STOP;
@@ -425,12 +436,25 @@ public final class CommandMode {
 
     static void send(OrderPacket p) {
         if (p == null) return;
+        String squadId = CommandScreen.selectedPersistentSquadId();
+        if (!squadId.isBlank()) {
+            if (p.action() == OrderPacket.ORDER)
+                p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
+                        p.x(), p.z(), p.target(), p.queue(), 0, p.requestId());
+            else if (p.action() == OrderPacket.FORMATION)
+                p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
+                        p.x(), p.z(), p.target(), p.queue(), 1, p.requestId());
+            else if (p.action() == OrderPacket.STANCE)
+                p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
+                        p.x(), p.z(), p.target(), p.queue(), 2, p.requestId());
+        }
         Minecraft mc = Minecraft.getInstance();
         int count = p.ids() == null ? 0 : (int) p.ids().stream()
                 .filter(id -> id != null && !id.isBlank()).distinct().count();
         // BUILD_LIST is a read-only catalogue query and intentionally has no unit IDs.
         // Every state-changing order must identify at least one selected entity.
-        if (count == 0 && p.action() != OrderPacket.BUILD_LIST) {
+        if (count == 0 && p.action() != OrderPacket.BUILD_LIST
+                && p.action() != OrderPacket.SQUAD_LIST && p.action() != OrderPacket.SQUAD_SELECT) {
             TroopsMod.LOGGER.warn("RTS client dispatch skipped: request={}, action={}, reason=empty-selection",
                     p.requestId(), p.action());
             if (mc.player != null)
@@ -476,11 +500,12 @@ public final class CommandMode {
                     List<String> next = new ArrayList<>(SEL.selected());
                     next.remove(id);
                     SEL.set(next);
+                    CommandScreen.setSelectedSquad("");
                 } else if (shift) {
                     List<String> next = new ArrayList<>(SEL.selected());
                     if (next.size() < 200 && !next.contains(id)) next.add(id);
                     SEL.set(next);
-                } else SEL.set(List.of(id));
+                } else { SEL.set(List.of(id)); CommandScreen.setSelectedSquad(""); }
                 mc.player.displayClientMessage(Component.literal("Выбрано: " + SEL.selected().size()), true);
             } else if (!down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     && !down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT)) {
