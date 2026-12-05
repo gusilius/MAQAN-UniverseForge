@@ -7,6 +7,7 @@ import dev.worldforge.people.CharacterActions;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.Role;
 import dev.worldforge.people.RoleDefs;
@@ -20,7 +21,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -57,7 +60,9 @@ public class CharacterScreen extends Screen {
     private int rosterCacheFilter = -1;
     private int rosterCachePageSize = -1;
     private long rosterCacheRevision = Long.MIN_VALUE;
-    private List<Character> rosterCache = List.of();
+    private List<String> rosterCache = List.of();
+    /** Character references are valid only while their frame/input lease remains open. */
+    private final Map<String, CharacterAccessService.Lease> accessLeases = new HashMap<>();
     private int inventoryScroll;
     private boolean inventoryOpen;
     private String inventoryCacheId = "";
@@ -127,7 +132,20 @@ public class CharacterScreen extends Screen {
         return v >= 75 ? "Преданный" : v >= 40 ? "Друг" : v >= 10 ? "Дружелюбный" : v > -10 ? "Нейтральный" : v > -40 ? "Недоволен" : v > -75 ? "Враг" : "Заклятый враг";
     }
 
-    private Character ch(String id) { return id == null || id.isEmpty() ? null : reg.get(id); }
+    private Character ch(String id) {
+        if (id == null || id.isEmpty()) return null;
+        CharacterAccessService.Lease existing = accessLeases.get(id);
+        if (existing != null) return existing.get();
+        CharacterAccessService.Lease lease = reg.acquire(id);
+        if (lease == null) return null;
+        accessLeases.put(id, lease);
+        return lease.get();
+    }
+
+    private void closeAccessLeases() {
+        for (CharacterAccessService.Lease lease : accessLeases.values()) lease.close();
+        accessLeases.clear();
+    }
 
     private List<Character> siblings(Character c) {
         // Use the canonical indexed kinship projection; never scan/materialize the whole population while rendering a dossier.
@@ -155,6 +173,16 @@ public class CharacterScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
+        closeAccessLeases();
+        try {
+            renderFrame(g, mx, my, pt);
+        } finally {
+            closeAccessLeases();
+        }
+    }
+
+    /** All Character references used by this frame are pinned until drawing completes. */
+    private void renderFrame(GuiGraphics g, int mx, int my, float pt) {
         WFUi.beginInterfaceFrame("wf_people",W0,H0);
         hits.clear();
         Character c = ch(focus);
@@ -319,17 +347,18 @@ public class CharacterScreen extends Screen {
         // Rendering subsequent frames reuses this bounded page and never rehydrates the population.
         if(rosterCacheOffset!=rosterOffset||rosterCacheFilter!=rosterFilter
                 ||rosterCachePageSize!=pageSize||rosterCacheRevision!=reg.revision()){
-            List<Character> nextPage=new ArrayList<>(pageSize);
+            List<String> nextPage=new ArrayList<>(pageSize);
             int cursor=Math.max(0,total-1-rosterOffset), pages=0;
             while(cursor>=0 && nextPage.size()<pageSize && pages<8){
                 int pageStart=Math.max(0,cursor-63);
                 List<String> ids=reg.idPage(pageStart,cursor-pageStart+1);
                 pages++;
                 for(int i=ids.size()-1;i>=0 && nextPage.size()<pageSize;i--){
-                    Character person=reg.get(ids.get(i));
+                    String personId=ids.get(i);
+                    Character person=ch(personId);
                     if(person==null)continue;
                     if(rosterFilter==1&&!person.alive||rosterFilter==2&&person.alive)continue;
-                    nextPage.add(person);
+                    nextPage.add(personId);
                 }
                 cursor=pageStart-1;
             }
@@ -340,8 +369,10 @@ public class CharacterScreen extends Screen {
             rosterCacheRevision=reg.revision();
         }
         int row=0;
-        for(Character person:rosterCache){
-                int ry=vy+row++*25;
+        for(String personId:rosterCache){
+            Character person=ch(personId);
+            if(person==null)continue;
+            int ry=vy+row++*25;
             boolean active=person.id.equals(focus),hover=WFUi.over(mx,my,vx,ry,vw,23);
             WFUi.bevel(g,vx,ry,vw,23,active);
             if(hover&&!active)g.fill(vx+2,ry+2,vx+vw-2,ry+21,WFUi.HOVER);
@@ -561,12 +592,16 @@ public class CharacterScreen extends Screen {
             else perKey = "realm";
             for (Role r : defs.all()) {
                 if (!r.per.equals(perKey) || cy + 10 > bottom) continue;
-                List<Character> hs = reg.holders(r.id, place);
+                List<String> holderIds = reg.holderIds(r.id, place);
                 g.drawString(font, r.name, ix, cy, WFUi.MUTED);
-                if (hs.isEmpty()) g.drawString(font, "вакантно", ix + 80, cy, WFUi.BAD);
+                if (holderIds.isEmpty()) g.drawString(font, "вакантно", ix + 80, cy, WFUi.BAD);
                 int hx = ix + 80;
-                for (int i = 0; i < Math.min(hs.size(), 2); i++) {
-                    Character hc = hs.get(i);
+                int shown = 0;
+                for (String holderId : holderIds) {
+                    if (shown >= 2) break;
+                    Character hc = ch(holderId);
+                    if (hc == null) continue;
+                    shown++;
                     String nm = font.plainSubstrByWidth(hc.name + (hc.house.isEmpty() ? "" : " " + hc.house), (iw - 80) / Math.min(2, hs.size()) - 6);
                     int nw = font.width(nm);
                     boolean me = hc == c, hv = WFUi.over(mx, my, hx, cy - 1, nw, 10);
@@ -656,7 +691,7 @@ public class CharacterScreen extends Screen {
     // ------------------------------------------------------------------ ввод
 
     private void goTo(String id) {
-        if (id == null || id.equals(focus) || reg.get(id) == null) return;
+        if (id == null || id.equals(focus) || ch(id) == null) return;
         history.add(focus);
         if (history.size() > 30) history.remove(0);
         focus = id;
@@ -781,6 +816,7 @@ public class CharacterScreen extends Screen {
 
     @Override
     public void removed() {
+        closeAccessLeases();
         publishWorkspaceSelection(null);
         super.removed();
     }
