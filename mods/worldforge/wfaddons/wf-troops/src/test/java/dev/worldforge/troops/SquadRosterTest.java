@@ -153,4 +153,51 @@ class SquadRosterTest {
         assertFalse(squads.get("s1").formationLocked);
     }
 
+    @Test
+    void stableFormationSlotsSurviveReloadSplitAndMergeWithoutCollisions() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b", "c"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("d", "e"));
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc-global");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "colony:worker-7");
+        assertTrue(squads.addMember(first.id, npc));
+        assertTrue(squads.addMember(first.id, worker));
+
+        int a = squads.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a"));
+        int b = squads.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b"));
+        int n = squads.ensureFormationSlot(first.id, npc);
+        int w = squads.ensureFormationSlot(first.id, worker);
+        assertEquals(a, squads.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(4, java.util.Set.of(a, b, n, w).size());
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        assertEquals(a, restored.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(n, restored.ensureFormationSlot(first.id, npc));
+        assertEquals(w, restored.ensureFormationSlot(first.id, worker));
+
+        Squads.Squad separated = restored.splitRoster(first.id, java.util.List.of(worker,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertNotNull(separated);
+        assertEquals(a, restored.ensureFormationSlot(separated.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(w, restored.ensureFormationSlot(separated.id, worker));
+        assertEquals(b, restored.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
+
+        int d = restored.ensureFormationSlot(second.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "d"));
+        assertTrue(restored.merge(first.id, second.id));
+        assertEquals(d, restored.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "d")));
+        assertEquals(java.util.Set.of(a, b, n, w, d).size(), first.formationSlots.size());
+        assertEquals(first.formationSlots.size(),
+                new java.util.HashSet<>(first.formationSlots.values()).size(),
+                "merged squad slots must not overlap");
+    }
+
 }
