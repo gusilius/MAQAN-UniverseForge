@@ -59,10 +59,13 @@ final class TroopController {
                 continue;
             }
             switch (o.kind()) {
-                case MOVE, ATTACK_MOVE, PATROL -> {
-                    double yaw = Formations.yawTo(cx, cz, o.x(), o.z());
+                case MOVE, ATTACK_MOVE, PATROL, REFORM -> {
+                    boolean reform = o.kind() == Squads.Kind.REFORM;
+                    double yaw = reform ? s.yaw : Formations.yawTo(cx, cz, o.x(), o.z());
                     boolean far = Math.hypot(o.x() - cx, o.z() - cz) > 2;
-                    if (!far) yaw = s.yaw; else s.yaw = yaw;
+                    if (!reform) {
+                        if (!far) yaw = s.yaw; else s.yaw = yaw;
+                    }
                     List<String> roles = new ArrayList<>();
                     List<double[]> local = new ArrayList<>();
                     double rad = Math.toRadians(yaw), rx = Math.cos(rad), rz = Math.sin(rad);

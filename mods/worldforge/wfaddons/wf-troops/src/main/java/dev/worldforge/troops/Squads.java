@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Отряды и приказы. Чистая логика: игровые сущности адресуются строками UUID. */
 public final class Squads {
-    public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп");
+    public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп"), REFORM("Перестроиться");
         public final String title; Kind(String t) { title = t; } }
     public enum Stance { AGGRESSIVE("Агрессивно"), DEFENSIVE("Оборонительно"), HOLD("Не двигаться"), PASSIVE("Не драться");
         public final String title; Stance(String t) { title = t; } public Stance next() { return values()[(ordinal() + 1) % values().length]; } }
