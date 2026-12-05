@@ -120,7 +120,15 @@ public final class CommandMode {
         }
 
         if (result.action() == OrderPacket.SQUAD_SELECT) {
-            SEL.set(result.ids());
+            if (result.arg() == 1) {
+                List<String> next = new ArrayList<>(SEL.selected());
+                for (String id : result.ids()) {
+                    if (!next.remove(id) && next.size() < 200) next.add(id);
+                }
+                SEL.set(next);
+            } else {
+                SEL.set(result.ids());
+            }
             CommandScreen.setSelectedSquad(result.target());
             mc.player.displayClientMessage(Component.literal(result.message()), true);
             return;
@@ -496,17 +504,8 @@ public final class CommandMode {
                 boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                         || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
                 String id = target.getUUID().toString();
-                if (shift && SEL.isSelected(id)) {
-                    List<String> next = new ArrayList<>(SEL.selected());
-                    next.remove(id);
-                    SEL.set(next);
-                    CommandScreen.setSelectedSquad("");
-                } else if (shift) {
-                    List<String> next = new ArrayList<>(SEL.selected());
-                    if (next.size() < 200 && !next.contains(id)) next.add(id);
-                    SEL.set(next);
-                } else { SEL.set(List.of(id)); CommandScreen.setSelectedSquad(""); }
-                mc.player.displayClientMessage(Component.literal("Выбрано: " + SEL.selected().size()), true);
+                send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                        "unit:" + id, false, shift ? 1 : 0));
             } else if (!down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     && !down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT)) {
                 SEL.clear();
@@ -857,16 +856,13 @@ public final class CommandMode {
                 && entityHit.getEntity() instanceof LivingEntity living && selectable(mc, living)
                 ? entityHit.getEntity().getUUID().toString() : null;
         if (id == null) {
-            if (!shift) SEL.clear();
+            if (!shift) { SEL.clear(); CommandScreen.setSelectedSquad(""); }
             return false;
         }
-        if (shift) {
-            List<String> next = new ArrayList<>(SEL.selected());
-            if (!next.remove(id) && next.size() < 200) next.add(id);
-            SEL.set(next);
-        } else {
-            SEL.set(List.of(id));
-        }
+        // Resolve the clicked member server-side so the response selects the complete
+        // permanent squad, including its loaded NPC/worker/troop bodies.
+        send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                "unit:" + id, false, shift ? 1 : 0));
         return true;
     }
 
