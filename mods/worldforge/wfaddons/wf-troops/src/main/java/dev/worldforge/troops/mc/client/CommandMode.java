@@ -283,6 +283,10 @@ public final class CommandMode {
                         : isOwnedNpcEntity(selected) ? "NPC" : "CHARACTER";
                 String summary = "Physical entity UUID: " + physicalId
                         + (characterId.isBlank() ? "" : " · canonical Character UUID: " + characterId);
+                summary += " · HP: " + Math.round(selected.getHealth()) + "/" + Math.round(selected.getMaxHealth());
+                String dossier = invokeEntityString(selected, "inspectorSummary");
+                if (!dossier.isBlank()) summary += " · " + dossier;
+                if (isOwnedNpcEntity(selected)) summary += " · Принадлежит игроку";
                 if (!lastWorkspaceProvider.isBlank() && !lastWorkspaceProvider.equals(provider))
                     PlatformWorkspaceBridge.clear(lastWorkspaceProvider);
                 lastWorkspaceProvider = provider;
@@ -306,6 +310,15 @@ public final class CommandMode {
     private static String invokeCharacterId(LivingEntity entity) {
         try {
             Object value = entity.getClass().getMethod("globalCharacterId").invoke(entity);
+            return value instanceof String text ? text : "";
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private static String invokeEntityString(LivingEntity entity, String method) {
+        try {
+            Object value = entity.getClass().getMethod(method).invoke(entity);
             return value instanceof String text ? text : "";
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return "";

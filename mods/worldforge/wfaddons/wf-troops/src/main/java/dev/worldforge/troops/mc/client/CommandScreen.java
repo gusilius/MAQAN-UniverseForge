@@ -283,6 +283,11 @@ public final class CommandScreen extends Screen {
     private int conceptRightPanel = -1;
     private boolean buildOpen;
     private boolean recruitOpen;
+    private boolean npcCreateOpen;
+    private String npcNameDraft = "Поселенец";
+    private String npcProfessionDraft = "none";
+    private String npcCreateField = "name";
+    private int npcCreateCount = 1;
     private int recruitCount=1;
     private String selectedRecruitType="";
     private int recruitScroll;
@@ -417,13 +422,13 @@ public final class CommandScreen extends Screen {
 
     private void toggleBuild() {
         buildOpen = !buildOpen;
-        if (buildOpen) { recruitOpen = false; conceptRightPanel = 3; requestBuilds(); }
+        if (buildOpen) { recruitOpen = false; npcCreateOpen = false; conceptRightPanel = 3; requestBuilds(); }
         picked = null;
     }
     private static final String[] WORK_LABELS = {"целые деревья", "камень", "руда", "расчистка", "выравнивание", "урожай", "мёд", "лекарственные растения", "снести указанный блок"};
     private void toggleWorkPalette() {
         workPaletteOpen = !workPaletteOpen;
-        if (workPaletteOpen) { buildOpen = false; recruitOpen = false; }
+        if (workPaletteOpen) { buildOpen = false; recruitOpen = false; npcCreateOpen = false; }
         else if (workMode >= 0) workMode = -1;
     }
 
@@ -950,7 +955,7 @@ public final class CommandScreen extends Screen {
             out.add(hotspot("Закрыть левое окно", close[0], close[1], 34, 34, false,
                     () -> { conceptLeftPanel = -1; settlementOpen = false; }));
         }
-        if (conceptRightPanel >= 0 || buildOpen || recruitOpen) {
+        if (conceptRightPanel >= 0 || buildOpen || recruitOpen || npcCreateOpen) {
             int[] close = switch (skin) {
                 case "iron" -> new int[]{1305,139};
                 case "grim" -> new int[]{1277,132};
@@ -958,7 +963,7 @@ public final class CommandScreen extends Screen {
                 default -> new int[]{1297,136};
             };
             out.add(hotspot("Закрыть правое окно", close[0], close[1], 34, 34, false,
-                    () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; }));
+                    () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; npcCreateOpen = false; }));
         }
         out.add(hotspot("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
         int[] speedX = {1217,1252,1283,1316};
@@ -1055,14 +1060,14 @@ public final class CommandScreen extends Screen {
                     "Строить","Ремонт","","+",
                     "Кирка","Лопата","Топор","Молот"};
             String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
-                    "Следовать","Отступить","","Группы →",
+                    "Следовать","Отступить","Создать / объединить отряд","Группы →",
                     "Одиночный строй","Линия","Клин","Каре"};
             for (int i = 0; i < 12; i++) {
-                if (i == 6) continue; // The third middle slot is intentionally empty.
+                if (i == 6 && !commanderCommandPage && !controlGroupCommandPage) continue; // Reserved for permanent squad creation on the command pages.
                 final int slot = i;
                 int group = slot <= 5 ? slot : slot - 2;
                 String label = controlGroupCommandPage
-                        ? (slot == 7 ? "Команды →" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
+                        ? (slot == 7 ? "Команды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? abilityNames[i] : primaryNames[i];
                 boolean active = controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
@@ -1077,7 +1082,8 @@ public final class CommandScreen extends Screen {
                         }
                         return;
                     }
-                    if (controlGroupCommandPage) handleControlGroup(group);
+                    if (slot == 6 && (commanderCommandPage || controlGroupCommandPage)) createOrMergeSquad();
+                    else if (controlGroupCommandPage) handleControlGroup(group);
                     else if (commanderCommandPage) runCommanderCardAction(slot);
                     else runLiveCommandCardAction(slot);
                 };
@@ -1111,13 +1117,13 @@ public final class CommandScreen extends Screen {
         Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
                 Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
-        List<String> troops = selectedTroopIds();
-        if (troops.isEmpty()) {
-            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Построение доступно только для военных отрядов"), true);
+        List<String> units = selectedFormationIds();
+        if (units.isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Выберите принадлежащих игроку воинов или NPC"), true);
             return;
         }
         CommandMode.formation = mapping[Math.max(0, Math.min(mapping.length - 1, slot))].ordinal();
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, troops, 0, 0, 0, "", false, CommandMode.formation));
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, units, 0, 0, 0, "", false, CommandMode.formation));
     }
 
     private List<FactionCardSlot> loadFactionCardSlots() {
@@ -1238,12 +1244,28 @@ public final class CommandScreen extends Screen {
             case 3 -> armOrder(Squads.Kind.PATROL);
             case 4 -> sendSelectedOrder(Squads.Kind.FOLLOW);
             case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
+            case 6 -> createOrMergeSquad();
             case 8 -> setFormationSlot(0);
             case 9 -> setFormationSlot(2);
             case 10 -> setFormationSlot(4);
             case 11 -> setFormationSlot(3);
             default -> { }
         }
+    }
+
+    private void createOrMergeSquad() {
+        List<String> troops = selectedTroopIds();
+        if (troops.size() < 2) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                    "Для постоянного отряда выберите минимум двух воинов; NPC и рабочие управляются отдельными приказами"), true);
+            return;
+        }
+        if (troops.size() > Squads.MAX_SIZE) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                    "Нельзя объединить больше " + Squads.MAX_SIZE + " бойцов за один раз"), true);
+            return;
+        }
+        CommandMode.send(new OrderPacket(OrderPacket.GROUP, troops, 0, 0, 0, "", false, 0));
     }
 
     private void runCommandIcon(int command) {
@@ -1277,6 +1299,7 @@ public final class CommandScreen extends Screen {
         picked = null;
         buildOpen = false;
         recruitOpen = false;
+        npcCreateOpen = false;
         workMode = -1;
         selectedTreeSeeds.clear();
         selectedTreeBounds.clear();
@@ -1312,11 +1335,13 @@ public final class CommandScreen extends Screen {
         if ("L".equals(side)) {
             conceptLeftPanel = conceptLeftPanel == index ? -1 : index;
             settlementOpen = conceptLeftPanel == 0;
+            if (conceptLeftPanel != 5) npcCreateOpen = false;
         } else {
             conceptRightPanel = conceptRightPanel == index ? -1 : index;
             if (conceptRightPanel >= 0) {
                 buildOpen = false;
                 recruitOpen = false;
+                npcCreateOpen = false;
             }
         }
     }
@@ -1368,6 +1393,92 @@ public final class CommandScreen extends Screen {
             g.drawString(font, font.plainSubstrByWidth(row, w-16), x+8, rowY, 0xFFD7DCE8, false);
             rowY += 14;
         }
+        if (left && index == 5) {
+            int bx=x+8, by=y+78, bw=Math.max(1,w-16), bh=20;
+            g.fill(bx,by,bx+bw,by+bh,0xCC263B34);
+            g.renderOutline(bx,by,bw,bh,0xFF8FBF91);
+            g.drawCenteredString(font,"+ СОЗДАТЬ NPC",bx+bw/2,by+6,0xFFE5F2DE);
+        }
+    }
+
+    private boolean npcAuthoringButtonHit(double px,double py) {
+        if (conceptLeftPanel != 5) return false;
+        int[] r=conceptWindowRect(true);
+        return px>=r[0]+8 && px<r[0]+r[2]-8 && py>=r[1]+78 && py<r[1]+98;
+    }
+
+    private void toggleNpcCreator() {
+        npcCreateOpen=!npcCreateOpen;
+        if(npcCreateOpen){buildOpen=false;recruitOpen=false;picked=null;conceptRightPanel=3;npcCreateField="name";}
+    }
+
+    private boolean inNpcCreatePanel(double px,double py) {
+        return npcCreateOpen && px>=panelX() && px<panelX()+panelW()
+                && py>=panelY() && py<panelY()+panelH();
+    }
+
+    private void submitNpcCreation() {
+        if(minecraft.player==null)return;
+        if(!minecraft.player.isCreative()){
+            minecraft.player.displayClientMessage(Component.literal("Создание NPC доступно в творческом режиме."),true);
+            return;
+        }
+        if(!net.minecraftforge.fml.ModList.get().isLoaded("wf_people")){
+            minecraft.player.displayClientMessage(Component.literal("Модуль wf_people не загружен."),true);
+            return;
+        }
+        String name=npcNameDraft.trim(), profession=npcProfessionDraft.trim().toLowerCase(Locale.ROOT);
+        if(name.isBlank()||name.length()>64||!profession.matches("[a-z0-9_.-]{1,48}")){
+            minecraft.player.displayClientMessage(Component.literal("Проверьте имя (1–64 символа) и ID профессии. Для списка: /wfpeople professions"),true);
+            return;
+        }
+        String escaped=name.replace("\\","\\\\").replace("\"","\\\"");
+        minecraft.player.connection.sendCommand("wfpeople create \""+escaped+"\" "+profession+" "+npcCreateCount);
+        minecraft.player.displayClientMessage(Component.literal("Отправлен запрос создания NPC: "+name+" · "+profession+" · "+npcCreateCount),true);
+        npcCreateOpen=false;
+    }
+
+    private void npcCreatorClick(double px,double py) {
+        int x=panelX(),y=panelY(),w=panelW(),h=panelH();
+        if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
+        if(py>=y+28&&py<y+50){npcCreateField="name";return;}
+        if(py>=y+62&&py<y+84){npcCreateField="profession";return;}
+        if(py>=y+96&&py<y+118){
+            if(px>=x+w-108&&px<x+w-78)npcCreateCount=Math.max(1,npcCreateCount-1);
+            else if(px>=x+w-24)npcCreateCount=Math.min(100,npcCreateCount+1);
+            return;
+        }
+        if(py>=y+h-25){submitNpcCreation();return;}
+        if(py<y+24)npcCreateOpen=false;
+    }
+
+    private void drawNpcCreatorPanel(GuiGraphics g,int mouseX,int mouseY) {
+        int x=panelX(),y=panelY(),w=panelW(),h=panelH();
+        drawConceptWindow(g,"tools");
+        if(!embeddedInMaqan){g.fill(x,y,x+w,y+h,0xE8101721);g.renderOutline(x,y,w,h,0xFF536D83);}
+        g.drawString(font,"СОЗДАНИЕ NPC",x+30,y+7,0xFFFFD88B,false);
+        g.drawString(font,"×",x+w-18,y+7,0xFFE6D7B8,false);
+        g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
+                ?"Творческий редактор · Character + физическое тело"
+                :"Требуется творческий режим",x+8,y+20,0xFF9EAFC0,false);
+        int nameY=y+28, professionY=y+62, countY=y+96;
+        g.drawString(font,"Имя персонажа",x+9,nameY-10,0xFFB9C6D4,false);
+        g.fill(x+8,nameY,x+w-8,nameY+19,0xFF111923);
+        g.renderOutline(x+8,nameY,w-16,19,"name".equals(npcCreateField)?0xFFE6C875:0xFF536D83);
+        g.drawString(font,font.plainSubstrByWidth(npcNameDraft,w-28),x+13,nameY+6,0xFFE7EDF5,false);
+        g.drawString(font,"ID профессии",x+9,professionY-10,0xFFB9C6D4,false);
+        g.fill(x+8,professionY,x+w-8,professionY+19,0xFF111923);
+        g.renderOutline(x+8,professionY,w-16,19,"profession".equals(npcCreateField)?0xFFE6C875:0xFF536D83);
+        g.drawString(font,font.plainSubstrByWidth(npcProfessionDraft,w-28),x+13,professionY+6,0xFFE7EDF5,false);
+        g.drawString(font,"Количество",x+9,countY+5,0xFFB9C6D4,false);
+        g.fill(x+w-104,countY,x+w-82,countY+20,0xFF263747);g.drawCenteredString(font,"−",x+w-93,countY+6,0xFFE7EDF5);
+        g.drawCenteredString(font,Integer.toString(npcCreateCount),x+w-52,countY+6,0xFFE7EDF5);
+        g.fill(x+w-22,countY,x+w,countY+20,0xFF263747);g.drawCenteredString(font,"+",x+w-11,countY+6,0xFFE7EDF5);
+        g.drawString(font,"Профессии: /wfpeople professions",x+9,countY+27,0xFF8F9EAD,false);
+        g.drawString(font,"Создаётся запись Character и привязанное тело NPC",x+9,countY+40,0xFF8F9EAD,false);
+        int by=y+h-24;
+        g.fill(x+8,by,x+w-8,by+18,0xFF315A46);g.renderOutline(x+8,by,w-16,18,0xFF8FBF91);
+        g.drawCenteredString(font,"СОЗДАТЬ "+npcCreateCount+" NPC",x+w/2,by+5,0xFFE9F4E9);
     }
 
     private void toggleShellPanel(String id) { invokeShell("toggleRtsOverlayPanel", new Class<?>[]{String.class}, id); }
@@ -1501,6 +1612,12 @@ public final class CommandScreen extends Screen {
         return ids;
     }
 
+    private List<String> selectedFormationIds() {
+        LinkedHashSet<String> ids = new LinkedHashSet<>(selectedTroopIds());
+        ids.addAll(selectedNpcIds());
+        return new ArrayList<>(ids);
+    }
+
     private List<String> selectedNpcIds() {
         List<String> ids = new ArrayList<>();
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
@@ -1586,13 +1703,13 @@ public final class CommandScreen extends Screen {
     }
 
     private void cycleSelectedFormation(){
-        List<String> troops = selectedTroopIds();
-        if(troops.isEmpty()) {
-            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Построение доступно только для военных отрядов"),true);
+        List<String> units = selectedFormationIds();
+        if(units.isEmpty()) {
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Выберите принадлежащих игроку воинов или NPC"),true);
             return;
         }
         CommandMode.formation=(CommandMode.formation+1)%Formations.Type.values().length;
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION,troops,0,0,0,"",false,CommandMode.formation));
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION,units,0,0,0,"",false,CommandMode.formation));
     }
 
     private void cycleSelectedStance(){
@@ -2040,6 +2157,7 @@ public final class CommandScreen extends Screen {
         recruitOpen=!recruitOpen;
         if(recruitOpen){
             buildOpen=false;
+            npcCreateOpen=false;
             conceptRightPanel=3;
             if(recruitOptions.isEmpty())requestBuilds();
         }
@@ -2203,12 +2321,12 @@ public final class CommandScreen extends Screen {
             int[] left = conceptWindowRect(true);
             if (px >= left[0] && px < left[0] + left[2] && py >= left[1] && py < left[1] + left[3]) return true;
         }
-        if (conceptRightPanel >= 0 && !buildOpen && !recruitOpen) {
+        if (conceptRightPanel >= 0 && !buildOpen && !recruitOpen && !npcCreateOpen) {
             int[] right = conceptWindowRect(false);
             if (px >= right[0] && px < right[0] + right[2] && py >= right[1] && py < right[1] + right[3]) return true;
         }
         if (insideUnitSlotArea(px, py) || insideRtsConsole(px, py)) return true;
-        return inBuildPanel(px, py) || inRecruitPanel(px, py) || inSelPanel(px, py);
+        return inBuildPanel(px, py) || inRecruitPanel(px, py) || inNpcCreatePanel(px, py) || inSelPanel(px, py);
     }
 
     private List<String> categories() {
@@ -2436,7 +2554,7 @@ public final class CommandScreen extends Screen {
     /** Render live unit models, then the ornamental frame and readable health/name overlays. */
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
-        if (ids.isEmpty() || buildOpen || recruitOpen) return;
+        if (ids.isEmpty() || buildOpen || recruitOpen || npcCreateOpen) return;
         int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
             String id = ids.get(i);
@@ -2759,6 +2877,8 @@ public final class CommandScreen extends Screen {
                 pressedDockAt = System.currentTimeMillis();
                 b.run().run(); return true;
             }
+            if (npcCreateOpen && inNpcCreatePanel(x,y)) { npcCreatorClick(x,y); return true; }
+            if (npcAuthoringButtonHit(x,y)) { toggleNpcCreator(); return true; }
             if (inspectAt(x,y)) return true;
             if (!embeddedInMaqan) {
                 for (Btn b : chromeButtons()) if (b.hit(x, y)) { b.run().run(); return true; }
@@ -2820,7 +2940,7 @@ public final class CommandScreen extends Screen {
             // facing, release to issue one server-authoritative formation order.
             if (CommandMode.RIG.view.formationDrag && !overPanel(x, y)
                     && !CommandMode.selected().isEmpty()) {
-                List<String> troops = selectedTroopIds();
+                List<String> troops = selectedFormationIds();
                 Vec3 anchor = troops.isEmpty() ? null
                         : CommandMode.groundAt(minecraft, worldX(x), worldY(y));
                 if (anchor != null) {
@@ -3005,7 +3125,7 @@ public final class CommandScreen extends Screen {
                 double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
                         : dev.worldforge.troops.Formations.yawTo(
                                 formationDragStart.x, formationDragStart.z, end.x, end.z);
-                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedTroopIds(),
+                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, formationDragStart.x, formationDragStart.z,
                         Double.toString(yaw), true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
@@ -3333,6 +3453,7 @@ public final class CommandScreen extends Screen {
             }
         }
         if(layoutEditorOpen)return true;
+        if(npcCreateOpen&&inNpcCreatePanel(x,y))return true;
         if(recruitOpen&&inRecruitPanel(x,y)){
             int visibleRows=Math.max(1,(recruitPanelH()-39-34)/23);
             recruitScroll=Math.max(0,Math.min(Math.max(0,recruitOptions.size()-visibleRows),
@@ -3399,6 +3520,16 @@ public final class CommandScreen extends Screen {
             if(key==GLFW.GLFW_KEY_DOWN){editorAdjustSelectedStateStyle("y",1);return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_E){editorExportTheme();return true;}
             if(hasControlDown()&&key==GLFW.GLFW_KEY_I){editorImportTheme();return true;}
+            return true;
+        }
+        if (npcCreateOpen) {
+            if(key==GLFW.GLFW_KEY_ESCAPE){npcCreateOpen=false;return true;}
+            if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){submitNpcCreation();return true;}
+            if(key==GLFW.GLFW_KEY_TAB){npcCreateField="name".equals(npcCreateField)?"profession":"name";return true;}
+            if(key==GLFW.GLFW_KEY_BACKSPACE){
+                if("name".equals(npcCreateField)&&!npcNameDraft.isEmpty())npcNameDraft=npcNameDraft.substring(0,npcNameDraft.length()-1);
+                else if("profession".equals(npcCreateField)&&!npcProfessionDraft.isEmpty())npcProfessionDraft=npcProfessionDraft.substring(0,npcProfessionDraft.length()-1);
+            }
             return true;
         }
         if (!heightEditing) {
@@ -3559,7 +3690,18 @@ public final class CommandScreen extends Screen {
     }
 
     @Override public boolean keyReleased(int key, int scan, int mods) { return true; }
-    @Override public boolean charTyped(char c, int mods) { return true; }
+    @Override public boolean charTyped(char c, int mods) {
+        if(npcCreateOpen&&!java.lang.Character.isISOControl(c)){
+            if("name".equals(npcCreateField)&&npcNameDraft.length()<64
+                    &&(java.lang.Character.isLetterOrDigit(c)||java.lang.Character.isWhitespace(c)||c=='_'||c=='-'||c=='\''))
+                npcNameDraft+=c;
+            else if("profession".equals(npcCreateField)&&npcProfessionDraft.length()<48
+                    &&(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'))
+                npcProfessionDraft+=java.lang.Character.toLowerCase(c);
+            return true;
+        }
+        return true;
+    }
 
     /** Ctrl+A selects every controllable body; Ctrl+Shift+A selects the selected army or settlement population. */
     private void selectForce(boolean currentGroupOnly) {
@@ -3733,6 +3875,7 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
+        if (npcCreateOpen) drawNpcCreatorPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
         if (embeddedInMaqan) drawMiniMap(g);
         drawWorkPalette(g);

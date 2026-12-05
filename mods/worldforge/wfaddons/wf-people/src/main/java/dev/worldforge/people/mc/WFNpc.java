@@ -49,6 +49,14 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CONTROLLER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> CULTURE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> RARITY = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> TRAITS = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Integer> AGE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> CHARACTER_LEVEL = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final double LEASH = 12.0;
 
     private String charId = "";
@@ -97,6 +105,14 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(OWNER, "");
         this.entityData.define(CONTROLLER, "");
         this.entityData.define(CHARACTER, "");
+        this.entityData.define(PROFESSION, "unassigned");
+        this.entityData.define(RACE, "unassigned");
+        this.entityData.define(HOUSE, "");
+        this.entityData.define(CULTURE, "");
+        this.entityData.define(RARITY, "COMMON");
+        this.entityData.define(TRAITS, "");
+        this.entityData.define(AGE, 0);
+        this.entityData.define(CHARACTER_LEVEL, 1);
     }
 
     public int variant() { return this.entityData.get(VARIANT); }
@@ -114,6 +130,26 @@ public class WFNpc extends PathfinderMob {
     }
     /** Command authority is deliberately separate from legal Character ownership. */
     public String controllerId() { return this.entityData.get(CONTROLLER); }
+    public String inspectorProfession() { return this.entityData.get(PROFESSION); }
+    public String inspectorRace() { return this.entityData.get(RACE); }
+    public String inspectorHouse() { return this.entityData.get(HOUSE); }
+    public String inspectorCulture() { return this.entityData.get(CULTURE); }
+    public String inspectorRarity() { return this.entityData.get(RARITY); }
+    public String inspectorTraits() { return this.entityData.get(TRAITS); }
+    public int inspectorAge() { return this.entityData.get(AGE); }
+    public int inspectorLevel() { return this.entityData.get(CHARACTER_LEVEL); }
+    /** Compact client-synchronized canonical dossier fields for the shared RTS inspector. */
+    public String inspectorSummary() {
+        StringBuilder out = new StringBuilder("Возраст: ").append(inspectorAge())
+                .append(" · Профессия: ").append(inspectorProfession())
+                .append(" · Раса: ").append(inspectorRace())
+                .append(" · Уровень: ").append(inspectorLevel())
+                .append(" · Редкость: ").append(inspectorRarity());
+        if (!inspectorHouse().isBlank()) out.append(" · Дом: ").append(inspectorHouse());
+        if (!inspectorCulture().isBlank()) out.append(" · Культура: ").append(inspectorCulture());
+        if (!inspectorTraits().isBlank()) out.append(" · Черты: ").append(inspectorTraits());
+        return out.toString();
+    }
     public void setControllerId(String controller) {
         this.entityData.set(CONTROLLER, controller == null ? "" : controller);
     }
@@ -133,9 +169,25 @@ public class WFNpc extends PathfinderMob {
         if (!level().isClientSide && !globalCharacterId.equals(this.entityData.get(CHARACTER)))
             this.entityData.set(CHARACTER, globalCharacterId);
         this.entityData.set(VARIANT, "f".equals(c.gender) ? 1 : 0);
+        if (!level().isClientSide) {
+            this.entityData.set(PROFESSION, safeInspectorValue(CharacterDevelopment.characterClass(c), "unassigned"));
+            this.entityData.set(RACE, safeInspectorValue(CharacterDevelopment.race(c), "unassigned"));
+            this.entityData.set(HOUSE, safeInspectorValue(c.house, ""));
+            this.entityData.set(CULTURE, safeInspectorValue(c.culture, ""));
+            this.entityData.set(RARITY, CharacterDevelopment.rarity(c).name());
+            this.entityData.set(AGE, Math.max(0, Math.min(10_000, PeopleMod.YEAR - c.birthYear)));
+            this.entityData.set(CHARACTER_LEVEL, CharacterDevelopment.level(c));
+            this.entityData.set(TRAITS, c.traits.stream().limit(8).collect(java.util.stream.Collectors.joining(", ")));
+        }
         setCustomName(Component.literal(PeopleMod.label(c)));
         setCustomNameVisible(true);
         syncEquipment(c);
+    }
+
+    private static String safeInspectorValue(String value,String fallback) {
+        if(value==null||value.isBlank())return fallback;
+        String clean=value.replace('\n',' ').replace('\r',' ').trim();
+        return clean.length()>48?clean.substring(0,48):clean;
     }
 
     /** Server-side RTS order: validate a reachable server path before acknowledging the command. */
