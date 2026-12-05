@@ -252,7 +252,7 @@ final class NpcBodyOrders {
             int slot = squad == null ? i : TroopsMod.SQUADS.ensureFormationSlot(squad.id, member);
             if (slot < 0 || slot >= positions.size()) slot = i % positions.size();
             double[] destination = positions.get(slot);
-            String failure = invoke(entity, "commandMove",
+            String failure = invoke(entity, "commandFormationHold",
                     new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
             if (failure == null) accepted++;
             else {
