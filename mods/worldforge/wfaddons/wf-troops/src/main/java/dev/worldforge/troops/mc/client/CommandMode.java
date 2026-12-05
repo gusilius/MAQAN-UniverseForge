@@ -140,7 +140,7 @@ public final class CommandMode {
             }
             // Shift-click adds/removes a complete squad, so subsequent commands
             // must target the whole current selection rather than only the last squad.
-            CommandScreen.setSelectedSquad(result.arg() == 1 ? "" : result.target());
+            CommandScreen.setSelectedSquad(result.arg() == 0 ? result.target() : "");
             mc.player.displayClientMessage(Component.literal(result.message()), true);
             return;
         }
