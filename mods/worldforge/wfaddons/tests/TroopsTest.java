@@ -198,11 +198,19 @@ public class TroopsTest {
         sq.completeCurrent(mix.id);
         check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 6, "исполненный стоп завершает временный перехват и возвращает управление исходному отряду");
         check(sq.all().stream().noneMatch(s -> s.transientSelection), "временные выборки не попадают в публичный каталог постоянных отрядов");
+        Squads.Squad reform = sq.commandUnits("p1", List.of("a", "b"),
+                new Squads.Order(Squads.Kind.REFORM, 30, 40, ""), false);
+        check(reform != null && reform.transientSelection && reform.current().kind() == Squads.Kind.REFORM
+                        && sq.squadOf("a") == s1 && s1.members.size() == 6,
+                "перестроение является временным приказом без дробления постоянного отряда");
+        sq.completeCurrent(reform.id);
+        check(sq.get(reform.id) == null && sq.controlledMembers(s1).size() == 6,
+                "после завершения перестроения временный контроль освобождается");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
         check(!big.members.contains("u0"), "смерть удаляет из отряда");
-        check(sq.merge(s1.id, mix.id), "слияние");
+        check(!sq.merge(s1.id, mix.id), "временная RTS-выборка не может участвовать в постоянном слиянии");
         Squads duplicateInput = new Squads();
         Squads.Squad uniqueSquad = duplicateInput.create("p1", "Unique", Arrays.asList("x", "x", "", null, "y"));
         check(uniqueSquad.members.equals(List.of("x", "y")), "создание отряда удаляет дубликаты и пустые UUID");

@@ -2039,92 +2039,106 @@ public class TroopsMod {
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
                 ActionResult npcFormationResult = o.action() == OrderPacket.FORMATION
                         ? NpcBodyOrders.formation(p, o) : null;
-                Set<Squads.Squad> hit = new LinkedHashSet<>();
+                Map<Squads.Squad, List<TroopEntity>> selectedBySquad = new LinkedHashMap<>();
                 for (String id : troopIds(o)) {
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    if (squad != null && squad.owner.equals(owner)) hit.add(squad);
+                    TroopEntity troop = LIVE.get(id);
+                    if (troop == null || !owner.equals(troop.ownerId())) continue;
+                    Squads.Squad canonical = SQUADS.squadOf(id);
+                    if (canonical != null && owner.equals(canonical.owner))
+                        selectedBySquad.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(troop);
                 }
-                if (hit.isEmpty()) return npcFormationResult != null
+                if (selectedBySquad.isEmpty()) return npcFormationResult != null
                         ? npcFormationResult : ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
-                double facing = Double.NaN;
-                if (o.action() == OrderPacket.FORMATION && o.queue()) {
+
+                if (o.action() == OrderPacket.STANCE) {
+                    int changed = 0;
+                    for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : selectedBySquad.entrySet()) {
+                        Squads.Squad canonical = entry.getKey();
+                        if (entry.getValue().size() != canonical.members.size()) continue;
+                        canonical.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
+                        changed++;
+                    }
+                    if (changed == 0) return ActionResult.fail("Для смены постоянной стойки выделите целый отряд");
+                    String message = "Стойка изменена · отрядов: " + changed;
+                    p.displayClientMessage(Component.literal(message), true);
+                    return ActionResult.ok(message);
+                }
+
+                double facing;
+                if (o.queue()) {
                     try { facing = Double.parseDouble(o.target()); }
                     catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
                     if (!Double.isFinite(facing) || !Double.isFinite(o.x()) || !Double.isFinite(o.z()))
                         return ActionResult.fail("Координаты построения некорректны");
+                } else {
+                    facing = selectedBySquad.values().iterator().next().get(0).getYRot();
                 }
-                // Validate every physical destination before changing any unit, so a
-                // partially loaded formation cannot leave half the squad behind.
-                Map<TroopEntity, double[]> formationDestinations = new LinkedHashMap<>();
-                if (o.action() == OrderPacket.FORMATION) {
-                    // Clicking a formation preset now actually reforms the selected soldiers
-                    // around their current center. A drag still supplies an explicit center/facing.
-                    List<String> members = troopIds(o).stream().filter(LIVE::containsKey).distinct().toList();
-                    if (!members.isEmpty()) {
-                        double centerX = 0.0D, centerZ = 0.0D;
-                        for (String id : members) {
-                            TroopEntity troop = LIVE.get(id);
-                            centerX += troop.getX();
-                            centerZ += troop.getZ();
-                        }
-                        if (o.queue()) {
-                            centerX = o.x();
-                            centerZ = o.z();
-                        } else {
-                            centerX /= members.size();
-                            centerZ /= members.size();
-                            TroopEntity firstMember = LIVE.get(members.get(0));
-                            facing = firstMember == null ? p.getYRot() : firstMember.getYRot();
-                        }
-                        List<Formations.Slot> slots = Formations.slots(
-                                Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)],
-                                members.size(), 1.6D);
-                        List<double[]> positions = Formations.place(slots, centerX, centerZ, facing);
-                        for (int i = 0; i < members.size(); i++) {
-                            TroopEntity troop = LIVE.get(members.get(i));
-                            double tx = positions.get(i)[0], tz = positions.get(i)[1];
-                            int bx = net.minecraft.util.Mth.floor(tx), bz = net.minecraft.util.Mth.floor(tz);
-                            BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                            if (!isChunkLoaded(p.serverLevel(), sample))
-                                return ActionResult.fail("Построение отменено: часть назначенных мест находится в незагруженном чанке");
-                            int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                            BlockPos feet = new BlockPos(bx, ty, bz);
-                            BlockPos floor = feet.below();
-                            if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
-                                    || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
-                                    || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
-                                    || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
-                                return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
-                            formationDestinations.put(troop, new double[]{tx, ty, tz});
-                        }
-                    } else if (o.queue()) {
-                        return ActionResult.fail("Не найдены загруженные бойцы для построения");
+
+                Formations.Type requestedFormation =
+                        Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
+                List<TroopEntity> allSelected = selectedBySquad.values().stream().flatMap(Collection::stream).toList();
+                double overallX = 0.0D, overallZ = 0.0D;
+                for (TroopEntity troop : allSelected) { overallX += troop.getX(); overallZ += troop.getZ(); }
+                overallX /= allSelected.size();
+                overallZ /= allSelected.size();
+
+                Map<Squads.Squad, double[]> groupCenters = new LinkedHashMap<>();
+                Map<Squads.Squad, List<TroopEntity>> groupMembers = new LinkedHashMap<>();
+                for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : selectedBySquad.entrySet()) {
+                    List<TroopEntity> members = entry.getValue();
+                    double cx = 0.0D, cz = 0.0D;
+                    for (TroopEntity troop : members) { cx += troop.getX(); cz += troop.getZ(); }
+                    cx /= members.size(); cz /= members.size();
+                    double targetX = o.queue() ? o.x() + cx - overallX : cx;
+                    double targetZ = o.queue() ? o.z() + cz - overallZ : cz;
+                    List<String> roles = new ArrayList<>();
+                    List<double[]> local = new ArrayList<>();
+                    double rad = Math.toRadians(facing), rx = Math.cos(rad), rz = Math.sin(rad);
+                    for (TroopEntity troop : members) {
+                        roles.add(troop.def() == null ? "melee" : troop.def().role());
+                        local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
                     }
+                    Formations.Plan plan = Formations.plan(requestedFormation, members.size(), 1.6D,
+                            roles, local, targetX, targetZ, facing);
+                    List<double[]> positions = plan.world();
+                    int[] assignment = plan.assignment();
+                    for (int i = 0; i < members.size(); i++) {
+                        double[] point = positions.get(assignment[i]);
+                        int bx = net.minecraft.util.Mth.floor(point[0]);
+                        int bz = net.minecraft.util.Mth.floor(point[1]);
+                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                        if (!isChunkLoaded(p.serverLevel(), sample))
+                            return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
+                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                        BlockPos feet = new BlockPos(bx, ty, bz);
+                        BlockPos floor = feet.below();
+                        if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                                || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                                || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                                || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                            return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
+                    }
+                    groupCenters.put(entry.getKey(), new double[]{targetX, targetZ});
+                    groupMembers.put(entry.getKey(), members);
                 }
-                for (Squads.Squad squad : hit) {
-                    if (o.action() == OrderPacket.FORMATION) {
-                        squad.formation = Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
-                        if (o.queue()) { squad.cx = o.x(); squad.cz = o.z(); squad.yaw = facing; }
-                    } else squad.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
+
+                int issued = 0;
+                for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : groupMembers.entrySet()) {
+                    List<String> ids = entry.getValue().stream().map(troop -> troop.getUUID().toString()).toList();
+                    double[] center = groupCenters.get(entry.getKey());
+                    Squads.Squad recipient = SQUADS.commandUnits(owner, ids,
+                            new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
+                    if (recipient == null) continue;
+                    recipient.formation = requestedFormation;
+                    recipient.yaw = facing;
+                    issued += ids.size();
                 }
-                for (Map.Entry<TroopEntity, double[]> entry : formationDestinations.entrySet()) {
-                    TroopEntity troop = entry.getKey();
-                    double[] destination = entry.getValue();
-                    troop.destX = destination[0];
-                    troop.destZ = destination[2];
-                    troop.destYaw = facing;
-                    troop.hasDest = true;
-                    troop.getNavigation().stop();
-                }
-                Squads.Squad first = hit.iterator().next();
-                String message = o.action() == OrderPacket.FORMATION
-                        ? "Строй: " + first.formation.title
-                            + (formationDestinations.isEmpty() ? " · сохранён для отряда" : " · перестроение: " + formationDestinations.size() + " бойцов")
-                        : "Поза: " + first.stance.title;
+                if (issued == 0) return ActionResult.fail("Не удалось создать приказ перестроения");
+                String message = "Строй: " + requestedFormation.title
+                        + " · перестроение: " + issued + " бойцов · групп: " + groupMembers.size();
                 p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message + " · отрядов: " + hit.size()
-                        + (npcFormationResult != null && npcFormationResult.ok
-                            ? " · " + npcFormationResult.message : ""));
+                return ActionResult.ok(message + (npcFormationResult != null && npcFormationResult.ok
+                        ? " · " + npcFormationResult.message : ""));
             }
             case OrderPacket.APPOINT -> {
                 Map<String, TroopEntity> leaders = new LinkedHashMap<>();
