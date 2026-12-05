@@ -512,6 +512,28 @@ public final class CommandMode {
                 event.setCanceled(true);
                 event.setSwingHand(false);
                 mc.player.connection.sendCommand("wfresident open " + resident.getUUID());
+                return;
+            }
+            if (SEL.selected().isEmpty()) return;
+            if (hitResult instanceof EntityHitResult entityHit
+                    && entityHit.getEntity() instanceof LivingEntity target && target.isAlive()
+                    && !selectable(mc, target)) {
+                event.setCanceled(true);
+                event.setSwingHand(false);
+                send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.ATTACK.ordinal(),
+                        0, 0, target.getUUID().toString(), false, 0));
+                return;
+            }
+            // Explicit first-person command mode assigns RMB to movement orders.
+            // Outside this mode, vanilla item/block interaction is untouched.
+            if (cursor != null && cursor.point() != null) {
+                event.setCanceled(true);
+                event.setSwingHand(false);
+                Vec3 point = cursor.point();
+                boolean queue = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
+                        || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
+                send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.MOVE.ordinal(),
+                        point.x, point.z, "", queue, 0));
             }
             return;
         }
