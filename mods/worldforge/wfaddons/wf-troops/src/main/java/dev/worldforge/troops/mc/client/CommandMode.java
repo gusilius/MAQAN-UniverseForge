@@ -414,6 +414,7 @@ public final class CommandMode {
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
         e.register(FIRST_PERSON_COMMAND);
+        e.register(SELECTION_MODE);
         e.register(RADIAL_COMMAND);
         MinecraftForge.EVENT_BUS.register(new Runtime());
     }
