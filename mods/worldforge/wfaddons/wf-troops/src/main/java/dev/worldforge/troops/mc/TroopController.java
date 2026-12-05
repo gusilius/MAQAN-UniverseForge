@@ -48,8 +48,13 @@ final class TroopController {
             double cx = frame.cx(), cz = frame.cz();
             Squads.Order o = s.current();
             if (o != null && o.kind() == Squads.Kind.STOP) {
-                s.formationLocked = true;
-                holdFormation(s, alive, cx, cz);
+                if (s.formationLocked) holdFormation(s, alive, cx, cz);
+                else for (TroopEntity troop : alive) {
+                    troop.hasDest = false;
+                    troop.forced = null;
+                    troop.engage = TroopEntity.Engage.NONE;
+                    troop.getNavigation().stop();
+                }
                 TroopsMod.SQUADS.completeCurrent(s.id);
                 continue;
             }
