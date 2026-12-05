@@ -499,57 +499,38 @@ public final class CommandMode {
         boolean attack = event.isAttack();
         boolean use = event.isUseItem();
         if (!attack && !use) return;
-        event.setCanceled(true);
-        event.setSwingHand(false);
         CursorDebug cursor = cursorDebugAt(mc,
                 mc.getWindow().getGuiScaledWidth() * 0.5D,
                 mc.getWindow().getGuiScaledHeight() * 0.5D);
         HitResult hitResult = cursor == null ? null : cursor.target();
-        if (use && hitResult instanceof EntityHitResult residentHit
-                && residentHit.getEntity() instanceof LivingEntity resident && isWorkerEntity(resident)) {
-            mc.player.connection.sendCommand("wfresident open " + resident.getUUID());
-            return;
-        }
-        if (attack) {
-            if (hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
-                    && target.isAlive() && selectable(mc, target)) {
-                boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
-                        || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
-                String id = target.getUUID().toString();
-                if (wholeSquadSelection) {
-                    send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
-                            "unit:" + id, false, shift ? 1 : 0));
-                } else {
-                    selectIndividual(id, shift);
-                }
-            } else if (!down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
-                    && !down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT)) {
-                SEL.clear();
-                mc.player.displayClientMessage(Component.literal("Выделение снято"), true);
+
+        // Bannerlord-style body control remains real Minecraft combat/interactions.
+        // Only friendly selection is consumed; hostile left-clicks still swing and hit.
+        if (use) {
+            if (hitResult instanceof EntityHitResult residentHit
+                    && residentHit.getEntity() instanceof LivingEntity resident && isWorkerEntity(resident)) {
+                event.setCanceled(true);
+                event.setSwingHand(false);
+                mc.player.connection.sendCommand("wfresident open " + resident.getUUID());
             }
             return;
         }
-        if (SEL.selected().isEmpty()) {
-            mc.player.displayClientMessage(Component.literal("Сначала выберите рабочих или солдат: ЛКМ, Shift+ЛКМ"), true);
-            return;
-        }
-        if (hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity target
-                && target.isAlive() && !selectable(mc, target)) {
-            send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.ATTACK.ordinal(),
-                    0, 0, target.getUUID().toString(), false, 0));
-            recordMoveOrders(selected(), target.position(), false);
-            mc.player.displayClientMessage(Component.literal("Приказ: атаковать цель"), true);
-            return;
-        }
-        if (cursor != null && cursor.point() != null) {
-            Vec3 point = cursor.point();
-            boolean queue = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
+        if (attack && hitResult instanceof EntityHitResult hit
+                && hit.getEntity() instanceof LivingEntity target && target.isAlive()
+                && selectable(mc, target)) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+            boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
-            send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.MOVE.ordinal(),
-                    point.x, point.z, "", queue, 0));
-            recordMoveOrders(selected(), point, queue);
-            mc.player.displayClientMessage(Component.literal(queue ? "Добавлена точка маршрута" : "Приказ: перемещение"), true);
+            String id = target.getUUID().toString();
+            if (wholeSquadSelection) {
+                send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                        "unit:" + id, false, shift ? 1 : 0));
+            } else {
+                selectIndividual(id, shift);
+            }
         }
+        // Enemy combat, block breaking and ordinary use-item actions are not intercepted.
     }
 
     static String typeOf(LivingEntity e) { return ForgeRegistries.ENTITY_TYPES.getKey(e.getType()).toString() + (e instanceof TroopEntity t ? ":" + t.unitId() : ""); }
