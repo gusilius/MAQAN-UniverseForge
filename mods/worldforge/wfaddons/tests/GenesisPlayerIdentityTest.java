@@ -34,16 +34,24 @@ public final class GenesisPlayerIdentityTest {
         player.props.put("genesis.player_uuid", playerUuid);
         map.indexPlayerBinding(player.id, playerUuid);
         player.props.put("genesis.initialized", true);
-        check(PlayerCharacterBinding.resolveExisting(playerUuid, "", authority, List.of(map), players) == player,
-                "Genesis resolves the existing player Character in a map partition");
-        check(PlayerCharacterBinding.resolveExisting(playerUuid, player.globalId, authority, List.of(map), players) == player,
-                "player UUID and saved global Character UUID resolve to the same person");
+        try (var existing = PlayerCharacterBinding.resolveExisting(
+                playerUuid, "", authority, List.of(map), players)) {
+            check(existing != null && existing.get() == player,
+                    "Genesis resolves the existing player Character in a map partition");
+        }
+        try (var existing = PlayerCharacterBinding.resolveExisting(
+                playerUuid, player.globalId, authority, List.of(map), players)) {
+            check(existing != null && existing.get() == player,
+                    "player UUID and saved global Character UUID resolve to the same person");
+        }
         String newPlayerUuid = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-        Character newPlayer = PlayerCharacterBinding.resolveOrCreate(newPlayerUuid, "", authority,
-                List.of(map), players, "NewPlayer", "human", "f", 90);
-        check(authority.registryForGlobal(newPlayer.globalId) == players
-                        && newPlayerUuid.equals(newPlayer.props.get("genesis.player_uuid")),
-                "new Genesis players are created in the dedicated world-wide player partition");
+        try (var createdLease = PlayerCharacterBinding.resolveOrCreate(newPlayerUuid, "", authority,
+                List.of(map), players, "NewPlayer", "human", "f", 90)) {
+            Character newPlayer = createdLease.get();
+            check(authority.registryForGlobal(newPlayer.globalId) == players
+                            && newPlayerUuid.equals(newPlayer.props.get("genesis.player_uuid")),
+                    "new Genesis players are created in the dedicated world-wide player partition");
+        }
         int beforeRejectedRestore = players.size();
         check(rejects(() -> PlayerCharacterBinding.resolveOrCreate(
                         "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
@@ -63,10 +71,13 @@ public final class GenesisPlayerIdentityTest {
         restoredAuthority.beginWorld(authority.worldId());
         restoredAuthority.registerMap("main", restoredMap);
         restoredAuthority.registerMap("__players__", restoredPlayers);
-        Character restored = PlayerCharacterBinding.resolveExisting(persistentUuid, persistedPlayer.globalId,
-                restoredAuthority, List.of(restoredMap), restoredPlayers);
-        check(restored != null && restored.globalId.equals(persistedPlayer.globalId),
-                "player registry save/reload preserves the same global Character UUID");
+        try (var restoredLease = PlayerCharacterBinding.resolveExisting(
+                persistentUuid, persistedPlayer.globalId, restoredAuthority,
+                List.of(restoredMap), restoredPlayers)) {
+            Character restored = restoredLease == null ? null : restoredLease.get();
+            check(restored != null && restored.globalId.equals(persistedPlayer.globalId),
+                    "player registry save/reload preserves the same global Character UUID");
+        }
 
         Character duplicate = restoredMap.create("Duplicate", "", "human", "m", 50);
         duplicate.props.put("genesis.player_uuid", playerUuid);

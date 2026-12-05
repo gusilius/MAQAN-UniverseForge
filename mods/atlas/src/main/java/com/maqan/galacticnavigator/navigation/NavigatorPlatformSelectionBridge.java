@@ -74,9 +74,15 @@ public final class NavigatorPlatformSelectionBridge {
         try {
             Class<?> state = Class.forName("dev.maqan.platform.client.WorkspaceMapState");
             Class<?> type = Class.forName("dev.maqan.platform.client.WorkspaceMapState$ViewType");
-            Object value = Enum.valueOf((Class<? extends Enum>) type.asSubclass(Enum.class),
-                    typeName.trim().toUpperCase(java.util.Locale.ROOT));
-            state.getMethod("setViewType", type).invoke(null, value);
+            String requested = typeName.trim().toUpperCase(java.util.Locale.ROOT);
+            Object value = null;
+            for (Object candidate : type.getEnumConstants()) {
+                if (candidate instanceof Enum<?> enumValue && enumValue.name().equals(requested)) {
+                    value = candidate;
+                    break;
+                }
+            }
+            if (value != null) state.getMethod("setViewType", type).invoke(null, value);
         } catch (ClassNotFoundException ignored) {
             // Optional host not installed.
         } catch (ReflectiveOperationException | LinkageError | IllegalArgumentException ignored) {

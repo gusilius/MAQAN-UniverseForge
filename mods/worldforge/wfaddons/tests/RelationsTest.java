@@ -128,7 +128,7 @@ public class RelationsTest {
         // ---- диалоги ----
         DialogueApi.resetForTests();
         RelationsBridge.relations = new Relations(); RelationsBridge.relations.hooks = h; r = RelationsBridge.relations;
-        RelationsBridge.npcs = reg::get; RelationsBridge.today = () -> 7; RelationsBridge.rng = new Random(1);
+        RelationsBridge.npcs = reg::acquire; RelationsBridge.today = () -> 7; RelationsBridge.rng = new Random(1);
         DialogueBridge.register(); RelationsBridge.register();
         dev.worldforge.quests.bridge.QuestsDialogueBridge.quests = new dev.worldforge.quests.Quests(new dev.worldforge.quests.QuestDefs()); dev.worldforge.quests.bridge.QuestsDialogueBridge.register();
         dev.worldforge.trade.bridge.TradeDialogueBridge.trade = new dev.worldforge.trade.Trade(new dev.worldforge.trade.TradeDefs()); dev.worldforge.trade.bridge.TradeDialogueBridge.register();
