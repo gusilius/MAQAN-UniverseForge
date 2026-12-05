@@ -12,6 +12,7 @@ import dev.worldforge.genesis.GenesisDefs;
 import dev.worldforge.genesis.GenesisActionIds;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.mc.PeopleMod;
 import dev.worldforge.mod.WFNet;
 import dev.worldforge.mod.WFPerm;
@@ -144,7 +145,11 @@ public class GenesisMod {
         if (GENESIS.isDone(owner(sp))) {
             Draft finished = GENESIS.finished(owner(sp));
             try {
-                if (finished != null) ensurePlayerCharacter(sp, finished);
+                if (finished != null) {
+                    try (CharacterAccessService.Lease ignored = ensurePlayerCharacter(sp, finished)) {
+                        // The profile synchronization has completed while the identity was pinned.
+                    }
+                }
             } catch (RuntimeException ex) {
                 LOGGER.error("wf_genesis: cannot resolve canonical Character for player {}: {}", sp.getName().getString(), ex.toString(), ex);
                 sp.sendSystemMessage(Component.literal("Персонаж загружен, но его WorldForge Character не удалось восстановить. Сохранение не перезаписано; обратитесь к администратору."));
@@ -379,7 +384,8 @@ public class GenesisMod {
     }
 
     private static void apply(ServerPlayer sp, Draft d) {
-        Character person = ensurePlayerCharacter(sp, d);
+        try (CharacterAccessService.Lease personLease = ensurePlayerCharacter(sp, d)) {
+        Character person = personLease.get();
         String o = owner(sp);
         GenesisDefs.Start st = DEFS.starts.get(d.start);
         Origins og = OriginsMod.ORIGINS;
@@ -466,13 +472,14 @@ public class GenesisMod {
         // Import the just-created player's real vanilla inventory, including tagged Genesis starter grants,
         // into the canonical Character ledger before Genesis confirmation is persisted.
         dev.worldforge.people.mc.PlayerInventoryBridge.initialize(sp, person);
+        }
     }
 
     /**
      * Genesis creates the player's one canonical Character. Player UUID and progression owner
      * remain external account/profile keys; they point to this same world-wide person record.
      */
-    private static Character ensurePlayerCharacter(ServerPlayer sp, Draft draft) {
+    private static CharacterAccessService.Lease ensurePlayerCharacter(ServerPlayer sp, Draft draft) {
         if (!ModList.get().isLoaded("wf_people"))
             throw new IllegalStateException("Genesis requires wf_people to create the canonical player Character");
         if (!PeopleMod.playerRegistryAvailable())
@@ -483,10 +490,12 @@ public class GenesisMod {
         CharacterRegistry playerRegistry = PeopleMod.playerRegistry();
         if (playerRegistry == null || !PeopleMod.playerRegistryAvailable())
             throw new IllegalStateException("Dedicated player Character partition is unavailable");
-        Character person = dev.worldforge.genesis.PlayerCharacterBinding.resolveOrCreate(
+        CharacterAccessService.Lease personLease = dev.worldforge.genesis.PlayerCharacterBinding.resolveOrCreate(
                 playerUuid, savedGlobalId, PeopleMod.authority(),
                 PeopleMod.registries().values(), playerRegistry,
                 name, draft.race, "m", PeopleMod.YEAR - 20);
+        try {
+        Character person = personLease.get();
         boolean firstGenesisSync = !Boolean.TRUE.equals(person.props.get("genesis.initialized"));
         person.props.put("genesis.player_uuid", playerUuid);
         CharacterRegistry personRegistry = PeopleMod.authority().registryForGlobal(person.globalId);
@@ -512,7 +521,12 @@ public class GenesisMod {
         if (!PeopleMod.persistCharacter(person, sp.getServer()))
             throw new IllegalStateException("Canonical player Character could not be durably saved");
         PeopleMod.bindPlayerCharacter(sp.getUUID(), person);
-        return person;
+        personLease.markDirty();
+        return personLease;
+        } catch (RuntimeException | Error failure) {
+            personLease.close();
+            throw failure;
+        }
     }
 
     private static void give(ServerPlayer sp, Item it, int n, String grantId) {

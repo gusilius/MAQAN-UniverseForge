@@ -4,7 +4,8 @@ import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.SchemCost;
 import dev.worldforge.settle.Schematic;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -78,7 +79,7 @@ public final class SchemLibrary {
     public static Set<String> names() { return new TreeSet<>(SCHEMS.keySet()); }
 
     /** Чертёж для строителей: блоки схемы снизу вверх. Неизвестные блоки (нет мода) пропускаются. */
-    public static Blueprints.Plan plan(String base) {
+    public static Blueprints.Plan plan(String base, RegistryAccess registryAccess) {
         return PLANS.computeIfAbsent(base, k -> {
             Schematic s = SCHEMS.get(k);
             if (s == null) return new Blueprints.Plan(1, 1, 1, List.of(), true,
@@ -89,7 +90,7 @@ public final class SchemLibrary {
                 String str = s.palette.get(i);
                 if (Schematic.isAir(str)) continue;
                 try {
-                    pal[i] = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), str, false).blockState();
+                    pal[i] = BlockStateParser.parseForBlock(registryAccess.registryOrThrow(Registries.BLOCK), str, false).blockState();
                 } catch (Exception ex) {
                     missing++;
                     SettleMod.LOGGER.warn("wf_settle: схема {}: неизвестный блок {}", k, str);

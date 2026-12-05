@@ -2,7 +2,7 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.settle.Defs;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
@@ -50,7 +50,7 @@ public final class Blueprints {
             Plan p = null;
             if (d.blueprint != null && d.blueprint.startsWith("schem:")) {
                 String schematicId = d.blueprint.substring(6);
-                p = SchemLibrary.plan(schematicId);
+                p = SchemLibrary.plan(schematicId, level.registryAccess());
                 if (p != null) return p;
                 return new Plan(Math.max(1, d.sizeX), 1, Math.max(1, d.sizeZ),
                         List.of(), true, "Схема не загружена: " + schematicId);
@@ -75,7 +75,7 @@ public final class Blueprints {
         ListTag size = tag.getList("size", Tag.TAG_INT);
         ListTag paletteTag = tag.contains("palette", Tag.TAG_LIST) ? tag.getList("palette", Tag.TAG_COMPOUND) : tag.getList("palettes", Tag.TAG_LIST).getList(0);
         List<BlockState> palette = new ArrayList<>();
-        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), paletteTag.getCompound(i)));
+        for (int i = 0; i < paletteTag.size(); i++) palette.add(NbtUtils.readBlockState(level.registryAccess().registryOrThrow(Registries.BLOCK), paletteTag.getCompound(i)));
         List<Entry> list = new ArrayList<>();
         ListTag blocks = tag.getList("blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocks.size(); i++) {
