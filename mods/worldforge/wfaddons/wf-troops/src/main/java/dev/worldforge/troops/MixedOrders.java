@@ -22,7 +22,7 @@ public final class MixedOrders {
                 case FOLLOW -> WorkerAction.FOLLOW;
                 case HOLD, GUARD -> WorkerAction.HOLD;
                 case STOP, RETREAT -> WorkerAction.STOP;
-                case ATTACK -> WorkerAction.NONE;
+                case ATTACK, REFORM -> WorkerAction.NONE;
             };
         }
         return new Plan(troopsSelected, workerAction);
