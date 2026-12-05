@@ -877,7 +877,7 @@ public final class CommandMode {
             if (!shift) { SEL.clear(); CommandScreen.setSelectedSquad(""); }
             return false;
         }
-        if (wholeSquadSelection) {
+        if (wholeSquadSelection()) {
             // Total War mode resolves the clicked member to its complete persistent squad.
             send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
                     "unit:" + id, false, shift ? 1 : 0));
@@ -1275,8 +1275,9 @@ public final class CommandMode {
             }
             while (MODE_CYCLE.consumeClick()) {
                 if (firstPersonCommand && !active && mc.screen == null) {
-                    // Bannerlord -> Warcraft: re-enter the detached tactical camera,
-                    // preserving the current selection, squad rosters and server orders.
+                    // Bannerlord -> Warcraft: always return to a Warcraft tactical profile,
+                    // even if the last detached view was the Total War camera.
+                    if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
                     enter(mc);
                 } else if (active && RIG.view == CameraRig.View.FREE) {
                     // Total War -> Bannerlord: return to the player's body, not a new army session.
@@ -1291,7 +1292,7 @@ public final class CommandMode {
             while (FIRST_PERSON_COMMAND.consumeClick()) {
                 if (!active && mc.screen == null) {
                     firstPersonCommand = !firstPersonCommand;
-                    SEL.clear();
+                    // This toggles the command overlay only; selection and server orders survive.
                     mc.player.displayClientMessage(Component.literal(firstPersonCommand
                             ? "Командование от первого лица: ЛКМ — выбрать, Shift+ЛКМ — добавить, ПКМ — приказ, G — выход"
                             : "Командование от первого лица выключено"), true);
