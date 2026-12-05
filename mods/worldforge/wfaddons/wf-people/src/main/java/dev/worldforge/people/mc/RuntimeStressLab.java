@@ -3,6 +3,7 @@ package dev.worldforge.people.mc;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.storage.CharacterWal;
 import dev.worldforge.mod.api.WorldForgeApi;
@@ -290,8 +291,10 @@ public final class RuntimeStressLab {
                 PopulationSimulation.setNeed(character, need, deficit);
             }
         }
-        if (run.registry.getByGlobalId(character.globalId) != character)
-            throw new IllegalStateException("Canonical global identity lookup failed for " + character.globalId);
+        try (CharacterAccessService.Lease identityLease = run.registry.access().acquireGlobal(character.globalId)) {
+            if (identityLease == null || identityLease.get() != character)
+                throw new IllegalStateException("Canonical global identity lookup failed for " + character.globalId);
+        }
         CompletableFuture<CharacterWal.Record> durable = new CompletableFuture<>();
         if (!PeopleMod.enqueueStressCharacterWrite(character, run.server, durable))
             throw new IllegalStateException("Production Character WAL queue rejected " + character.globalId);
