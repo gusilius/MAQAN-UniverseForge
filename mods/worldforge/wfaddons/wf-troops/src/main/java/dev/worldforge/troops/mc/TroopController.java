@@ -48,12 +48,8 @@ final class TroopController {
             double cx = frame.cx(), cz = frame.cz();
             Squads.Order o = s.current();
             if (o != null && o.kind() == Squads.Kind.STOP) {
-                for (TroopEntity troop : alive) {
-                    troop.hasDest = false;
-                    troop.forced = null;
-                    troop.engage = TroopEntity.Engage.NONE;
-                    troop.getNavigation().stop();
-                }
+                s.formationLocked = true;
+                holdFormation(s, alive, cx, cz);
                 TroopsMod.SQUADS.completeCurrent(s.id);
                 continue;
             }
@@ -65,7 +61,12 @@ final class TroopController {
                 case PASSIVE -> TroopEntity.Engage.NONE;
             };
             if (o == null || o.kind() == Squads.Kind.HOLD) {
-                for (TroopEntity t : alive) { t.hasDest = false; t.forced = null; t.engage = o == null ? defaultEngage : TroopEntity.Engage.RANGE; }
+                if (o != null) s.formationLocked = true;
+                if (s.formationLocked) holdFormation(s, alive, cx, cz);
+                else for (TroopEntity t : alive) {
+                    t.hasDest = false; t.forced = null;
+                    t.engage = o == null ? defaultEngage : TroopEntity.Engage.RANGE;
+                }
                 continue;
             }
             switch (o.kind()) {
@@ -142,6 +143,39 @@ final class TroopController {
                 }
                 default -> TroopsMod.SQUADS.completeCurrent(s.id);
             }
+        }
+    }
+
+    /**
+     * Re-issues each soldier's persistent slot every controller step. This is an
+     * anchored formation, not a one-shot destination: idle members return to their
+     * rank while RANGE engagement lets them defend without chasing enemies out of line.
+     */
+    private static void holdFormation(Squads.Squad squad, List<TroopEntity> alive,
+                                      double cx, double cz) {
+        double yaw = squad.yaw;
+        double rad = Math.toRadians(yaw), rx = Math.cos(rad), rz = Math.sin(rad);
+        List<String> roles = new ArrayList<>(alive.size());
+        List<double[]> local = new ArrayList<>(alive.size());
+        for (TroopEntity troop : alive) {
+            roles.add(troop.def() == null ? "melee" : troop.def().role());
+            local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
+        }
+        Formations.Plan plan = Formations.plan(squad.formation, alive.size(), SPACING,
+                roles, local, cx, cz, yaw);
+        List<double[]> world = plan.world();
+        int[] assignment = plan.assignment();
+        for (int i = 0; i < alive.size(); i++) {
+            TroopEntity troop = alive.get(i);
+            int slot = assignment.length > i ? assignment[i] : i;
+            if (slot < 0 || slot >= world.size()) slot = i % world.size();
+            double[] point = world.get(slot);
+            troop.hasDest = true;
+            troop.destX = point[0];
+            troop.destZ = point[1];
+            troop.destYaw = yaw;
+            troop.forced = null;
+            troop.engage = TroopEntity.Engage.RANGE;
         }
     }
 
