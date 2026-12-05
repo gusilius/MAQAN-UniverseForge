@@ -396,18 +396,18 @@ public final class Squads {
             a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
         }
         for (MemberRef member : new ArrayList<>(b.roster)) {
-            b.roster.remove(member); a.roster.add(member);
-            if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) {
+            b.roster.remove(member);
+            a.roster.add(member);
+            if (member.kind() == MemberKind.TROOP && b.members.remove(member.id()))
                 a.members.add(member.id());
-                String key = member.kind().name() + ":" + member.id();
-                Integer slot = b.formationSlots.remove(key);
-                if (slot == null && member.kind() == MemberKind.TROOP) slot = b.formationSlots.remove(member.id());
-                if (slot != null && !a.formationSlots.containsKey(key)) {
-                    Set<Integer> occupied = new HashSet<>(a.formationSlots.values());
-                    int assigned = occupied.contains(slot)
-                            ? occupied.stream().mapToInt(Integer::intValue).max().orElse(-1) + 1 : slot;
-                    if (assigned < MAX_SIZE) a.formationSlots.put(key, assigned);
-                }
+            String key = member.kind().name() + ":" + member.id();
+            Integer slot = b.formationSlots.remove(key);
+            if (slot == null && member.kind() == MemberKind.TROOP) slot = b.formationSlots.remove(member.id());
+            if (slot != null && !a.formationSlots.containsKey(key)) {
+                Set<Integer> occupied = new HashSet<>(a.formationSlots.values());
+                int assigned = occupied.contains(slot)
+                        ? occupied.stream().mapToInt(Integer::intValue).max().orElse(-1) + 1 : slot;
+                if (assigned < MAX_SIZE) a.formationSlots.put(key, assigned);
             }
         }
         int moved = a.roster.size() - oldASize; if (moved == 0) return false;
