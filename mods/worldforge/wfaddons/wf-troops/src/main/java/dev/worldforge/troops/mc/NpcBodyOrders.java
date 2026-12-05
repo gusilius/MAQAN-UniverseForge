@@ -88,6 +88,14 @@ final class NpcBodyOrders {
         }
     }
 
+    /** Resolve an owned NPC to its canonical world-wide Character identity. */
+    static Squads.MemberRef memberRef(ServerPlayer player, Entity entity) {
+        if (!isNpc(entity) || !owned(player, entity)) return null;
+        try { Object value = entity.getClass().getMethod("globalCharacterId").invoke(entity); String id = value == null ? "" : value.toString();
+            return id.isBlank() ? null : new Squads.MemberRef(Squads.MemberKind.CHARACTER, id);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) { return null; }
+    }
+
     static ActionResult command(ServerPlayer player, OrderPacket packet) {
         int accepted = 0, rejected = 0, notFound = 0, notOwned = 0, npcCandidates = 0;
         List<String> diagnostics = new ArrayList<>();

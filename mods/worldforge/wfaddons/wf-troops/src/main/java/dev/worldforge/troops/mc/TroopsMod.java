@@ -2039,6 +2039,8 @@ public class TroopsMod {
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
                 ActionResult npcFormationResult = o.action() == OrderPacket.FORMATION
                         ? NpcBodyOrders.formation(p, o) : null;
+                ActionResult workerFormationResult = o.action() == OrderPacket.FORMATION
+                        && ModList.get().isLoaded("wf_settle") ? WorkerControl.formation(p, o) : null;
                 Map<Squads.Squad, List<TroopEntity>> selectedBySquad = new LinkedHashMap<>();
                 Set<String> seenTroops = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
@@ -2049,8 +2051,13 @@ public class TroopsMod {
                     if (canonical != null && owner.equals(canonical.owner))
                         selectedBySquad.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(troop);
                 }
-                if (selectedBySquad.isEmpty()) return npcFormationResult != null
-                        ? npcFormationResult : ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
+                if (selectedBySquad.isEmpty()) {
+                    if (npcFormationResult != null && npcFormationResult.ok) return npcFormationResult;
+                    if (workerFormationResult != null && workerFormationResult.ok) return workerFormationResult;
+                    if (npcFormationResult != null) return npcFormationResult;
+                    if (workerFormationResult != null) return workerFormationResult;
+                    return ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
+                }
 
                 if (o.action() == OrderPacket.STANCE) {
                     int changed = 0;
@@ -2139,8 +2146,9 @@ public class TroopsMod {
                 String message = "Строй: " + requestedFormation.title
                         + " · перестроение: " + issued + " бойцов · групп: " + groupMembers.size();
                 p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message + (npcFormationResult != null && npcFormationResult.ok
-                        ? " · " + npcFormationResult.message : ""));
+                if (npcFormationResult != null && npcFormationResult.ok) message += " · " + npcFormationResult.message;
+                if (workerFormationResult != null && workerFormationResult.ok) message += " · " + workerFormationResult.message;
+                return ActionResult.ok(message);
             }
             case OrderPacket.APPOINT -> {
                 Map<String, TroopEntity> leaders = new LinkedHashMap<>();
@@ -2166,30 +2174,44 @@ public class TroopsMod {
                         : ActionResult.fail("Не удалось изменить назначение командиров: подходящие отряды не выбраны");
             }
             case OrderPacket.GROUP -> {
-                // GROUP is an explicit permanent regroup action. Unlike ordinary RTS
-                // selection/orders it may move members out of their previous squads.
-                // Unassigned player troops are valid members too; requiring squadOf(id)
-                // here made freshly recruited soldiers impossible to group.
-                LinkedHashSet<String> unique = new LinkedHashSet<>();
-                for (String id : troopIds(o)) {
-                    TroopEntity troop = LIVE.get(id);
-                    if (troop == null || !troop.isAlive() || !owner.equals(troop.ownerId())) continue;
-                    unique.add(id);
+                LinkedHashSet<String> troopMembers = new LinkedHashSet<>();
+                LinkedHashSet<Squads.MemberRef> otherMembers = new LinkedHashSet<>();
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) { troopMembers.add(troop.getUUID().toString()); continue; }
+                    Squads.MemberRef npcRef = NpcBodyOrders.memberRef(p, entity); if (npcRef != null) { otherMembers.add(npcRef); continue; }
+                    if (ModList.get().isLoaded("wf_settle")) { Squads.MemberRef workerRef = WorkerControl.memberRef(p, entity); if (workerRef != null) otherMembers.add(workerRef); }
                 }
-                if (unique.size() < 2)
-                    return ActionResult.fail("Для постоянного отряда выберите минимум двух принадлежащих игроку солдат");
-                if (unique.size() > Squads.MAX_SIZE)
-                    return ActionResult.fail("В одном отряде может быть не больше " + Squads.MAX_SIZE + " бойцов");
-                List<String> ids = new ArrayList<>(unique);
-                Squads.Squad created = SQUADS.create(owner, null, ids);
-                for (String id : ids) {
-                    TroopEntity troop = LIVE.get(id);
-                    if (troop != null) troop.setSquadId(created.id);
+                int total = troopMembers.size() + otherMembers.size();
+                if (total < 2) return ActionResult.fail("Для постоянного отряда выберите минимум двух своих солдат, NPC или рабочих");
+                if (total > Squads.MAX_SIZE) return ActionResult.fail("В одном отряде может быть не больше " + Squads.MAX_SIZE + " участников");
+                try {
+                    Squads.Squad created = SQUADS.createMixed(owner, null, troopMembers, otherMembers);
+                    for (String id : troopMembers) { TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(created.id); }
+                    String message = "Сформирован " + created.name + " · участников: " + SQUADS.memberCount(created)
+                            + " (солдаты: " + troopMembers.size() + ", NPC/рабочие: " + otherMembers.size() + ")";
+                    p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
+                } catch (IllegalArgumentException | IllegalStateException rejected) { return ActionResult.fail("Не удалось сформировать отряд: " + rejected.getMessage()); }
+            }
+            case OrderPacket.SPLIT -> {
+                LinkedHashSet<Squads.MemberRef> selected = new LinkedHashSet<>(); Squads.Squad source = null;
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    Squads.MemberRef member = null;
+                    if (entity instanceof TroopEntity troop && owner.equals(troop.ownerId())) member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                    if (member == null) member = NpcBodyOrders.memberRef(p, entity);
+                    if (member == null && ModList.get().isLoaded("wf_settle")) member = WorkerControl.memberRef(p, entity);
+                    if (member == null) continue;
+                    Squads.Squad current = member.kind() == Squads.MemberKind.TROOP ? SQUADS.squadOf(member.id()) : SQUADS.memberSquadOf(member);
+                    if (current == null || !owner.equals(current.owner)) continue;
+                    if (source == null) source = current; if (source != current) return ActionResult.fail("Для разделения выделите участников одного постоянного отряда");
+                    selected.add(member);
                 }
-                String message = "Сформирован " + created.name + " · бойцов: " + created.members.size()
-                        + " · постоянный состав обновлён";
-                p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message);
+                if (source == null || selected.isEmpty()) return ActionResult.fail("Выделите участников существующего постоянного отряда");
+                Squads.Squad split = SQUADS.splitRoster(source.id, selected); if (split == null) return ActionResult.fail("Не удалось разделить выбранный состав");
+                for (String id : split.members) { TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(split.id); }
+                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
+                p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
             }
             case OrderPacket.WORK, OrderPacket.RELEASE, OrderPacket.WORK_STOP, OrderPacket.WORK_HOLD, OrderPacket.WORK_FOLLOW -> {
                 if (!ModList.get().isLoaded("wf_settle")) return ActionResult.fail("Для управления рабочими нужен мод wf_settle");

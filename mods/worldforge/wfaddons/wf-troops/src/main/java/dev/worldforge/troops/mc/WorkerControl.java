@@ -6,6 +6,8 @@ import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.mc.Colony;
 import dev.worldforge.settle.mc.SettleMod;
 import dev.worldforge.settle.mc.WFWorker;
+import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.Squads;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
@@ -243,6 +245,31 @@ final class WorkerControl {
         return player.getUUID().toString().equals(authority)
                 || (authority == null || authority.isBlank()) && player.getServer() != null
                     && player.getServer().isSingleplayer();
+    }
+
+    /** Stable settlement identity; physical entity UUIDs are not persisted in squad rosters. */
+    static Squads.MemberRef memberRef(ServerPlayer player, Entity entity) {
+        if (!(entity instanceof WFWorker worker)) return null; Colony colony = SettleMod.colony(worker.colonyId);
+        if (colony == null || worker.worker() == null || !mayControl(player, colony)) return null;
+        String id = worker.syncedColonyId() + ":" + worker.syncedWorkerId();
+        return id.isBlank() ? null : new Squads.MemberRef(Squads.MemberKind.WORKER, id);
+    }
+
+    static ActionResult formation(ServerPlayer player, OrderPacket packet) {
+        List<WFWorker> selected = new ArrayList<>();
+        for (String raw : packet.ids()) { Entity entity; try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); } catch (RuntimeException invalid) { entity = null; }
+            if (!(entity instanceof WFWorker worker) || worker.worker() == null) continue; Colony colony = worker.colony(); if (colony != null && mayControl(player, colony)) selected.add(worker); }
+        if (selected.isEmpty()) return null; double centerX = 0.0D, centerZ = 0.0D;
+        for (WFWorker body : selected) { centerX += body.getX(); centerZ += body.getZ(); } centerX /= selected.size(); centerZ /= selected.size();
+        double yaw = selected.get(0).getYRot();
+        if (packet.queue()) { try { yaw = Double.parseDouble(packet.target()); } catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения рабочих"); } centerX = packet.x(); centerZ = packet.z(); }
+        if (!Double.isFinite(centerX) || !Double.isFinite(centerZ) || !Double.isFinite(yaw)) return ActionResult.fail("Координаты построения рабочих некорректны");
+        Formations.Type type = Formations.Type.values()[Math.floorMod(packet.arg(), Formations.Type.values().length)];
+        List<double[]> destinations = Formations.place(Formations.slots(type, selected.size(), 1.6D), centerX, centerZ, yaw); int accepted = 0;
+        for (int i = 0; i < selected.size(); i++) { WFWorker body = selected.get(i); Colony colony = body.colony(); if (colony == null || body.worker() == null) continue;
+            double[] destination = destinations.get(i); try { colony.s.moveTo(body.workerId, destination[0] - colony.cx, destination[1] - colony.cz, false); colony.workOrders.remove(body.workerId); accepted++; } catch (RuntimeException ignored) { } }
+        String message = "Строй рабочих: " + accepted + "/" + selected.size() + " · " + type.title;
+        player.displayClientMessage(net.minecraft.network.chat.Component.literal(message), true); return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
     }
 
     static ActionResult command(ServerPlayer p, OrderPacket o) {

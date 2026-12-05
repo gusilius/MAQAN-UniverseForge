@@ -1254,18 +1254,23 @@ public final class CommandScreen extends Screen {
     }
 
     private void createOrMergeSquad() {
-        List<String> troops = selectedTroopIds();
-        if (troops.size() < 2) {
+        LinkedHashSet<String> members = new LinkedHashSet<>(selectedFormationIds());
+        if (members.size() < 2) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
-                    "Для постоянного отряда выберите минимум двух воинов; NPC и рабочие управляются отдельными приказами"), true);
+                    "Выберите минимум двух участников: солдат, NPC или рабочих"), true);
             return;
         }
-        if (troops.size() > Squads.MAX_SIZE) {
+        if (members.size() > Squads.MAX_SIZE) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
-                    "Нельзя объединить больше " + Squads.MAX_SIZE + " бойцов за один раз"), true);
+                    "В одном постоянном отряде может быть не больше " + Squads.MAX_SIZE + " участников"), true);
             return;
         }
-        CommandMode.send(new OrderPacket(OrderPacket.GROUP, troops, 0, 0, 0, "", false, 0));
+        boolean split = minecraft.options.keyShift.isDown();
+        CommandMode.send(new OrderPacket(split ? OrderPacket.SPLIT : OrderPacket.GROUP,
+                new ArrayList<>(members), 0, 0, 0, "", false, 0));
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                split ? "Запрошено отделение выбранных участников в новый отряд"
+                        : "Запрошено создание/объединение постоянного смешанного отряда"), true);
     }
 
     private void runCommandIcon(int command) {
@@ -1615,7 +1620,19 @@ public final class CommandScreen extends Screen {
     private List<String> selectedFormationIds() {
         LinkedHashSet<String> ids = new LinkedHashSet<>(selectedTroopIds());
         ids.addAll(selectedNpcIds());
+        ids.addAll(selectedWorkerIds());
         return new ArrayList<>(ids);
+    }
+
+    private List<String> selectedWorkerIds() {
+        List<String> ids = new ArrayList<>();
+        if (minecraft.level == null) return ids;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+            if (entity instanceof LivingEntity living && CommandMode.isWorkerEntity(living)
+                    && CommandMode.SEL.isSelected(entity.getUUID().toString())
+                    && CommandMode.selectable(minecraft, living))
+                ids.add(entity.getUUID().toString());
+        return ids;
     }
 
     private List<String> selectedNpcIds() {

@@ -110,6 +110,21 @@ public final class Squads {
         return s;
     }
 
+    /** Creates one permanent mixed roster; foreign ownership rejects the operation before mutation. */
+    public Squad createMixed(String owner, String name, Collection<String> troopIds, Collection<MemberRef> otherMembers) {
+        if (owner == null || owner.isBlank() || troopIds == null || otherMembers == null) throw new IllegalArgumentException("owner and member collections are required");
+        LinkedHashSet<String> troops = new LinkedHashSet<>();
+        for (String id : troopIds) if (id != null && !id.isBlank()) troops.add(id);
+        LinkedHashSet<MemberRef> others = new LinkedHashSet<>();
+        for (MemberRef member : otherMembers) { if (member == null || member.kind() == MemberKind.TROOP) throw new IllegalArgumentException("non-troop roster entries must be CHARACTER or WORKER"); others.add(member); }
+        if (troops.size() + others.size() < 2 || troops.size() + others.size() > MAX_SIZE) throw new IllegalArgumentException("mixed squad must contain 2.." + MAX_SIZE + " unique members");
+        for (String id : troops) { Squad current = squadOf(id); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("troop belongs to another owner"); }
+        for (MemberRef member : others) { Squad current = memberSquadOf(member); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("character or worker belongs to another owner"); }
+        Squad created = create(owner, name, troops);
+        for (MemberRef member : others) { Squad previous = memberSquadOf(member); if (previous != null) removeMember(previous.id, member); created.roster.add(member); }
+        return created;
+    }
+
     /** Assigns the canonical character identity; empty id clears the appointment. */
     public boolean appointLeader(String squadId, String characterId, boolean hero, int rank) {
         Squad squad = squads.get(squadId);
@@ -142,6 +157,7 @@ public final class Squads {
         Squad squad = squads.get(squadId);
         if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP) return false;
         boolean removed = squad.roster.remove(member);
+        if (removed && member.kind() == MemberKind.CHARACTER && member.id().equals(squad.leaderCharacterId)) { squad.leaderCharacterId = ""; squad.leaderHero = false; squad.leadershipRank = 0; }
         if (removed && squad.roster.isEmpty()) squads.remove(squad.id);
         return removed;
     }
@@ -281,31 +297,41 @@ public final class Squads {
         return n;
     }
 
-    public boolean merge(String aId, String bId) {
-        Squad a = squads.get(aId), b = squads.get(bId);
-        if (a == null || b == null || a == b || !a.owner.equals(b.owner) || a.members.size() >= MAX_SIZE) return false;
-        int oldASize = a.members.size(), oldBSize = b.members.size();
-        int oldBInitial = Math.max(oldBSize, b.initial);
-        double oldMorale = a.morale;
-        int moved = 0;
-        for (String member : new ArrayList<>(b.members)) {
-            if (a.members.size() >= MAX_SIZE) break;
-            b.members.remove(member);
-            a.members.add(member);
-            MemberRef troopRef = new MemberRef(MemberKind.TROOP, member);
-            if (!a.roster.contains(troopRef)) a.roster.add(troopRef);
-            b.roster.remove(troopRef);
-            moved++;
+    /** Split selected stable identities while preserving canonical IDs and troop execution projection. */
+    public Squad splitRoster(String squadId, Collection<MemberRef> selected) {
+        Squad from = squads.get(squadId); if (from == null || from.transientSelection || selected == null || selected.isEmpty()) return null;
+        LinkedHashSet<MemberRef> moving = new LinkedHashSet<>(selected); moving.removeIf(member -> member == null || !from.roster.contains(member));
+        if (moving.isEmpty()) return null;
+        Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
+        target.realm = from.realm; target.formation = from.formation; target.stance = from.stance;
+        target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
+        target.patrolOriginX = from.patrolOriginX; target.patrolOriginZ = from.patrolOriginZ;
+        target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
+        for (MemberRef member : moving) {
+            from.roster.remove(member); target.roster.add(member);
+            if (member.kind() == MemberKind.TROOP && from.members.remove(member.id())) target.members.add(member.id());
+            if (member.kind() == MemberKind.CHARACTER && member.id().equals(from.leaderCharacterId)) {
+                target.leaderCharacterId = from.leaderCharacterId; target.leaderHero = from.leaderHero; target.leadershipRank = from.leadershipRank;
+                from.leaderCharacterId = ""; from.leaderHero = false; from.leadershipRank = 0;
+            }
         }
-        if (moved == 0) return false;
-        int movedInitial = Math.max(moved, (int) Math.round(oldBInitial * moved / (double) Math.max(1, oldBSize)));
-        a.initial = Math.min(1_000_000, Math.max(oldASize + moved, a.initial + movedInitial));
-        b.initial = Math.max(b.members.size(), oldBInitial - movedInitial);
-        a.morale = (oldMorale * oldASize + b.morale * moved) / Math.max(1, oldASize + moved);
-        if (b.members.isEmpty() && b.roster.isEmpty()) squads.remove(b.id);
-        return true;
+        target.initial = target.roster.size(); from.initial = Math.max(from.roster.size(), from.initial - target.roster.size());
+        if (from.roster.isEmpty()) squads.remove(from.id); squads.put(target.id, target); return target;
     }
 
+    public boolean merge(String aId, String bId) {
+        Squad a = squads.get(aId), b = squads.get(bId);
+        if (a == null || b == null || a == b || a.transientSelection || b.transientSelection || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
+        for (MemberRef member : b.roster) if (a.roster.contains(member)) return false;
+        int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial); double oldMorale = a.morale;
+        for (MemberRef member : new ArrayList<>(b.roster)) { b.roster.remove(member); a.roster.add(member); if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) a.members.add(member.id()); }
+        int moved = a.roster.size() - oldASize; if (moved == 0) return false;
+        int movedInitial = Math.max(moved, (int) Math.round(oldBInitial * moved / (double) Math.max(1, oldBSize)));
+        a.initial = Math.min(1_000_000, Math.max(oldASize + moved, a.initial + movedInitial));
+        b.initial = Math.max(b.roster.size(), oldBInitial - movedInitial);
+        a.morale = (oldMorale * oldASize + b.morale * moved) / Math.max(1, oldASize + moved);
+        if (b.roster.isEmpty()) squads.remove(b.id); return true;
+    }
     public void disband(String id) { Squad squad = squads.remove(id); if (squad != null && squad.transientSelection) for (String member : squad.members) transientByMember.remove(member, squad.id); }
 
     /** Шаг приказа: подтвердить выполнение (достигли точки / цель мертва) и перейти к следующему. */
@@ -359,7 +385,12 @@ public final class Squads {
                     .append(",\"n\":").append(memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"stance\":").append(jsonString(s.stance.title))
-                    .append(",\"order\":").append(jsonString(o == null ? "Ожидает" : o.kind().title)).append('}');
+                    .append(",\"order\":").append(jsonString(o == null ? "Ожидает" : o.kind().title))
+                    .append(",\"leader\":").append(jsonString(s.leaderCharacterId))
+                    .append(",\"members\":[");
+            for (int i = 0; i < s.roster.size(); i++) { if (i > 0) b.append(','); MemberRef member = s.roster.get(i);
+                b.append("{\"kind\":").append(jsonString(member.kind().name())).append(",\"id\":").append(jsonString(member.id())).append('}'); }
+            b.append("]}");
         }
         return b.append(']').toString();
     }
