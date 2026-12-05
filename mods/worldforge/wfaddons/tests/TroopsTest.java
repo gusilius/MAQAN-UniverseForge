@@ -429,7 +429,9 @@ public class TroopsTest {
         Squads.Squad ms2 = sm2.get(ms.id);
         check(ms2.initial == 4 && Math.abs(ms2.morale - 0.3) < 1e-9 && ms2.routed, "мораль сохраняется");
         Squads.Squad part2 = sm.commandUnits("p", List.of("a"), Squads.Order.move(1, 1), false);
-        check(part2.morale == 0.3 && part2.routed && ms.initial == 3, "часть отряда наследует мораль, состав пересчитан " + ms.initial);
+        check(part2.morale == 0.3 && part2.routed && ms.initial == 4 && ms.members.size() == 4
+                        && sm.squadOf("a") == ms && sm.controlledMembers(ms).size() == 3,
+                "временный RTS-приказ наследует мораль и не меняет постоянный состав");
 
         Squads patrols=new Squads();
         Squads.Squad patrol=patrols.create("p","Patrol",List.of("u1","u2"));
