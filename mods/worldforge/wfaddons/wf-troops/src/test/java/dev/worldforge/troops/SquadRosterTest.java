@@ -37,7 +37,7 @@ class SquadRosterTest {
                 + "{\"id\":\"s1\",\"owner\":\"owner\",\"members\":[\"a\",\"b\"]}]}");
 
         assertEquals(2, squads.memberCount(squads.get("s1")));
-        assertEquals(2, squads.rosterOf("s1").stream()
+        assertEquals(2L, squads.rosterOf("s1").stream()
                 .filter(member -> member.kind() == Squads.MemberKind.TROOP).count());
     }
 
