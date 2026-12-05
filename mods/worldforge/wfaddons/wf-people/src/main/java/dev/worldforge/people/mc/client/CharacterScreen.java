@@ -602,7 +602,7 @@ public class CharacterScreen extends Screen {
                     Character hc = ch(holderId);
                     if (hc == null) continue;
                     shown++;
-                    String nm = font.plainSubstrByWidth(hc.name + (hc.house.isEmpty() ? "" : " " + hc.house), (iw - 80) / Math.min(2, hs.size()) - 6);
+                    String nm = font.plainSubstrByWidth(hc.name + (hc.house.isEmpty() ? "" : " " + hc.house), (iw - 80) / Math.min(2, holderIds.size()) - 6);
                     int nw = font.width(nm);
                     boolean me = hc == c, hv = WFUi.over(mx, my, hx, cy - 1, nw, 10);
                     if (me) g.fill(hx - 2, cy - 1, hx + nw + 2, cy + 9, 0x40F0C85A);
