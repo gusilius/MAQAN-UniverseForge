@@ -3655,6 +3655,8 @@ public final class CommandScreen extends Screen {
         // operations. Never send a mixed NPC/worker/player selection to the troop-only
         // server adapter: that produced "no player-owned squads" for visible selections.
         List<String> troopSelection = selectedTroopIds();
+        List<String> commandableFormationSelection = selectedFormationIds().stream()
+                .filter(id -> !minecraft.player.getUUID().toString().equals(id)).toList();
         switch (key) {
             case GLFW.GLFW_KEY_Z -> {
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
@@ -3665,12 +3667,12 @@ public final class CommandScreen extends Screen {
                 CommandMode.clearCommandRoutes(sel);
             }
             case GLFW.GLFW_KEY_C -> {
-                if (troopSelection.isEmpty()) {
-                    minecraft.player.displayClientMessage(Component.literal("Построение доступно только для выбранных военных отрядов"), true);
+                if (commandableFormationSelection.isEmpty()) {
+                    minecraft.player.displayClientMessage(Component.literal("Выберите солдат, NPC или рабочих для построения"), true);
                     return true;
                 }
                 CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
-                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, troopSelection, 0, 0, 0, "", false, CommandMode.formation));
+                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, commandableFormationSelection, 0, 0, 0, "", false, CommandMode.formation));
             }
             case GLFW.GLFW_KEY_M -> {
                 if (troopSelection.isEmpty()) {
@@ -3681,12 +3683,12 @@ public final class CommandScreen extends Screen {
                 CommandMode.send(new OrderPacket(OrderPacket.STANCE, troopSelection, 0, 0, 0, "", false, CommandMode.stance));
             }
             case GLFW.GLFW_KEY_F -> {
-                if (troopSelection.isEmpty()) minecraft.player.displayClientMessage(Component.literal("Группировка доступна только для военных отрядов"), true);
-                else CommandMode.send(new OrderPacket(OrderPacket.GROUP, troopSelection, 0, 0, 0, "", false, 0));
+                if (commandableFormationSelection.size() < 2) minecraft.player.displayClientMessage(Component.literal("Для постоянного смешанного отряда выберите минимум двух солдат или NPC"), true);
+                else CommandMode.send(new OrderPacket(OrderPacket.GROUP, commandableFormationSelection, 0, 0, 0, "", false, 0));
             }
             case GLFW.GLFW_KEY_V -> {
-                if (troopSelection.isEmpty()) minecraft.player.displayClientMessage(Component.literal("Назначение командира доступно только для военных отрядов"), true);
-                else CommandMode.send(new OrderPacket(OrderPacket.APPOINT,troopSelection,0,0,0,"",false,ctrl?-1:1));
+                if (commandableFormationSelection.isEmpty()) minecraft.player.displayClientMessage(Component.literal("Выберите солдата или NPC из постоянного отряда"), true);
+                else CommandMode.send(new OrderPacket(OrderPacket.APPOINT, commandableFormationSelection, 0, 0, 0, "", false, ctrl ? -1 : 1));
             }
             case GLFW.GLFW_KEY_P -> {
                 if(!overPanel(mx,my)){

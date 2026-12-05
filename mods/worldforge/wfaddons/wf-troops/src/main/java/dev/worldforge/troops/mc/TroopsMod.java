@@ -2151,27 +2151,34 @@ public class TroopsMod {
                 return ActionResult.ok(message);
             }
             case OrderPacket.APPOINT -> {
-                Map<String, TroopEntity> leaders = new LinkedHashMap<>();
-                for (String id : troopIds(o)) {
-                    TroopEntity troop = LIVE.get(id);
-                    if (troop == null || !owner.equals(troop.ownerId())) continue;
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    boolean hasIdentity = troop.characterId != null && !troop.characterId.isBlank();
-                    if (squad != null && owner.equals(squad.owner) && (o.arg() < 0 || hasIdentity))
-                        leaders.putIfAbsent(squad.id, troop);
+                Map<String, String> leaders = new LinkedHashMap<>();
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    Squads.MemberRef member = null; String characterId = "";
+                    if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) {
+                        member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                        characterId = troop.characterId == null ? "" : troop.characterId;
+                    } else {
+                        member = NpcBodyOrders.memberRef(p, entity);
+                        if (member != null) characterId = member.id();
+                    }
+                    if (member == null) continue;
+                    Squads.Squad squad = member.kind() == Squads.MemberKind.TROOP
+                            ? SQUADS.squadOf(member.id()) : SQUADS.memberSquadOf(member);
+                    if (squad != null && owner.equals(squad.owner)
+                            && (o.arg() < 0 || !characterId.isBlank())) leaders.putIfAbsent(squad.id, characterId);
                 }
                 int changed = 0;
-                for (Map.Entry<String, TroopEntity> entry : leaders.entrySet()) {
-                    TroopEntity leader = entry.getValue();
-                    String character = o.arg() < 0 ? "" : leader.characterId;
-                    if (o.arg() >= 0 && (character == null || character.isBlank())) continue;
+                for (Map.Entry<String, String> entry : leaders.entrySet()) {
+                    String character = o.arg() < 0 ? "" : entry.getValue();
+                    if (o.arg() >= 0 && character.isBlank()) continue;
                     if (SQUADS.appointLeader(entry.getKey(), character, false, Math.max(0, o.arg()))) changed++;
                 }
                 String message = o.arg() < 0 ? "Командиры сняты: " + changed
-                        : "Назначено командиров: " + changed + " · V — назначить, Ctrl+V — снять";
+                        : "Назначено командиров: " + changed + " · солдаты и NPC";
                 p.displayClientMessage(Component.literal(message), true);
                 return changed > 0 ? ActionResult.ok(message)
-                        : ActionResult.fail("Не удалось изменить назначение командиров: подходящие отряды не выбраны");
+                        : ActionResult.fail("Выберите участника постоянного отряда с Character ID");
             }
             case OrderPacket.GROUP -> {
                 LinkedHashSet<String> troopMembers = new LinkedHashSet<>();
