@@ -182,6 +182,31 @@ public final class Squads {
 
     public Squad squadOf(String unit) { for (Squad s : squads.values()) if (!s.transientSelection && s.members.contains(unit)) return s; return null; }
 
+    /**
+     * Returns every permanent squad completely covered by a direct selection.
+     * Partial selections are transient execution overlays and must not reclaim
+     * command authority from the unselected members of their canonical squad.
+     */
+    public List<String> fullySelectedSquadIds(String owner, Collection<String> selectedUnits) {
+        if (owner == null || owner.isBlank() || selectedUnits == null || selectedUnits.isEmpty())
+            return List.of();
+        Set<String> unique = new LinkedHashSet<>();
+        for (String id : selectedUnits) if (id != null && !id.isBlank()) unique.add(id);
+        Map<Squad, Integer> selectedBySquad = new LinkedHashMap<>();
+        for (String id : unique) {
+            Squad squad = squadOf(id);
+            if (squad != null && owner.equals(squad.owner))
+                selectedBySquad.merge(squad, 1, Integer::sum);
+        }
+        List<String> result = new ArrayList<>();
+        for (Map.Entry<Squad, Integer> entry : selectedBySquad.entrySet()) {
+            Squad squad = entry.getKey();
+            if (!squad.members.isEmpty() && entry.getValue() == squad.members.size())
+                result.add(squad.id);
+        }
+        return List.copyOf(result);
+    }
+
     public List<Squad> executionSquads() { return new ArrayList<>(squads.values()); }
 
     public List<String> controlledMembers(Squad squad) {
