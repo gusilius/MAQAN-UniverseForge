@@ -46,8 +46,18 @@ final class TroopController {
             Squads.Squad s = frame.squad();
             List<TroopEntity> alive = frame.alive();
             double cx = frame.cx(), cz = frame.cz();
-            if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
             Squads.Order o = s.current();
+            if (o != null && o.kind() == Squads.Kind.STOP) {
+                for (TroopEntity troop : alive) {
+                    troop.hasDest = false;
+                    troop.forced = null;
+                    troop.engage = TroopEntity.Engage.NONE;
+                    troop.getNavigation().stop();
+                }
+                TroopsMod.SQUADS.completeCurrent(s.id);
+                continue;
+            }
+            if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
             TroopEntity.Engage defaultEngage = switch (s.stance) {
                 case AGGRESSIVE -> TroopEntity.Engage.FULL;
                 case DEFENSIVE -> TroopEntity.Engage.NEAR;

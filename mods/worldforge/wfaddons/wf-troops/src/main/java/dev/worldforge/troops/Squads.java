@@ -114,7 +114,7 @@ public final class Squads {
     }
 
     public Squad get(String id) { return squads.get(id); }
-    public Collection<Squad> all() { return squads.values(); }
+    public Collection<Squad> all() { return squads.values().stream().filter(s -> !s.transientSelection).toList(); }
     public List<Squad> of(String owner) { List<Squad> l = new ArrayList<>(); for (Squad s : squads.values()) if (!s.transientSelection && s.owner.equals(owner)) l.add(s); return l; }
 
     public Squad squadOf(String unit) { for (Squad s : squads.values()) if (!s.transientSelection && s.members.contains(unit)) return s; return null; }
@@ -149,7 +149,7 @@ public final class Squads {
     public void command(String squadId, Order o, boolean queue) {
         Squad s = squads.get(squadId);
         if (s == null) return;
-        if (o.kind() == Kind.STOP) { s.queue.clear(); s.patrolReturning=false; finishTransient(s); return; }
+        if (o.kind() == Kind.STOP) { s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o); return; }
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
             s.patrolOriginZ=Double.isFinite(s.cz)?s.cz:0;
@@ -255,7 +255,7 @@ public final class Squads {
         return true;
     }
 
-    public void disband(String id) { squads.remove(id); }
+    public void disband(String id) { Squad squad = squads.remove(id); if (squad != null && squad.transientSelection) for (String member : squad.members) transientByMember.remove(member, squad.id); }
 
     /** Шаг приказа: подтвердить выполнение (достигли точки / цель мертва) и перейти к следующему. */
     public void completeCurrent(String squadId) {

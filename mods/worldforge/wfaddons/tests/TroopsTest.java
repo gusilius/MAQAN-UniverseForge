@@ -194,7 +194,10 @@ public class TroopsTest {
         sq.completeCurrent(mix.id);
         check(mix.queue.size() == 1, "приказ выполнен");
         sq.command(mix.id, Squads.Order.of(Squads.Kind.STOP), false);
-        check(mix.queue.isEmpty() && sq.controlledMembers(s1).size() == 6, "стоп завершает временный перехват и возвращает управление исходному отряду");
+        check(mix.current() != null && mix.current().kind() == Squads.Kind.STOP && sq.controlledMembers(s1).size() == 4, "стоп сохраняется до серверного исполнения");
+        sq.completeCurrent(mix.id);
+        check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 6, "исполненный стоп завершает временный перехват и возвращает управление исходному отряду");
+        check(sq.all().stream().noneMatch(s -> s.transientSelection), "временные выборки не попадают в публичный каталог постоянных отрядов");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
