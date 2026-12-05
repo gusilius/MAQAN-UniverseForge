@@ -373,13 +373,8 @@ final class PeopleCommands {
     }
 
     private static int setOrgDirect(CommandSourceStack s, String id, String org) {
-        Character resolved = PeopleMod.findNpc(id);
-        if (resolved == null) { s.sendFailure(Component.literal("Нет персонажа " + id)); return 0; }
-        CharacterRegistry owner = PeopleMod.authority().registryForGlobal(resolved.globalId);
-        if (owner == null) { s.sendFailure(Component.literal("Не найден реестр персонажа " + id)); return 0; }
-        try (dev.worldforge.people.CharacterAccessService.Lease lease =
-                     owner.access().acquireGlobal(resolved.globalId)) {
-            if (lease == null) { s.sendFailure(Component.literal("Персонаж временно недоступен " + id)); return 0; }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(id)) {
+            if (lease == null) { s.sendFailure(Component.literal("Нет персонажа " + id)); return 0; }
             Character character = lease.get();
             if (org.equals("none")) character.props.remove("org");
             else character.props.put("org", org);
