@@ -97,7 +97,8 @@ final class TroopController {
                     }
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
                             o.x(), o.z(), yaw);
-                    double sum = 0, maxDistance = 0;
+                    List<double[]> arrivalTargets = new ArrayList<>(alive.size());
+                    List<double[]> arrivalPositions = new ArrayList<>(alive.size());
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.FULL) : TroopEntity.Engage.NONE;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
@@ -105,14 +106,12 @@ final class TroopController {
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
                         double[] w = world.get(slot);
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw; t.forced = null; t.engage = eng;
-                        double distance = Math.hypot(w[0] - t.getX(), w[1] - t.getZ());
-                        sum += distance;
-                        maxDistance = Math.max(maxDistance, distance);
+                        arrivalTargets.add(w);
+                        arrivalPositions.add(new double[]{t.getX(), t.getZ()});
                     }
-                    // A formation is complete only when every member reaches its own slot;
-                    // an average can hide a straggler blocked far behind the group.
-                    if (reform ? maxDistance < 1.25
-                            : (sum / alive.size() < 3.0 && !far || sum / alive.size() < 2.2)) {
+                    // Each member must reach its own assigned slot. Averages can hide
+                    // blocked stragglers and let the formation unlock prematurely.
+                    if (Formations.allArrived(arrivalTargets, arrivalPositions, reform ? 1.25 : 1.5)) {
                         if (reform) {
                             // The order target is the canonical formation anchor. Never
                             // replace it with the average of stragglers after completion.
