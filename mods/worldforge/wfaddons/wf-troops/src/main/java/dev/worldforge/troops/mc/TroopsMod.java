@@ -2166,18 +2166,28 @@ public class TroopsMod {
                         : ActionResult.fail("Не удалось изменить назначение командиров: подходящие отряды не выбраны");
             }
             case OrderPacket.GROUP -> {
-                List<String> ids = new ArrayList<>();
+                // GROUP is an explicit permanent regroup action. Unlike ordinary RTS
+                // selection/orders it may move members out of their previous squads.
+                // Unassigned player troops are valid members too; requiring squadOf(id)
+                // here made freshly recruited soldiers impossible to group.
+                LinkedHashSet<String> unique = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    if (squad != null && squad.owner.equals(owner)) ids.add(id);
+                    TroopEntity troop = LIVE.get(id);
+                    if (troop == null || !troop.isAlive() || !owner.equals(troop.ownerId())) continue;
+                    unique.add(id);
                 }
-                if (ids.isEmpty()) return ActionResult.fail("Не выбраны принадлежащие игроку солдаты для новой группы");
+                if (unique.size() < 2)
+                    return ActionResult.fail("Для постоянного отряда выберите минимум двух принадлежащих игроку солдат");
+                if (unique.size() > Squads.MAX_SIZE)
+                    return ActionResult.fail("В одном отряде может быть не больше " + Squads.MAX_SIZE + " бойцов");
+                List<String> ids = new ArrayList<>(unique);
                 Squads.Squad created = SQUADS.create(owner, null, ids);
                 for (String id : ids) {
                     TroopEntity troop = LIVE.get(id);
                     if (troop != null) troop.setSquadId(created.id);
                 }
-                String message = "Собран " + created.name + " (" + created.members.size() + ")";
+                String message = "Сформирован " + created.name + " · бойцов: " + created.members.size()
+                        + " · постоянный состав обновлён";
                 p.displayClientMessage(Component.literal(message), true);
                 return ActionResult.ok(message);
             }
