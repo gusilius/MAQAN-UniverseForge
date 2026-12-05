@@ -1291,7 +1291,9 @@ public final class CommandMode {
                 mc.setScreen(new RadialCommandScreen());
             }
             while (MODE_CYCLE.consumeClick()) {
-                if (mc.screen == null) cycleControlProfile(mc);
+                // In the hosted MAQAN workspace the body camera is shown beneath the
+                // shell, so allow Tab there too; never steal it from inventory/chat screens.
+                if (mc.screen == null || isPlatformWorkspace(mc.screen)) cycleControlProfile(mc);
             }
             while (TOGGLE.consumeClick()) if (mc.screen == null && !active) {
                 enter(mc);
