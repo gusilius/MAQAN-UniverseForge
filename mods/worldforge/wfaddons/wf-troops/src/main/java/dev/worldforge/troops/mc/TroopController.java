@@ -112,8 +112,16 @@ final class TroopController {
                     // A formation is complete only when every member reaches its own slot;
                     // an average can hide a straggler blocked far behind the group.
                     if (reform ? maxDistance < 1.25
-                            : (sum / alive.size() < 3.0 && !far || sum / alive.size() < 2.2))
+                            : (sum / alive.size() < 3.0 && !far || sum / alive.size() < 2.2)) {
+                        if (reform) {
+                            // The order target is the canonical formation anchor. Never
+                            // replace it with the average of stragglers after completion.
+                            s.cx = o.x();
+                            s.cz = o.z();
+                            s.yaw = yaw;
+                        }
                         TroopsMod.SQUADS.completeCurrent(s.id);
+                    }
                 }
                 case RETREAT -> {
                     double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
