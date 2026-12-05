@@ -2092,9 +2092,11 @@ public class TroopsMod {
                     TroopEntity troop = LIVE.get(id);
                     if (troop != null && troop.isAlive()) liveTroops.add(troop);
                 }
-                double cx = liveTroops.isEmpty() ? squad.cx
+                // The client sends one shared center/facing for every member type.
+                // Do not let the troop adapter recenter itself independently from NPCs/workers.
+                double cx = o.queue() ? o.x() : liveTroops.isEmpty() ? squad.cx
                         : liveTroops.stream().mapToDouble(TroopEntity::getX).average().orElse(squad.cx);
-                double cz = liveTroops.isEmpty() ? squad.cz
+                double cz = o.queue() ? o.z() : liveTroops.isEmpty() ? squad.cz
                         : liveTroops.stream().mapToDouble(TroopEntity::getZ).average().orElse(squad.cz);
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
                         cx, cz, Double.toString(facing), true, formation.ordinal(), o.requestId());
