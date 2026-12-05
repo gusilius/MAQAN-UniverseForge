@@ -2166,8 +2166,14 @@ public class TroopsMod {
                     selectedCommanderHero = sourceSquad.leaderHero;
                     selectedCommanderRank = sourceSquad.leadershipRank;
                 }
+                // Snapshot all canonical squads before commandUnits creates a transient
+                // overlay for partial mixed selections. Every fully selected squad is a
+                // direct player takeover, not only the first squad returned by the executor.
+                List<String> fullySelectedSquads = SQUADS.fullySelectedSquadIds(owner, selectedTroops);
                 Squads.Squad squad = SQUADS.commandUnits(owner, selectedTroops, ord, o.queue());
                 if (squad != null) {
+                    for (String selectedSquadId : fullySelectedSquads)
+                        DELEGATION.reclaim(selectedSquadId);
                     boolean selectedCommanderIsInTarget = false;
                     if (!multipleSelectedCommanders && !selectedCommanderId.isBlank()
                             && !squad.id.equals(selectedCommanderSourceSquad)) {
@@ -2190,8 +2196,8 @@ public class TroopsMod {
                             sourceSquad.leadershipRank = 0;
                         }
                     }
-                    // Direct player selection is an explicit takeover of this squad.
-                    DELEGATION.reclaim(squad.id);
+                    // A transient overlay is not a canonical squad and never owns delegation.
+                    if (!squad.transientSelection) DELEGATION.reclaim(squad.id);
                     String message = squad.name + " (" + squad.members.size() + "): " + ord.kind().title;
                     p.displayClientMessage(Component.literal(message), true);
                     return ActionResult.ok(workerResult != null && !workerResult.ok
