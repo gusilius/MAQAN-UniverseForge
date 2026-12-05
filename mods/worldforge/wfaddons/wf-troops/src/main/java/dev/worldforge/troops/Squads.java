@@ -491,7 +491,7 @@ public final class Squads {
                     if (!(rawMember instanceof Map<?, ?> data)) continue;
                     try {
                         MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
-                        String memberId = data.get("id") instanceof String value ? value : "";
+                        String memberId = data.get("id") instanceof String memberIdValue ? memberIdValue : "";
                         MemberRef member = new MemberRef(kind, memberId);
                         if (seenRosterMembers.add(member) && s.roster.size() < MAX_SIZE)
                             s.roster.add(member);
