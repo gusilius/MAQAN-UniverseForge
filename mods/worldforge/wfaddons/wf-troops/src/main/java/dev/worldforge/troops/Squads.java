@@ -180,17 +180,28 @@ public final class Squads {
 
     public int memberCount(Squad squad) { return squad == null ? 0 : squad.roster.size(); }
 
-    /** Allocate a slot once; unloaded members retain their index until explicitly removed. */
-    public int ensureFormationSlot(String squadId, String memberId) {
+    /** Allocate a stable, type-qualified slot; unloaded members keep their place. */
+    public int ensureFormationSlot(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
-        if (squad == null || memberId == null || memberId.isBlank()) return -1;
-        Integer existing = squad.formationSlots.get(memberId);
+        if (squad == null || member == null) return -1;
+        String key = member.kind().name() + ":" + member.id();
+        Integer existing = squad.formationSlots.get(key);
+        if (existing == null && member.kind() == MemberKind.TROOP) {
+            // Migrate slots written by the first troop-only implementation.
+            existing = squad.formationSlots.remove(member.id());
+            if (existing != null) squad.formationSlots.put(key, existing);
+        }
         if (existing != null && existing >= 0 && existing < MAX_SIZE) return existing;
         int next = squad.formationSlots.values().stream().filter(v -> v != null && v >= 0)
                 .mapToInt(Integer::intValue).max().orElse(-1) + 1;
         if (next >= MAX_SIZE) return -1;
-        squad.formationSlots.put(memberId, next);
+        squad.formationSlots.put(key, next);
         return next;
+    }
+
+    /** Compatibility overload for legacy troop UUID call sites. */
+    public int ensureFormationSlot(String squadId, String troopId) {
+        return ensureFormationSlot(squadId, new MemberRef(MemberKind.TROOP, troopId));
     }
 
     public Squad get(String id) { return squads.get(id); }
@@ -249,6 +260,8 @@ public final class Squads {
         if (s == null) return;
         s.members.remove(unit);
         s.roster.remove(new MemberRef(MemberKind.TROOP, unit));
+        s.formationSlots.remove("TROOP:" + unit);
+        s.formationSlots.remove(unit);
         if (s.members.isEmpty() && s.roster.isEmpty()) squads.remove(s.id);
     }
 
@@ -334,8 +347,10 @@ public final class Squads {
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
         n.formation=from.formation;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
         for (String member : n.members) {
-            Integer slot = from.formationSlots.remove(member);
-            if (slot != null) n.formationSlots.put(member, slot);
+            String key = "TROOP:" + member;
+            Integer slot = from.formationSlots.remove(key);
+            if (slot == null) slot = from.formationSlots.remove(member);
+            if (slot != null) n.formationSlots.put(key, slot);
         }
         n.patrolOriginX=from.patrolOriginX;n.patrolOriginZ=from.patrolOriginZ;
         n.patrolDestinationX=from.patrolDestinationX;n.patrolDestinationZ=from.patrolDestinationZ;
@@ -351,9 +366,11 @@ public final class Squads {
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
         target.realm = from.realm; target.formation = from.formation; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
-        for (MemberRef member : moving) if (member.kind() == MemberKind.TROOP) {
-            Integer slot = from.formationSlots.remove(member.id());
-            if (slot != null) target.formationSlots.put(member.id(), slot);
+        for (MemberRef member : moving) {
+            String key = member.kind().name() + ":" + member.id();
+            Integer slot = from.formationSlots.remove(key);
+            if (slot == null && member.kind() == MemberKind.TROOP) slot = from.formationSlots.remove(member.id());
+            if (slot != null) target.formationSlots.put(key, slot);
         }
         target.patrolOriginX = from.patrolOriginX; target.patrolOriginZ = from.patrolOriginZ;
         target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
@@ -382,8 +399,15 @@ public final class Squads {
             b.roster.remove(member); a.roster.add(member);
             if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) {
                 a.members.add(member.id());
-                Integer slot = b.formationSlots.remove(member.id());
-                if (slot != null) a.formationSlots.putIfAbsent(member.id(), slot);
+                String key = member.kind().name() + ":" + member.id();
+                Integer slot = b.formationSlots.remove(key);
+                if (slot == null && member.kind() == MemberKind.TROOP) slot = b.formationSlots.remove(member.id());
+                if (slot != null && !a.formationSlots.containsKey(key)) {
+                    Set<Integer> occupied = new HashSet<>(a.formationSlots.values());
+                    int assigned = occupied.contains(slot)
+                            ? occupied.stream().mapToInt(Integer::intValue).max().orElse(-1) + 1 : slot;
+                    if (assigned < MAX_SIZE) a.formationSlots.put(key, assigned);
+                }
             }
         }
         int moved = a.roster.size() - oldASize; if (moved == 0) return false;
