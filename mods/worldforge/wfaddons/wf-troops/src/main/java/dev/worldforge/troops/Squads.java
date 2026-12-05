@@ -27,6 +27,8 @@ public final class Squads {
     public static final class Squad {
         public final String id; public String name; public final String owner; public String realm = "";
         public final List<String> members = new ArrayList<>();
+        /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
+        public final Map<String, Integer> formationSlots = new LinkedHashMap<>();
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
         public final List<MemberRef> roster = new ArrayList<>();
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
@@ -178,6 +180,19 @@ public final class Squads {
 
     public int memberCount(Squad squad) { return squad == null ? 0 : squad.roster.size(); }
 
+    /** Allocate a slot once; unloaded members retain their index until explicitly removed. */
+    public int ensureFormationSlot(String squadId, String memberId) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || memberId == null || memberId.isBlank()) return -1;
+        Integer existing = squad.formationSlots.get(memberId);
+        if (existing != null && existing >= 0 && existing < MAX_SIZE) return existing;
+        int next = squad.formationSlots.values().stream().filter(v -> v != null && v >= 0)
+                .mapToInt(Integer::intValue).max().orElse(-1) + 1;
+        if (next >= MAX_SIZE) return -1;
+        squad.formationSlots.put(memberId, next);
+        return next;
+    }
+
     public Squad get(String id) { return squads.get(id); }
     public Collection<Squad> all() { return squads.values().stream().filter(s -> !s.transientSelection).toList(); }
     public List<Squad> of(String owner) { List<Squad> l = new ArrayList<>(); for (Squad s : squads.values()) if (!s.transientSelection && s.owner.equals(owner)) l.add(s); return l; }
@@ -318,6 +333,10 @@ public final class Squads {
         from.initial = Math.max(from.members.size(), oldInitial - movedInitial);
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
         n.formation=from.formation;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
+        for (String member : n.members) {
+            Integer slot = from.formationSlots.remove(member);
+            if (slot != null) n.formationSlots.put(member, slot);
+        }
         n.patrolOriginX=from.patrolOriginX;n.patrolOriginZ=from.patrolOriginZ;
         n.patrolDestinationX=from.patrolDestinationX;n.patrolDestinationZ=from.patrolDestinationZ;
         n.patrolReturning=from.patrolReturning;
@@ -332,6 +351,10 @@ public final class Squads {
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
         target.realm = from.realm; target.formation = from.formation; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
+        for (MemberRef member : moving) if (member.kind() == MemberKind.TROOP) {
+            Integer slot = from.formationSlots.remove(member.id());
+            if (slot != null) target.formationSlots.put(member.id(), slot);
+        }
         target.patrolOriginX = from.patrolOriginX; target.patrolOriginZ = from.patrolOriginZ;
         target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
         for (MemberRef member : moving) {
@@ -355,7 +378,14 @@ public final class Squads {
         if (a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()) {
             a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
         }
-        for (MemberRef member : new ArrayList<>(b.roster)) { b.roster.remove(member); a.roster.add(member); if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) a.members.add(member.id()); }
+        for (MemberRef member : new ArrayList<>(b.roster)) {
+            b.roster.remove(member); a.roster.add(member);
+            if (member.kind() == MemberKind.TROOP && b.members.remove(member.id())) {
+                a.members.add(member.id());
+                Integer slot = b.formationSlots.remove(member.id());
+                if (slot != null) a.formationSlots.putIfAbsent(member.id(), slot);
+            }
+        }
         int moved = a.roster.size() - oldASize; if (moved == 0) return false;
         int movedInitial = Math.max(moved, (int) Math.round(oldBInitial * moved / (double) Math.max(1, oldBSize)));
         a.initial = Math.min(1_000_000, Math.max(oldASize + moved, a.initial + movedInitial));
@@ -460,6 +490,16 @@ public final class Squads {
                     .append(",\"realm\":").append(jsonString(s.realm))
                     .append(",\"formation\":").append(jsonString(s.formation.name()))
                     .append(",\"formationLocked\":").append(s.formationLocked)
+                    .append(",\"formationSlots\":[");
+            boolean firstSlot = true;
+            for (Map.Entry<String, Integer> slot : s.formationSlots.entrySet()) {
+                if (slot.getKey() == null || slot.getValue() == null || slot.getValue() < 0 || slot.getValue() >= MAX_SIZE) continue;
+                if (!firstSlot) b.append(',');
+                firstSlot = false;
+                b.append("{\"id\":").append(jsonString(slot.getKey()))
+                        .append(",\"slot\":").append(slot.getValue()).append('}');
+            }
+            b.append(']')
                     .append(",\"stance\":").append(jsonString(s.stance.name()))
                     .append(",\"initial\":").append(Math.max(s.members.size(), s.initial))
                     .append(",\"morale\":").append(Double.isFinite(s.morale) ? Math.max(0, Math.min(1, s.morale)) : 1.0)
@@ -533,6 +573,17 @@ public final class Squads {
             s.realm = e.get("realm") instanceof String v ? v : "";
             try { s.formation = Formations.Type.valueOf(String.valueOf(e.get("formation"))); } catch (RuntimeException ignored) {}
             s.formationLocked = Boolean.TRUE.equals(e.get("formationLocked"));
+            if (e.get("formationSlots") instanceof List<?> slotEntries) {
+                Set<Integer> usedSlots = new HashSet<>();
+                for (Object rawSlot : slotEntries) {
+                    if (!(rawSlot instanceof Map<?, ?> slotData)) continue;
+                    if (!(slotData.get("id") instanceof String memberId) || memberId.isBlank()) continue;
+                    if (!(slotData.get("slot") instanceof Number slotNumber)) continue;
+                    int slot = slotNumber.intValue();
+                    if (slot < 0 || slot >= MAX_SIZE || !usedSlots.add(slot)) continue;
+                    s.formationSlots.put(memberId, slot);
+                }
+            }
             try { s.stance = Stance.valueOf(String.valueOf(e.get("stance"))); } catch (RuntimeException ignored) {}
             s.cx = finiteNumber(e.get("cx"), 0);
             s.cz = finiteNumber(e.get("cz"), 0);
