@@ -1160,6 +1160,23 @@ public final class CommandScreen extends Screen {
         return out;
     }
 
+    /** One shared center/facing packet keeps troop, NPC and worker adapters in the same mixed-squad frame. */
+    private OrderPacket formationOrder(List<String> ids) {
+        if (ids == null || ids.isEmpty() || minecraft.level == null) return null;
+        Set<String> wanted = new HashSet<>(ids);
+        double x = 0.0D, z = 0.0D;
+        int count = 0;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!entity.isAlive() || !wanted.contains(entity.getUUID().toString())) continue;
+            x += entity.getX();
+            z += entity.getZ();
+            count++;
+        }
+        if (count == 0) return null;
+        return new OrderPacket(OrderPacket.FORMATION, ids, 0, x / count, z / count,
+                Double.toString(CommandMode.RIG.yaw), true, CommandMode.formation);
+    }
+
     private void setFormationSlot(int slot) {
         if (CommandMode.selected().isEmpty()) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
@@ -1174,7 +1191,8 @@ public final class CommandScreen extends Screen {
             return;
         }
         CommandMode.formation = mapping[Math.max(0, Math.min(mapping.length - 1, slot))].ordinal();
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, units, 0, 0, 0, "", false, CommandMode.formation));
+        OrderPacket order = formationOrder(units);
+        if (order != null) CommandMode.send(order);
     }
 
     private List<FactionCardSlot> loadFactionCardSlots() {
@@ -1783,7 +1801,8 @@ public final class CommandScreen extends Screen {
             return;
         }
         CommandMode.formation=(CommandMode.formation+1)%Formations.Type.values().length;
-        CommandMode.send(new OrderPacket(OrderPacket.FORMATION,units,0,0,0,"",false,CommandMode.formation));
+        OrderPacket order = formationOrder(units);
+        if (order != null) CommandMode.send(order);
     }
 
     private void cycleSelectedStance(){
@@ -3775,7 +3794,8 @@ public final class CommandScreen extends Screen {
                     return true;
                 }
                 CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
-                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, commandableFormationSelection, 0, 0, 0, "", false, CommandMode.formation));
+                OrderPacket order = formationOrder(commandableFormationSelection);
+                if (order != null) CommandMode.send(order);
             }
             case GLFW.GLFW_KEY_M -> {
                 if (troopSelection.isEmpty()) {
