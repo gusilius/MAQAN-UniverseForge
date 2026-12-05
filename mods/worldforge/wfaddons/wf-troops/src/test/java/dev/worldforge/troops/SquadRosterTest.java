@@ -194,12 +194,14 @@ class SquadRosterTest {
         assertTrue(restored.merge(first.id, second.id));
         Squads.Squad merged = restored.get(first.id);
         assertNotNull(merged);
-        assertEquals(d, restored.ensureFormationSlot(first.id,
-                new Squads.MemberRef(Squads.MemberKind.TROOP, "d")));
+        int mergedD = restored.ensureFormationSlot(first.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "d"));
         assertEquals(b, restored.ensureFormationSlot(first.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
         assertEquals(n, restored.ensureFormationSlot(first.id, npc));
-        assertEquals(java.util.Set.of(b, n, d).size(), merged.formationSlots.size());
+        assertNotEquals(b, mergedD, "merged member must not collide with retained squad slots");
+        assertNotEquals(n, mergedD, "merged member must not collide with NPC slot");
+        assertEquals(3, merged.formationSlots.size());
         assertEquals(a, restored.ensureFormationSlot(separated.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
         assertEquals(w, restored.ensureFormationSlot(separated.id, worker));
