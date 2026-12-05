@@ -41,8 +41,10 @@ class UnitSelectionTest {
         assertEquals(0, selection.box(
                 List.of(new UnitSelection.Screen("bad", "soldier", Double.NaN, 2, 5, true)),
                 0, 0, 10, 10, false));
-        assertTrue(selection.selected().isEmpty());
+        assertEquals(Set.of("old"), selection.selected(),
+                "invalid marquee coordinates must leave the current selection unchanged");
         assertEquals(0, selection.box(List.of(), Double.NaN, 0, 10, 10, true));
+        assertEquals(Set.of("old"), selection.selected());
     }
 
     @Test
