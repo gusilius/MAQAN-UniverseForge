@@ -146,7 +146,7 @@ public final class CommandScreen extends Screen {
     private boolean dockButtonHit(Btn button, double mouseX, double mouseY) {
         if (!button.hit(mouseX, mouseY)) return false;
         FactionCardSlot card = factionCardSlots.get(button.label());
-        String icon = card == null || commanderCommandPage || controlGroupCommandPage
+        String icon = card == null || commanderCommandPage || controlGroupCommandPage || persistentSquadPage
                 ? actionIconForLabel(button.label()) : card.icon();
         if (icon == null || actionIcon(icon) == null) return button.hit(mouseX, mouseY);
         int[] size = ACTION_ICON_SIZES.get(icon);
@@ -276,6 +276,53 @@ public final class CommandScreen extends Screen {
         return point;
     }
     // стройка
+    private record SquadCard(String id, String name, int count, String formation, String stance, String order, String leader) {}
+    private static volatile List<SquadCard> persistentSquadCards = List.of();
+    private static volatile String selectedPersistentSquadId = "";
+    private boolean persistentSquadPage;
+
+    @SuppressWarnings("unchecked")
+    public static void setSquadPayload(String payload) {
+        try {
+            Object parsed = Json.parse(payload == null ? "[]" : payload);
+            List<SquadCard> next = new ArrayList<>();
+            if (parsed instanceof List<?> rows) for (Object value : rows) {
+                if (!(value instanceof Map<?, ?> row)) continue;
+                String id = String.valueOf(row.getOrDefault("id", ""));
+                if (id.isBlank()) continue;
+                next.add(new SquadCard(id, String.valueOf(row.getOrDefault("name", "Отряд")),
+                        row.get("n") instanceof Number n ? n.intValue() : 0,
+                        String.valueOf(row.getOrDefault("formation", "")),
+                        String.valueOf(row.getOrDefault("stance", "")),
+                        String.valueOf(row.getOrDefault("order", "")),
+                        String.valueOf(row.getOrDefault("leader", ""))));
+            }
+            persistentSquadCards = List.copyOf(next);
+        } catch (RuntimeException invalid) {
+            org.slf4j.LoggerFactory.getLogger("wf_troops").warn("Squad card payload rejected", invalid);
+        }
+    }
+
+    public static void setSelectedSquad(String squadId) {
+        selectedPersistentSquadId = squadId == null ? "" : squadId;
+    }
+
+    private void requestPersistentSquads() {
+        CommandMode.send(new OrderPacket(OrderPacket.SQUAD_LIST, List.of(), 0, 0, 0, "", false, 0));
+    }
+
+    private void selectPersistentSquad(int index) {
+        List<SquadCard> cards = persistentSquadCards;
+        if (index < 0 || index >= cards.size()) {
+            requestPersistentSquads();
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Список обновлён: отрядов " + cards.size()), true);
+            return;
+        }
+        SquadCard card = cards.get(index);
+        CommandMode.send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0, card.id(), false, 0));
+    }
+
     private static volatile Settlement incomingSettlement;
     private Settlement settlement = incomingSettlement;
     private boolean settlementOpen;
@@ -1066,15 +1113,24 @@ public final class CommandScreen extends Screen {
                 if (i == 6 && !commanderCommandPage && !controlGroupCommandPage) continue; // Reserved for permanent squad creation on the command pages.
                 final int slot = i;
                 int group = slot <= 5 ? slot : slot - 2;
-                String label = controlGroupCommandPage
-                        ? (slot == 7 ? "Команды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
+                List<SquadCard> cards = persistentSquadCards;
+                SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
+                        ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
+                String label = persistentSquadPage
+                        ? (slot == 7 ? "Назад →" : slot == 6 ? "Обновить отряды"
+                            : squadCard == null ? "Пусто" : "Отряд " + (group + 1) + ": " + squadCard.name())
+                        : controlGroupCommandPage
+                        ? (slot == 7 ? "Отряды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? abilityNames[i] : primaryNames[i];
-                boolean active = controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
+                boolean active = persistentSquadPage && squadCard != null
+                        ? squadCard.id().equals(selectedPersistentSquadId)
+                        : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
                     if (slot == 7) {
-                        if (controlGroupCommandPage) {
-                            controlGroupCommandPage = false;
-                            commanderCommandPage = false;
+                        if (persistentSquadPage) {
+                            persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false;
+                        } else if (controlGroupCommandPage) {
+                            persistentSquadPage = true; requestPersistentSquads();
                         } else if (commanderCommandPage) {
                             controlGroupCommandPage = true;
                         } else {
@@ -1082,7 +1138,10 @@ public final class CommandScreen extends Screen {
                         }
                         return;
                     }
-                    if (slot == 6 && (commanderCommandPage || controlGroupCommandPage)) createOrMergeSquad();
+                    if (persistentSquadPage) {
+                        if (slot == 6) requestPersistentSquads();
+                        else selectPersistentSquad(group);
+                    } else if (slot == 6 && (commanderCommandPage || controlGroupCommandPage)) createOrMergeSquad();
                     else if (controlGroupCommandPage) handleControlGroup(group);
                     else if (commanderCommandPage) runCommanderCardAction(slot);
                     else runLiveCommandCardAction(slot);
@@ -1574,7 +1633,11 @@ public final class CommandScreen extends Screen {
                 hoveredTooltipSince = System.currentTimeMillis();
             }
             if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
-                g.renderTooltip(font, Component.literal(cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
+                g.renderTooltip(font, Component.literal(persistentSquadPage && b.label.startsWith("Отряд ")
+                    ? b.label + " · " + persistentSquadCards.stream().filter(card -> b.label.contains(card.name()))
+                        .findFirst().map(card -> card.count() + " участников · " + card.formation() + " · " + card.order()
+                                + (card.leader().isBlank() ? "" : " · командир " + card.leader())).orElse("")
+                    : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
@@ -1599,8 +1662,10 @@ public final class CommandScreen extends Screen {
             case "Смена строя" -> "▦";
             case "Стойка" -> "⬟";
             case "Группы →" -> "▦";
-            case "Команды →" -> "←";
-            default -> b.label.startsWith("Группа ") ? b.label.substring("Группа ".length()) : "";
+            case "Команды →", "Отряды →", "Назад →" -> "←";
+            case "Обновить отряды" -> "↻";
+            default -> b.label.startsWith("Группа ") ? b.label.substring("Группа ".length())
+                    : b.label.startsWith("Отряд ") ? b.label.substring(0, Math.min(2, b.label.length())) : "";
         };
         if (glyph.isEmpty()) return;
         int color = b.label.equals("+") ? 0xFFFFD36B : 0xFFF2E4C4;
