@@ -509,16 +509,6 @@ public final class CommandScreen extends Screen {
                 workMode < 0 ? "Режим выбора участков выключен" :
                         "Выделите участок для задачи: " + WORK_LABELS[workMode] + " · Y — сменить задачу · O — видимость"), true);
     }
-    private List<String> selectedWorkerIds() {
-        List<String> ids = new ArrayList<>();
-        Set<String> selected = new HashSet<>(CommandMode.selected());
-        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
-            if (entity instanceof LivingEntity living && CommandMode.isWorkerEntity(living)
-                    && selected.contains(entity.getUUID().toString())) ids.add(entity.getUUID().toString());
-        return ids;
-    }
-
-
     /** Maps the exact block under the rendered camera cursor to a worker task. */
     private int contextualWorkMode(BlockPos pos) {
         if (pos == null || minecraft == null || minecraft.level == null) return -1;
