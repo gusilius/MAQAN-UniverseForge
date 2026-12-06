@@ -192,7 +192,21 @@ public final class Squads {
             existing = squad.formationSlots.remove(member.id());
             if (existing != null) squad.formationSlots.put(key, existing);
         }
-        if (existing != null && existing >= 0 && existing < MAX_SIZE) return existing;
+        if (existing != null && existing >= 0 && existing < MAX_SIZE) {
+            boolean claimedByEarlierRosterMember = false;
+            for (MemberRef rosterMember : squad.roster) {
+                if (rosterMember.equals(member)) break;
+                Integer earlierSlot = squad.formationSlots.get(
+                        rosterMember.kind().name() + ":" + rosterMember.id());
+                if (earlierSlot == null && rosterMember.kind() == MemberKind.TROOP)
+                    earlierSlot = squad.formationSlots.get(rosterMember.id());
+                if (existing.equals(earlierSlot)) {
+                    claimedByEarlierRosterMember = true;
+                    break;
+                }
+            }
+            if (!claimedByEarlierRosterMember) return existing;
+        }
         boolean[] occupied = new boolean[MAX_SIZE];
         for (Integer slot : squad.formationSlots.values())
             if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
