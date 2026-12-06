@@ -80,6 +80,16 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void aiSkillControlsReactionCadenceWithoutChangingCombatStats() {
+        assertEquals(80, CommanderTactics.decisionInterval(0, CommanderTactics.Action.ENGAGE));
+        assertEquals(48, CommanderTactics.decisionInterval(50, CommanderTactics.Action.ENGAGE));
+        assertEquals(15, CommanderTactics.decisionInterval(100, CommanderTactics.Action.ENGAGE));
+        assertEquals(144, CommanderTactics.decisionInterval(50, CommanderTactics.Action.RETREAT));
+        assertEquals(15, CommanderTactics.decisionInterval(-10, CommanderTactics.Action.ENGAGE));
+        assertEquals(15, CommanderTactics.decisionInterval(120, CommanderTactics.Action.ENGAGE));
+    }
+
+    @Test
     void directPlayerPolicyNeverRunsAutonomously() {
         assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(
                 policy(CommandDelegation.Mode.PLAYER_DIRECT, 0, true, true),
