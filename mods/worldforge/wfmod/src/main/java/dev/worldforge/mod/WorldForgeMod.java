@@ -50,6 +50,7 @@ import dev.worldforge.mod.economy.TreasuryJournalArchive;
 import dev.worldforge.mod.economy.TreasuryCheckpointStore;
 import dev.worldforge.mod.economy.TreasuryService;
 import dev.worldforge.mod.identity.WorldId;
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.mod.identity.WorldIdentityStore;
 
 import java.io.BufferedWriter;
@@ -479,7 +480,17 @@ public class WorldForgeMod {
     }
 
     @SubscribeEvent
-    public void onServerStarted(ServerStartedEvent e) { loadTreasury(e.getServer()); loadActionExecution(e.getServer()); loadEventLog(e.getServer()); ContentCommands.load(e.getServer()); }
+    public void onServerStarted(ServerStartedEvent e) {
+        loadTreasury(e.getServer());
+        loadActionExecution(e.getServer());
+        loadEventLog(e.getServer());
+        ContentCommands.load(e.getServer());
+        try { WorldAiDifficulty.load(e.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)); }
+        catch (IOException failure) {
+            LOGGER.error("WorldForge AI difficulty is invalid; refusing to silently reset this world's settings", failure);
+            throw new IllegalStateException("Cannot load world AI difficulty", failure);
+        }
+    }
 
     @SubscribeEvent
     public void onTreasuryTick(TickEvent.ServerTickEvent e) {
@@ -488,7 +499,14 @@ public class WorldForgeMod {
     }
 
     @SubscribeEvent
-    public void onServerStopping(ServerStoppingEvent e) { flushTreasuryOnShutdown(e.getServer()); saveActionExecution(e.getServer()); saveEventLog(e.getServer()); ContentCommands.save(e.getServer()); }
+    public void onServerStopping(ServerStoppingEvent e) {
+        flushTreasuryOnShutdown(e.getServer());
+        saveActionExecution(e.getServer());
+        saveEventLog(e.getServer());
+        ContentCommands.save(e.getServer());
+        try { WorldAiDifficulty.save(e.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)); }
+        catch (IOException failure) { LOGGER.error("WorldForge could not persist world AI difficulty", failure); }
+    }
 
     @SubscribeEvent
     public void onServerStopped(ServerStoppedEvent e) {
@@ -593,6 +611,34 @@ public class WorldForgeMod {
         d.register(ActionCommands.build());
         d.register(ClockService.command());
         d.register(ContentCommands.build());
+        d.register(Commands.literal("worldforge").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("ai")
+                        .then(Commands.literal("difficulty")
+                                .executes(context -> {
+                                    WorldAiDifficulty.Level level = WorldAiDifficulty.current();
+                                    context.getSource().sendSuccess(() -> Component.literal("Глобальная сложность ИИ мира: " + level.label()), false);
+                                    return 1;
+                                })
+                                .then(Commands.argument("level", StringArgumentType.word())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                java.util.Arrays.stream(WorldAiDifficulty.Level.values()).map(WorldAiDifficulty.Level::id), builder))
+                                        .executes(context -> {
+                                            String raw = StringArgumentType.getString(context, "level");
+                                            WorldAiDifficulty.Level level = WorldAiDifficulty.Level.parse(raw);
+                                            if (level == null) {
+                                                context.getSource().sendFailure(Component.literal("Неизвестная сложность ИИ: " + raw));
+                                                return 0;
+                                            }
+                                            WorldAiDifficulty.set(level);
+                                            try {
+                                                WorldAiDifficulty.save(context.getSource().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+                                            } catch (IOException failure) {
+                                                context.getSource().sendFailure(Component.literal("Не удалось сохранить сложность ИИ мира: " + failure.getMessage()));
+                                                return 0;
+                                            }
+                                            context.getSource().sendSuccess(() -> Component.literal("Глобальная сложность ИИ установлена: " + level.label()), true);
+                                            return 1;
+                                        })))));
         d.register(Commands.literal("worldforge").requires(s -> s.hasPermission(2))
                 .then(Commands.literal("info").executes(c -> info(c.getSource())))
                 .then(EditorCommands.build())
