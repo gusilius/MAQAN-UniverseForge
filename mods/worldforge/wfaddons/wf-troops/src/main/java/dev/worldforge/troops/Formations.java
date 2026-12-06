@@ -141,6 +141,16 @@ public final class Formations {
         return true;
     }
 
+    /** True when a combat target stays inside the unit's short formation leash. */
+    public static boolean withinLeash(double slotX, double slotZ, double targetX, double targetZ,
+                                      double leash) {
+        if (!Double.isFinite(slotX) || !Double.isFinite(slotZ)
+                || !Double.isFinite(targetX) || !Double.isFinite(targetZ)
+                || !Double.isFinite(leash) || leash < 0) return false;
+        double dx = targetX - slotX, dz = targetZ - slotZ;
+        return dx * dx + dz * dz <= leash * leash;
+    }
+
     /** Курс, чтобы смотреть из (fx,fz) на (tx,tz). */
     public static double yawTo(double fx, double fz, double tx, double tz) { return Math.toDegrees(Math.atan2(-(tx - fx), tz - fz)); }
 
