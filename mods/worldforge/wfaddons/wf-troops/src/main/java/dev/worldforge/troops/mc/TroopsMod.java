@@ -2035,6 +2035,8 @@ public class TroopsMod {
                 List<String> loaded = resolveLoadedSquadMembers(p, squad);
                 if (loaded.isEmpty()) return ActionResult.fail("Участники отряда сейчас не загружены в мире");
                 if (o.arg() == 0) {
+                    // A direct player command always reclaims this squad from its helper.
+                    DELEGATION.reclaim(squad.id);
                     Squads.Kind kind = Squads.Kind.values()[o.kind()];
                     if (kind == Squads.Kind.STOP || kind == Squads.Kind.HOLD)
                         squad.formationLocked = true;
@@ -2520,7 +2522,13 @@ public class TroopsMod {
                                                 .executes(ctx -> configureSquadAi(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "squad"),
                                                         StringArgumentType.getString(ctx, "mode"),
-                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash")))))))
+                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash"), 50))
+                                                .then(Commands.argument("skill", IntegerArgumentType.integer(0, 100))
+                                                        .executes(ctx -> configureSquadAi(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "squad"),
+                                                                StringArgumentType.getString(ctx, "mode"),
+                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash"),
+                                                                IntegerArgumentType.getInteger(ctx, "skill")))))))
                 .then(Commands.literal("appoint")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .then(Commands.argument("character", StringArgumentType.word())
@@ -2924,7 +2932,7 @@ public class TroopsMod {
         return executeMilitaryCommand(src, "military.appoint_squad_commander", squadId, characterId + "|" + hero + "|" + rank, () -> appointCommanderDirect(src, squadId, characterId, hero, rank));
     }
 
-    private static int configureSquadAi(CommandSourceStack src, String squadId, String mode, double leash) {
+    private static int configureSquadAi(CommandSourceStack src, String squadId, String mode, double leash, int skill) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
@@ -2951,7 +2959,7 @@ public class TroopsMod {
         }
         if (!DELEGATION.assign(squadId,
                 "autonomous".equals(selected) ? CommandDelegation.Mode.AUTONOMOUS : CommandDelegation.Mode.DELEGATED,
-                squad.leaderCharacterId, "defend-and-engage", leash, true, false, true)) {
+                squad.leaderCharacterId, "defend-and-engage", leash, true, false, true, skill)) {
             src.sendFailure(Component.literal("Не удалось назначить тактическое управление"));
             return 0;
         }
