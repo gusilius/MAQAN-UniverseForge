@@ -48,7 +48,7 @@ public class TroopEntity extends PathfinderMob {
     public static final EntityDataAccessor<Integer> COMBAT_XP = SynchedEntityData.defineId(TroopEntity.class, EntityDataSerializers.INT);
 
     /** Режим боя во время приказа. */
-    public enum Engage { NONE, RANGE, NEAR, FULL }
+    public enum Engage { NONE, RANGE, NEAR, FULL, LINE }
 
     // серверное состояние приказа
     public boolean hasDest;
@@ -359,10 +359,20 @@ public class TroopEntity extends PathfinderMob {
             else if (target == null || !target.isAlive() || m.distanceToSqr(target) > 60 * 60) target = null;
             if (forced == null && m.engage != Engage.NONE && (target == null || --m.seek <= 0)) {
                 m.seek = 10;
-                double r = switch (m.engage) { case RANGE -> reach + 0.5; case NEAR -> Math.min(14, d == null ? 14 : d.sight()); default -> d == null ? 24 : d.sight(); };
+                double r = switch (m.engage) {
+                    case RANGE -> reach + 0.5;
+                    case NEAR -> Math.min(14, d == null ? 14 : d.sight());
+                    case LINE -> Math.min(8.0D, d == null ? 8.0D : Math.max(3.0D, d.sight() * 0.35D));
+                    default -> d == null ? 24 : d.sight();
+                };
                 target = m.findTarget(r);
             }
             if (forced == null && m.engage == Engage.NONE) target = null;
+            if (forced == null && m.engage == Engage.LINE && target != null && m.hasDest
+                    && !dev.worldforge.troops.Formations.withinLeash(m.destX, m.destZ,
+                    target.getX(), target.getZ(), Math.max(4.0D, d == null ? 6.0D : d.sight() * 0.45D))) {
+                target = null;
+            }
             boolean mustMove = m.hasDest && (m.engage == Engage.NONE || target == null);
             if (target != null && !mustMove) {
                 double dist = Math.sqrt(m.distanceToSqr(target));
