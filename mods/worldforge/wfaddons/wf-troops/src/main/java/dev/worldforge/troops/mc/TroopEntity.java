@@ -1,5 +1,6 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.troops.TroopDefs;
 import dev.worldforge.troops.TroopProgression;
 import net.minecraft.core.BlockPos;
@@ -308,7 +309,16 @@ public class TroopEntity extends PathfinderMob {
     }
 
     /** Чужие отряды враждебны, если по ним отдан прямой приказ, это защитники и враги крепости или их государства воюют (свойство «enemies» государства). */
-    boolean hostileTo(TroopEntity o) { return o.forced != null && o.forced.equals(getUUID()) || (forced != null && forced.equals(o.getUUID())) || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm); }
+    boolean hostileTo(TroopEntity o) {
+        if (o == null) return false;
+        // Temporary battle-test armies share a private encounter realm. This
+        // makes every opposing member mutually targetable without editing world diplomacy.
+        if (realm != null && realm.startsWith("wf_ai_test:")
+                && realm.equals(o.realm) && !ownerId().equals(o.ownerId())) return true;
+        return (o.forced != null && o.forced.equals(getUUID()))
+                || (forced != null && forced.equals(o.getUUID()))
+                || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm);
+    }
 
     private LivingEntity findTarget(double radius) {
         AABB box = getBoundingBox().inflate(radius, 6, radius);
@@ -361,7 +371,7 @@ public class TroopEntity extends PathfinderMob {
             if (forced != null) target = forced;
             else if (target == null || !target.isAlive() || m.distanceToSqr(target) > 60 * 60) target = null;
             if (forced == null && m.engage != Engage.NONE && (target == null || --m.seek <= 0)) {
-                m.seek = 10;
+                m.seek = WorldAiDifficulty.reactionInterval(10);
                 double r = switch (m.engage) {
                     case RANGE -> reach + 0.5;
                     case NEAR -> Math.min(14, d == null ? 14 : d.sight());
