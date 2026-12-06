@@ -56,8 +56,11 @@ final class FormationOrders {
         }
 
         int formationSize(Squads.Squad squad) {
-            return squad == null ? Math.max(1, inGroup(null).size())
-                    : Math.max(1, squad.roster.size());
+            if (squad == null) return Math.max(1, inGroup(null).size());
+            int highestReservedSlot = squad.formationSlots.values().stream()
+                    .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue)
+                    .filter(slot -> slot >= 0).max().orElse(-1);
+            return Math.max(1, Math.max(squad.roster.size(), highestReservedSlot + 1));
         }
 
         int slot(Participant participant) {
