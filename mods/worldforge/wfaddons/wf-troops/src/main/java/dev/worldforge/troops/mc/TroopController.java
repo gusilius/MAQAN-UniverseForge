@@ -246,9 +246,12 @@ final class TroopController {
             troop.destYaw = yaw;
             troop.forced = null;
             troop.engage = TroopEntity.Engage.LINE;
+            // Defensive idle combat is leashed to this member's assigned slot,
+            // not the squad centroid. Otherwise defenders can drift sideways
+            // toward one threat and open gaps in the frontage.
             troop.hasEngageAnchor = true;
-            troop.engageAnchorX = cx;
-            troop.engageAnchorZ = cz;
+            troop.engageAnchorX = point[0];
+            troop.engageAnchorZ = point[1];
         }
     }
 
