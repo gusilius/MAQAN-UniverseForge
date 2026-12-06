@@ -4,5 +4,6 @@
   "key.categories.worldforge": "WorldForge",
   "key.categories.wf_troops": "WorldForge: войска",
   "key.wf_troops.mode_cycle": "Переключить режим управления: RTS / Total War / Bannerlord (Tab)",
-  "key.wf_troops.radial_command": "Удерживать для колеса команд"
+  "key.wf_troops.radial_command": "Удерживать для колеса команд",
+  "key.wf_troops.battle_setup": "Открыть лабораторию сражений (F7)"
 }
