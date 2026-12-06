@@ -212,11 +212,16 @@ final class TroopController {
 
     private record SquadFrame(Squads.Squad squad, List<TroopEntity> alive,
                               double cx, double cz, double[] enemies, boolean near,
-                              double lost, List<TroopEntity> leaders) {
+                              double lost, boolean moraleSampleValid, List<TroopEntity> leaders) {
         Morale.Input input() {
             int count = alive.size();
-            return new Morale.Input(squad.morale, count / (double) Math.max(1, squad.initial),
-                    lost, near ? enemies[0] / count : 0, !leaders.isEmpty(), near, 0.5);
+            // dt=0 makes the native and Java implementations preserve morale exactly
+            // while a partial chunk load makes casualty/outnumber data incomplete.
+            return new Morale.Input(squad.morale,
+                    moraleSampleValid ? count / (double) Math.max(1, squad.initial) : 1.0,
+                    moraleSampleValid ? lost : 0.0,
+                    moraleSampleValid && near ? enemies[0] / count : 0,
+                    !leaders.isEmpty(), moraleSampleValid && near, moraleSampleValid ? 0.5 : 0.0);
         }
     }
 
@@ -224,10 +229,16 @@ final class TroopController {
     private static SquadFrame prepareMorale(Squads.Squad squad, List<TroopEntity> alive,
                                              double cx, double cz) {
         int count = alive.size();
+        long expectedTroops = squad.roster.stream()
+                .filter(member -> member.kind() == Squads.MemberKind.TROOP).count();
+        if (expectedTroops == 0) expectedTroops = squad.members.size();
+        boolean sampleValid = count >= expectedTroops && expectedTroops > 0;
         double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
-        boolean near = enemies[0] > 0;
-        double lost = Math.max(0, squad.lastAlive < 0 ? 0 : squad.lastAlive - count)
-                / (double) Math.max(1, squad.initial);
+        boolean near = sampleValid && enemies[0] > 0;
+        double lost = sampleValid
+                ? Math.max(0, squad.lastAlive < 0 ? 0 : squad.lastAlive - count)
+                    / (double) Math.max(1, squad.initial)
+                : 0.0;
         List<TroopEntity> leaders = new ArrayList<>();
         for (TroopEntity troop : alive) {
             boolean appointed = !squad.leaderCharacterId.isEmpty()
@@ -236,7 +247,8 @@ final class TroopController {
                     appointed, appointed && squad.leaderHero, appointed ? squad.leadershipRank : 0);
             if (aura > 0) leaders.add(troop);
         }
-        return new SquadFrame(squad, List.copyOf(alive), cx, cz, enemies, near, lost, List.copyOf(leaders));
+        return new SquadFrame(squad, List.copyOf(alive), cx, cz, enemies, near, lost,
+                sampleValid, List.copyOf(leaders));
     }
 
     /** Applies Rust's batch result and keeps all entity/Character effects on the server thread. */
@@ -244,8 +256,12 @@ final class TroopController {
         Squads.Squad s = frame.squad();
         List<TroopEntity> alive = frame.alive();
         int n = alive.size();
-        s.lastAlive = n;
-        s.morale = nextMorale;
+        // Chunk-unloaded members are not casualties. Only a complete roster sample
+        // may advance casualty shock, morale, or rout/recovery state.
+        if (frame.moraleSampleValid()) {
+            s.lastAlive = n;
+            s.morale = nextMorale;
+        }
         boolean near = frame.near();
         SPATIAL.rebuild(alive);
         double[] auraByIndex = SPATIAL.auraBuffer();
@@ -259,7 +275,7 @@ final class TroopController {
             leaderByIndex[i] = aura > 0;
         }
         boolean was = s.routed;
-        s.routed = Morale.routed(was, s.morale, near);
+        if (frame.moraleSampleValid()) s.routed = Morale.routed(was, s.morale, near);
         if (s.routed != was) {
             UUID ownerId = safeUuid(s.owner);
             var p = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
