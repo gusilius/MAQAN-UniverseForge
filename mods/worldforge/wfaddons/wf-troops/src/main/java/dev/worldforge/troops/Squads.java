@@ -161,8 +161,9 @@ public final class Squads {
         Squad squad = squads.get(squadId);
         if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP) return false;
         boolean removed = squad.roster.remove(member);
+        if (removed) squad.formationSlots.remove(member.kind().name() + ":" + member.id());
         if (removed && member.kind() == MemberKind.CHARACTER && member.id().equals(squad.leaderCharacterId)) { squad.leaderCharacterId = ""; squad.leaderHero = false; squad.leadershipRank = 0; }
-        if (removed && squad.roster.isEmpty()) squads.remove(squad.id);
+        if (removed && squad.roster.isEmpty() && squad.members.isEmpty()) squads.remove(squad.id);
         return removed;
     }
 
