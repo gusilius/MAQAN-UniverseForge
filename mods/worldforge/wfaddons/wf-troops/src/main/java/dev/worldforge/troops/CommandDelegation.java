@@ -58,6 +58,14 @@ public final class CommandDelegation {
         if (squads != null) policies.keySet().removeIf(id -> squads.get(id) == null);
     }
 
+    /** Autonomous decisions are valid only for the currently appointed squad commander. */
+    public boolean isAppointedCommander(Squads.Squad squad, Policy policy) {
+        return squad != null && policy != null
+                && policy.mode() != Mode.PLAYER_DIRECT
+                && !policy.commanderCharacterId().isBlank()
+                && policy.commanderCharacterId().equals(squad.leaderCharacterId);
+    }
+
     public boolean mayIssue(String squadId, String commanderCharacterId, Action action) {
         Policy policy = get(squadId);
         if (policy.mode() == Mode.PLAYER_DIRECT || action == null
