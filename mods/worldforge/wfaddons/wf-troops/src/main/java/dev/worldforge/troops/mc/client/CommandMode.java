@@ -74,6 +74,8 @@ public final class CommandMode {
     static final KeyMapping MODE_CYCLE = new KeyMapping("key.wf_troops.mode_cycle", GLFW.GLFW_KEY_TAB, "key.categories.wf_troops");
     /** Hold Alt to open the contextual radial order wheel while in first-person command mode. */
     static final KeyMapping RADIAL_COMMAND = new KeyMapping("key.wf_troops.radial_command", GLFW.GLFW_KEY_LEFT_ALT, "key.categories.wf_troops");
+    /** Opens the standalone configurable AI battle laboratory. */
+    static final KeyMapping BATTLE_SETUP = new KeyMapping("key.wf_troops.battle_setup", GLFW.GLFW_KEY_F7, "key.categories.wf_troops");
     static boolean firstPersonCommand;
     static boolean active;
     private static CommandScreen hostedCommandView;
@@ -418,6 +420,7 @@ public final class CommandMode {
         e.register(TOGGLE);
         e.register(MODE_CYCLE);
         e.register(RADIAL_COMMAND);
+        e.register(BATTLE_SETUP);
         MinecraftForge.EVENT_BUS.register(new Runtime());
     }
 
@@ -1280,6 +1283,10 @@ public final class CommandMode {
                 return;
             }
             publishWorkspaceSelection(mc);
+            while (BATTLE_SETUP.consumeClick()) {
+                if (mc.screen == null && mc.player.hasPermissions(2))
+                    mc.setScreen(new BattleSetupScreen());
+            }
             updateCommandRoutes(mc);
             boolean radialHeld = RADIAL_COMMAND.isDown();
             if (!radialHeld) radialSuppressed = false;
