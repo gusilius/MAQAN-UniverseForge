@@ -62,7 +62,8 @@ class CommanderTacticsTest {
     void delegatedTacticsRequireTheCurrentlyAppointedCommander() {
         Squads squads = new Squads();
         Squads.Squad squad = squads.create("owner", "Guard", java.util.List.of("troop-1"));
-        var policy = policy(CommandDelegation.Mode.DELEGATED, 40, true, true);
+        var policy = new CommandDelegation.Policy(squad.id, CommandDelegation.Mode.DELEGATED,
+                "commander-1", "hold-the-road", 40, true, false, true);
         CommandDelegation delegation = new CommandDelegation();
         assertFalse(delegation.isAppointedCommander(squad, policy));
         squads.appointLeader(squad.id, "commander-1", false, 0);
