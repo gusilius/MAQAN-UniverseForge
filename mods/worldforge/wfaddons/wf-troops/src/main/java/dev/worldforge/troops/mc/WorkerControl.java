@@ -334,6 +334,10 @@ final class WorkerControl {
                     continue;
                 }
                 c.workOrders.remove(w.workerId);
+                // Preserve the workplace before suspending it for a temporary escort/follow order.
+                // A later MOVE/STOP can then resume the original profession instead of losing it.
+                if (resident.building > 0 && resident.manualReturnBuilding <= 0)
+                    resident.manualReturnBuilding = resident.building;
                 resident.manualFollow = true;
                 // Kept in the existing persisted field; it now stores the actual
                 // follow-target UUID (player, owned NPC, troop or owned worker).
