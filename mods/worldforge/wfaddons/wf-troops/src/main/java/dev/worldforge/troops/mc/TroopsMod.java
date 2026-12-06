@@ -2072,7 +2072,7 @@ public class TroopsMod {
                     squad.stance = Squads.Stance.values()[o.kind()];
                     return ActionResult.ok("Стойка «" + squad.stance.title + "» назначена отряду " + squad.name);
                 }
-                Formations.Type formation = Formations.Type.values()[o.kind()];
+                Formations.Type formation = Formations.Type.values()[Math.floorMod(o.kind(), Formations.Type.values().length)];
                 double facing = squad.yaw;
                 if (o.queue()) {
                     try { facing = Double.parseDouble(o.target()); }
@@ -2082,52 +2082,61 @@ public class TroopsMod {
                         Entity entity;
                         try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
                         catch (RuntimeException invalid) { entity = null; }
-                        if (entity instanceof TroopEntity troop) { facing = troop.getYRot(); break; }
+                        if (entity != null) { facing = entity.getYRot(); break; }
                     }
                 }
-                List<TroopEntity> liveTroops = new ArrayList<>();
-                for (String id : squad.members) {
-                    TroopEntity troop = LIVE.get(id);
-                    if (troop != null && troop.isAlive()) liveTroops.add(troop);
+                double cx = o.queue() ? o.x() : squad.cx;
+                double cz = o.queue() ? o.z() : squad.cz;
+                if (!o.queue()) {
+                    double sumX = 0, sumZ = 0;
+                    int count = 0;
+                    for (String id : loaded) {
+                        Entity entity;
+                        try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
+                        catch (RuntimeException invalid) { entity = null; }
+                        if (entity == null) continue;
+                        sumX += entity.getX();
+                        sumZ += entity.getZ();
+                        count++;
+                    }
+                    if (count > 0) { cx = sumX / count; cz = sumZ / count; }
                 }
-                // The client sends one shared center/facing for every member type.
-                // Do not let the troop adapter recenter itself independently from NPCs/workers.
-                double cx = o.queue() ? o.x() : liveTroops.isEmpty() ? squad.cx
-                        : liveTroops.stream().mapToDouble(TroopEntity::getX).average().orElse(squad.cx);
-                double cz = o.queue() ? o.z() : liveTroops.isEmpty() ? squad.cz
-                        : liveTroops.stream().mapToDouble(TroopEntity::getZ).average().orElse(squad.cz);
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
                         cx, cz, Double.toString(facing), true, formation.ordinal(), o.requestId());
-                ActionResult npcFormation = NpcBodyOrders.formation(p, formationPacket);
-                ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
-                        ? WorkerControl.formation(p, formationPacket) : null;
-                if (!liveTroops.isEmpty()) {
-                    int formationSize = Math.max(liveTroops.size(), squad.roster.size());
-                    List<double[]> formationWorld = Formations.place(
-                            Formations.slots(formation, formationSize, 1.6D), cx, cz, facing);
-                    for (double[] point : formationWorld) {
-                        int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
-                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                        if (!isChunkLoaded(p.serverLevel(), sample))
-                            return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
-                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                        BlockPos feet = new BlockPos(bx, ty, bz), floor = feet.below();
-                        if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
-                                || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
-                                || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
-                                || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
-                            return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
-                    }
+                FormationOrders.Context formationContext = FormationOrders.collect(p, formationPacket);
+                if (formationContext == null) return ActionResult.fail("Не удалось собрать участников построения");
+                List<double[]> formationWorld = formationContext.positions(squad);
+                for (FormationOrders.Participant participant : formationContext.participants) {
+                    if (participant.squad() != squad || !(participant.entity() instanceof TroopEntity)) continue;
+                    int slot = formationContext.slot(participant);
+                    if (slot < 0 || slot >= formationWorld.size())
+                        return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
+                    double[] point = formationWorld.get(slot);
+                    int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
+                    BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                    if (!isChunkLoaded(p.serverLevel(), sample))
+                        return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
+                    int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                    BlockPos feet = new BlockPos(bx, ty, bz), floor = feet.below();
+                    if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                            || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                            || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                            || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                        return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
                 }
+
+                ActionResult npcFormation = NpcBodyOrders.formation(p, formationPacket, formationContext);
+                ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, formationPacket, formationContext) : null;
                 squad.formation = formation;
                 squad.formationLocked = true;
                 squad.yaw = facing;
+                squad.cx = cx;
+                squad.cz = cz;
                 SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
                 return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
                         + squad.name + (npcFormation != null && npcFormation.ok ? " · " + npcFormation.message : "")
-                        + (workerFormation != null && workerFormation.ok ? " · " + workerFormation.message : ""));
-            }
-            case OrderPacket.PLAYER_BODY -> { return PlayerBodyOrders.issue(p,o); }
+                        + (workerFormation != null && workerFormation.ok ? " · " + workerFormation.message : "")); }
             case OrderPacket.NPC_TASK -> { return NpcBodyOrders.work(p,o); }
             case OrderPacket.ORDER -> {
                 ActionResult playerBodyResult=null;
