@@ -2128,15 +2128,27 @@ public class TroopsMod {
                 ActionResult npcFormation = NpcBodyOrders.formation(p, formationPacket, formationContext);
                 ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
                         ? WorkerControl.formation(p, formationPacket, formationContext) : null;
-                squad.formation = formation;
-                squad.formationLocked = true;
-                squad.yaw = facing;
-                squad.cx = cx;
-                squad.cz = cz;
-                SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
+                boolean troopExecutor = !squad.members.isEmpty();
+                if (troopExecutor) {
+                    squad.formation = formation;
+                    squad.formationLocked = true;
+                    squad.yaw = facing;
+                    squad.cx = cx;
+                    squad.cz = cz;
+                    SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
+                }
+                boolean npcAccepted = npcFormation != null && npcFormation.ok;
+                boolean workerAccepted = workerFormation != null && workerFormation.ok;
+                if (!troopExecutor && !npcAccepted && !workerAccepted) {
+                    String failure = npcFormation != null ? npcFormation.message
+                            : workerFormation != null ? workerFormation.message
+                            : "В отряде нет загруженных исполнителей построения";
+                    return ActionResult.fail(failure);
+                }
                 return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
-                        + squad.name + (npcFormation != null && npcFormation.ok ? " · " + npcFormation.message : "")
-                        + (workerFormation != null && workerFormation.ok ? " · " + workerFormation.message : "")); }
+                        + squad.name + (troopExecutor ? " · солдатный контур активен" : "")
+                        + (npcAccepted ? " · " + npcFormation.message : "")
+                        + (workerAccepted ? " · " + workerFormation.message : "")); }
             case OrderPacket.NPC_TASK -> { return NpcBodyOrders.work(p,o); }
             case OrderPacket.ORDER -> {
                 ActionResult playerBodyResult=null;
