@@ -21,12 +21,26 @@ public final class CommanderTactics {
                                     double centerX, double centerZ,
                                     double enemyCount, double enemyX, double enemyZ,
                                     int rosterSize) {
+        return evaluate(policy, playerHasDirectOrder, hasLocalOrder, centerX, centerZ,
+                enemyCount, enemyX, enemyZ, rosterSize, 1.0);
+    }
+
+    /**
+     * Formation-level opponent assessment. Morale changes the retreat threshold,
+     * while canonical roster size avoids treating unloaded members as casualties.
+     */
+    public static Decision evaluate(CommandDelegation.Policy policy,
+                                    boolean playerHasDirectOrder,
+                                    boolean hasLocalOrder,
+                                    double centerX, double centerZ,
+                                    double enemyCount, double enemyX, double enemyZ,
+                                    int rosterSize, double morale) {
         if (policy == null || policy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
                 || playerHasDirectOrder || hasLocalOrder
                 || !Double.isFinite(centerX) || !Double.isFinite(centerZ)
                 || !Double.isFinite(enemyCount) || enemyCount <= 0
                 || !Double.isFinite(enemyX) || !Double.isFinite(enemyZ)
-                || rosterSize <= 0) return Decision.none();
+                || rosterSize <= 0 || !Double.isFinite(morale)) return Decision.none();
 
         double dx = enemyX - centerX;
         double dz = enemyZ - centerZ;
@@ -35,9 +49,14 @@ public final class CommanderTactics {
         if (!Double.isFinite(distance) || (leash > 0 && distance > leash))
             return Decision.none();
 
+        double cohesion = Math.max(0.0, Math.min(1.0, morale));
+        double outnumbered = enemyCount / Math.max(1.0, rosterSize);
         // Retreat is a deliberate formation-level decision, not a per-unit panic.
-        // Use the canonical roster size so unloaded members are not counted as losses.
-        if (policy.allowRetreat() && enemyCount >= Math.max(2.0, rosterSize * 1.35)) {
+        // Low cohesion lowers the threshold; a healthy force does not flee merely
+        // because a few enemies entered its sight radius.
+        boolean criticalMorale = cohesion <= 0.35 && outnumbered >= 0.75;
+        boolean overwhelmingForce = outnumbered >= (cohesion < 0.60 ? 1.10 : 1.50);
+        if (policy.allowRetreat() && (criticalMorale || overwhelmingForce)) {
             double length = Math.max(1.0, distance);
             double retreatDistance = leash > 0 ? Math.min(24.0, leash) : 24.0;
             return new Decision(Action.RETREAT,
