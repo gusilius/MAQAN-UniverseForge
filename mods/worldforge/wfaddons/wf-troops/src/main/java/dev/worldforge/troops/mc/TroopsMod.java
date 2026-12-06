@@ -2512,6 +2512,14 @@ public class TroopsMod {
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("n", IntegerArgumentType.integer(1, Squads.MAX_SIZE)).executes(c -> muster(c.getSource(), IntegerArgumentType.getInteger(c, "army"), IntegerArgumentType.getInteger(c, "n"))))))
                 .then(Commands.literal("return").requires(s -> s.hasPermission(2)).executes(c -> returnToArmy(c.getSource())))
+                .then(Commands.literal("ai")
+                        .then(Commands.argument("squad", StringArgumentType.word())
+                                .then(Commands.argument("mode", StringArgumentType.word())
+                                        .then(Commands.argument("leash", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0, 100000))
+                                                .executes(ctx -> configureSquadAi(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "squad"),
+                                                        StringArgumentType.getString(ctx, "mode"),
+                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash")))))))
                 .then(Commands.literal("appoint")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .then(Commands.argument("character", StringArgumentType.word())
@@ -2913,6 +2921,43 @@ public class TroopsMod {
     /** Appoints a living canonical wf-people Character who is physically present in the squad. */
     private static int appointCommander(CommandSourceStack src, String squadId, String characterId, boolean hero, int rank) {
         return executeMilitaryCommand(src, "military.appoint_squad_commander", squadId, characterId + "|" + hero + "|" + rank, () -> appointCommanderDirect(src, squadId, characterId, hero, rank));
+    }
+
+    private static int configureSquadAi(CommandSourceStack src, String squadId, String mode, double leash) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (squad == null || squad.transientSelection || !squad.owner.equals(player.getUUID().toString())) {
+            src.sendFailure(Component.literal("Постоянный отряд не найден или принадлежит другому владельцу"));
+            return 0;
+        }
+        String selected = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("off".equals(selected) || "player".equals(selected)) {
+            DELEGATION.reclaim(squadId);
+            save();
+            src.sendSuccess(() -> Component.literal("Отряд «" + squad.name + "» снова под прямым управлением игрока"), false);
+            return 1;
+        }
+        if (!"delegated".equals(selected) && !"autonomous".equals(selected)) {
+            src.sendFailure(Component.literal("Режим: delegated, autonomous или off"));
+            return 0;
+        }
+        if (squad.leaderCharacterId.isBlank()) {
+            src.sendFailure(Component.literal("Сначала назначьте постоянного командира отряда через /wftroops appoint"));
+            return 0;
+        }
+        if (!DELEGATION.assign(squadId,
+                "autonomous".equals(selected) ? CommandDelegation.Mode.AUTONOMOUS : CommandDelegation.Mode.DELEGATED,
+                squad.leaderCharacterId, "defend-and-engage", leash, true, false, true)) {
+            src.sendFailure(Component.literal("Не удалось назначить тактическое управление"));
+            return 0;
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("ИИ-командир активирован: «" + squad.name
+                + "» · режим " + selected + " · радиус " + (int) leash
+                + " · атака/оборона/отступление · преследование запрещено"), false);
+        return 1;
     }
 
     private static int appointCommanderDirect(CommandSourceStack src, String squadId, String characterId, boolean hero, int rank) {
