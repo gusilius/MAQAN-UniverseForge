@@ -15,14 +15,21 @@ public final class CommandDelegation {
 
     public record Policy(String squadId, Mode mode, String commanderCharacterId, String objective,
                          double leashBlocks, boolean allowEngagement, boolean allowPursuit,
-                         boolean allowRetreat) { }
+                         boolean allowRetreat, int skill) {
+        public Policy(String squadId, Mode mode, String commanderCharacterId, String objective,
+                      double leashBlocks, boolean allowEngagement, boolean allowPursuit,
+                      boolean allowRetreat) {
+            this(squadId, mode, commanderCharacterId, objective, leashBlocks,
+                    allowEngagement, allowPursuit, allowRetreat, 50);
+        }
+    }
     public record DispatchResult(int issued, int delegated, int missing) { }
 
     private final Map<String, Policy> policies = new LinkedHashMap<>();
 
     public Policy get(String squadId) {
         Policy value = policies.get(squadId);
-        return value == null ? new Policy(squadId, Mode.PLAYER_DIRECT, "", "", 0, true, true, true) : value;
+        return value == null ? new Policy(squadId, Mode.PLAYER_DIRECT, "", "", 0, true, true, true, 50) : value;
     }
 
     public Collection<Policy> all() { return Collections.unmodifiableCollection(policies.values()); }
@@ -32,8 +39,16 @@ public final class CommandDelegation {
     public boolean assign(String squadId, Mode mode, String commanderCharacterId, String objective,
                           double leashBlocks, boolean allowEngagement, boolean allowPursuit,
                           boolean allowRetreat) {
+        return assign(squadId, mode, commanderCharacterId, objective, leashBlocks,
+                allowEngagement, allowPursuit, allowRetreat, 50);
+    }
+
+    public boolean assign(String squadId, Mode mode, String commanderCharacterId, String objective,
+                          double leashBlocks, boolean allowEngagement, boolean allowPursuit,
+                          boolean allowRetreat, int skill) {
         if (squadId == null || squadId.isBlank() || squadId.length() > 64 || mode == null
                 || !Double.isFinite(leashBlocks) || leashBlocks < 0 || leashBlocks > 100000
+                || skill < 0 || skill > 100
                 || objective != null && objective.length() > 256) return false;
         String commander = commanderCharacterId == null ? "" : commanderCharacterId.trim();
         if (mode != Mode.PLAYER_DIRECT && (commander.isBlank() || commander.length() > 64
@@ -42,7 +57,7 @@ public final class CommandDelegation {
         if (mode == Mode.PLAYER_DIRECT) { policies.remove(squadId); return true; }
         policies.put(squadId, new Policy(squadId, mode, commander,
                 objective == null ? "" : objective.trim(), leashBlocks,
-                allowEngagement, allowPursuit, allowRetreat));
+                allowEngagement, allowPursuit, allowRetreat, skill));
         return true;
     }
 
@@ -89,6 +104,7 @@ public final class CommandDelegation {
             item.put("commander", p.commanderCharacterId()); item.put("objective", p.objective());
             item.put("leash", p.leashBlocks()); item.put("engage", p.allowEngagement());
             item.put("pursue", p.allowPursuit()); item.put("retreat", p.allowRetreat());
+            item.put("skill", p.skill());
             values.add(item);
         }
         return Json.write(Map.of("format", "wf-command-delegation/1", "policies", values));
@@ -112,8 +128,10 @@ public final class CommandDelegation {
                     || leash < 0 || leash > 100000) continue;
             if (mode == Mode.PLAYER_DIRECT || commander.isBlank() || commander.length() > 64
                     || !commander.matches("[A-Za-z0-9_.:-]+") || objective.isBlank() || objective.length() > 256) continue;
+            int skill = (int) number(m.get("skill"), 50);
+            if (skill < 0 || skill > 100) continue;
             loaded.put(squad, new Policy(squad, mode, commander, objective, leash,
-                    bool(m.get("engage")), bool(m.get("pursue")), bool(m.get("retreat"))));
+                    bool(m.get("engage")), bool(m.get("pursue")), bool(m.get("retreat")), skill));
         }
         policies.clear();
         policies.putAll(loaded);
