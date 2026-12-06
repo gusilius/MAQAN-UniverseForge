@@ -185,6 +185,12 @@ public final class Squads {
     public int ensureFormationSlot(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
         if (squad == null || member == null) return -1;
+        // Normalize all preceding canonical members first. This makes duplicate-slot
+        // repair independent of which participant happens to be loaded/queried first.
+        for (MemberRef rosterMember : squad.roster) {
+            if (rosterMember.equals(member)) break;
+            ensureFormationSlot(squadId, rosterMember);
+        }
         String key = member.kind().name() + ":" + member.id();
         Integer existing = squad.formationSlots.get(key);
         if (existing == null && member.kind() == MemberKind.TROOP) {
