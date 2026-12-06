@@ -97,6 +97,8 @@ final class FormationOrders {
             Squads.Squad squad = member.kind() == Squads.MemberKind.TROOP
                     ? TroopsMod.SQUADS.squadOf(member.id())
                     : TroopsMod.SQUADS.memberSquadOf(member);
+            if (squad != null) for (Squads.MemberRef rosterMember : squad.roster)
+                TroopsMod.SQUADS.ensureFormationSlot(squad.id, rosterMember);
             selected.add(new Participant(entity, member, squad));
         }
         if (selected.isEmpty()) return null;
@@ -114,15 +116,13 @@ final class FormationOrders {
         if (explicit) {
             try { yaw = Double.parseDouble(packet.target()); }
             catch (RuntimeException invalid) { return null; }
-            x = packet.x();
-            z = packet.z();
         }
         if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yaw)) return null;
         Context context = new Context(selected, x, z, yaw,
                 Formations.Type.values()[Math.floorMod(packet.arg(), Formations.Type.values().length)]);
         context.anchorWasExplicit = explicit;
-        context.explicitX = x;
-        context.explicitZ = z;
+        context.explicitX = packet.x();
+        context.explicitZ = packet.z();
         return context;
     }
 }
