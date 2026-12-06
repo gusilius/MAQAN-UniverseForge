@@ -61,6 +61,7 @@ public final class CommandDelegation {
     /** Autonomous decisions are valid only for the currently appointed squad commander. */
     public boolean isAppointedCommander(Squads.Squad squad, Policy policy) {
         return squad != null && policy != null
+                && squad.id.equals(policy.squadId())
                 && policy.mode() != Mode.PLAYER_DIRECT
                 && !policy.commanderCharacterId().isBlank()
                 && policy.commanderCharacterId().equals(squad.leaderCharacterId);
