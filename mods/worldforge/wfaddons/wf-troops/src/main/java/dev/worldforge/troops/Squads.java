@@ -181,50 +181,64 @@ public final class Squads {
 
     public int memberCount(Squad squad) { return squad == null ? 0 : squad.roster.size(); }
 
-    /** Allocate a stable, type-qualified slot; unloaded members keep their place. */
+    /** Allocate stable typed slots, repairing invalid/duplicate persisted values in O(roster). */
     public int ensureFormationSlot(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
         if (squad == null || member == null) return -1;
-        Set<Integer> reserved = new LinkedHashSet<>();
-        boolean found = false;
-        int result = -1;
+
+        Map<Integer, MemberRef> firstOwnerBySlot = new LinkedHashMap<>();
+        Map<MemberRef, Integer> existingByMember = new LinkedHashMap<>();
         for (MemberRef rosterMember : squad.roster) {
-            int slot = allocateFormationSlot(squad, rosterMember, reserved);
-            if (rosterMember.equals(member)) {
-                result = slot;
-                found = true;
-            }
+            Integer existing = readFormationSlot(squad, rosterMember);
+            existingByMember.put(rosterMember, existing);
+            if (existing != null && existing >= 0 && existing < MAX_SIZE)
+                firstOwnerBySlot.putIfAbsent(existing, rosterMember);
         }
-        if (!found) result = allocateFormationSlot(squad, member, reserved);
-        return result;
+
+        boolean[] occupied = new boolean[MAX_SIZE];
+        for (Integer slot : firstOwnerBySlot.keySet()) occupied[slot] = true;
+        int targetSlot = -1;
+        for (MemberRef rosterMember : squad.roster) {
+            Integer existing = existingByMember.get(rosterMember);
+            int slot;
+            if (existing != null && existing >= 0 && existing < MAX_SIZE
+                    && rosterMember.equals(firstOwnerBySlot.get(existing))) {
+                slot = existing;
+            } else {
+                slot = firstFreeFormationSlot(occupied);
+                if (slot < 0) return -1;
+                squad.formationSlots.put(formationSlotKey(rosterMember), slot);
+                occupied[slot] = true;
+            }
+            if (rosterMember.equals(member)) targetSlot = slot;
+        }
+        if (targetSlot >= 0) return targetSlot;
+
+        Integer existing = readFormationSlot(squad, member);
+        if (existing != null && existing >= 0 && existing < MAX_SIZE && !occupied[existing])
+            return existing;
+        int allocated = firstFreeFormationSlot(occupied);
+        if (allocated >= 0) squad.formationSlots.put(formationSlotKey(member), allocated);
+        return allocated;
     }
 
-    /** Single-pass slot repair. Earlier canonical roster members win legacy duplicates. */
-    private static int allocateFormationSlot(Squad squad, MemberRef member, Set<Integer> reserved) {
-        String key = member.kind().name() + ":" + member.id();
+    private static String formationSlotKey(MemberRef member) {
+        return member.kind().name() + ":" + member.id();
+    }
+
+    private static Integer readFormationSlot(Squad squad, MemberRef member) {
+        String key = formationSlotKey(member);
         Integer existing = squad.formationSlots.get(key);
         if (existing == null && member.kind() == MemberKind.TROOP) {
             existing = squad.formationSlots.remove(member.id());
             if (existing != null) squad.formationSlots.put(key, existing);
         }
-        if (existing != null && existing >= 0 && existing < MAX_SIZE && !reserved.contains(existing)) {
-            reserved.add(existing);
-            return existing;
-        }
-        boolean[] occupied = new boolean[MAX_SIZE];
-        for (Integer slot : reserved) if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
-        for (Integer slot : squad.formationSlots.values())
-            if (slot != null && slot >= 0 && slot < MAX_SIZE && !reserved.contains(slot)) {
-                // Preserve valid positions belonging to later members where possible.
-                // They remain reserved unless this is the duplicate currently repaired.
-                if (!slot.equals(existing)) occupied[slot] = true;
-            }
-        for (int next = 0; next < MAX_SIZE; next++) {
-            if (occupied[next]) continue;
-            squad.formationSlots.put(key, next);
-            reserved.add(next);
-            return next;
-        }
+        return existing;
+    }
+
+    private static int firstFreeFormationSlot(boolean[] occupied) {
+        for (int slot = 0; slot < occupied.length; slot++)
+            if (!occupied[slot]) return slot;
         return -1;
     }
 
