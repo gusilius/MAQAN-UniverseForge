@@ -34,6 +34,16 @@ public class CourtTest {
     }
 
     public static void main(String[] a) throws Exception {
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.EASY);
+        double easyChoiceWeight = CourtSim.difficultyWeightedAiOption(4.0);
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.EXPERT);
+        double expertChoiceWeight = CourtSim.difficultyWeightedAiOption(4.0);
+        ok(expertChoiceWeight > easyChoiceWeight && easyChoiceWeight > 1.0,
+                "global difficulty improves consistency toward higher-authored-value court decisions");
+        ok(CourtSim.difficultyWeightedAiOption(0.0) == 0.0
+                        && CourtSim.difficultyWeightedAiOption(Double.NaN) == 0.0,
+                "invalid court AI weights cannot poison weighted choice totals");
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.NORMAL);
         CourtSim s = build(a[0], 7);
         int courtPopulationBeforeRepeat = s.reg.size();
         int repeatCourtCreations = Courts.ensure(s.d, s.ed, s.reg, s.defs, s.names, 7, 300);
