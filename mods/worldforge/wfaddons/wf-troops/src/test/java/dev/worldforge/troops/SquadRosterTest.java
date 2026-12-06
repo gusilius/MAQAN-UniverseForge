@@ -201,7 +201,10 @@ class SquadRosterTest {
         assertEquals(n, restored.ensureFormationSlot(first.id, npc));
         assertNotEquals(b, mergedD, "merged member must not collide with retained squad slots");
         assertNotEquals(n, mergedD, "merged member must not collide with NPC slot");
-        assertEquals(3, merged.formationSlots.size());
+        assertEquals(5, merged.formationSlots.size(),
+                "normalizing a merged canonical roster assigns stable slots to every participant");
+        assertEquals(5, new java.util.HashSet<>(merged.formationSlots.values()).size(),
+                "all merged participants must own distinct persistent slots");
         assertEquals(a, restored.ensureFormationSlot(separated.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
         assertEquals(w, restored.ensureFormationSlot(separated.id, worker));
