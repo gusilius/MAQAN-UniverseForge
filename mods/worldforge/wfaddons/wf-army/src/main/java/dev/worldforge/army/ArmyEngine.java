@@ -5,6 +5,7 @@ import dev.worldforge.war.WarEngine;
 import dev.worldforge.war.Attitude;
 
 import dev.worldforge.mod.Json;
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
 import dev.worldforge.mod.api.TreasuryApi;
@@ -1061,6 +1062,15 @@ public final class ArmyEngine {
         }
     }
 
+    /** Difficulty changes strategic risk assessment, never army statistics or available resources. */
+    static boolean aiAcceptableEnemyPower(double ownPower, double enemyPower) {
+        if (!Double.isFinite(ownPower) || !Double.isFinite(enemyPower) || ownPower <= 0 || enemyPower < 0)
+            return false;
+        int judgement = WorldAiDifficulty.effectiveSkill(50);
+        double acceptedRatio = 0.92 + judgement * 0.002;
+        return enemyPower < ownPower * acceptedRatio;
+    }
+
     private void aiRealm(War w, String r) {
         War.Side me = w.sides.get(r);
         // 1. набор
@@ -1132,7 +1142,7 @@ public final class ArmyEngine {
         for (Army a : new ArrayList<>(armiesOf(r))) {
             if (a.moving() || a.siegeTitle != 0 || a.men() < 10) continue;
             Army foe = nearestEnemyArmy(a);
-            if (foe != null && foe.power(types) < 0.85 * a.power(types) * 1.2) {
+            if (foe != null && aiAcceptableEnemyPower(a.power(types), foe.power(types))) {
                 armyOrdersChanged |= tryMove(war.day, a, foe.location);
                 continue;
             }
