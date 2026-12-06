@@ -204,53 +204,20 @@ final class NpcBodyOrders {
 
     /** Apply formation presets to selected owned wf_people bodies as well as TroopEntity units. */
     static ActionResult formation(ServerPlayer player, OrderPacket packet) {
-        List<Entity> selected = new ArrayList<>();
-        for (String raw : packet.ids()) {
-            Entity entity;
-            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
-            catch (RuntimeException ex) { entity = null; }
-            if (isNpc(entity) && owned(player, entity)) selected.add(entity);
-        }
-        if (selected.isEmpty()) return null;
-        double centerX = 0.0D, centerZ = 0.0D;
-        for (Entity entity : selected) { centerX += entity.getX(); centerZ += entity.getZ(); }
-        centerX /= selected.size();
-        centerZ /= selected.size();
-        Entity first = selected.get(0);
-        double yaw = first.getYRot();
-        if (packet.queue()) {
-            try { yaw = Double.parseDouble(packet.target()); }
-            catch (RuntimeException invalid) {
-                return ActionResult.fail("Не задано направление построения NPC");
-            }
-            if (!Double.isFinite(yaw) || !Double.isFinite(packet.x()) || !Double.isFinite(packet.z()))
-                return ActionResult.fail("Координаты построения NPC некорректны");
-            centerX = packet.x();
-            centerZ = packet.z();
-        }
-        dev.worldforge.troops.Formations.Type formation = dev.worldforge.troops.Formations.Type.values()[
-                Math.floorMod(packet.arg(), dev.worldforge.troops.Formations.Type.values().length)];
-        int formationSize = selected.size();
-        for (Entity entity : selected) {
-            Squads.MemberRef member = memberRef(player, entity);
-            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
-            if (squad != null) {
-                for (Squads.MemberRef rosterMember : squad.roster)
-                    TroopsMod.SQUADS.ensureFormationSlot(squad.id, rosterMember);
-                formationSize = Math.max(formationSize, squad.roster.size());
-            }
-        }
-        List<double[]> positions = dev.worldforge.troops.Formations.place(
-                dev.worldforge.troops.Formations.slots(formation, formationSize, 1.6D),
-                centerX, centerZ, yaw);
+        FormationOrders.Context context = FormationOrders.collect(player, packet);
+        if (context == null) return null;
         int accepted = 0, rejected = 0;
         List<String> diagnostics = new ArrayList<>();
-        for (int i = 0; i < selected.size(); i++) {
-            Entity entity = selected.get(i);
-            Squads.MemberRef member = memberRef(player, entity);
-            Squads.Squad squad = member == null ? null : TroopsMod.SQUADS.memberSquadOf(member);
-            int slot = squad == null ? i : TroopsMod.SQUADS.ensureFormationSlot(squad.id, member);
-            if (slot < 0 || slot >= positions.size()) slot = i % positions.size();
+        for (FormationOrders.Participant participant : context.participants) {
+            Entity entity = participant.entity();
+            if (!isNpc(entity)) continue;
+            List<double[]> positions = context.positions(participant.squad());
+            int slot = context.slot(participant);
+            if (slot < 0 || slot >= positions.size()) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": слот построения недоступен");
+                continue;
+            }
             double[] destination = positions.get(slot);
             String failure = invoke(entity, "commandFormationHold",
                     new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
@@ -261,8 +228,7 @@ final class NpcBodyOrders {
             }
         }
         String summary = "Строй NPC: принято " + accepted + ", отклонено " + rejected
-                + " · " + dev.worldforge.troops.Formations.Type.values()[Math.floorMod(packet.arg(),
-                        dev.worldforge.troops.Formations.Type.values().length)].title;
+                + " · " + context.type.title;
         if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(summary), true);
         return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
