@@ -69,7 +69,7 @@ final class FormationOrders {
             // Temporary overlays copy the entire canonical slot map, including
             // unselected members. Keep the original index so a marquee order never
             // compacts or reshuffles the permanent formation.
-            return TroopsMod.SQUADS.ensureFormationSlot(
+            return TroopsMod.SQUADS.formationSlot(
                     participant.squad().id, participant.member());
         }
 
