@@ -55,6 +55,9 @@ public class TroopEntity extends PathfinderMob {
     public double destX, destZ;
     public double destYaw = Double.NaN;
     public Engage engage = Engage.NEAR;
+    /** Moving attack-move line leash; destination remains the member's persistent return slot. */
+    public boolean hasEngageAnchor;
+    public double engageAnchorX, engageAnchorZ;
     public UUID forced;                    // цель приказа "атаковать"
     public String realm = "";
     public int fortId;                     // защитник крепости (0 - полевой солдат)
@@ -369,7 +372,9 @@ public class TroopEntity extends PathfinderMob {
             }
             if (forced == null && m.engage == Engage.NONE) target = null;
             if (forced == null && m.engage == Engage.LINE && target != null && m.hasDest
-                    && !dev.worldforge.troops.Formations.withinLeash(m.destX, m.destZ,
+                    && !dev.worldforge.troops.Formations.withinLeash(
+                    m.hasEngageAnchor ? m.engageAnchorX : m.destX,
+                    m.hasEngageAnchor ? m.engageAnchorZ : m.destZ,
                     target.getX(), target.getZ(), Math.max(4.0D, d == null ? 6.0D : d.sight() * 0.45D))) {
                 target = null;
             }
