@@ -203,7 +203,7 @@ final class NpcBodyOrders {
     }
 
     /** Apply formation presets to selected owned wf_people bodies as well as TroopEntity units. */
-    static ActionResult formation(ServerPlayer player, OrderPacket packet), FormationOrders.Context context {
+    static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
         if (context == null) return null;
         int accepted = 0, rejected = 0;
         List<String> diagnostics = new ArrayList<>();
