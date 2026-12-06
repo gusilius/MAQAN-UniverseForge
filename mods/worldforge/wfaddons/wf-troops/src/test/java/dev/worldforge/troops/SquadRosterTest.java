@@ -230,4 +230,14 @@ class SquadRosterTest {
                 "invalid coordinates cannot complete a formation");
     }
 
+    @Test
+    void lineCombatLeashAllowsLocalContactButPreventsLongPursuit() {
+        assertTrue(Formations.withinLeash(0, 0, 3, 4, 5),
+                "targets on the formation's local combat perimeter remain engageable");
+        assertFalse(Formations.withinLeash(0, 0, 5.01, 0, 5),
+                "a target beyond the leash must not pull a soldier out of formation");
+        assertFalse(Formations.withinLeash(Double.NaN, 0, 0, 0, 5));
+        assertFalse(Formations.withinLeash(0, 0, 0, 0, -1));
+    }
+
 }
