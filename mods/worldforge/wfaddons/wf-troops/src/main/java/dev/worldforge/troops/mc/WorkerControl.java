@@ -255,8 +255,7 @@ final class WorkerControl {
         return id.isBlank() ? null : new Squads.MemberRef(Squads.MemberKind.WORKER, id);
     }
 
-    static ActionResult formation(ServerPlayer player, OrderPacket packet) {
-        FormationOrders.Context context = FormationOrders.collect(player, packet);
+    static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
         if (context == null) return null;
         int accepted = 0, rejected = 0;
         for (FormationOrders.Participant participant : context.participants) {
