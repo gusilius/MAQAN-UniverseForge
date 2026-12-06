@@ -352,6 +352,7 @@ public final class Squads {
             if (slot == null) slot = from.formationSlots.remove(member);
             if (slot != null) n.formationSlots.put(key, slot);
         }
+        n.queue.addAll(from.queue);
         n.patrolOriginX=from.patrolOriginX;n.patrolOriginZ=from.patrolOriginZ;
         n.patrolDestinationX=from.patrolDestinationX;n.patrolDestinationZ=from.patrolDestinationZ;
         n.patrolReturning=from.patrolReturning;
@@ -372,6 +373,7 @@ public final class Squads {
             if (slot == null && member.kind() == MemberKind.TROOP) slot = from.formationSlots.remove(member.id());
             if (slot != null) target.formationSlots.put(key, slot);
         }
+        target.queue.addAll(from.queue);
         target.patrolOriginX = from.patrolOriginX; target.patrolOriginZ = from.patrolOriginZ;
         target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
         for (MemberRef member : moving) {
@@ -388,10 +390,39 @@ public final class Squads {
 
     public boolean merge(String aId, String bId) {
         Squad a = squads.get(aId), b = squads.get(bId);
-        if (a == null || b == null || a == b || a.transientSelection || b.transientSelection || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
+        if (a == null || b == null || a == b || a.transientSelection || b.transientSelection
+                || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
         for (MemberRef member : b.roster) if (a.roster.contains(member)) return false;
-        int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial); double oldMorale = a.morale;
-        a.formationLocked = a.formationLocked || b.formationLocked;
+
+        // Merging is transactional: never silently discard one squad's active plan,
+        // incompatible stance, commander, or independently anchored formation.
+        if (a.stance != b.stance) return false;
+        if (!a.queue.isEmpty() && !b.queue.isEmpty()
+                && !List.copyOf(a.queue).equals(List.copyOf(b.queue))) return false;
+        if (!a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()
+                && !a.leaderCharacterId.equals(b.leaderCharacterId)) return false;
+        if (a.formationLocked && b.formationLocked) {
+            double centerDistance = Math.hypot(a.cx - b.cx, a.cz - b.cz);
+            double yawDelta = Math.abs(((a.yaw - b.yaw + 540.0) % 360.0) - 180.0);
+            if (a.formation != b.formation || centerDistance > 4.0 || yawDelta > 15.0) return false;
+        }
+
+        int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial);
+        double oldMorale = a.morale;
+        if (a.queue.isEmpty()) a.queue.addAll(b.queue);
+        if (!a.formationLocked && b.formationLocked) {
+            a.formation = b.formation; a.formationLocked = true;
+            a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
+        } else if (a.formationLocked && b.formationLocked) {
+            double total = Math.max(1, oldASize + oldBSize);
+            a.cx = (a.cx * oldASize + b.cx * oldBSize) / total;
+            a.cz = (a.cz * oldASize + b.cz * oldBSize) / total;
+            double ax = Math.cos(Math.toRadians(a.yaw)) * oldASize
+                    + Math.cos(Math.toRadians(b.yaw)) * oldBSize;
+            double ay = Math.sin(Math.toRadians(a.yaw)) * oldASize
+                    + Math.sin(Math.toRadians(b.yaw)) * oldBSize;
+            if (Math.hypot(ax, ay) > 1.0e-6) a.yaw = Math.toDegrees(Math.atan2(ay, ax));
+        }
         if (a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()) {
             a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
         }
