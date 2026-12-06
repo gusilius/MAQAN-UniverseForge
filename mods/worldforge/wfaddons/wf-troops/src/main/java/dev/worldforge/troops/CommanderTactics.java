@@ -1,5 +1,7 @@
 package dev.worldforge.troops;
 
+import dev.worldforge.mod.WorldAiDifficulty;
+
 /**
  * Deterministic tactical decision layer for delegated squads.
  *
@@ -17,7 +19,7 @@ public final class CommanderTactics {
 
     /** Skilled commanders reassess faster; this changes information/reaction quality, not unit stats. */
     public static int decisionInterval(int skill, Action action) {
-        int bounded = Math.max(0, Math.min(100, skill));
+        int bounded = WorldAiDifficulty.effectiveSkill(skill);
         int base = 24 - (bounded * 18 / 100);
         return action == Action.RETREAT ? base * 3 : base;
     }
@@ -71,7 +73,7 @@ public final class CommanderTactics {
         // Retreat is a deliberate formation-level decision, not a per-unit panic.
         // Low cohesion lowers the threshold; a healthy force does not flee merely
         // because a few enemies entered its sight radius.
-        double judgement = skill / 100.0;
+        double judgement = WorldAiDifficulty.effectiveSkill(skill) / 100.0;
         boolean criticalMorale = cohesion <= 0.35 && outnumbered >= (0.75 + judgement * 0.40);
         boolean overwhelmingForce = outnumbered >= (cohesion < 0.60
                 ? 1.10 + judgement * 0.20 : 1.10 + judgement * 0.60);
