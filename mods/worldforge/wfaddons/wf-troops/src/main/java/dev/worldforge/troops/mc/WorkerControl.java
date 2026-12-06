@@ -340,7 +340,8 @@ final class WorkerControl {
                 try {
                     double x = w.getX() - c.cx, z = w.getZ() - c.cz;
                     c.s.holdAt(w.workerId, x, z);
-                    c.workOrders.remove(w.workerId);
+                    // HOLD/STOP is temporary: retain the resident's work-area plan so
+                    // the settlement can resume it when the RTS post is released.
                     done++;
                     where = o.action() == OrderPacket.WORK_STOP ? "остановиться" : "удерживать позицию";
                 } catch (RuntimeException ex) { where = ex.getMessage(); }
@@ -351,11 +352,11 @@ final class WorkerControl {
                 if (b == null) {
                     c.s.moveTo(w.workerId,o.x()-c.cx,o.z()-c.cz,o.queue());
                     where=o.queue()?"очередь маршрута":"точку назначения";
-                } else {
-                    c.s.assign(w.workerId, b.uid);
+                    // Assigning a new workplace intentionally replaces the old area job.
+                    c.workOrders.remove(w.workerId);
                     where = b.def.name;
                 }
-                c.workOrders.remove(w.workerId);
+                // A plain MOVE suspends, rather than destroys, the existing work-area plan.
                 done++;
             } catch (RuntimeException ex) {
                 where = ex.getMessage();
