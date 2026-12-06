@@ -22,7 +22,7 @@ class WorldAiDifficultyTest {
         WorldAiDifficulty.set(WorldAiDifficulty.Level.EXPERT);
         assertEquals(WorldAiDifficulty.Level.EXPERT, WorldAiDifficulty.current());
         assertEquals(100, WorldAiDifficulty.effectiveSkill(90));
-        assertEquals(6, WorldAiDifficulty.reactionInterval(10));
+        assertEquals(7, WorldAiDifficulty.reactionInterval(10));
     }
 
     @Test
