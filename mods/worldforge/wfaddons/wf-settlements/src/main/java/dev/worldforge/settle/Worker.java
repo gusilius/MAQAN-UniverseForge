@@ -54,6 +54,8 @@ public final class Worker {
     public boolean manualOrder;
     /** A formation slot is a persistent post, not a one-shot move waypoint. */
     public boolean formationHold;
+    /** Workplace suspended by a temporary RTS order; restored when its route finishes. */
+    public int manualReturnBuilding;
     /** Follow the settlement ruler/player instead of the assigned workplace. */
     public boolean manualFollow;
     public String manualFollowOwner = "";
