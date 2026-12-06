@@ -32,6 +32,8 @@ final class TroopController {
 
     static void step(MinecraftServer server) {
         controllerStep++;
+        if (controllerStep % 100 == 0)
+            COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
