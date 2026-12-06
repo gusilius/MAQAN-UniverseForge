@@ -121,7 +121,7 @@ final class TroopController {
                     movingAnchorZ /= alive.size();
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
                         double[] w = world.get(slot);
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw;
