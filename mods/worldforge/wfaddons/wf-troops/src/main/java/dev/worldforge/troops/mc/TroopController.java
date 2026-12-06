@@ -216,7 +216,8 @@ final class TroopController {
         double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
-                enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()));
+                enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
+                squad.morale);
         if (decision.action() == CommanderTactics.Action.NONE) return;
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
