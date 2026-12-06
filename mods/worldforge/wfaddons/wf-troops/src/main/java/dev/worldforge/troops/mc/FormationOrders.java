@@ -59,7 +59,7 @@ final class FormationOrders {
             if (squad == null) return Math.max(1, inGroup(null).size());
             int highestReservedSlot = squad.formationSlots.values().stream()
                     .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue)
-                    .filter(slot -> slot >= 0).max().orElse(-1);
+                    .filter(slot -> slot >= 0 && slot < Squads.MAX_SIZE).max().orElse(-1);
             return Math.max(1, Math.max(squad.roster.size(), highestReservedSlot + 1));
         }
 
