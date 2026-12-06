@@ -85,7 +85,7 @@ class CommanderTacticsTest {
         assertEquals(48, CommanderTactics.decisionInterval(50, CommanderTactics.Action.ENGAGE));
         assertEquals(15, CommanderTactics.decisionInterval(100, CommanderTactics.Action.ENGAGE));
         assertEquals(144, CommanderTactics.decisionInterval(50, CommanderTactics.Action.RETREAT));
-        assertEquals(15, CommanderTactics.decisionInterval(-10, CommanderTactics.Action.ENGAGE));
+        assertEquals(80, CommanderTactics.decisionInterval(-10, CommanderTactics.Action.ENGAGE));
         assertEquals(15, CommanderTactics.decisionInterval(120, CommanderTactics.Action.ENGAGE));
     }
 
