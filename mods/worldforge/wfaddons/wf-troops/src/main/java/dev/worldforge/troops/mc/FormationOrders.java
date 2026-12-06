@@ -66,20 +66,11 @@ final class FormationOrders {
         int slot(Participant participant) {
             if (participant.squad() == null)
                 return inGroup(null).indexOf(participant);
-            int canonical = TroopsMod.SQUADS.ensureFormationSlot(
+            // Temporary overlays copy the entire canonical slot map, including
+            // unselected members. Keep the original index so a marquee order never
+            // compacts or reshuffles the permanent formation.
+            return TroopsMod.SQUADS.ensureFormationSlot(
                     participant.squad().id, participant.member());
-            if (canonical < 0) return -1;
-            // A marquee/temporary selection has its own compact execution geometry,
-            // but keeps each selected member's canonical slot identity and order.
-            if (participant.squad().transientSelection) {
-                List<Participant> selected = inGroup(participant.squad());
-                List<Integer> canonicalSlots = selected.stream()
-                        .map(p -> TroopsMod.SQUADS.ensureFormationSlot(
-                                participant.squad().id, p.member()))
-                        .sorted().toList();
-                return canonicalSlots.indexOf(canonical);
-            }
-            return canonical;
         }
 
         List<double[]> positions(Squads.Squad squad) {
