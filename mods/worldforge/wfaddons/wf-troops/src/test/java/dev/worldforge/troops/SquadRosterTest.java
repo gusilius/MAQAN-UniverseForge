@@ -314,4 +314,37 @@ class SquadRosterTest {
     }
 
 
+    @Test
+    void partialSelectionOverlayRetainsCanonicalFormationSlots() {
+        Squads squads = new Squads();
+        Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("a", "b", "c", "d"));
+        int a = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a"));
+        int b = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b"));
+        int cSlot = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "c"));
+        int d = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "d"));
+
+        Squads.Squad overlay = squads.commandUnits("owner", java.util.List.of("a", "c"),
+                new Squads.Order(Squads.Kind.MOVE, 20, 30, ""), false);
+        assertNotNull(overlay);
+        assertTrue(overlay.transientSelection);
+        assertEquals(2, overlay.members.size());
+        assertEquals(4, overlay.formationSlots.size(),
+                "temporary selection reserves unselected canonical members' slots");
+        assertEquals(a, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(b, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
+        assertEquals(cSlot, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "c")));
+        assertEquals(d, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "d")));
+        assertEquals(java.util.List.of("a", "b", "c", "d"), canonical.members,
+                "temporary selection must not change permanent membership");
+    }
+
+
 }
