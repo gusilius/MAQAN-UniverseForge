@@ -366,6 +366,18 @@ public class WFWorker extends PathfinderMob {
                         || !living.isAlive() || followTarget.level() != w.level()) {
                     w.getNavigation().stop();
                     w.setTarget(null);
+                    // A deleted/dead escort target ends the temporary order. Restore
+                    // the worker's former workplace instead of leaving the profession suspended.
+                    int returnBuilding = wk.manualReturnBuilding;
+                    c.s.updateWorker(wk, current -> {
+                        current.manualFollow = false;
+                        current.manualFollowOwner = "";
+                        current.status = "цель сопровождения недоступна; возвращается к профессии";
+                    });
+                    if (returnBuilding > 0 && c.s.building(returnBuilding) != null) {
+                        try { c.s.assign(wk.id, returnBuilding); }
+                        catch (RuntimeException ignored) { /* keep the worker idle if the workplace is no longer valid */ }
+                    }
                     return;
                 }
                 target = followTarget.blockPosition();
