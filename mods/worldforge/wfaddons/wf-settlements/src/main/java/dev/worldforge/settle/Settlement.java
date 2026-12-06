@@ -1253,6 +1253,8 @@ public final class Settlement {
                 + ") не подходит для роли " + (requestedRole == null ? "этого здания" : requestedRole)
                 + " или нет свободных мест в " + b.def.name);
         w.assignedProfession = role;
+        w.manualReturnBuilding = 0;
+        w.formationHold = false;
         w.manualHauler = false;
         clearLifeAction(w);
         w.building = uid;
@@ -1270,6 +1272,8 @@ public final class Settlement {
         if (w == null) throw new OrderException("Нет рабочего " + workerId);
         w.building = 0;
         w.assignedProfession = "";
+        w.manualReturnBuilding = 0;
+        w.formationHold = false;
         w.manualHauler = false;
         clearLifeAction(w);
         w.manualFollow = false;
@@ -1298,6 +1302,10 @@ public final class Settlement {
         w.orderQueue.clear();
         w.manualHauler = false;
         w.formationHold = false;
+        if (w.building > 0) {
+            w.manualReturnBuilding = w.building;
+            w.building = 0;
+        }
         clearLifeAction(w);
         w.manualFollow=false;
         w.manualFollowOwner="";
@@ -1311,7 +1319,19 @@ public final class Settlement {
         Worker w=worker(workerId);
         if(w==null||!w.manualOrder)return false;
         Worker.ManualOrder next=w.orderQueue.pollFirst();
-        if(next==null){w.manualOrder=false;w.status="свободен";return false;}
+        if(next==null){
+            w.manualOrder=false;
+            w.formationHold=false;
+            if (w.manualReturnBuilding > 0 && building(w.manualReturnBuilding) != null) {
+                w.building = w.manualReturnBuilding;
+                w.manualReturnBuilding = 0;
+                w.status = "возвращается к профессии";
+            } else {
+                w.manualReturnBuilding = 0;
+                w.status = "свободен";
+            }
+            return false;
+        }
         w.orderX=next.x();w.orderZ=next.z();w.status="приказ: движение";
         return true;
     }
@@ -2195,7 +2215,7 @@ public final class Settlement {
             m.put("life_social_target", w.lifeSocialTarget); m.put("life_action_duration", w.lifeActionDuration);
             m.put("haul_progress", w.haulProgress);
             m.put("manual_hauler", w.manualHauler);
-            m.put("manual_order", w.manualOrder); m.put("formation_hold", w.formationHold); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
+            m.put("manual_order", w.manualOrder); m.put("formation_hold", w.formationHold); m.put("manual_return_building", w.manualReturnBuilding); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
             List<Object> queuedOrders=new ArrayList<>();
             for(Worker.ManualOrder order:w.orderQueue)queuedOrders.add(Map.of("x",order.x(),"z",order.z()));
             m.put("order_queue",queuedOrders);
@@ -2312,7 +2332,7 @@ public final class Settlement {
             if (m.get("haul_progress") instanceof Number hp && Double.isFinite(hp.doubleValue())) w.haulProgress = Math.max(0, Math.min(100, hp.doubleValue()));
             w.manualHauler = Boolean.TRUE.equals(m.get("manual_hauler"));
             if (!Set.of("", "sleeping", "eating", "fleeing", "defending", "socializing").contains(w.lifeAction)) clearLifeAction(w);
-            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.formationHold = Boolean.TRUE.equals(m.get("formation_hold")) && w.manualOrder; w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
+            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.formationHold = Boolean.TRUE.equals(m.get("formation_hold")) && w.manualOrder; w.manualReturnBuilding = m.get("manual_return_building") instanceof Number rb ? Math.max(0, rb.intValue()) : 0; w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
             if (m.get("order_x") instanceof Number ox) w.orderX = ox.doubleValue();
             if (m.get("order_z") instanceof Number oz) w.orderZ = oz.doubleValue();
             if(m.get("order_queue") instanceof List<?> queued){
