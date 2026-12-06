@@ -113,12 +113,26 @@ final class TroopController {
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
                             ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.LINE)
                             : TroopEntity.Engage.NONE;
+                    double movingAnchorX = 0, movingAnchorZ = 0;
+                    for (TroopEntity member : alive) {
+                        movingAnchorX += member.getX();
+                        movingAnchorZ += member.getZ();
+                    }
+                    movingAnchorX /= alive.size();
+                    movingAnchorZ /= alive.size();
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
                         double[] w = world.get(slot);
-                        t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw; t.forced = null; t.engage = eng;
+                        t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw;
+                        t.forced = null;
+                        t.engage = eng;
+                        t.hasEngageAnchor = eng == TroopEntity.Engage.LINE;
+                        if (t.hasEngageAnchor) {
+                            t.engageAnchorX = movingAnchorX;
+                            t.engageAnchorZ = movingAnchorZ;
+                        }
                         arrivalTargets.add(w);
                         arrivalPositions.add(new double[]{t.getX(), t.getZ()});
                     }
@@ -237,6 +251,9 @@ final class TroopController {
             troop.destYaw = yaw;
             troop.forced = null;
             troop.engage = TroopEntity.Engage.LINE;
+            troop.hasEngageAnchor = true;
+            troop.engageAnchorX = cx;
+            troop.engageAnchorZ = cz;
         }
     }
 
