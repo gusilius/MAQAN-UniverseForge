@@ -370,4 +370,24 @@ class SquadRosterTest {
     }
 
 
+    @Test
+    void duplicatePersistedFormationSlotsAreRepairedInRosterOrder() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Line", java.util.List.of("a", "b", "c"));
+        squad.formationSlots.put("TROOP:a", 2);
+        squad.formationSlots.put("TROOP:b", 2);
+        squad.formationSlots.put("TROOP:c", 5);
+
+        assertEquals(2, squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(0, squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")),
+                "later duplicate must receive first free slot");
+        assertEquals(5, squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "c")),
+                "unrelated valid slots must remain unchanged");
+        assertEquals(3, new java.util.HashSet<>(squad.formationSlots.values()).size());
+    }
+
+
 }
