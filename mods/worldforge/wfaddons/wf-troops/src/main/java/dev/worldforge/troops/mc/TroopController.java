@@ -150,15 +150,10 @@ final class TroopController {
                     }
                 }
                 case RETREAT -> {
-                    double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
-                    double[] destination;
-                    if (enemies[0] > 0) {
-                        destination = Morale.flee(cx, cz, enemies[1], enemies[2], 36);
-                    } else {
-                        UUID ownerId = safeUuid(s.owner);
-                        Entity owner = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
-                        destination = owner == null ? new double[]{cx, cz} : new double[]{owner.getX(), owner.getZ()};
-                    }
+                    // Retreat is a bounded manoeuvre. Recomputing a point 36 blocks
+                    // ahead on every controller step makes the destination recede forever.
+                    // The order owns one fixed rally point until the squad reaches it.
+                    double[] destination = new double[]{o.x(), o.z()};
                     double yaw = Formations.yawTo(cx, cz, destination[0], destination[1]);
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
                             destination[0], destination[1], yaw);
@@ -170,8 +165,13 @@ final class TroopController {
                         t.hasDest = true; t.destX = point[0]; t.destZ = point[1];
                         t.destYaw = yaw; t.forced = null; t.engage = TroopEntity.Engage.NONE;
                     }
-                    if (Math.hypot(destination[0] - cx, destination[1] - cz) < 3.0)
+                    if (Math.hypot(destination[0] - cx, destination[1] - cz) < 3.0) {
+                        s.cx = destination[0];
+                        s.cz = destination[1];
+                        s.yaw = yaw;
+                        s.formationLocked = true;
                         TroopsMod.SQUADS.completeCurrent(s.id);
+                    }
                 }
                 case ATTACK -> {
                     UUID targetId = safeUuid(o.target());
