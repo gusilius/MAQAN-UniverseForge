@@ -328,6 +328,9 @@ public final class Squads {
                 overlay.realm = canonical.realm; overlay.morale = canonical.morale; overlay.routed = canonical.routed;
                 overlay.formationLocked = canonical.formationLocked;
                 overlay.cx = canonical.cx; overlay.cz = canonical.cz; overlay.yaw = canonical.yaw;
+                // Reserve every canonical slot, including currently unselected members.
+                // A temporary selection changes command recipients, never formation geometry.
+                overlay.formationSlots.putAll(canonical.formationSlots);
             }
             overlay.members.add(unit);
             MemberRef member = new MemberRef(MemberKind.TROOP, unit);
