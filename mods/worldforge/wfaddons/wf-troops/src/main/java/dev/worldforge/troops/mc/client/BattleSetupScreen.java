@@ -18,7 +18,6 @@ public final class BattleSetupScreen extends Screen {
     private int attackerCount = 12, defenderCount = 12;
     private int battleMode; // 0 field, 1 siege
     private int botDoctrine; // 0 aggressive, 1 defensive, 2 cautious
-    private int page;
     private String status = "Настройте обе стороны и выберите сценарий";
 
     public BattleSetupScreen() {
@@ -31,10 +30,7 @@ public final class BattleSetupScreen extends Screen {
 
     private String unitName(int index) {
         if (unitIds.isEmpty()) return "Нет войск";
-        String id = unitIds.get(Math.floorMod(index, unitIds.size()));
-        TroopsMod.DEFS.units.values().stream().filter(unit -> unit.id().equals(id)).findFirst()
-                .ifPresent(unit -> { });
-        return id;
+        return unitIds.get(Math.floorMod(index, unitIds.size()));
     }
 
     private void cycleType(boolean attacker, int direction) {
@@ -95,7 +91,7 @@ public final class BattleSetupScreen extends Screen {
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        int cx = width / 2, left = cx - 150, y = height / 2 - 116;
+        int cx = width / 2, left = cx - 150, y = height / 2 - 94;
         graphics.fill(left - 8, y - 12, left + 308, y + 266, 0xE9101723);
         graphics.fill(left - 8, y - 12, left + 308, y - 10, 0xFFD5AD68);
         graphics.drawCenteredString(font, "ЛАБОРАТОРИЯ СРАЖЕНИЙ", cx, y, 0xFFF1D9A4);
