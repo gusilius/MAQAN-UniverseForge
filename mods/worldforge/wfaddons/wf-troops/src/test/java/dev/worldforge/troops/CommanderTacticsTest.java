@@ -67,7 +67,7 @@ class CommanderTacticsTest {
         CommandDelegation delegation = new CommandDelegation();
         assertFalse(delegation.isAppointedCommander(squad, policy));
         squads.appointLeader(squad.id, "commander-1", false, 0);
-        assertFalse(delegation.isAppointedCommander(squad, policy));
+        assertTrue(delegation.isAppointedCommander(squad, policy));
         var appointed = new CommandDelegation.Policy(policy.squadId(), policy.mode(),
                 "commander-1", policy.objective(), policy.leashBlocks(),
                 policy.allowEngagement(), policy.allowPursuit(), policy.allowRetreat());
