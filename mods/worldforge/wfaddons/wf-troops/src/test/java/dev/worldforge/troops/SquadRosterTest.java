@@ -361,8 +361,9 @@ class SquadRosterTest {
         assertTrue(squads.removeMember(squad.id, npc));
         assertFalse(squad.formationSlots.containsKey("CHARACTER:npc"));
         assertEquals(workerSlot, squads.ensureFormationSlot(squad.id, worker));
-        assertEquals(0, squads.ensureFormationSlot(squad.id,
-                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "replacement")));
+        assertEquals(npcSlot, squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "replacement")),
+                "the allocator reuses the first released slot without shifting others");
         assertNotEquals(npcSlot, workerSlot);
         assertTrue(squad.members.contains("soldier"));
         assertTrue(squad.roster.contains(worker));
