@@ -39,6 +39,26 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void lowMoraleMakesACommanderWithdrawBeforeTheFormationIsDestroyed() {
+        var policy = policy(CommandDelegation.Mode.AUTONOMOUS, 40, true, true);
+        var shaken = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 8, 10, 0, 8, 0.30);
+        assertEquals(CommanderTactics.Action.RETREAT, shaken.action());
+        var steady = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 8, 10, 0, 8, 0.90);
+        assertEquals(CommanderTactics.Action.ENGAGE, steady.action());
+    }
+
+    @Test
+    void playerOrdersAndResponsibilityLeashStillOverrideMoraleBasedDecisions() {
+        var policy = policy(CommandDelegation.Mode.AUTONOMOUS, 12, true, true);
+        assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(policy,
+                true, false, 0, 0, 20, 5, 0, 8, 0.10).action());
+        assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(policy,
+                false, false, 0, 0, 20, 20, 0, 8, 0.10).action());
+    }
+
+    @Test
     void delegatedTacticsRequireTheCurrentlyAppointedCommander() {
         Squads squads = new Squads();
         Squads.Squad squad = squads.create("owner", "Guard", java.util.List.of("troop-1"));
