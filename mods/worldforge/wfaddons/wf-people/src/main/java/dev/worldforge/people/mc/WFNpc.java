@@ -83,6 +83,9 @@ public class WFNpc extends PathfinderMob {
     private boolean patrolReturning;
     private boolean holdPosition;
     private boolean guardOrder;
+    /** Persistent mixed-squad formation post and bounded local-combat anchor. */
+    private boolean hasFormationHold;
+    private double formationHoldX, formationHoldZ;
     private String followPlayerId = "";
     private double patrolOriginX, patrolOriginZ, patrolDestinationX, patrolDestinationZ;
 
@@ -206,6 +209,7 @@ public class WFNpc extends PathfinderMob {
         patrolReturning = false;
         holdPosition = false;
         guardOrder = false;
+        hasFormationHold = false;
         followPlayerId = "";
         playerCommandOverridesPost = true;
         if (!setNextCommandWaypoint(serverLevel)) {
@@ -346,6 +350,7 @@ public class WFNpc extends PathfinderMob {
         queuedMoveOrders.clear();
         attackMoveOrder=false;patrolOrder=false;patrolReturning=false;holdPosition=false;guardOrder=false;followPlayerId="";
         playerCommandOverridesPost = false;
+        hasFormationHold = false;
         setTarget(null);getNavigation().stop();
     }
 
@@ -399,6 +404,21 @@ public class WFNpc extends PathfinderMob {
         postX = net.minecraft.util.Mth.floor(getX());
         postZ = net.minecraft.util.Mth.floor(getZ());
         playerCommandOverridesPost = true;
+    }
+
+    /**
+     * Move to a persistent mixed-squad slot, then defend only the local formation area.
+     * Combat may pull the NPC a short distance; after contact it returns to its own post.
+     */
+    public boolean commandFormationHold(double x, double z) {
+        if (!commandMove(x, z)) return false;
+        hasFormationHold = true;
+        formationHoldX = x;
+        formationHoldZ = z;
+        holdPosition = true;
+        guardOrder = true;
+        attackMoveOrder = false;
+        return true;
     }
 
     /** Deliver execution outcomes to the player who currently controls this physical NPC. */
@@ -874,7 +894,39 @@ public class WFNpc extends PathfinderMob {
                 }
             } catch (IllegalArgumentException ignored) { followPlayerId = ""; }
         }
-        if (guardOrder && getTarget() == null && tickCount % 20 == 0) {
+        if (guardOrder && hasFormationHold) {
+            net.minecraft.world.entity.LivingEntity currentTarget = getTarget();
+            if (currentTarget != null) {
+                double dx = currentTarget.getX() - formationHoldX;
+                double dz = currentTarget.getZ() - formationHoldZ;
+                if (dx * dx + dz * dz > 10.0D * 10.0D) {
+                    setTarget(null);
+                    getNavigation().stop();
+                }
+            }
+            if (getTarget() == null && tickCount % 20 == 0) {
+                net.minecraft.world.entity.LivingEntity nearest = null;
+                double best = 8.0D * 8.0D;
+                AABB combatArea = new AABB(formationHoldX - 8.0D, getY() - 4.0D,
+                        formationHoldZ - 8.0D, formationHoldX + 8.0D,
+                        getY() + 4.0D, formationHoldZ + 8.0D);
+                for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
+                        net.minecraft.world.entity.LivingEntity.class, combatArea)) {
+                    if (candidate == this || !candidate.isAlive()
+                            || !(candidate instanceof net.minecraft.world.entity.monster.Enemy)) continue;
+                    double dx = candidate.getX() - formationHoldX;
+                    double dz = candidate.getZ() - formationHoldZ;
+                    double distance = dx * dx + dz * dz;
+                    if (distance < best) { best = distance; nearest = candidate; }
+                }
+                if (nearest != null) setTarget(nearest);
+                else if (!hasCommandedMove) {
+                    double dx = getX() - formationHoldX, dz = getZ() - formationHoldZ;
+                    if (dx * dx + dz * dz > 2.25D)
+                        getNavigation().moveTo(formationHoldX, getY(), formationHoldZ, 0.9D);
+                }
+            }
+        } else if (guardOrder && getTarget() == null && tickCount % 20 == 0) {
             net.minecraft.world.entity.LivingEntity nearest = null;
             double best = 10.0D * 10.0D;
             for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
@@ -932,6 +984,9 @@ public class WFNpc extends PathfinderMob {
         tag.putBoolean("wf_patrol_returning", patrolReturning);
         tag.putBoolean("wf_hold", holdPosition);
         tag.putBoolean("wf_guard", guardOrder);
+        tag.putBoolean("wf_formation_hold", hasFormationHold);
+        tag.putDouble("wf_formation_x", formationHoldX);
+        tag.putDouble("wf_formation_z", formationHoldZ);
         tag.putString("wf_follow_player", followPlayerId);
         tag.putDouble("wf_patrol_ox", patrolOriginX);
         tag.putDouble("wf_patrol_oz", patrolOriginZ);
@@ -972,6 +1027,9 @@ public class WFNpc extends PathfinderMob {
         patrolReturning = tag.getBoolean("wf_patrol_returning");
         holdPosition = tag.getBoolean("wf_hold");
         guardOrder = tag.getBoolean("wf_guard");
+        hasFormationHold = tag.getBoolean("wf_formation_hold");
+        formationHoldX = tag.getDouble("wf_formation_x");
+        formationHoldZ = tag.getDouble("wf_formation_z");
         followPlayerId = tag.getString("wf_follow_player");
         patrolOriginX = tag.getDouble("wf_patrol_ox");
         patrolOriginZ = tag.getDouble("wf_patrol_oz");
