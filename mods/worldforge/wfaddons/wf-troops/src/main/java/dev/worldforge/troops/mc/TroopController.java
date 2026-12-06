@@ -74,8 +74,8 @@ final class TroopController {
             if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
             TroopEntity.Engage defaultEngage = switch (s.stance) {
                 case AGGRESSIVE -> TroopEntity.Engage.FULL;
-                case DEFENSIVE -> TroopEntity.Engage.NEAR;
-                case HOLD -> TroopEntity.Engage.RANGE;
+                case DEFENSIVE -> TroopEntity.Engage.LINE;
+                case HOLD -> TroopEntity.Engage.LINE;
                 case PASSIVE -> TroopEntity.Engage.NONE;
             };
             if (o == null || o.kind() == Squads.Kind.HOLD) {
@@ -102,7 +102,7 @@ final class TroopController {
                     // Advance in assigned ranks; engage threats that reach the line without
                     // making every soldier abandon its slot to chase the same target.
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
-                            ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.RANGE)
+                            ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.LINE)
                             : TroopEntity.Engage.NONE;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
@@ -196,7 +196,7 @@ final class TroopController {
             troop.destZ = point[1];
             troop.destYaw = yaw;
             troop.forced = null;
-            troop.engage = TroopEntity.Engage.RANGE;
+            troop.engage = TroopEntity.Engage.LINE;
         }
     }
 
