@@ -192,7 +192,8 @@ public final class Squads {
             if (existing != null) squad.formationSlots.put(key, existing);
         }
         if (existing != null && existing >= 0 && existing < MAX_SIZE) return existing;
-        int next = squad.formationSlots.values().stream().filter(v -> v != null && v >= 0)
+        int next = squad.formationSlots.values().stream()
+                .filter(v -> v != null && v >= 0 && v < MAX_SIZE)
                 .mapToInt(Integer::intValue).max().orElse(-1) + 1;
         if (next >= MAX_SIZE) return -1;
         squad.formationSlots.put(key, next);
