@@ -112,13 +112,9 @@ final class TroopController {
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
                             ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.LINE)
                             : TroopEntity.Engage.NONE;
-                    double movingAnchorX = 0, movingAnchorZ = 0;
-                    for (TroopEntity member : alive) {
-                        movingAnchorX += member.getX();
-                        movingAnchorZ += member.getZ();
-                    }
-                    movingAnchorX /= alive.size();
-                    movingAnchorZ /= alive.size();
+                    // Each fighter defends and locally engages around its own persistent
+                    // formation slot. A shared moving centroid lets the whole line drift
+                    // toward a threat and gradually destroys the assigned frontage.
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
@@ -129,8 +125,8 @@ final class TroopController {
                         t.engage = eng;
                         t.hasEngageAnchor = eng == TroopEntity.Engage.LINE;
                         if (t.hasEngageAnchor) {
-                            t.engageAnchorX = movingAnchorX;
-                            t.engageAnchorZ = movingAnchorZ;
+                            t.engageAnchorX = w[0];
+                            t.engageAnchorZ = w[1];
                         }
                         arrivalTargets.add(w);
                         arrivalPositions.add(new double[]{t.getX(), t.getZ()});
