@@ -3,6 +3,13 @@ package dev.worldforge.settle.mc;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.Defs;
+import dev.worldforge.settle.SchemCost;
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.mc.PeopleMod;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import dev.worldforge.mod.api.SimulationLod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -14,9 +21,11 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,7 +37,7 @@ public final class BuildingSite {
     private BuildingSite() {}
 
     public static final double NEAR = 96;
-    private static final int PER_CALL = 400;
+    private static final int PER_CALL = 24; // Bound per-tick block writes to avoid construction spikes on large schematics.
 
     public static boolean playerNear(ServerLevel lv, double x, double z, double r) {
         for (ServerPlayer p : lv.players()) {
@@ -55,8 +64,12 @@ public final class BuildingSite {
             if (!SimulationLod.shouldMaterializeSettlement(lv.dimension().location().toString(), wx, wz)) continue;
             Colony.Site site = c.sites.get(b.uid);
             Blueprints.Plan plan = Blueprints.get(lv, b.def);
+            if (plan == null || !plan.valid()) {
+                b.status = plan == null ? "ошибка: чертёж не загружен" : "ошибка схемы: " + plan.error();
+                continue;
+            }
             if (site == null) {
-                if (!lv.hasChunkAt(new BlockPos(wx, 64, wz))) continue;
+                if (!isChunkLoaded(lv, new BlockPos(wx, 64, wz))) continue;
                 site = new Colony.Site();
                 site.def = b.def.id;
                 site.sx = plan.sx(); site.sy = plan.sy(); site.sz = plan.sz();
@@ -73,24 +86,42 @@ public final class BuildingSite {
                 b.status = "строится: укладка блоков";
             }
             if (site.physicalPending) ensureBuilder(c, b);
-            int buildersHere = buildersAtSite(lv, c, b);
+            if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")&&!c.s.creativeConstructionBypass())
+                provisionBuilderMaterials(lv,c,b,site,plan);
+            double builderCapacity = builderWorkCapacity(lv, c, b);
             int target = done ? total : (int) Math.floor(total * Math.max(0, Math.min(1, b.progress / b.def.work)));
-            int cap = buildersHere > 0 ? Math.min(PER_CALL, buildersHere * 4) : site.assisted.size();
+            int cap = builderCapacity > 0.0D
+                    ? Math.min(PER_CALL, Math.max(1, (int) Math.ceil(builderCapacity * 4.0D)))
+                    : site.assisted.size();
             while (site.placed < target && cap-- > 0) {
-                if (buildersHere == 0 && !site.assisted.contains(site.placed)) break;
+                if (builderCapacity <= 0.0D && !site.assisted.contains(site.placed)) break;
                 Blueprints.Entry en = plan.blocks().get(site.placed);
                 BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
-                if (!lv.hasChunkAt(pos)) break;                                                       // чанк выгружен - ждём
-                if (buildersHere > 0 && buildersNearBlock(lv, c, b, pos) == 0
+                if (!isChunkLoaded(lv, pos)) break;                                                       // чанк выгружен - ждём
+                if (builderCapacity > 0.0D && buildersNearBlock(lv, c, b, pos) == 0
                         && !site.assisted.contains(site.placed)) break;                               // не строить через всю площадку из одной точки
                 if (site.assisted.remove(site.placed)) {
                     if (lv.getBlockState(pos) == en.state()) { site.placed++; continue; }
                 }
+                BlockState previous=lv.getBlockState(pos);
                 if (!place(lv, pos, en.state())) {
                     b.status = "препятствие на чертеже: расчистите блоки";
-                    break; // Never advance the blueprint cursor past a block that was not placed.
+                    break;
+                }
+                if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")
+                        &&!c.s.creativeConstructionBypass()){
+                    MaterialPayment payment=consumeSchematicMaterial(lv,c,b,en.state());
+                    if(payment==null){
+                        lv.setBlock(pos,previous,3);
+                        site.materialWait=materialName(en.state())+" · доставьте блок строителю или пополните склад";
+                        b.status="ожидает материал: "+site.materialWait;
+                        break;
+                    }
+                    site.materialWait="";
                 }
                 site.placed++;
+                WFWorker contributor = nearestBuilder(lv, c, b, pos);
+                if (contributor != null) contributor.recordConstructionBlocks(1);
             }
             if (site.physicalPending && site.placed >= total) {
                 b.paused = site.wasPaused;
@@ -101,13 +132,56 @@ public final class BuildingSite {
         }
     }
 
+
+    private record MaterialPayment(WFWorker worker,String itemId,String resource,double amount) {}
+
+    private static String materialName(BlockState state) {
+        Item item=state.getBlock().asItem();
+        return item==Items.AIR?ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString()
+                :ForgeRegistries.ITEMS.getKey(item).toString();
+    }
+
+    private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
+                                                              Building building,BlockState state) {
+        Item item=state.getBlock().asItem();
+        String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
+        for(Worker resident:colony.s.workers){
+            if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
+            java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
+            Entity entity=entityId==null?null:level.getEntity(entityId);
+            if(!(entity instanceof WFWorker body)||!body.isAlive()||itemId.isBlank())continue;
+            MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
+                if(CharacterInventory.count(person,itemId)<1)return null;
+                java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
+                java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
+                if(!CharacterInventory.remove(person,itemId,1))return null;
+                CharacterRegistry.recordCharacterMutation(person);
+                if(!PeopleMod.persistCharacter(person,level.getServer())){
+                    CharacterInventory.replaceSnapshot(person,before,equipment);
+                    CharacterRegistry.recordCharacterMutation(person);
+                    return null;
+                }
+                return new MaterialPayment(body,itemId,"",0);
+            },null);
+            if(payment!=null)return payment;
+        }
+        // Item-bearing schematic blocks are delivered to the builder's personal inventory
+        // before placement. Only blocks without an item form use fractional raw stock directly.
+        if(item!=Items.AIR)return null;
+        String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
+        String resource=SchemCost.resourceForBlock(blockId);
+        double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
+        if(colony.s.consumeResource(resource,amount))return new MaterialPayment(null,"",resource,amount);
+        return null;
+    }
+
     /** Clean persisted worker scaffolds after the last worker has left the access area. */
     private static void cleanupTemporaryScaffolds(ServerLevel level, Colony colony) {
         Iterator<Map.Entry<BlockPos, String>> iterator = colony.temporaryScaffolds.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<BlockPos, String> entry = iterator.next();
             BlockPos step = entry.getKey();
-            if (!level.hasChunkAt(step)) continue;
+            if (!isChunkLoaded(level, step)) continue;
             BlockState expected = "wood".equals(entry.getValue())
                     ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
             if (!level.getBlockState(step).equals(expected)) {
@@ -127,38 +201,142 @@ public final class BuildingSite {
     }
 
     private static void ensureBuilder(Colony colony, Building building) {
-        if (colony.s.workers.stream().anyMatch(w -> w.building == building.uid && w.workRole().equals("builder"))) return;
+        int required = Math.max(1, Math.min(32, building.def.builders));
+        int assigned = (int) colony.s.workers.stream()
+                .filter(w -> w.building == building.uid && w.workRole().equals("builder")).count();
+        if (assigned >= required) return;
+
+        // Fill the entire blueprint crew with idle compatible residents before borrowing
+        // from a completed workplace. A general worker can always help; specialists retain
+        // their permanent profession and only receive a temporary builder assignment.
         for (Worker worker : colony.s.workers) {
+            if (assigned >= required) break;
             if (worker.building != 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
                     || !worker.lifeAction.isBlank() || !worker.canPerform("builder")) continue;
             worker.building = building.uid;
             worker.assignedProfession = "builder";
             worker.status = "идёт укладывать блоки чертежа";
-            return;
+            assigned++;
         }
-        // If every resident has been auto-assigned again, temporarily borrow a builder-capable
-        // specialist from the most staffed completed workplace instead of deadlocking the site.
-        Worker pick = null;
-        int bestStaff = 1;
-        for (Worker worker : colony.s.workers) {
-            if (worker.building == 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
-                    || !worker.lifeAction.isBlank() || !worker.canPerform("builder")) continue;
-            Building from = colony.s.building(worker.building);
-            if (from == null || from.state != Building.State.DONE) continue;
-            int staff = colony.s.assigned(from.uid).size();
-            if (staff > bestStaff || (staff == bestStaff && pick != null && worker.id > pick.id)) {
-                pick = worker;
-                bestStaff = staff;
+        if (assigned >= required) return;
+
+        // If idle residents are exhausted, temporarily borrow one compatible resident
+        // from the most staffed completed workplace. Never take the last worker there.
+        while (assigned < required) {
+            Worker pick = null;
+            int bestStaff = 1;
+            for (Worker worker : colony.s.workers) {
+                if (worker.building == 0 || worker.building == building.uid || worker.manualOrder
+                        || worker.manualFollow || worker.manualHauler || !worker.lifeAction.isBlank()
+                        || !worker.canPerform("builder")) continue;
+                Building from = colony.s.building(worker.building);
+                if (from == null || from.state != Building.State.DONE) continue;
+                int staff = colony.s.assigned(from.uid).size();
+                if (staff > bestStaff || (staff == bestStaff && pick != null && worker.id > pick.id)) {
+                    pick = worker;
+                    bestStaff = staff;
+                }
             }
-        }
-        if (pick != null) {
+            if (pick == null) break;
+            Colony.Site site = colony.sites.get(building.uid);
+            if (site != null) site.borrowedWorkers.putIfAbsent(pick.id,
+                    new Colony.Site.BorrowedAssignment(pick.building, pick.assignedProfession, pick.status));
             pick.building = building.uid;
             pick.assignedProfession = "builder";
             pick.status = "временно помогает завершить стройку";
+            assigned++;
         }
     }
 
-    /** Returns a reachable standing position beside the next blueprint block, so builders physically walk around the structure. */
+    private record RequiredMaterial(String itemId,String resource,double amount) {}
+
+    private static RequiredMaterial requiredMaterial(BlockState state) {
+        Item item=state.getBlock().asItem();
+        if(item==Items.AIR)return null;
+        String itemId=ForgeRegistries.ITEMS.getKey(item).toString();
+        String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
+        return new RequiredMaterial(itemId,SchemCost.resourceForBlock(blockId).equals("stone")?"stone":"wood",
+                1.0D/SchemCost.BLOCKS_PER_UNIT);
+    }
+
+    /** A builder carries a small practical bundle of the next repeated block type, not one block per warehouse trip. */
+    private static int requiredBundle( List<Blueprints.Entry> blocks,int start,String itemId) {
+        int count=0;
+        for(int i=start;i<blocks.size()&&count<16;i++){
+            RequiredMaterial next=requiredMaterial(blocks.get(i).state());
+            if(next==null||!next.itemId().equals(itemId))break;
+            count++;
+        }
+        return Math.max(1,count);
+    }
+
+    private static BlockPos materialPickupPoint(ServerLevel level,Colony colony,Building building,
+                                                 Blueprints.Plan plan,WFWorker worker) {
+        Colony.Site site=colony.sites.get(building.uid);
+        if(colony.s.creativeConstructionBypass()||site==null||site.placed>=plan.blocks().size())return null;
+        RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
+        if(required==null)return null;
+        int bundle=requiredBundle(plan.blocks(),site.placed,required.itemId());
+        double bundleCost=required.amount()*bundle;
+        if(colony.s.amount(required.resource())+1e-9<bundleCost)return null;
+        boolean carried=SettleMod.withResidentCharacter(worker,
+                person->CharacterInventory.count(person,required.itemId())>0,false);
+        if(carried)return null;
+        Building warehouse=null;
+        double best=Double.MAX_VALUE;
+        for(Building candidate:colony.s.buildings){
+            if(candidate.state!=Building.State.DONE||candidate.def.storage.getOrDefault(required.resource(),0)<=0)continue;
+            double dx=colony.worldX(candidate)-worker.getX(),dz=colony.worldZ(candidate)-worker.getZ();
+            double distance=dx*dx+dz*dz;
+            if(distance<best){best=distance;warehouse=candidate;}
+        }
+        if(warehouse!=null)return colony.workPoint(level,warehouse);
+        int x=colony.cx,z=colony.cz;
+        BlockPos probe=new BlockPos(x,worker.getBlockY(),z);
+        if(!isChunkLoaded(level, probe))return null;
+        int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
+        return new BlockPos(x,y,z);
+    }
+
+    /** Assigned builders physically collect one schematic block from the shared/specialized store. */
+    private static void provisionBuilderMaterials(ServerLevel level,Colony colony,Building building,
+                                                   Colony.Site site,Blueprints.Plan plan) {
+        if(site.placed>=plan.blocks().size())return;
+        RequiredMaterial required=requiredMaterial(plan.blocks().get(site.placed).state());
+        if(required==null)return;
+        int bundle=requiredBundle(plan.blocks(),site.placed,required.itemId());
+        double bundleCost=required.amount()*bundle;
+        for(Worker resident:colony.s.workers){
+            if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
+            java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
+            Entity entity=entityId==null?null:level.getEntity(entityId);
+            if(!(entity instanceof WFWorker body)||!body.isAlive())continue;
+            BlockPos pickup=materialPickupPoint(level,colony,building,plan,body);
+            if(pickup==null||body.distanceToSqr(pickup.getX()+0.5,pickup.getY(),pickup.getZ()+0.5)>6.25)continue;
+            boolean delivered=SettleMod.withResidentCharacter(body,person->{
+                if(CharacterInventory.count(person,required.itemId())>0)return true;
+                if(!colony.s.consumeResource(required.resource(),bundleCost))return false;
+                java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
+                java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
+                CharacterInventory.add(person,required.itemId(),bundle);
+                CharacterRegistry.recordCharacterMutation(person);
+                if(!PeopleMod.persistCharacter(person,level.getServer())){
+                    CharacterInventory.replaceSnapshot(person,before,equipment);
+                    CharacterRegistry.recordCharacterMutation(person);
+                    colony.s.receiveResource(required.resource(),bundleCost);
+                    return false;
+                }
+                return true;
+            },false);
+            if(delivered){
+                resident.status="доставляет на площадку: "+required.itemId()+" ×"+bundle;
+                site.materialWait="";
+                break;
+            }
+        }
+    }
+
+    /** Returns a reachable standing position beside the next blueprint block, or the warehouse pickup point. */
     public static BlockPos builderWorkPoint(ServerLevel level, Colony colony, Building building, WFWorker worker) {
         Colony.Site site = colony.sites.get(building.uid);
         if (site == null) return colony.workPoint(level, building);
@@ -167,6 +345,11 @@ public final class BuildingSite {
         while (index < plan.blocks().size() && site.assisted.contains(index)) index++;
         if (index >= plan.blocks().size()) return colony.workPoint(level, building);
         Blueprints.Entry entry = plan.blocks().get(index);
+        BlockPos pickup=materialPickupPoint(level,colony,building,plan,worker);
+        if(pickup!=null){
+            var path=worker.getNavigation().createPath(pickup,0);
+            if(path!=null&&path.canReach())return pickup;
+        }
         BlockPos block = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
         java.util.List<BlockPos> candidates = new java.util.ArrayList<>();
         BlockPos above = block.above();
@@ -183,26 +366,54 @@ public final class BuildingSite {
             .orElseGet(() -> colony.workPoint(level, building));
     }
 
+    /** Checks only an already-present FULL chunk; never requests chunk generation/loading. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private static boolean builderStandable(ServerLevel level, BlockPos feet) {
-        if (!level.hasChunkAt(feet) || !level.hasChunkAt(feet.below())) return false;
+        if (!isChunkLoaded(level, feet) || !isChunkLoaded(level, feet.below())) return false;
         BlockState at = level.getBlockState(feet);
         BlockState floor = level.getBlockState(feet.below());
-        return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isSolid();
+        return (at.isAir() || at.canBeReplaced()) && at.getFluidState().isEmpty() && floor.isFaceSturdy(level, feet.below(), net.minecraft.core.Direction.UP);
     }
-    private static int buildersAtSite(ServerLevel level, Colony colony, Building building) {
+    /** Skill-weighted physical work capacity; generalists contribute, specialists work faster. */
+    private static double builderWorkCapacity(ServerLevel level, Colony colony, Building building) {
         Colony.Site site = colony.sites.get(building.uid);
-        if (site == null) return 0;
-        int count = 0;
+        if (site == null) return 0.0D;
+        Blueprints.Plan plan=Blueprints.get(level,building.def);
+        if(plan==null||!plan.valid()||site.placed>=plan.blocks().size())return 0.0D;
+        Blueprints.Entry next=plan.blocks().get(site.placed);
+        BlockPos target=new BlockPos(site.x+next.x(),site.y+next.y(),site.z+next.z());
+        if(!isChunkLoaded(level, target))return 0.0D;
+        double capacity=0.0D;
+        // This is a hot simulation path: measure workers against the next block directly.
+        // Do not run A* path creation once per resident on every settlement tick.
+        for(Worker worker:colony.s.workers){
+            if(worker.building!=building.uid||!worker.workRole().equals("builder"))continue;
+            java.util.UUID id=Bodies.LIVE.get(Bodies.key(colony.s.id,worker.id));
+            Entity entity=id==null?null:level.getEntity(id);
+            if(entity instanceof WFWorker body&&body.isAlive()
+                    &&body.distanceToSqr(target.getX()+0.5,target.getY()+0.5,target.getZ()+0.5)<=36)
+                capacity+=body.constructionWorkRate();
+        }
+        return capacity;
+    }
+
+    /** Attribute a placed blueprint block to the nearest builder actually working beside it. */
+    private static WFWorker nearestBuilder(ServerLevel level, Colony colony, Building building, BlockPos block) {
+        WFWorker nearest = null;
+        double best = 36.0D;
         for (Worker worker : colony.s.workers) {
             if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
             java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
             Entity entity = id == null ? null : level.getEntity(id);
-            if (entity instanceof WFWorker body && entity.isAlive()) {
-                BlockPos workPoint = builderWorkPoint(level, colony, building, body);
-                if (entity.distanceToSqr(workPoint.getX() + 0.5, workPoint.getY(), workPoint.getZ() + 0.5) <= 36) count++;
-            }
+            if (!(entity instanceof WFWorker body) || !body.isAlive()) continue;
+            double distance = body.distanceToSqr(block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
+            if (distance < best) { best = distance; nearest = body; }
         }
-        return count;
+        return nearest;
     }
 
     private static int buildersNearBlock(ServerLevel level, Colony colony, Building building, BlockPos block) {
@@ -218,11 +429,20 @@ public final class BuildingSite {
     }
 
     private static void releaseBuilderCrew(Colony colony, Building building) {
+        Colony.Site site = colony.sites.get(building.uid);
         for (Worker worker : colony.s.workers) if (worker.building == building.uid && worker.workRole().equals("builder")) {
-            worker.building = 0;
-            worker.assignedProfession = "";
-            worker.status = "свободен";
+            Colony.Site.BorrowedAssignment previous = site == null ? null : site.borrowedWorkers.remove(worker.id);
+            if (previous != null) {
+                worker.building = previous.building();
+                worker.assignedProfession = previous.role();
+                worker.status = previous.status();
+            } else {
+                worker.building = 0;
+                worker.assignedProfession = "";
+                worker.status = "свободен";
+            }
         }
+        if (site != null) site.borrowedWorkers.clear();
     }
 
     /** Player placement that matches a blueprint block contributes through the shared action journal. */
@@ -334,7 +554,7 @@ public final class BuildingSite {
             Blueprints.Entry en = plan.blocks().get(i);
             if (en.y() == 0) continue;                                                                // пол остаётся фундаментом
             BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
-            if (lv.hasChunkAt(pos) && lv.getBlockState(pos) == en.state()) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            if (isChunkLoaded(lv, pos) && lv.getBlockState(pos) == en.state()) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         }
     }
 }

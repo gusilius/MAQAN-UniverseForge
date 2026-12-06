@@ -69,6 +69,22 @@ public class SettleScreen extends Screen {
 
     private void hit(int x, int y, int w, int h, Runnable r, String title, List<String> tip) { hits.add(new Object[]{x, y, w, h, r, title, tip}); }
 
+    /** Uniformly fit authored panel geometry into the usable game viewport. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, W, H, 4);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        return WFUi.interfaceElementBounds("wf_settlements", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) W, b[3] / (float) H)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
+
+
     private static int sev(int v) { return v >= 2 ? WFUi.BAD : v == 1 ? WFUi.GOLD : WFUi.MUTED; }
 
     private boolean embeddedInMaqan;
@@ -124,11 +140,18 @@ public class SettleScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         publishWorkspaceSelection();
+        WFUi.beginInterfaceFrame("wf_settlements",W,H);
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         int ap = s.approval();
         WFUi.panel(g, font, x, y, W, H, s.name + "  ·  жителей " + s.population()
-                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap);
+                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap, "root_panel");
         int tw = WFUi.tabs(g, font, x + 10, y + 24, 480, TABS, tab, mx, my);
         for (int i = 0; i < TABS.length; i++) { final int t = i; hit(x + 10 + i * (tw + 2), y + 24, tw, 15, () -> { tab = t; scroll = 0; }, null, null); }
         String au = s.auto ? "Автоназначение: вкл" : "Автоназначение: выкл";
@@ -151,9 +174,12 @@ public class SettleScreen extends Screen {
         for (int i = hits.size() - 1; i >= 0; i--) {
             Object[] hh = hits.get(i);
             @SuppressWarnings("unchecked") List<String> tip = (List<String>) hh[6];
-            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, width, height, (String) hh[5], tip); break; }
+            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), (String) hh[5], tip); break; }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_settlements",W,H);
+        g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Обзор
@@ -881,10 +907,15 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_settlements",mx,my,button)) return true;
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Object[] h = hits.get(i);
-                if (WFUi.over((int) mx, (int) my, (int) h[0], (int) h[1], (int) h[2], (int) h[3]) && h[4] != null) {
+                int[] hb=WFUi.adjustHitBounds("wf_settlements",(int)h[0],(int)h[1],(int)h[2],(int)h[3]);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && h[4] != null) {
                     ((Runnable) h[4]).run();
                     mapDragging = false;
                     return true;
@@ -892,7 +923,7 @@ public class SettleScreen extends Screen {
             }
         }
         if (tab == 8 && button == 0) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 mapDragging = true;
                 mapLastX = (int) mx;
@@ -905,6 +936,10 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseDragged("wf_settlements",mx,my)) return true;
         if (mapDragging && tab == 8 && button == 0) {
             mapPanX += mx - mapLastX;
             mapPanY += my - mapLastY;
@@ -917,14 +952,27 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseReleased("wf_settlements")) return true;
         if (button == 0) mapDragging = false;
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_settlements",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (tab == 8) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 double next = Math.max(0.5, Math.min(4.0, mapZoom * Math.exp(d * 0.18)));
                 double ratio = next / mapZoom;

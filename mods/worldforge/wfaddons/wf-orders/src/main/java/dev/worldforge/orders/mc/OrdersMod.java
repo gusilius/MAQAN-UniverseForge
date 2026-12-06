@@ -17,7 +17,7 @@ import dev.worldforge.orders.OrgDef;
 import dev.worldforge.orders.Orders;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -64,8 +64,9 @@ public class OrdersMod {
     private static long ticks;
     private static final Random RNG = new Random();
 
-    public OrdersMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+    public OrdersMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             if (ModList.get().isLoaded("wf_dialogue")) { DialogueLink.register(); LOGGER.info("wf_orders: мост к wf_dialogue подключён"); }
         }));
         MinecraftForge.EVENT_BUS.register(this);
@@ -79,8 +80,8 @@ public class OrdersMod {
     }
 
     static Item item(String id) {
-        ResourceLocation rl = id.contains(":") ? new ResourceLocation(id) : new ResourceLocation("minecraft", id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        ResourceLocation rl = ResourceLocation.tryParse(id.contains(":") ? id : "minecraft:" + id);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     static Item itemOf(String id) { return id.equals(Orders.GOLD) ? Items.GOLD_NUGGET : item(id); }
@@ -186,9 +187,12 @@ public class OrdersMod {
         ticks++;
         try {
             if (ticks % STEP == 0) {
-                int days = WorldForgeApi.clock().pull("wf_orders");
-                int today = day();
-                for (int i = days - 1; i >= 0; i--) ORDERS.tick(today - i, RNG);
+                var clock = WorldForgeApi.clock();
+                int days = clock.pullLimited("wf_orders", 4);
+                long lastConsumedDay = clock.consumedDay("wf_orders");
+                long firstDay = lastConsumedDay - days + 1L;
+                for (int i = 0; i < days; i++)
+                    ORDERS.tick(Math.toIntExact(firstDay + i), RNG);
             }
             if (ticks % SAVE_EVERY == 0) save(e.getServer());
         } catch (Exception ex) { LOGGER.error("wf_orders: ошибка тика: {}", ex.toString()); }

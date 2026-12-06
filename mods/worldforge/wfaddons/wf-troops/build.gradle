@@ -45,8 +45,11 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
+    // Squad JSON migration tests execute Json at runtime; compileOnly alone is insufficient.
+    testRuntimeOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
     // Optional shared person identity for physical soldiers.
     compileOnly fileTree(dir: 'libs', include: ['wf_people-*.jar'])
     compileOnly fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
@@ -87,4 +90,15 @@ tasks.named('jar', Jar).configure {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // Keep assertion names and full failure causes in CI logs for actionable regression diagnosis.
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showCauses true
+        showStackTraces true
+    }
 }

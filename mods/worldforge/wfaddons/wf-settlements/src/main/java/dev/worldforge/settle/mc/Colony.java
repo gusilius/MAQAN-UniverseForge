@@ -24,6 +24,13 @@ import java.util.LinkedHashSet;
 
 /** Поселение в мире: симуляция + центр (x, z) + состояние стройки блоками по каждому зданию. Здания хранят смещения от центра. */
 public final class Colony {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     /** Состояние стройки одного здания в мире: угол (x, y, z) - минимальный, размеры, сколько блоков чертежа уже поставлено. */
     public static final class Site {
         public String def = "";
@@ -32,14 +39,59 @@ public final class Colony {
         public final Set<Integer> assisted = new LinkedHashSet<>();
         /** Physical block placement phase after the economic work simulation reaches completion. */
         public boolean physicalPending, wasPaused;
+        public String materialWait = "";
+        /** Original workplace restored after temporary physical-construction assistance. */
+        public record BorrowedAssignment(int building, String role, String status) {}
+        public final Map<Integer, BorrowedAssignment> borrowedWorkers = new LinkedHashMap<>();
     }
     /** Persistent, exact work-area order assigned to one resident. Coordinates are world block coordinates. */
+    public record WorkPoint(int x, int y, int z) {}
     public static final class WorkOrder {
         public String mode = "wood";
+        /** "polygon" constrains a footprint; "trees" is an ordered list of exact trunk seeds. */
+        public String shapeType = "";
+        public final List<WorkPoint> points = new ArrayList<>();
+        /** Exact connected log voxels captured when a multi-tree order is accepted; survives partial felling and reloads. */
+        public final List<List<WorkPoint>> treeLogs = new ArrayList<>();
         public int x, z, radius = 8, level, cursor, soil, halfX = -1, halfZ = -1;
         public boolean complete;
         /** 0=hidden, 1=subtle, 2=strong. */
         public int overlay = 2;
+        public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
+
+        public boolean containsColumn(int blockX, int blockZ) {
+            if ("box".equals(shapeType) && points.size() == 2) {
+                WorkPoint a = points.get(0), b = points.get(1);
+                return blockX >= Math.min(a.x(), b.x()) && blockX <= Math.max(a.x(), b.x())
+                        && blockZ >= Math.min(a.z(), b.z()) && blockZ <= Math.max(a.z(), b.z());
+            }
+            if (!"polygon".equals(shapeType) || points.size() < 3) return true;
+            boolean inside = false;
+            for (int i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+                WorkPoint a = points.get(i), b = points.get(j);
+                if ((a.z() > blockZ) != (b.z() > blockZ)
+                        && blockX < (double) (b.x() - a.x()) * (blockZ - a.z())
+                                / (double) (b.z() - a.z()) + a.x()) inside = !inside;
+            }
+            return inside;
+        }
+
+        /** Interpolate the requested surface height along the nearest polygon edge. */
+        public int heightAt(int blockX, int blockZ, int fallback) {
+            if (!"polygon".equals(shapeType) || points.size() < 3) return fallback;
+            double best = Double.MAX_VALUE, height = fallback;
+            for (int i = 0; i < points.size(); i++) {
+                WorkPoint a = points.get(i), b = points.get((i + 1) % points.size());
+                double dx = b.x() - a.x(), dz = b.z() - a.z();
+                double length = dx * dx + dz * dz;
+                double t = length < 1.0e-6 ? 0.0
+                        : Math.max(0.0, Math.min(1.0, ((blockX-a.x())*dx+(blockZ-a.z())*dz)/length));
+                double px = a.x() + t * dx, pz = a.z() + t * dz;
+                double distance = (blockX-px)*(blockX-px) + (blockZ-pz)*(blockZ-pz);
+                if (distance < best) { best = distance; height = a.y() + t * (b.y()-a.y()); }
+            }
+            return (int) Math.round(height);
+        }
     }
     public final Map<Integer, WorkOrder> workOrders = new LinkedHashMap<>();
     /** Canonical wf-people global UUIDs residing in this settlement; Workers are only job projections. */
@@ -60,6 +112,8 @@ public final class Colony {
     public String sourceMapId = "", blueprintSettlementId = "", settlementType = "";
     public int provinceId;
     public String identityRace = "", identityCulture = "", governmentId = "";
+    /** Player-defined polity formation and architectural style; separate from race/culture identity. */
+    public String architectureStyleId = "", polityFormationId = "";
     /** Stable origin operation that created this colony; empty for ordinary settlements. */
     public String genesisOperationId = "";
     /** Provisioning is guarded across retries; an interrupted phase requires reconciliation, never replay. */
@@ -85,7 +139,7 @@ public final class Colony {
     }
 
     public ServerLevel level(MinecraftServer server) {
-        return server.getLevel(ResourceKey.create(Registries.DIMENSION, new ResourceLocation(dim)));
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(dim)));
     }
 
     public int worldX(Building b) { return cx + b.x; }
@@ -153,7 +207,7 @@ public final class Colony {
         Site st = sites.get(b.uid);
         int x = st != null ? st.x + st.sx / 2 : worldX(b);
         int z = st != null ? st.z + st.sz : worldZ(b) - b.def.sizeZ / 2 + b.def.sizeZ;
-        int y = level.hasChunkAt(new BlockPos(x, 64, z)) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : 64;
+        int y = isChunkLoaded(level, new BlockPos(x, 64, z)) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : 64;
         return new BlockPos(x, y, z);
     }
 
@@ -171,7 +225,7 @@ public final class Colony {
             int wx = cx + gx * SettlementMap.CELL_SIZE + SettlementMap.CELL_SIZE / 2;
             int wz = cz + gz * SettlementMap.CELL_SIZE + SettlementMap.CELL_SIZE / 2;
             BlockPos probe = new BlockPos(wx, level.getMinBuildHeight(), wz);
-            if (!level.hasChunkAt(probe)) continue;
+            if (!isChunkLoaded(level, probe)) continue;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
             BlockPos surface = new BlockPos(wx, Math.max(level.getMinBuildHeight(), y - 1), wz);
             var state = level.getBlockState(surface);
@@ -205,6 +259,8 @@ public final class Colony {
         m.put("identityRace", identityRace);
         m.put("identityCulture", identityCulture);
         m.put("governmentId", governmentId);
+        m.put("architectureStyleId", architectureStyleId);
+        m.put("polityFormationId", polityFormationId);
         m.put("genesisOperationId", genesisOperationId);
         m.put("residentCharacterIds", new ArrayList<>(residentCharacterIds));
         m.put("genesisProvisioningStarted", genesisProvisioningStarted);
@@ -213,7 +269,7 @@ public final class Colony {
         m.put("genesisProvisioningSpec", genesisProvisioningSpec);
         m.put("autonomousFoundingPopulation", autonomousFoundingPopulation);
         m.put("vanillaInfrastructureChunks", new ArrayList<>(vanillaInfrastructureChunks));
-        m.put("settlement", Json.parse(s.toJson()));
+        m.put("settlement", s.toMap());
         List<Object> l = new ArrayList<>();
         for (Map.Entry<Integer, Site> e : sites.entrySet()) {
             Site st = e.getValue();
@@ -221,6 +277,17 @@ public final class Colony {
             o.put("uid", e.getKey()); o.put("def", st.def);
             o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
+            o.put("materialWait",st.materialWait);
+            List<Object> borrowed = new ArrayList<>();
+            for (Map.Entry<Integer, Site.BorrowedAssignment> assignment : st.borrowedWorkers.entrySet()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("worker", assignment.getKey());
+                row.put("building", assignment.getValue().building());
+                row.put("role", assignment.getValue().role());
+                row.put("status", assignment.getValue().status());
+                borrowed.add(row);
+            }
+            o.put("borrowedWorkers", borrowed);
             l.add(o);
         }
         m.put("sites", l);
@@ -230,6 +297,17 @@ public final class Colony {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("worker", e.getKey()); row.put("mode", o.mode); row.put("x", o.x); row.put("z", o.z);
             row.put("radius", o.radius); row.put("halfX", o.halfX); row.put("halfZ", o.halfZ); row.put("level", o.level); row.put("overlay", o.overlay); row.put("cursor", o.cursor); row.put("soil", o.soil); row.put("complete", o.complete);
+            row.put("shapeType", o.shapeType); row.put("minY", o.minY); row.put("maxY", o.maxY);
+            List<Object> points = new ArrayList<>();
+            for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
+            row.put("points", points);
+            List<Object> treeLogs = new ArrayList<>();
+            for (List<WorkPoint> tree : o.treeLogs) {
+                List<Object> logs = new ArrayList<>();
+                for (WorkPoint point : tree) logs.add(List.of(point.x(), point.y(), point.z()));
+                treeLogs.add(logs);
+            }
+            row.put("treeLogs", treeLogs);
             orders.add(row);
         }
         m.put("workOrders", orders);
@@ -241,7 +319,7 @@ public final class Colony {
             scaffolds.add(row);
         }
         m.put("temporaryScaffolds", scaffolds);
-        m.put("map", Json.parse(map.toJson()));
+        m.put("map", map.toMap());
         return m;
     }
 
@@ -259,6 +337,8 @@ public final class Colony {
         if (m.get("identityRace") instanceof String value) c.identityRace = value;
         if (m.get("identityCulture") instanceof String value) c.identityCulture = value;
         if (m.get("governmentId") instanceof String value) c.governmentId = value;
+        if (m.get("architectureStyleId") instanceof String value) c.architectureStyleId = value;
+        if (m.get("polityFormationId") instanceof String value) c.polityFormationId = value;
         if (m.get("genesisOperationId") instanceof String operationId) c.genesisOperationId = operationId;
         if (m.get("residentCharacterIds") instanceof List<?> residents) for (Object id : residents)
             if (id instanceof String value && !value.isBlank()) c.residentCharacterIds.add(value);
@@ -293,6 +373,49 @@ public final class Colony {
                 Object soilValue = row.get("soil");
                 o.soil = soilValue instanceof Number n ? Math.max(0, n.intValue()) : 0;
                 o.complete = Boolean.TRUE.equals(row.get("complete"));
+                if (row.get("shapeType") instanceof String shape
+                        && (shape.equals("polygon") || shape.equals("trees") || shape.equals("box")))
+                    o.shapeType = shape;
+                if (row.get("minY") instanceof Number n) o.minY = n.intValue();
+                if (row.get("maxY") instanceof Number n) o.maxY = n.intValue();
+                if (row.get("points") instanceof List<?> rawPoints && rawPoints.size() <= 48) {
+                    for (Object rawPoint : rawPoints) {
+                        if (!(rawPoint instanceof List<?> tuple) || tuple.size() != 3
+                                || !(tuple.get(0) instanceof Number px) || !(tuple.get(1) instanceof Number py)
+                                || !(tuple.get(2) instanceof Number pz)) continue;
+                        int bx=px.intValue(), by=py.intValue(), bz=pz.intValue();
+                        if (Math.abs(bx)<=30_000_000 && Math.abs(bz)<=30_000_000 && by>=-2048 && by<=4096)
+                            o.points.add(new WorkPoint(bx,by,bz));
+                    }
+                    if ("trees".equals(o.shapeType) && row.get("treeLogs") instanceof List<?> rawTrees
+                            && rawTrees.size() <= 48) {
+                        for (Object rawTree : rawTrees) {
+                            if (!(rawTree instanceof List<?> rawLogs) || rawLogs.size() > 256) continue;
+                            List<WorkPoint> logs = new ArrayList<>();
+                            for (Object rawLog : rawLogs) {
+                                if (!(rawLog instanceof List<?> tuple) || tuple.size() != 3
+                                        || !(tuple.get(0) instanceof Number px) || !(tuple.get(1) instanceof Number py)
+                                        || !(tuple.get(2) instanceof Number pz)) continue;
+                                int bx=px.intValue(), by=py.intValue(), bz=pz.intValue();
+                                if (Math.abs(bx)<=30_000_000 && Math.abs(bz)<=30_000_000 && by>=-2048 && by<=4096)
+                                    logs.add(new WorkPoint(bx,by,bz));
+                            }
+                            o.treeLogs.add(logs);
+                        }
+                    }
+                    if ("trees".equals(o.shapeType) && o.treeLogs.size() != o.points.size()) {
+                        // Older saves stored only trunk seeds. Keep them loadable, but
+                        // do not trust a partially decoded log snapshot with shifted indices.
+                        o.treeLogs.clear();
+                    }
+                    if ("polygon".equals(o.shapeType) && o.points.size() < 3
+                            || "trees".equals(o.shapeType) && o.points.isEmpty()
+                            || "box".equals(o.shapeType) && o.points.size() != 2) {
+                        o.shapeType = "";
+                        o.points.clear();
+                        o.treeLogs.clear();
+                    }
+                }
                 c.workOrders.put(workerId, o);
             }
         }
@@ -317,6 +440,16 @@ public final class Colony {
                 st.placed = ((Number) e.get("placed")).intValue();
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
+                st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
+                if (e.get("borrowedWorkers") instanceof List<?> borrowed) for (Object raw : borrowed) {
+                    if (!(raw instanceof Map<?, ?> row)
+                            || !(row.get("worker") instanceof Number workerId)
+                            || !(row.get("building") instanceof Number previousBuilding)) continue;
+                    String role = row.get("role") instanceof String value ? value : "";
+                    String status = row.get("status") instanceof String value ? value : "";
+                    st.borrowedWorkers.put(workerId.intValue(),
+                            new Site.BorrowedAssignment(previousBuilding.intValue(), role, status));
+                }
                 if (e.get("assisted") instanceof List<?> assisted) for (Object index : assisted) if (index instanceof Number n && n.intValue() >= st.placed) st.assisted.add(n.intValue());
                 c.sites.put(uid, st);
             }

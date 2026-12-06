@@ -1,5 +1,6 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.troops.TroopDefs;
 import dev.worldforge.troops.TroopProgression;
 import net.minecraft.core.BlockPos;
@@ -48,13 +49,16 @@ public class TroopEntity extends PathfinderMob {
     public static final EntityDataAccessor<Integer> COMBAT_XP = SynchedEntityData.defineId(TroopEntity.class, EntityDataSerializers.INT);
 
     /** Режим боя во время приказа. */
-    public enum Engage { NONE, RANGE, NEAR, FULL }
+    public enum Engage { NONE, RANGE, NEAR, FULL, LINE }
 
     // серверное состояние приказа
     public boolean hasDest;
     public double destX, destZ;
     public double destYaw = Double.NaN;
     public Engage engage = Engage.NEAR;
+    /** Moving attack-move line leash; destination remains the member's persistent return slot. */
+    public boolean hasEngageAnchor;
+    public double engageAnchorX, engageAnchorZ;
     public UUID forced;                    // цель приказа "атаковать"
     public String realm = "";
     public int fortId;                     // защитник крепости (0 - полевой солдат)
@@ -109,6 +113,20 @@ public class TroopEntity extends PathfinderMob {
     public double dmgMult = 1;
     private double supplyCombatMultiplier = 1.0;
     private double supplyMovementMultiplier = 1.0;
+    /** Cached from the canonical Character; combat ticks must not resolve or lease NPCs repeatedly. */
+    private double canonicalInjuryCombatMultiplier = 1.0;
+    /** Last Character morale synchronized; prevents a per-controller-cycle UUID lease when unchanged. */
+    private int canonicalCharacterMorale = -1;
+
+    public int canonicalCharacterMorale() { return canonicalCharacterMorale; }
+    public void setCanonicalCharacterMorale(int value) {
+        canonicalCharacterMorale = Math.max(0, Math.min(100, value));
+    }
+    public double canonicalInjuryCombatMultiplier() { return canonicalInjuryCombatMultiplier; }
+    public void setCanonicalInjuryCombatMultiplier(double value) {
+        if (!Double.isFinite(value)) throw new IllegalArgumentException("injury multiplier must be finite");
+        canonicalInjuryCombatMultiplier = Math.max(0.70, Math.min(1.0, value));
+    }
 
     /** Applies operational ration readiness without overwriting morale or injury modifiers. */
     public void setSupplyReadiness(double combatMultiplier, double movementMultiplier) {
@@ -213,7 +231,7 @@ public class TroopEntity extends PathfinderMob {
 
     private void equip(EquipmentSlot slot, String id) {
         if (id == null || id.isEmpty()) return;
-        Item it = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
+        Item it = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
         if (it != null && it != net.minecraft.world.item.Items.AIR) setItemSlot(slot, new ItemStack(it));
     }
 
@@ -291,7 +309,16 @@ public class TroopEntity extends PathfinderMob {
     }
 
     /** Чужие отряды враждебны, если по ним отдан прямой приказ, это защитники и враги крепости или их государства воюют (свойство «enemies» государства). */
-    boolean hostileTo(TroopEntity o) { return o.forced != null && o.forced.equals(getUUID()) || (forced != null && forced.equals(o.getUUID())) || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm); }
+    boolean hostileTo(TroopEntity o) {
+        if (o == null) return false;
+        // Temporary battle-test armies share a private encounter realm. This
+        // makes every opposing member mutually targetable without editing world diplomacy.
+        if (realm != null && realm.startsWith("wf_ai_test:")
+                && realm.equals(o.realm) && !ownerId().equals(o.ownerId())) return true;
+        return (o.forced != null && o.forced.equals(getUUID()))
+                || (forced != null && forced.equals(o.getUUID()))
+                || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm);
+    }
 
     private LivingEntity findTarget(double radius) {
         AABB box = getBoundingBox().inflate(radius, 6, radius);
@@ -344,11 +371,23 @@ public class TroopEntity extends PathfinderMob {
             if (forced != null) target = forced;
             else if (target == null || !target.isAlive() || m.distanceToSqr(target) > 60 * 60) target = null;
             if (forced == null && m.engage != Engage.NONE && (target == null || --m.seek <= 0)) {
-                m.seek = 10;
-                double r = switch (m.engage) { case RANGE -> reach + 0.5; case NEAR -> Math.min(14, d == null ? 14 : d.sight()); default -> d == null ? 24 : d.sight(); };
+                m.seek = WorldAiDifficulty.reactionInterval(10);
+                double r = switch (m.engage) {
+                    case RANGE -> reach + 0.5;
+                    case NEAR -> Math.min(14, d == null ? 14 : d.sight());
+                    case LINE -> Math.min(8.0D, d == null ? 8.0D : Math.max(3.0D, d.sight() * 0.35D));
+                    default -> d == null ? 24 : d.sight();
+                };
                 target = m.findTarget(r);
             }
             if (forced == null && m.engage == Engage.NONE) target = null;
+            if (forced == null && m.engage == Engage.LINE && target != null && m.hasDest
+                    && !dev.worldforge.troops.Formations.withinLeash(
+                    m.hasEngageAnchor ? m.engageAnchorX : m.destX,
+                    m.hasEngageAnchor ? m.engageAnchorZ : m.destZ,
+                    target.getX(), target.getZ(), Math.max(4.0D, d == null ? 6.0D : d.sight() * 0.45D))) {
+                target = null;
+            }
             boolean mustMove = m.hasDest && (m.engage == Engage.NONE || target == null);
             if (target != null && !mustMove) {
                 double dist = Math.sqrt(m.distanceToSqr(target));

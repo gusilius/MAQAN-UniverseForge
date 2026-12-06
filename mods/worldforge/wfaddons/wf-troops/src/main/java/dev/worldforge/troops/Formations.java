@@ -10,7 +10,8 @@ public final class Formations {
     private Formations() {}
 
     public enum Type {
-        LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"), LOOSE("Россыпь");
+        LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"),
+        LOOSE("Россыпь"), CROSS("Крест"), SQUARE("Квадрат");
         public final String title;
         Type(String t) { title = t; }
         public Type next() { return values()[(ordinal() + 1) % values().length]; }
@@ -19,7 +20,10 @@ public final class Formations {
     public record Slot(double x, double z) {}
     public record Plan(List<Slot> slots, List<double[]> world, int[] assignment) {}
     public static Plan plan(Type type, int n, double spacing, List<String> roles, List<double[]> currentLocal, double cx, double cz, double yaw) {
-        Plan nativePlan = TroopCompute.formationPlan(type, n, spacing, roles, currentLocal, cx, cz, yaw);
+        // The optional native provider may predate these two layouts; keep their
+        // deterministic Java geometry authoritative until its schema supports them.
+        Plan nativePlan = type == Type.CROSS || type == Type.SQUARE
+                ? null : TroopCompute.formationPlan(type, n, spacing, roles, currentLocal, cx, cz, yaw);
         if (nativePlan != null) return nativePlan;
         List<Slot> local = slots(type, n, spacing);
         return new Plan(List.copyOf(local), List.copyOf(place(local, cx, cz, yaw)), roles == null || roles.isEmpty() ? new int[0] : assign(roles, local, currentLocal));
@@ -54,6 +58,42 @@ public final class Formations {
                     ring++;
                 }
             }
+            case CROSS -> {
+                if (n > 0) out.add(new Slot(0, 0));
+                int[][] directions = {{0,1},{1,0},{0,-1},{-1,0}};
+                for (int radius = 1; out.size() < n; radius++) {
+                    for (int[] direction : directions) {
+                        if (out.size() >= n) break;
+                        out.add(new Slot(direction[0] * radius * spacing,
+                                direction[1] * radius * spacing));
+                    }
+                    // Wider ranks keep larger groups compact while preserving the cross arms.
+                    for (int[] direction : new int[][]{{1,1},{1,-1},{-1,-1},{-1,1}}) {
+                        if (out.size() >= n) break;
+                        out.add(new Slot(direction[0] * radius * spacing,
+                                direction[1] * radius * spacing));
+                    }
+                }
+            }
+            case SQUARE -> {
+                int ring = 0;
+                while (out.size() < n) {
+                    if (ring == 0) {
+                        out.add(new Slot(0, 0));
+                    } else {
+                        int side = ring * 2;
+                        for (int x = -ring; x <= ring && out.size() < n; x++)
+                            out.add(new Slot(x * spacing, -ring * spacing));
+                        for (int z = -ring + 1; z <= ring && out.size() < n; z++)
+                            out.add(new Slot(ring * spacing, z * spacing));
+                        for (int x = ring - 1; x >= -ring && out.size() < n; x--)
+                            out.add(new Slot(x * spacing, ring * spacing));
+                        for (int z = ring - 1; z > -ring && out.size() < n; z--)
+                            out.add(new Slot(-ring * spacing, z * spacing));
+                    }
+                    ring++;
+                }
+            }
             case LOOSE -> {
                 Random rng = new Random(n * 31L + 7);
                 double side = Math.max(2, Math.sqrt(n)) * spacing * 1.6;
@@ -77,6 +117,38 @@ public final class Formations {
         List<double[]> out = new ArrayList<>();
         for (Slot s : slots) out.add(new double[]{cx + rx * s.x() + fx * s.z(), cz + rz * s.x() + fz * s.z()});
         return out;
+    }
+
+    /**
+     * A formation is ready only when every loaded participant is close to its own
+     * persistent slot. Averages are deliberately not used: one straggler must not
+     * make the whole army appear assembled.
+     */
+    public static boolean allArrived(List<double[]> destinations, List<double[]> current,
+                                     double tolerance) {
+        if (destinations == null || current == null || destinations.isEmpty()
+                || destinations.size() != current.size() || !Double.isFinite(tolerance)
+                || tolerance < 0) return false;
+        double limit = tolerance * tolerance;
+        for (int i = 0; i < destinations.size(); i++) {
+            double[] target = destinations.get(i), position = current.get(i);
+            if (target == null || position == null || target.length < 2 || position.length < 2
+                    || !Double.isFinite(target[0]) || !Double.isFinite(target[1])
+                    || !Double.isFinite(position[0]) || !Double.isFinite(position[1])) return false;
+            double dx = target[0] - position[0], dz = target[1] - position[1];
+            if (dx * dx + dz * dz > limit) return false;
+        }
+        return true;
+    }
+
+    /** True when a combat target stays inside the unit's short formation leash. */
+    public static boolean withinLeash(double slotX, double slotZ, double targetX, double targetZ,
+                                      double leash) {
+        if (!Double.isFinite(slotX) || !Double.isFinite(slotZ)
+                || !Double.isFinite(targetX) || !Double.isFinite(targetZ)
+                || !Double.isFinite(leash) || leash < 0) return false;
+        double dx = targetX - slotX, dz = targetZ - slotZ;
+        return dx * dx + dz * dz <= leash * leash;
     }
 
     /** Курс, чтобы смотреть из (fx,fz) на (tx,tz). */

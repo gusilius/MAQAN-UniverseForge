@@ -50,14 +50,26 @@ public final class UnitSelection {
             if (!shift) selected.clear();
             return false;
         }
-        if (hit.id().equals(lastClick) && nowMs >= lastClickMs && nowMs - lastClickMs <= DOUBLE_MS) {
-            if (!shift) selected.clear();
-            for (Screen s : all) if (valid(s) && s.visible() && s.type().equals(hit.type())) selected.add(s.id());
-            lastClick = ""; return true;
+        // A modifier-click is a toggle operation, not the first half of a
+        // double-click gesture. Reset the gesture so the next ordinary click
+        // cannot unexpectedly select every unit of the same type.
+        if (shift) {
+            lastClick = "";
+            lastClickMs = 0;
+            if (!selected.remove(hit.id())) selected.add(hit.id());
+            return true;
         }
-        lastClick = hit.id(); lastClickMs = nowMs;
-        if (shift) { if (!selected.remove(hit.id())) selected.add(hit.id()); }
-        else { selected.clear(); selected.add(hit.id()); }
+        if (hit.id().equals(lastClick) && nowMs >= lastClickMs && nowMs - lastClickMs <= DOUBLE_MS) {
+            selected.clear();
+            for (Screen s : all) if (valid(s) && s.visible() && s.type().equals(hit.type())) selected.add(s.id());
+            lastClick = "";
+            lastClickMs = 0;
+            return true;
+        }
+        lastClick = hit.id();
+        lastClickMs = nowMs;
+        selected.clear();
+        selected.add(hit.id());
         return true;
     }
 
@@ -68,7 +80,22 @@ public final class UnitSelection {
         double minX = Math.min(x1, x2), maxX = Math.max(x1, x2), minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
         if (!shift) selected.clear();
         int n = 0;
-        for (Screen s : all) if (valid(s) && s.visible() && s.x() >= minX && s.x() <= maxX && s.y() >= minY && s.y() <= maxY) { selected.add(s.id()); n++; }
+        Set<String> matched = new HashSet<>();
+        for (Screen s : all) {
+            if (!valid(s) || !s.visible() || !matched.add(s.id())) continue;
+            // A projected unit occupies a screen-space footprint, not a single pixel.
+            // Select it when that footprint intersects the drag rectangle, even if
+            // its projected center lies just outside the marquee.
+            double nearestX = Math.max(minX, Math.min(maxX, s.x()));
+            double nearestY = Math.max(minY, Math.min(maxY, s.y()));
+            double dx = s.x() - nearestX;
+            double dy = s.y() - nearestY;
+            double radius = Math.max(0.0D, s.radius());
+            if (dx * dx + dy * dy > radius * radius) continue;
+            if (shift && !selected.remove(s.id())) selected.add(s.id());
+            else if (!shift) selected.add(s.id());
+            n++;
+        }
         return n;
     }
 

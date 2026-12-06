@@ -1,6 +1,8 @@
 package dev.worldforge.troops.mc;
 
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.CommandDelegation;
+import dev.worldforge.troops.CommanderTactics;
 import dev.worldforge.troops.Morale;
 import dev.worldforge.troops.Leadership;
 import dev.worldforge.troops.Squads;
@@ -16,6 +18,12 @@ final class TroopController {
     private TroopController() {}
 
     static final double SPACING = 1.7;
+    /** Reused server-thread spatial hash for commander auras and field-medics. */
+    private static final TroopSpatialIndex SPATIAL = new TroopSpatialIndex();
+    /** Prevents delegated commanders from re-issuing the same tactical order every half-second. */
+    /** Absolute controller-step deadline; retreat decisions receive a longer recovery window. */
+    private static final java.util.Map<String, Long> COMMANDER_COOLDOWN = new java.util.HashMap<>();
+    private static long controllerStep;
 
     private static UUID safeUuid(String value) {
         if (value == null || value.isBlank()) return null;
@@ -24,16 +32,32 @@ final class TroopController {
     }
 
     static void step(MinecraftServer server) {
+        controllerStep++;
+        if (controllerStep % 100 == 0)
+            COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
-        for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.all())) {
+        for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
+            // Assign slots from the complete canonical roster, not from whichever
+            // entity types happen to be loaded this tick.
+            TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<TroopEntity> alive = new ArrayList<>();
-            for (String id : s.members) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
+            for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
-            double cx = 0, cz = 0;
-            for (TroopEntity t : alive) { cx += t.getX(); cz += t.getZ(); }
-            cx /= alive.size(); cz /= alive.size();
-            s.cx = cx; s.cz = cz;
+            double liveX = 0, liveZ = 0;
+            for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
+            liveX /= alive.size(); liveZ /= alive.size();
+            Squads.Order activeOrder = s.current();
+            if (activeOrder == null) runCommanderTactics(s, alive, liveX, liveZ);
+            boolean anchoredIdle = s.formationLocked
+                    && (activeOrder == null || activeOrder.kind() == Squads.Kind.HOLD
+                    || activeOrder.kind() == Squads.Kind.STOP);
+            boolean fixedDestination = activeOrder != null && activeOrder.kind() == Squads.Kind.REFORM;
+            // Do not let stragglers or combat shuffling drag the formation anchor.
+            // It is refreshed while travelling/reforming, then remains fixed at rest.
+            double cx = anchoredIdle ? s.cx : fixedDestination ? activeOrder.x() : liveX;
+            double cz = anchoredIdle ? s.cz : fixedDestination ? activeOrder.z() : liveZ;
+            if (!anchoredIdle) { s.cx = cx; s.cz = cz; }
             SquadFrame frame = prepareMorale(s, alive, cx, cz);
             frames.add(frame);
             moraleInputs.add(frame.input());
@@ -44,62 +68,107 @@ final class TroopController {
             Squads.Squad s = frame.squad();
             List<TroopEntity> alive = frame.alive();
             double cx = frame.cx(), cz = frame.cz();
-            if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
             Squads.Order o = s.current();
+            if (o != null && o.kind() == Squads.Kind.STOP) {
+                if (s.formationLocked) holdFormation(s, alive, cx, cz);
+                else for (TroopEntity troop : alive) {
+                    troop.hasDest = false;
+                    troop.forced = null;
+                    troop.engage = TroopEntity.Engage.NONE;
+                    troop.getNavigation().stop();
+                }
+                TroopsMod.SQUADS.completeCurrent(s.id);
+                continue;
+            }
+            if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
             TroopEntity.Engage defaultEngage = switch (s.stance) {
                 case AGGRESSIVE -> TroopEntity.Engage.FULL;
-                case DEFENSIVE -> TroopEntity.Engage.NEAR;
-                case HOLD -> TroopEntity.Engage.RANGE;
+                case DEFENSIVE -> TroopEntity.Engage.LINE;
+                case HOLD -> TroopEntity.Engage.LINE;
                 case PASSIVE -> TroopEntity.Engage.NONE;
             };
             if (o == null || o.kind() == Squads.Kind.HOLD) {
-                for (TroopEntity t : alive) { t.hasDest = false; t.forced = null; t.engage = o == null ? defaultEngage : TroopEntity.Engage.RANGE; }
+                if (o != null) s.formationLocked = true;
+                if (s.formationLocked) holdFormation(s, alive, cx, cz);
+                else for (TroopEntity t : alive) {
+                    t.hasDest = false; t.forced = null;
+                    t.engage = o == null ? defaultEngage : TroopEntity.Engage.RANGE;
+                }
                 continue;
             }
             switch (o.kind()) {
-                case MOVE, ATTACK_MOVE, PATROL -> {
-                    double yaw = Formations.yawTo(cx, cz, o.x(), o.z());
+                case MOVE, ATTACK_MOVE, PATROL, REFORM -> {
+                    boolean reform = o.kind() == Squads.Kind.REFORM;
+                    double yaw = reform ? s.yaw : Formations.yawTo(cx, cz, o.x(), o.z());
                     boolean far = Math.hypot(o.x() - cx, o.z() - cz) > 2;
-                    if (!far) yaw = s.yaw; else s.yaw = yaw;
-                    List<String> roles = new ArrayList<>();
-                    List<double[]> local = new ArrayList<>();
-                    double rad = Math.toRadians(yaw), rx = Math.cos(rad), rz = Math.sin(rad);
-                    for (TroopEntity t : alive) {
-                        roles.add(t.def() == null ? "melee" : t.def().role());
-                        local.add(new double[]{-(t.getX() - cx) * rx - (t.getZ() - cz) * rz, 0});
+                    if (!reform) {
+                        if (!far) yaw = s.yaw; else s.yaw = yaw;
                     }
-                    Formations.Plan plan = Formations.plan(s.formation, alive.size(), SPACING, roles, local, o.x(), o.z(), yaw);
-                    List<double[]> world = plan.world(); int[] as = plan.assignment();
-                    double sum = 0;
-                    TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.FULL) : TroopEntity.Engage.NONE;
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            o.x(), o.z(), yaw);
+                    List<double[]> arrivalTargets = new ArrayList<>(alive.size());
+                    List<double[]> arrivalPositions = new ArrayList<>(alive.size());
+                    // Advance in assigned ranks; engage threats that reach the line without
+                    // making every soldier abandon its slot to chase the same target.
+                    TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
+                            ? (s.stance == Squads.Stance.PASSIVE ? TroopEntity.Engage.NONE : TroopEntity.Engage.LINE)
+                            : TroopEntity.Engage.NONE;
+                    // Each fighter defends and locally engages around its own persistent
+                    // formation slot. A shared moving centroid lets the whole line drift
+                    // toward a threat and gradually destroys the assigned frontage.
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        double[] w = world.get(as[i]);
-                        t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw; t.forced = null; t.engage = eng;
-                        sum += Math.hypot(w[0] - t.getX(), w[1] - t.getZ());
+                        int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        double[] w = world.get(slot);
+                        t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw;
+                        t.forced = null;
+                        t.engage = eng;
+                        t.hasEngageAnchor = eng == TroopEntity.Engage.LINE;
+                        if (t.hasEngageAnchor) {
+                            t.engageAnchorX = w[0];
+                            t.engageAnchorZ = w[1];
+                        }
+                        arrivalTargets.add(w);
+                        arrivalPositions.add(new double[]{t.getX(), t.getZ()});
                     }
-                    if (sum / alive.size() < 3.0 && far == false || sum / alive.size() < 2.2) TroopsMod.SQUADS.completeCurrent(s.id);
+                    // Each member must reach its own assigned slot. Averages can hide
+                    // blocked stragglers and let the formation unlock prematurely.
+                    if (Formations.allArrived(arrivalTargets, arrivalPositions, reform ? 1.25 : 1.5)) {
+                        if (reform || o.kind() == Squads.Kind.ATTACK_MOVE) {
+                            // Keep the battle-line anchor after reaching the destination.
+                            // Attack-move transitions into a held formation, never a chase.
+                            s.cx = o.x();
+                            s.cz = o.z();
+                            s.yaw = yaw;
+                            s.formationLocked = true;
+                        }
+                        TroopsMod.SQUADS.completeCurrent(s.id);
+                    }
                 }
                 case RETREAT -> {
-                    double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
-                    double[] destination;
-                    if (enemies[0] > 0) {
-                        destination = Morale.flee(cx, cz, enemies[1], enemies[2], 36);
-                    } else {
-                        UUID ownerId = safeUuid(s.owner);
-                        Entity owner = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
-                        destination = owner == null ? new double[]{cx, cz} : new double[]{owner.getX(), owner.getZ()};
-                    }
+                    // Retreat is a bounded manoeuvre. Recomputing a point 36 blocks
+                    // ahead on every controller step makes the destination recede forever.
+                    // The order owns one fixed rally point until the squad reaches it.
+                    double[] destination = new double[]{o.x(), o.z()};
                     double yaw = Formations.yawTo(cx, cz, destination[0], destination[1]);
-                    List<double[]> world = Formations.plan(s.formation, alive.size(), SPACING, List.of(), List.of(), destination[0], destination[1], yaw).world();
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            destination[0], destination[1], yaw);
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        double[] point = world.get(i);
+                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        double[] point = world.get(slot);
                         t.hasDest = true; t.destX = point[0]; t.destZ = point[1];
                         t.destYaw = yaw; t.forced = null; t.engage = TroopEntity.Engage.NONE;
                     }
-                    if (Math.hypot(destination[0] - cx, destination[1] - cz) < 3.0)
+                    if (Math.hypot(destination[0] - cx, destination[1] - cz) < 3.0) {
+                        s.cx = destination[0];
+                        s.cz = destination[1];
+                        s.yaw = yaw;
+                        s.formationLocked = true;
                         TroopsMod.SQUADS.completeCurrent(s.id);
+                    }
                 }
                 case ATTACK -> {
                     UUID targetId = safeUuid(o.target());
@@ -112,10 +181,13 @@ final class TroopController {
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) { TroopsMod.SQUADS.completeCurrent(s.id); break; }
                     double yaw = target.getYRot() + 180;
-                    List<double[]> world = Formations.plan(s.formation, alive.size(), SPACING, List.of(), List.of(), target.getX(), target.getZ(), yaw).world();
+                    List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
+                            target.getX(), target.getZ(), yaw);
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        t.hasDest = true; t.destX = world.get(i)[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = world.get(i)[1] - Math.cos(Math.toRadians(yaw)) * 3;
+                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
+                        t.hasDest = true; t.destX = world.get(slot)[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = world.get(slot)[1] - Math.cos(Math.toRadians(yaw)) * 3;
                         t.destYaw = Double.NaN; t.forced = null; t.engage = defaultEngage;
                     }
                 }
@@ -124,13 +196,95 @@ final class TroopController {
         }
     }
 
+    /**
+     * Delegated commanders make formation-level decisions only while their squad
+     * has no player/local order. Engagement uses ATTACK_MOVE so the existing
+     * formation executor advances as a line and then holds instead of chasing.
+     */
+    private static void runCommanderTactics(Squads.Squad squad, List<TroopEntity> alive,
+                                            double centerX, double centerZ) {
+        CommandDelegation.Policy policy = TroopsMod.DELEGATION.get(squad.id);
+        if (policy.mode() == CommandDelegation.Mode.PLAYER_DIRECT) {
+            COMMANDER_COOLDOWN.remove(squad.id);
+            return;
+        }
+        Long nextDecisionStep = COMMANDER_COOLDOWN.get(squad.id);
+        if (nextDecisionStep != null && controllerStep < nextDecisionStep) return;
+        // A delegated policy is not a free-floating AI flag: only its currently
+        // appointed canonical commander may make formation-level decisions.
+        if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
+        double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
+        CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
+                false, squad.current() != null, centerX, centerZ,
+                enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
+                squad.morale, policy.skill());
+        if (decision.action() == CommanderTactics.Action.NONE) return;
+
+        CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
+                ? CommandDelegation.Action.RETREAT : CommandDelegation.Action.ENGAGE_VISIBLE_THREAT;
+        if (!TroopsMod.DELEGATION.mayIssue(squad.id, policy.commanderCharacterId(), authority)) return;
+
+        Squads.Order order = decision.action() == CommanderTactics.Action.RETREAT
+                ? new Squads.Order(Squads.Kind.RETREAT, decision.x(), decision.z(), "")
+                : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
+        TroopsMod.SQUADS.command(squad.id, order, false);
+        // Give a retreat time to reach its rally point and recover before
+        // reconsidering the same threat. Engagements can be reconsidered sooner.
+        COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                + CommanderTactics.decisionInterval(policy.skill(), decision.action()));
+    }
+
+    /**
+     * Re-issues each soldier's persistent slot every controller step. This is an
+     * anchored formation, not a one-shot destination: idle members return to their
+     * rank while RANGE engagement lets them defend without chasing enemies out of line.
+     */
+    private static void holdFormation(Squads.Squad squad, List<TroopEntity> alive,
+                                      double cx, double cz) {
+        double yaw = squad.yaw;
+        List<double[]> world = stableWorldSlots(squad, Math.max(1, squad.formationSlots.size()), cx, cz, yaw);
+        for (int i = 0; i < alive.size(); i++) {
+            TroopEntity troop = alive.get(i);
+            int slot = TroopsMod.SQUADS.formationSlot(squad.id, new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString()));
+            if (slot < 0 || slot >= world.size()) slot = i % world.size();
+            double[] point = world.get(slot);
+            troop.hasDest = true;
+            troop.destX = point[0];
+            troop.destZ = point[1];
+            troop.destYaw = yaw;
+            troop.forced = null;
+            troop.engage = TroopEntity.Engage.LINE;
+            // Defensive idle combat is leashed to this member's assigned slot,
+            // not the squad centroid. Otherwise defenders can drift sideways
+            // toward one threat and open gaps in the frontage.
+            troop.hasEngageAnchor = true;
+            troop.engageAnchorX = point[0];
+            troop.engageAnchorZ = point[1];
+        }
+    }
+
+    /** Deterministic world positions indexed by persistent member slot, never by load order. */
+    private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
+                                                     double cx, double cz, double yaw) {
+        int highestAssignedSlot = squad.formationSlots.values().stream()
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(-1);
+        int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
+                Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
+        return Formations.place(Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
+    }
+
     private record SquadFrame(Squads.Squad squad, List<TroopEntity> alive,
                               double cx, double cz, double[] enemies, boolean near,
-                              double lost, List<TroopEntity> leaders) {
+                              double lost, boolean moraleSampleValid, List<TroopEntity> leaders) {
         Morale.Input input() {
             int count = alive.size();
-            return new Morale.Input(squad.morale, count / (double) Math.max(1, squad.initial),
-                    lost, near ? enemies[0] / count : 0, !leaders.isEmpty(), near, 0.5);
+            // dt=0 makes the native and Java implementations preserve morale exactly
+            // while a partial chunk load makes casualty/outnumber data incomplete.
+            return new Morale.Input(squad.morale,
+                    moraleSampleValid ? count / (double) Math.max(1, squad.initial) : 1.0,
+                    moraleSampleValid ? lost : 0.0,
+                    moraleSampleValid && near ? enemies[0] / count : 0,
+                    !leaders.isEmpty(), moraleSampleValid && near, moraleSampleValid ? 0.5 : 0.0);
         }
     }
 
@@ -138,10 +292,16 @@ final class TroopController {
     private static SquadFrame prepareMorale(Squads.Squad squad, List<TroopEntity> alive,
                                              double cx, double cz) {
         int count = alive.size();
+        long expectedTroops = squad.roster.stream()
+                .filter(member -> member.kind() == Squads.MemberKind.TROOP).count();
+        if (expectedTroops == 0) expectedTroops = squad.members.size();
+        boolean sampleValid = count >= expectedTroops && expectedTroops > 0;
         double[] enemies = alive.get(0).enemiesAround(cx, cz, 28);
-        boolean near = enemies[0] > 0;
-        double lost = Math.max(0, squad.lastAlive < 0 ? 0 : squad.lastAlive - count)
-                / (double) Math.max(1, squad.initial);
+        boolean near = sampleValid && enemies[0] > 0;
+        double lost = sampleValid
+                ? Math.max(0, squad.lastAlive < 0 ? 0 : squad.lastAlive - count)
+                    / (double) Math.max(1, squad.initial)
+                : 0.0;
         List<TroopEntity> leaders = new ArrayList<>();
         for (TroopEntity troop : alive) {
             boolean appointed = !squad.leaderCharacterId.isEmpty()
@@ -150,7 +310,8 @@ final class TroopController {
                     appointed, appointed && squad.leaderHero, appointed ? squad.leadershipRank : 0);
             if (aura > 0) leaders.add(troop);
         }
-        return new SquadFrame(squad, List.copyOf(alive), cx, cz, enemies, near, lost, List.copyOf(leaders));
+        return new SquadFrame(squad, List.copyOf(alive), cx, cz, enemies, near, lost,
+                sampleValid, List.copyOf(leaders));
     }
 
     /** Applies Rust's batch result and keeps all entity/Character effects on the server thread. */
@@ -158,24 +319,43 @@ final class TroopController {
         Squads.Squad s = frame.squad();
         List<TroopEntity> alive = frame.alive();
         int n = alive.size();
-        s.lastAlive = n;
-        s.morale = nextMorale;
+        // Chunk-unloaded members are not casualties. Only a complete roster sample
+        // may advance casualty shock, morale, or rout/recovery state.
+        if (frame.moraleSampleValid()) {
+            s.lastAlive = n;
+            s.morale = nextMorale;
+        }
         boolean near = frame.near();
-        List<TroopEntity> leaders = frame.leaders();
+        SPATIAL.rebuild(alive);
+        double[] auraByIndex = SPATIAL.auraBuffer();
+        boolean[] leaderByIndex = SPATIAL.leaderBuffer();
+        for (int i = 0; i < n; i++) {
+            TroopEntity troop = alive.get(i);
+            boolean appointed = !s.leaderCharacterId.isEmpty() && s.leaderCharacterId.equals(troop.characterId);
+            double aura = Leadership.aura(troop.def() == null ? 0 : troop.def().aura(),
+                    appointed, appointed && s.leaderHero, appointed ? s.leadershipRank : 0);
+            auraByIndex[i] = aura;
+            leaderByIndex[i] = aura > 0;
+        }
         boolean was = s.routed;
-        s.routed = Morale.routed(was, s.morale, near);
+        if (frame.moraleSampleValid()) s.routed = Morale.routed(was, s.morale, near);
         if (s.routed != was) {
-            var p = server.getPlayerList().getPlayer(UUID.fromString(s.owner));
+            UUID ownerId = safeUuid(s.owner);
+            var p = ownerId == null ? null : server.getPlayerList().getPlayer(ownerId);
             if (p != null) p.displayClientMessage(net.minecraft.network.chat.Component.literal(s.routed ? "Отряд «" + s.name + "» бежит с поля боя!" : "Отряд «" + s.name + "» пришёл в себя"), false);
             if (s.routed) s.queue.clear();
         }
-        for (TroopEntity t : alive) {
+        for (int i = 0; i < n; i++) {
+            TroopEntity t = alive.get(i);
             boolean led = false;
-            for (TroopEntity l : leaders) {
-                boolean appointed = !s.leaderCharacterId.isEmpty() && s.leaderCharacterId.equals(l.characterId);
-                double aura = Leadership.aura(l.def() == null ? 0 : l.def().aura(),
-                        appointed, appointed && s.leaderHero, appointed ? s.leadershipRank : 0);
-                if (t.distanceToSqr(l) <= aura * aura) { led = true; break; }
+            int nearby = SPATIAL.query(t.getX(), t.getZ(), Leadership.MAX_AURA);
+            for (int candidate = 0; candidate < nearby; candidate++) {
+                int leaderIndex = SPATIAL.candidate(candidate);
+                if (!leaderByIndex[leaderIndex]) continue;
+                TroopEntity leader = alive.get(leaderIndex);
+                double dx = t.getX() - leader.getX(), dy = t.getY() - leader.getY(), dz = t.getZ() - leader.getZ();
+                double aura = auraByIndex[leaderIndex];
+                if (dx * dx + dy * dy + dz * dz <= aura * aura) { led = true; break; }
             }
             t.setDamageMult(Morale.damage(s.morale, led));
             t.setMorale((int) Math.round(s.morale * 100));
@@ -195,14 +375,10 @@ final class TroopController {
                 troop.engage = TroopEntity.Engage.NONE;
             }
         }
-        for (TroopEntity h : alive) {
-            if (h.def() == null || h.def().heal() <= 0) continue;
-            List<TroopEntity> near2 = new ArrayList<>();
-            for (TroopEntity t : alive) if (t.distanceToSqr(h) <= Morale.HEAL_RANGE * Morale.HEAL_RANGE) near2.add(t);
-            double[] hp = new double[near2.size()], mx = new double[near2.size()];
-            for (int i = 0; i < hp.length; i++) { hp[i] = near2.get(i).getHealth(); mx[i] = near2.get(i).getMaxHealth(); }
-            double[] plan = Morale.healPlan(hp, mx, Morale.HEAL_TARGETS, h.def().heal() * 0.5);
-            for (int i = 0; i < plan.length; i++) if (plan[i] > 0) near2.get(i).heal((float) plan[i]);
+        for (int i = 0; i < n; i++) {
+            TroopEntity healer = alive.get(i);
+            if (healer.def() == null || healer.def().heal() <= 0) continue;
+            SPATIAL.healAround(alive, i, Morale.HEAL_RANGE, healer.def().heal() * 0.5, Morale.HEAL_TARGETS);
         }
         return s.routed;
     }

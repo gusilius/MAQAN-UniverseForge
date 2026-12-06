@@ -185,19 +185,24 @@ public final class TerritorialIdentity {
             if (!realm.props.containsKey("identity.culture")) editor.setRealmProp(realm.id, "identity.culture", culture);
             if (!race.isBlank() && !realm.props.containsKey("identity.race")) editor.setRealmProp(realm.id, "identity.race", race);
             String rulerPlace = Courts.realmPlace(realm.id);
-            Character ruler = people.holder("ruler", rulerPlace);
-            if (ruler != null && ruler.alive) {
-                String globalId = ruler.globalId == null || ruler.globalId.isBlank() ? ruler.id : ruler.globalId;
-                if (!globalId.equals(String.valueOf(realm.props.getOrDefault("rulerCharacterId", "")))) {
-                    editor.setRealmProp(realm.id, "rulerCharacterId", globalId);
-                    rulersLinked++;
+            List<String> rulerIds = people.holderIds("ruler", rulerPlace);
+            if (!rulerIds.isEmpty()) {
+                try (CharacterAccessService.Lease rulerLease = people.acquire(rulerIds.get(0))) {
+                    Character ruler = rulerLease == null ? null : rulerLease.get();
+                    if (ruler != null && ruler.alive) {
+                        String globalId = ruler.globalId == null || ruler.globalId.isBlank() ? ruler.id : ruler.globalId;
+                        if (!globalId.equals(String.valueOf(realm.props.getOrDefault("rulerCharacterId", "")))) {
+                            editor.setRealmProp(realm.id, "rulerCharacterId", globalId);
+                            rulersLinked++;
+                        }
+                        if (!ruler.house.isBlank() && !realm.props.containsKey("identity.ruler_house")) editor.setRealmProp(realm.id, "identity.ruler_house", ruler.house);
+                        if (!ruler.house.isBlank() && !realm.props.containsKey("identity.dynasty_house")) editor.setRealmProp(realm.id, "identity.dynasty_house", ruler.house);
+                        if (!ruler.culture.isBlank() && !realm.props.containsKey("identity.ruler_culture")) editor.setRealmProp(realm.id, "identity.ruler_culture", ruler.culture);
+                        Object originRace = ruler.props.get("origin.race");
+                        if (originRace != null && !String.valueOf(originRace).isBlank() && !realm.props.containsKey("identity.ruler_race"))
+                            editor.setRealmProp(realm.id, "identity.ruler_race", String.valueOf(originRace));
+                    }
                 }
-                if (!ruler.house.isBlank() && !realm.props.containsKey("identity.ruler_house")) editor.setRealmProp(realm.id, "identity.ruler_house", ruler.house);
-                if (!ruler.house.isBlank() && !realm.props.containsKey("identity.dynasty_house")) editor.setRealmProp(realm.id, "identity.dynasty_house", ruler.house);
-                if (!ruler.culture.isBlank() && !realm.props.containsKey("identity.ruler_culture")) editor.setRealmProp(realm.id, "identity.ruler_culture", ruler.culture);
-                Object originRace = ruler.props.get("origin.race");
-                if (originRace != null && !String.valueOf(originRace).isBlank() && !realm.props.containsKey("identity.ruler_race"))
-                    editor.setRealmProp(realm.id, "identity.ruler_race", String.valueOf(originRace));
             }
         }
 
