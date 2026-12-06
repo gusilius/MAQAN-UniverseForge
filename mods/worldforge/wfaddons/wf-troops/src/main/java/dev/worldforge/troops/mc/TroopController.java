@@ -231,7 +231,7 @@ final class TroopController {
         // Give a retreat time to reach its rally point and recover before
         // reconsidering the same threat. Engagements can be reconsidered sooner.
         COMMANDER_COOLDOWN.put(squad.id, controllerStep
-                + (decision.action() == CommanderTactics.Action.RETREAT ? 100 : 30));
+                + CommanderTactics.decisionInterval(policy.skill(), decision.action()));
     }
 
     /**
