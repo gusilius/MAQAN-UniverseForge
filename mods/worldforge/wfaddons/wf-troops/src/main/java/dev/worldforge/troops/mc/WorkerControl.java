@@ -273,7 +273,6 @@ final class WorkerControl {
             try {
                 colony.s.holdFormationAt(body.workerId, destination[0] - colony.cx,
                         destination[1] - colony.cz);
-                colony.workOrders.remove(body.workerId);
                 accepted++;
             } catch (RuntimeException ignored) { rejected++; }
         }
