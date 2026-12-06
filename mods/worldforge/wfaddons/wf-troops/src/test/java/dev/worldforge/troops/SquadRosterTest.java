@@ -240,4 +240,64 @@ class SquadRosterTest {
         assertFalse(Formations.withinLeash(0, 0, 0, 0, -1));
     }
 
+    @Test
+    void splitAndMergePreserveActiveOrdersWithoutSilentlyOverwritingConflicts() {
+        Squads squads = new Squads();
+        Squads.Squad source = squads.create("owner", "Mixed", java.util.List.of("a", "b"));
+        source.queue.addLast(new Squads.Order(Squads.Kind.MOVE, 12, 18, ""));
+        source.queue.addLast(new Squads.Order(Squads.Kind.ATTACK_MOVE, 24, 30, ""));
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc");
+        assertTrue(squads.addMember(source.id, npc));
+
+        Squads.Squad separated = squads.splitRoster(source.id, java.util.List.of(npc));
+        assertNotNull(separated);
+        assertEquals(java.util.List.copyOf(source.queue), java.util.List.copyOf(separated.queue),
+                "split members inherit the active order and queued route");
+
+        Squads.Squad idle = squads.create("owner", "Reinforcements", java.util.List.of("c"));
+        assertTrue(squads.merge(source.id, idle.id));
+        assertEquals(java.util.List.copyOf(source.queue),
+                java.util.List.copyOf(squads.get(source.id).queue),
+                "merging an idle squad must not clear the recipient's order queue");
+
+        Squads.Squad conflicting = squads.create("owner", "Conflicting", java.util.List.of("d"));
+        conflicting.queue.addLast(new Squads.Order(Squads.Kind.RETREAT, 0, 0, ""));
+        int originalSize = squads.memberCount(squads.get(source.id));
+        assertFalse(squads.merge(source.id, conflicting.id),
+                "conflicting active orders must require an explicit player decision");
+        assertEquals(originalSize, squads.memberCount(squads.get(source.id)),
+                "rejected merge must not partially mutate either roster");
+        assertNotNull(squads.get(conflicting.id));
+    }
+
+    @Test
+    void mergeRejectsDifferentPersistentFormationAndCommanderWithoutMutation() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("b"));
+        first.formationLocked = true;
+        first.formation = Formations.Type.LINE;
+        first.cx = 10;
+        first.yaw = 90;
+        second.formationLocked = true;
+        second.formation = Formations.Type.WEDGE;
+        second.cx = 100;
+        second.yaw = 180;
+
+        assertFalse(squads.merge(first.id, second.id));
+        assertEquals(1, squads.memberCount(first));
+        assertEquals(1, squads.memberCount(second));
+        assertEquals(Formations.Type.LINE, first.formation);
+        assertEquals(Formations.Type.WEDGE, second.formation);
+
+        first.formationLocked = false;
+        second.formationLocked = false;
+        assertTrue(squads.appointLeader(first.id, "commander-a", false, 2));
+        assertTrue(squads.appointLeader(second.id, "commander-b", false, 3));
+        assertFalse(squads.merge(first.id, second.id),
+                "two distinct appointed commanders cannot be silently collapsed into one");
+        assertEquals("commander-a", first.leaderCharacterId);
+        assertEquals("commander-b", second.leaderCharacterId);
+    }
+
 }
