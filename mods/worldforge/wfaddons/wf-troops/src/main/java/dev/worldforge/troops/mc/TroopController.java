@@ -1,6 +1,8 @@
 package dev.worldforge.troops.mc;
 
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.CommandDelegation;
+import dev.worldforge.troops.CommanderTactics;
 import dev.worldforge.troops.Morale;
 import dev.worldforge.troops.Leadership;
 import dev.worldforge.troops.Squads;
@@ -18,6 +20,9 @@ final class TroopController {
     static final double SPACING = 1.7;
     /** Reused server-thread spatial hash for commander auras and field-medics. */
     private static final TroopSpatialIndex SPATIAL = new TroopSpatialIndex();
+    /** Prevents delegated commanders from re-issuing the same tactical order every half-second. */
+    private static final java.util.Map<String, Long> COMMANDER_COOLDOWN = new java.util.HashMap<>();
+    private static long controllerStep;
 
     private static UUID safeUuid(String value) {
         if (value == null || value.isBlank()) return null;
@@ -26,6 +31,7 @@ final class TroopController {
     }
 
     static void step(MinecraftServer server) {
+        controllerStep++;
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
@@ -40,6 +46,7 @@ final class TroopController {
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
             liveX /= alive.size(); liveZ /= alive.size();
             Squads.Order activeOrder = s.current();
+            if (activeOrder == null) runCommanderTactics(s, alive, liveX, liveZ);
             boolean anchoredIdle = s.formationLocked
                     && (activeOrder == null || activeOrder.kind() == Squads.Kind.HOLD
                     || activeOrder.kind() == Squads.Kind.STOP);
@@ -175,6 +182,37 @@ final class TroopController {
                 default -> TroopsMod.SQUADS.completeCurrent(s.id);
             }
         }
+    }
+
+    /**
+     * Delegated commanders make formation-level decisions only while their squad
+     * has no player/local order. Engagement uses ATTACK_MOVE so the existing
+     * formation executor advances as a line and then holds instead of chasing.
+     */
+    private static void runCommanderTactics(Squads.Squad squad, List<TroopEntity> alive,
+                                            double centerX, double centerZ) {
+        CommandDelegation.Policy policy = TroopsMod.DELEGATION.get(squad.id);
+        if (policy.mode() == CommandDelegation.Mode.PLAYER_DIRECT) {
+            COMMANDER_COOLDOWN.remove(squad.id);
+            return;
+        }
+        Long lastDecision = COMMANDER_COOLDOWN.get(squad.id);
+        if (lastDecision != null && controllerStep - lastDecision < 10) return;
+        double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
+        CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
+                false, squad.current() != null, centerX, centerZ,
+                enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()));
+        if (decision.action() == CommanderTactics.Action.NONE) return;
+
+        CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
+                ? CommandDelegation.Action.RETREAT : CommandDelegation.Action.ENGAGE_VISIBLE_THREAT;
+        if (!TroopsMod.DELEGATION.mayIssue(squad.id, policy.commanderCharacterId(), authority)) return;
+
+        Squads.Order order = decision.action() == CommanderTactics.Action.RETREAT
+                ? new Squads.Order(Squads.Kind.RETREAT, decision.x(), decision.z(), "")
+                : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
+        TroopsMod.SQUADS.command(squad.id, order, false);
+        COMMANDER_COOLDOWN.put(squad.id, controllerStep);
     }
 
     /**
