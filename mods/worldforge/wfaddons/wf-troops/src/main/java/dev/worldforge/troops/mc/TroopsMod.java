@@ -2037,12 +2037,10 @@ public class TroopsMod {
                     Squads.Kind kind = Squads.Kind.values()[o.kind()];
                     if (kind == Squads.Kind.STOP || kind == Squads.Kind.HOLD)
                         squad.formationLocked = true;
-                    boolean hasWorkers = squad.roster.stream().anyMatch(m -> m.kind() == Squads.MemberKind.WORKER);
-                    boolean hasTroops = !squad.members.isEmpty();
-                    MixedOrders.Plan plan = MixedOrders.plan(kind, hasWorkers, hasTroops);
+                    MixedOrders.RosterPlan plan = MixedOrders.plan(kind, squad.roster);
                     OrderPacket adapterOrder = new OrderPacket(OrderPacket.ORDER, loaded, o.kind(),
                             o.x(), o.z(), o.target(), o.queue(), 0, o.requestId());
-                    ActionResult npcResult = NpcBodyOrders.command(p, adapterOrder);
+                    ActionResult npcResult = plan.characters() ? NpcBodyOrders.command(p, adapterOrder) : null;
                     ActionResult workerResult = null;
                     if (plan.workers() != MixedOrders.WorkerAction.NONE) {
                         int workerAction = switch (plan.workers()) {
@@ -2057,13 +2055,13 @@ public class TroopsMod {
                                 ? (o.target().isBlank() ? p.getUUID().toString() : o.target()) : "",
                                 o.queue(), 0, o.requestId()));
                     }
-                    if (plan.commandTroops()) {
+                    if (plan.troops()) {
                         Squads.Order command = kind == Squads.Kind.ATTACK
                                 ? new Squads.Order(kind, 0, 0, o.target())
                                 : new Squads.Order(kind, o.x(), o.z(), o.target());
                         SQUADS.command(squad.id, command, o.queue());
                     }
-                    boolean anyAccepted = plan.commandTroops()
+                    boolean anyAccepted = plan.troops()
                             || npcResult != null && npcResult.ok
                             || workerResult != null && workerResult.ok;
                     if (!anyAccepted) return ActionResult.fail("Ни один исполнитель отряда не принял приказ");
