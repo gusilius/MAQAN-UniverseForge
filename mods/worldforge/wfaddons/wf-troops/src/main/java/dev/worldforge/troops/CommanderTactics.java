@@ -15,6 +15,13 @@ public final class CommanderTactics {
 
     private CommanderTactics() {}
 
+    /** Skilled commanders reassess faster; this changes information/reaction quality, not unit stats. */
+    public static int decisionInterval(int skill, Action action) {
+        int bounded = Math.max(0, Math.min(100, skill));
+        int base = 80 - (bounded * 65 / 100);
+        return action == Action.RETREAT ? base * 3 : base;
+    }
+
     public static Decision evaluate(CommandDelegation.Policy policy,
                                     boolean playerHasDirectOrder,
                                     boolean hasLocalOrder,
