@@ -39,8 +39,7 @@ final class TroopController {
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
             // Assign slots from the complete canonical roster, not from whichever
             // entity types happen to be loaded this tick.
-            for (Squads.MemberRef member : s.roster)
-                TroopsMod.SQUADS.ensureFormationSlot(s.id, member);
+            TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
