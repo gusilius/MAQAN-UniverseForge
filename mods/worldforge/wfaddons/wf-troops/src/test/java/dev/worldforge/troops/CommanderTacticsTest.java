@@ -81,12 +81,25 @@ class CommanderTacticsTest {
 
     @Test
     void aiSkillControlsReactionCadenceWithoutChangingCombatStats() {
-        assertEquals(80, CommanderTactics.decisionInterval(0, CommanderTactics.Action.ENGAGE));
-        assertEquals(48, CommanderTactics.decisionInterval(50, CommanderTactics.Action.ENGAGE));
-        assertEquals(15, CommanderTactics.decisionInterval(100, CommanderTactics.Action.ENGAGE));
-        assertEquals(144, CommanderTactics.decisionInterval(50, CommanderTactics.Action.RETREAT));
-        assertEquals(80, CommanderTactics.decisionInterval(-10, CommanderTactics.Action.ENGAGE));
-        assertEquals(15, CommanderTactics.decisionInterval(120, CommanderTactics.Action.ENGAGE));
+        assertEquals(24, CommanderTactics.decisionInterval(0, CommanderTactics.Action.ENGAGE));
+        assertEquals(15, CommanderTactics.decisionInterval(50, CommanderTactics.Action.ENGAGE));
+        assertEquals(6, CommanderTactics.decisionInterval(100, CommanderTactics.Action.ENGAGE));
+        assertEquals(45, CommanderTactics.decisionInterval(50, CommanderTactics.Action.RETREAT));
+        assertEquals(24, CommanderTactics.decisionInterval(-10, CommanderTactics.Action.ENGAGE));
+        assertEquals(6, CommanderTactics.decisionInterval(120, CommanderTactics.Action.ENGAGE));
+    }
+
+    @Test
+    void skillChangesThreatJudgementWithoutGivingTheSquadCombatBonuses() {
+        var policy = policy(CommandDelegation.Mode.AUTONOMOUS, 40, true, true);
+        var cautious = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 12, 10, 0, 8, 0.90, 0);
+        var skilled = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 12, 10, 0, 8, 0.90, 100);
+        assertEquals(CommanderTactics.Action.RETREAT, cautious.action());
+        assertEquals(CommanderTactics.Action.ENGAGE, skilled.action());
+        assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(policy, false, false,
+                0, 0, 12, 10, 0, 8, 0.90, 101).action());
     }
 
     @Test
