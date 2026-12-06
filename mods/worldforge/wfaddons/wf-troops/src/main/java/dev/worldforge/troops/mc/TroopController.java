@@ -21,6 +21,7 @@ final class TroopController {
     /** Reused server-thread spatial hash for commander auras and field-medics. */
     private static final TroopSpatialIndex SPATIAL = new TroopSpatialIndex();
     /** Prevents delegated commanders from re-issuing the same tactical order every half-second. */
+    /** Absolute controller-step deadline; retreat decisions receive a longer recovery window. */
     private static final java.util.Map<String, Long> COMMANDER_COOLDOWN = new java.util.HashMap<>();
     private static long controllerStep;
 
@@ -207,8 +208,11 @@ final class TroopController {
             COMMANDER_COOLDOWN.remove(squad.id);
             return;
         }
-        Long lastDecision = COMMANDER_COOLDOWN.get(squad.id);
-        if (lastDecision != null && controllerStep - lastDecision < 10) return;
+        Long nextDecisionStep = COMMANDER_COOLDOWN.get(squad.id);
+        if (nextDecisionStep != null && controllerStep < nextDecisionStep) return;
+        // A delegated policy is not a free-floating AI flag: only its currently
+        // appointed canonical commander may make formation-level decisions.
+        if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
         double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
@@ -223,7 +227,10 @@ final class TroopController {
                 ? new Squads.Order(Squads.Kind.RETREAT, decision.x(), decision.z(), "")
                 : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
         TroopsMod.SQUADS.command(squad.id, order, false);
-        COMMANDER_COOLDOWN.put(squad.id, controllerStep);
+        // Give a retreat time to reach its rally point and recover before
+        // reconsidering the same threat. Engagements can be reconsidered sooner.
+        COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                + (decision.action() == CommanderTactics.Action.RETREAT ? 100 : 30));
     }
 
     /**
