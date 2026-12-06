@@ -3043,17 +3043,34 @@ public class TroopsMod {
     /** Removes only the isolated temporary encounter belonging to this player. */
     private static int stopAiTestBattle(ServerPlayer player) {
         String realm = "wf_ai_test:" + player.getUUID();
-        List<TroopEntity> encounter = LIVE.values().stream()
-                .filter(t -> t != null && realm.equals(t.realm)).toList();
+        List<Squads.Squad> testSquads = SQUADS.executionSquads().stream()
+                .filter(squad -> realm.equals(squad.realm)).toList();
+        LinkedHashSet<String> memberIds = new LinkedHashSet<>();
+        for (Squads.Squad squad : testSquads) memberIds.addAll(squad.members);
+        List<TroopEntity> encounter = new ArrayList<>();
+        for (String id : memberIds) {
+            TroopEntity troop = LIVE.get(id);
+            if (troop != null) encounter.add(troop);
+        }
         for (TroopEntity troop : encounter) {
             String id = troop.getUUID().toString();
-            SQUADS.remove(id);
             troop.discard();
             LIVE.remove(id, troop);
+            SQUADS.remove(id);
         }
-        player.displayClientMessage(Component.literal(encounter.isEmpty()
-                ? "Тестовый бой не найден." : "Тестовый бой остановлен. Удалено бойцов: " + encounter.size()), false);
-        return encounter.size();
+        // Remove any remaining persisted test roster entries, including bodies that
+        // were unloaded before the stop command was issued.
+        for (Squads.Squad squad : testSquads)
+            for (String id : new ArrayList<>(squad.members)) SQUADS.remove(id);
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: could not persist cleanup of AI test battle for {}", player.getUUID());
+            player.displayClientMessage(Component.literal("Тестовый бой остановлен в памяти, но очистка не сохранена; военные приказы заблокированы до сверки."), true);
+            return 0;
+        }
+        player.displayClientMessage(Component.literal(memberIds.isEmpty()
+                ? "Тестовый бой не найден." : "Тестовый бой остановлен. Удалено бойцов: " + memberIds.size()), false);
+        return memberIds.size();
     }
 
     /** Creates two isolated armies using the real troop entity, squad and combat executors. */
