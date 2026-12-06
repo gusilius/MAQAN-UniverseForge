@@ -45,6 +45,15 @@ public class ArmyTest {
 
     public static void main(String[] a) throws Exception {
         String[] ids = new String[2];
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.NORMAL);
+        ok(ArmyEngine.aiAcceptableEnemyPower(100, 100), "normal AI evaluates equal strength as an acceptable engagement");
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.VERY_EASY);
+        ok(!ArmyEngine.aiAcceptableEnemyPower(100, 100), "very easy AI avoids an even-strength engagement");
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.EXPERT);
+        ok(ArmyEngine.aiAcceptableEnemyPower(100, 110), "expert AI accepts a calculated engagement against a modestly stronger enemy");
+        ok(!ArmyEngine.aiAcceptableEnemyPower(100, 130), "expert AI still rejects an overwhelming enemy force");
+        ok(!ArmyEngine.aiAcceptableEnemyPower(Double.NaN, 1), "invalid army strength is rejected by AI assessment");
+        WorldAiDifficulty.set(WorldAiDifficulty.Level.NORMAL);
         ArmyEngine e = fresh(a[0], ids);
         e.ai = false;
         String A = ids[0], B = ids[1];
