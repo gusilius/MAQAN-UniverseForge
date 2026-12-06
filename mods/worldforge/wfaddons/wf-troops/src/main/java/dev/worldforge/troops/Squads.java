@@ -185,40 +185,44 @@ public final class Squads {
     public int ensureFormationSlot(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
         if (squad == null || member == null) return -1;
-        // Normalize all preceding canonical members first. This makes duplicate-slot
-        // repair independent of which participant happens to be loaded/queried first.
+        Set<Integer> reserved = new LinkedHashSet<>();
+        boolean found = false;
+        int result = -1;
         for (MemberRef rosterMember : squad.roster) {
-            if (rosterMember.equals(member)) break;
-            ensureFormationSlot(squadId, rosterMember);
+            int slot = allocateFormationSlot(squad, rosterMember, reserved);
+            if (rosterMember.equals(member)) {
+                result = slot;
+                found = true;
+            }
         }
+        if (!found) result = allocateFormationSlot(squad, member, reserved);
+        return result;
+    }
+
+    /** Single-pass slot repair. Earlier canonical roster members win legacy duplicates. */
+    private static int allocateFormationSlot(Squad squad, MemberRef member, Set<Integer> reserved) {
         String key = member.kind().name() + ":" + member.id();
         Integer existing = squad.formationSlots.get(key);
         if (existing == null && member.kind() == MemberKind.TROOP) {
-            // Migrate slots written by the first troop-only implementation.
             existing = squad.formationSlots.remove(member.id());
             if (existing != null) squad.formationSlots.put(key, existing);
         }
-        if (existing != null && existing >= 0 && existing < MAX_SIZE) {
-            boolean claimedByEarlierRosterMember = false;
-            for (MemberRef rosterMember : squad.roster) {
-                if (rosterMember.equals(member)) break;
-                Integer earlierSlot = squad.formationSlots.get(
-                        rosterMember.kind().name() + ":" + rosterMember.id());
-                if (earlierSlot == null && rosterMember.kind() == MemberKind.TROOP)
-                    earlierSlot = squad.formationSlots.get(rosterMember.id());
-                if (existing.equals(earlierSlot)) {
-                    claimedByEarlierRosterMember = true;
-                    break;
-                }
-            }
-            if (!claimedByEarlierRosterMember) return existing;
+        if (existing != null && existing >= 0 && existing < MAX_SIZE && !reserved.contains(existing)) {
+            reserved.add(existing);
+            return existing;
         }
         boolean[] occupied = new boolean[MAX_SIZE];
+        for (Integer slot : reserved) if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
         for (Integer slot : squad.formationSlots.values())
-            if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
+            if (slot != null && slot >= 0 && slot < MAX_SIZE && !reserved.contains(slot)) {
+                // Preserve valid positions belonging to later members where possible.
+                // They remain reserved unless this is the duplicate currently repaired.
+                if (!slot.equals(existing)) occupied[slot] = true;
+            }
         for (int next = 0; next < MAX_SIZE; next++) {
             if (occupied[next]) continue;
             squad.formationSlots.put(key, next);
+            reserved.add(next);
             return next;
         }
         return -1;
