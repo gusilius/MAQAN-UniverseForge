@@ -2928,8 +2928,9 @@ public class TroopsMod {
         try { player = src.getPlayerOrException(); }
         catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
         Squads.Squad squad = SQUADS.get(squadId);
-        if (squad == null || squad.transientSelection || !squad.owner.equals(player.getUUID().toString())) {
-            src.sendFailure(Component.literal("Постоянный отряд не найден или принадлежит другому владельцу"));
+        if (squad == null || squad.transientSelection
+                || (!squad.owner.equals(player.getUUID().toString()) && !may(player))) {
+            src.sendFailure(Component.literal("Постоянный отряд не найден или у вас нет полномочий"));
             return 0;
         }
         String selected = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
