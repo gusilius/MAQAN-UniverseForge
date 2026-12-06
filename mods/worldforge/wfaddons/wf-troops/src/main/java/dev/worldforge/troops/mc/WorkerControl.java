@@ -350,13 +350,15 @@ final class WorkerControl {
             Building b = c.buildingAt((int) Math.floor(o.x()), (int) Math.floor(o.z()));
             try {
                 if (b == null) {
-                    c.s.moveTo(w.workerId,o.x()-c.cx,o.z()-c.cz,o.queue());
-                    where=o.queue()?"очередь маршрута":"точку назначения";
+                    // A plain MOVE suspends, rather than destroys, the existing work-area plan.
+                    c.s.moveTo(w.workerId, o.x() - c.cx, o.z() - c.cz, o.queue());
+                    where = o.queue() ? "очередь маршрута" : "точку назначения";
+                } else {
                     // Assigning a new workplace intentionally replaces the old area job.
+                    c.s.assign(w.workerId, b.uid);
                     c.workOrders.remove(w.workerId);
                     where = b.def.name;
                 }
-                // A plain MOVE suspends, rather than destroys, the existing work-area plan.
                 done++;
             } catch (RuntimeException ex) {
                 where = ex.getMessage();
