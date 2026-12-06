@@ -18,7 +18,7 @@ public final class CommanderTactics {
     /** Skilled commanders reassess faster; this changes information/reaction quality, not unit stats. */
     public static int decisionInterval(int skill, Action action) {
         int bounded = Math.max(0, Math.min(100, skill));
-        int base = 80 - (bounded * 65 / 100);
+        int base = 24 - (bounded * 18 / 100);
         return action == Action.RETREAT ? base * 3 : base;
     }
 
@@ -29,7 +29,7 @@ public final class CommanderTactics {
                                     double enemyCount, double enemyX, double enemyZ,
                                     int rosterSize) {
         return evaluate(policy, playerHasDirectOrder, hasLocalOrder, centerX, centerZ,
-                enemyCount, enemyX, enemyZ, rosterSize, 1.0);
+                enemyCount, enemyX, enemyZ, rosterSize, 1.0, 50);
     }
 
     /**
@@ -42,12 +42,22 @@ public final class CommanderTactics {
                                     double centerX, double centerZ,
                                     double enemyCount, double enemyX, double enemyZ,
                                     int rosterSize, double morale) {
+        return evaluate(policy, playerHasDirectOrder, hasLocalOrder, centerX, centerZ,
+                enemyCount, enemyX, enemyZ, rosterSize, morale, 50);
+    }
+
+    public static Decision evaluate(CommandDelegation.Policy policy,
+                                    boolean playerHasDirectOrder,
+                                    boolean hasLocalOrder,
+                                    double centerX, double centerZ,
+                                    double enemyCount, double enemyX, double enemyZ,
+                                    int rosterSize, double morale, int skill) {
         if (policy == null || policy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
                 || playerHasDirectOrder || hasLocalOrder
                 || !Double.isFinite(centerX) || !Double.isFinite(centerZ)
                 || !Double.isFinite(enemyCount) || enemyCount <= 0
                 || !Double.isFinite(enemyX) || !Double.isFinite(enemyZ)
-                || rosterSize <= 0 || !Double.isFinite(morale)) return Decision.none();
+                || rosterSize <= 0 || !Double.isFinite(morale) || skill < 0 || skill > 100) return Decision.none();
 
         double dx = enemyX - centerX;
         double dz = enemyZ - centerZ;
@@ -61,8 +71,10 @@ public final class CommanderTactics {
         // Retreat is a deliberate formation-level decision, not a per-unit panic.
         // Low cohesion lowers the threshold; a healthy force does not flee merely
         // because a few enemies entered its sight radius.
-        boolean criticalMorale = cohesion <= 0.35 && outnumbered >= 0.75;
-        boolean overwhelmingForce = outnumbered >= (cohesion < 0.60 ? 1.10 : 1.50);
+        double judgement = skill / 100.0;
+        boolean criticalMorale = cohesion <= 0.35 && outnumbered >= (0.75 + judgement * 0.40);
+        boolean overwhelmingForce = outnumbered >= (cohesion < 0.60
+                ? 1.10 + judgement * 0.20 : 1.10 + judgement * 0.60);
         if (policy.allowRetreat() && (criticalMorale || overwhelmingForce)) {
             double length = Math.max(1.0, distance);
             double retreatDistance = leash > 0 ? Math.min(24.0, leash) : 24.0;
