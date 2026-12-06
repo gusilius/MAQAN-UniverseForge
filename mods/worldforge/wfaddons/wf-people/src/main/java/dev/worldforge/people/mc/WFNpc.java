@@ -40,6 +40,7 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.Map;
 import java.util.EnumSet;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
