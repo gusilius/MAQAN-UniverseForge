@@ -257,9 +257,10 @@ final class WorkerControl {
 
     static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
         if (context == null) return null;
-        int accepted = 0, rejected = 0;
+        int accepted = 0, rejected = 0, candidates = 0;
         for (FormationOrders.Participant participant : context.participants) {
             if (!(participant.entity() instanceof WFWorker body) || body.worker() == null) continue;
+            candidates++;
             Colony colony = body.colony();
             if (colony == null || !mayControl(player, colony)) continue;
             List<double[]> positions = context.positions(participant.squad());
@@ -276,6 +277,7 @@ final class WorkerControl {
                 accepted++;
             } catch (RuntimeException ignored) { rejected++; }
         }
+        if (candidates == 0) return null;
         String message = "Строй рабочих: принято " + accepted + ", отклонено " + rejected
                 + " · " + context.type.title;
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(message), true);
