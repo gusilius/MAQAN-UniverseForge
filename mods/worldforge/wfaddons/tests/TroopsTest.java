@@ -470,6 +470,12 @@ public class TroopsTest {
         Forts.Fort fort = fs.create("Тестовая", "p1", "", "minecraft:overworld", 100, 100, 16, 2);
         check(fort.wallMax == 200 + 160 + 100 && fort.wall == fort.wallMax, "стена по размеру " + fort.wallMax);
         check(fort.hostileTo("p2", "red") && !fort.hostileTo("p1", "") && !fort.hostileTo("p2", ""), "враждебность: частные владельцы мирные, государства враждебны");
+        Forts.Fort testFort = fs.create("Тестовая осада", "wf_ai_test_bot_player", "wf_ai_test:player",
+                "minecraft:overworld", 0, 0, 18, 4);
+        check(testFort.hostileTo("player", "wf_ai_test:player")
+                        && !testFort.hostileTo("wf_ai_test_bot_player", "wf_ai_test:player")
+                        && !testFort.hostileTo("player", "campaign:player"),
+                "изолированный бой различает стороны, не меняя правила обычных миров");
         Forts.Fort bandit = fs.create("Лагерь", "", "", "minecraft:overworld", 0, 0, 10, 1);
         check(bandit.hostileTo("p1", "") && bandit.hostileTo("p9", "red"), "бандитский лагерь враждебен всем");
         Forts.Fort realmFort = fs.create("Замок", "p1", "red", "minecraft:overworld", 0, 0, 12, 3);
