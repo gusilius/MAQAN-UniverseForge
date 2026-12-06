@@ -1063,7 +1063,7 @@ public final class ArmyEngine {
     }
 
     /** Difficulty changes strategic risk assessment, never army statistics or available resources. */
-    static boolean aiAcceptableEnemyPower(double ownPower, double enemyPower) {
+    public static boolean aiAcceptableEnemyPower(double ownPower, double enemyPower) {
         if (!Double.isFinite(ownPower) || !Double.isFinite(enemyPower) || ownPower <= 0 || enemyPower < 0)
             return false;
         int judgement = WorldAiDifficulty.effectiveSkill(50);
