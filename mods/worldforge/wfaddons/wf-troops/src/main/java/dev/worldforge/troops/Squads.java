@@ -325,8 +325,18 @@ public final class Squads {
             if (overlay.members.isEmpty()) {
                 overlay.formation = canonical.formation; overlay.stance = canonical.stance;
                 overlay.realm = canonical.realm; overlay.morale = canonical.morale; overlay.routed = canonical.routed;
+                overlay.formationLocked = canonical.formationLocked;
+                overlay.cx = canonical.cx; overlay.cz = canonical.cz; overlay.yaw = canonical.yaw;
             }
-            overlay.members.add(unit); transientByMember.put(unit, overlay.id);
+            overlay.members.add(unit);
+            MemberRef member = new MemberRef(MemberKind.TROOP, unit);
+            overlay.roster.add(member);
+            String slotKey = MemberKind.TROOP.name() + ":" + unit;
+            Integer stableSlot = canonical.formationSlots.get(slotKey);
+            if (stableSlot == null) stableSlot = canonical.formationSlots.get(unit);
+            if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
+                overlay.formationSlots.put(slotKey, stableSlot);
+            transientByMember.put(unit, overlay.id);
         }
         if (overlay.members.isEmpty()) return null;
         overlay.initial = overlay.members.size(); squads.put(overlay.id, overlay);
