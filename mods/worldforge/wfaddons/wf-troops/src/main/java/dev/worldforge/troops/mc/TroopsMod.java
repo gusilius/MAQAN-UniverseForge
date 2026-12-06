@@ -2525,7 +2525,7 @@ public class TroopsMod {
                                                                                         ctx.getSource().sendFailure(Component.literal("Настройку боя можно запускать только от имени игрока."));
                                                                                         return 0;
                                                                                     }
-                                                                                })))))))
+                                                                                }))))))))
                         .then(Commands.literal("stop").executes(ctx -> {
                             try { return stopAiTestBattle(ctx.getSource().getPlayerOrException()); }
                             catch (Exception failure) {
