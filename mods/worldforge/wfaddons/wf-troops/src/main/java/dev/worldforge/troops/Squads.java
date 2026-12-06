@@ -193,12 +193,15 @@ public final class Squads {
             if (existing != null) squad.formationSlots.put(key, existing);
         }
         if (existing != null && existing >= 0 && existing < MAX_SIZE) return existing;
-        int next = squad.formationSlots.values().stream()
-                .filter(v -> v != null && v >= 0 && v < MAX_SIZE)
-                .mapToInt(Integer::intValue).max().orElse(-1) + 1;
-        if (next >= MAX_SIZE) return -1;
-        squad.formationSlots.put(key, next);
-        return next;
+        boolean[] occupied = new boolean[MAX_SIZE];
+        for (Integer slot : squad.formationSlots.values())
+            if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
+        for (int next = 0; next < MAX_SIZE; next++) {
+            if (occupied[next]) continue;
+            squad.formationSlots.put(key, next);
+            return next;
+        }
+        return -1;
     }
 
     /** Compatibility overload for legacy troop UUID call sites. */
