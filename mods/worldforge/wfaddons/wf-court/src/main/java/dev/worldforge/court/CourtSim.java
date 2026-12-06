@@ -14,6 +14,7 @@ import dev.worldforge.people.Succession;
 import dev.worldforge.mod.Json;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
+import dev.worldforge.mod.WorldAiDifficulty;
 
 import java.util.*;
 
@@ -977,12 +978,31 @@ public final class CourtSim {
         }
     }
 
+    /** Difficulty improves consistency when selecting among authored AI event choices; it never changes event effects. */
+    public static double difficultyWeightedAiOption(double authoredWeight) {
+        if (!Double.isFinite(authoredWeight) || authoredWeight <= 0.0) return 0.0;
+        int judgement = WorldAiDifficulty.effectiveSkill(50);
+        double exponent = 0.5 + judgement / 100.0;
+        return Math.pow(authoredWeight, exponent);
+    }
+
     private void resolveAi(EventDef e, Character who, String realm, Random r) {
-        double tot = 0;
-        for (EventDef.Option o : e.options) tot += o.ai;
-        double x = r.nextDouble() * tot;
-        for (EventDef.Option o : e.options) { x -= o.ai; if (x <= 0) { apply(o, who, realm); return; } }
-        apply(e.options.get(0), who, realm);
+        double total = 0.0;
+        double[] weights = new double[e.options.size()];
+        for (int i = 0; i < e.options.size(); i++) {
+            weights[i] = difficultyWeightedAiOption(e.options.get(i).ai);
+            total += weights[i];
+        }
+        if (!(total > 0.0) || !Double.isFinite(total)) {
+            apply(e.options.get(r.nextInt(e.options.size())), who, realm);
+            return;
+        }
+        double choice = r.nextDouble() * total;
+        for (int i = 0; i < e.options.size(); i++) {
+            choice -= weights[i];
+            if (choice < 0.0) { apply(e.options.get(i), who, realm); return; }
+        }
+        apply(e.options.get(e.options.size() - 1), who, realm);
     }
 
     public String text(Pending p) {
