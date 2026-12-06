@@ -2500,6 +2500,27 @@ public class TroopsMod {
     @SubscribeEvent
     public void commands(RegisterCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("wftroops")
+                .then(Commands.literal("testbattle").requires(source -> source.hasPermission(2))
+                        .then(Commands.literal("stop").executes(ctx -> {
+                            try { return stopAiTestBattle(ctx.getSource().getPlayerOrException()); }
+                            catch (Exception failure) {
+                                ctx.getSource().sendFailure(Component.literal("Команда доступна только игроку."));
+                                return 0;
+                            }
+                        }))
+                        .then(Commands.argument("type", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                        .executes(ctx -> {
+                                            try {
+                                                return startAiTestBattle(ctx.getSource().getPlayerOrException(),
+                                                        StringArgumentType.getString(ctx, "type"),
+                                                        IntegerArgumentType.getInteger(ctx, "count"));
+                                            } catch (Exception failure) {
+                                                ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
+                                                return 0;
+                                            }
+                                        }))))
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
                         c.getSource().sendSuccess(() -> Component.literal(u.id() + ": " + u.name() + " [" + u.role() + "] " + u.cost() + " зол. | здание: " + DEFS.recruitmentBuilding(u)), false);
@@ -3017,6 +3038,114 @@ public class TroopsMod {
             save();
             return 1;
         }
+    }
+
+    /** Removes only the isolated temporary encounter belonging to this player. */
+    private static int stopAiTestBattle(ServerPlayer player) {
+        String realm = "wf_ai_test:" + player.getUUID();
+        List<TroopEntity> encounter = LIVE.values().stream()
+                .filter(t -> t != null && realm.equals(t.realm)).toList();
+        for (TroopEntity troop : encounter) {
+            String id = troop.getUUID().toString();
+            SQUADS.remove(id);
+            troop.discard();
+            LIVE.remove(id, troop);
+        }
+        player.displayClientMessage(Component.literal(encounter.isEmpty()
+                ? "Тестовый бой не найден." : "Тестовый бой остановлен. Удалено бойцов: " + encounter.size()), false);
+        return encounter.size();
+    }
+
+    /** Creates two isolated armies using the real troop entity, squad and combat executors. */
+    private static int startAiTestBattle(ServerPlayer player, String type, int count) {
+        if (count < 1 || count > Squads.MAX_SIZE) {
+            player.displayClientMessage(Component.literal("Для тестового боя укажите от 1 до "
+                    + Squads.MAX_SIZE + " бойцов на каждой стороне."), true);
+            return 0;
+        }
+        TroopDefs.Unit unit = DEFS.units.get(type);
+        if (unit == null) {
+            player.displayClientMessage(Component.literal("Неизвестный тип бойца: " + type
+                    + ". Список: /wftroops types"), true);
+            return 0;
+        }
+        stopAiTestBattle(player);
+        ServerLevel level = player.serverLevel();
+        String realm = "wf_ai_test:" + player.getUUID();
+        String playerOwner = player.getUUID().toString();
+        String botOwner = "wf_ai_test_bot_" + player.getUUID();
+        double yaw = Math.toRadians(player.getYRot());
+        double forwardX = -Math.sin(yaw), forwardZ = Math.cos(yaw);
+        double sideX = Math.cos(yaw), sideZ = Math.sin(yaw);
+        double centerX = player.getX(), centerZ = player.getZ();
+        List<TroopEntity> prepared = new ArrayList<>(count * 2);
+        List<TroopEntity> playerSide = new ArrayList<>(count);
+        List<TroopEntity> botSide = new ArrayList<>(count);
+        for (int side = 0; side < 2; side++) {
+            List<TroopEntity> group = side == 0 ? playerSide : botSide;
+            String owner = side == 0 ? playerOwner : botOwner;
+            double sign = side == 0 ? -1.0 : 1.0;
+            List<double[]> slots = Formations.place(
+                    Formations.slots(Formations.Type.BLOCK, count, 1.6),
+                    centerX + forwardX * sign * 14.0,
+                    centerZ + forwardZ * sign * 14.0,
+                    player.getYRot() + (side == 0 ? 0 : 180));
+            for (double[] slot : slots) {
+                int bx = (int) Math.floor(slot[0]), bz = (int) Math.floor(slot[1]);
+                if (!isChunkLoaded(level, new BlockPos(bx, level.getMinBuildHeight(), bz))) {
+                    for (TroopEntity troop : prepared) troop.discard();
+                    player.displayClientMessage(Component.literal(
+                            "Тестовый бой отменён: область появления не загружена. Подойдите к месту с загруженными чанками."), true);
+                    return 0;
+                }
+                TroopEntity troop = TROOP.get().create(level);
+                if (troop == null) {
+                    for (TroopEntity existing : prepared) existing.discard();
+                    return 0;
+                }
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                troop.moveTo(slot[0], y, slot[1], player.getYRot(), 0);
+                troop.setup(unit, owner);
+                troop.realm = realm;
+                troop.engage = TroopEntity.Engage.FULL;
+                group.add(troop);
+                prepared.add(troop);
+            }
+        }
+        List<TroopEntity> spawned = new ArrayList<>(prepared.size());
+        for (TroopEntity troop : prepared) {
+            if (!level.addFreshEntity(troop)) {
+                for (TroopEntity entity : spawned) {
+                    SQUADS.remove(entity.getUUID().toString());
+                    entity.discard();
+                }
+                for (TroopEntity entity : prepared) if (!spawned.contains(entity)) entity.discard();
+                player.displayClientMessage(Component.literal("Minecraft отклонил создание тестовой армии; бой отменён."), true);
+                return 0;
+            }
+            spawned.add(troop);
+        }
+        Squads.Squad playerSquad = SQUADS.create(playerOwner, "Тестовая армия игрока",
+                playerSide.stream().map(t -> t.getUUID().toString()).toList());
+        Squads.Squad botSquad = SQUADS.create(botOwner, "Тестовый противник",
+                botSide.stream().map(t -> t.getUUID().toString()).toList());
+        playerSquad.realm = realm;
+        botSquad.realm = realm;
+        playerSquad.stance = Squads.Stance.AGGRESSIVE;
+        botSquad.stance = Squads.Stance.AGGRESSIVE;
+        playerSquad.cx = playerSide.stream().mapToDouble(Entity::getX).average().orElse(centerX);
+        playerSquad.cz = playerSide.stream().mapToDouble(Entity::getZ).average().orElse(centerZ);
+        botSquad.cx = botSide.stream().mapToDouble(Entity::getX).average().orElse(centerX);
+        botSquad.cz = botSide.stream().mapToDouble(Entity::getZ).average().orElse(centerZ);
+        for (TroopEntity troop : playerSide) troop.setSquadId(playerSquad.id);
+        for (TroopEntity troop : botSide) troop.setSquadId(botSquad.id);
+        SQUADS.command(playerSquad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE, botSquad.cx, botSquad.cz, ""), false);
+        SQUADS.command(botSquad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE, playerSquad.cx, playerSquad.cz, ""), false);
+        save();
+        player.displayClientMessage(Component.literal("Тестовый бой начат: " + count + " × " + unit.name()
+                + " против " + count + ". Ваша армия: " + playerSquad.id
+                + "; ИИ: " + botSquad.id + ". Остановить: /wftroops testbattle stop"), false);
+        return count * 2;
     }
 
     /**
