@@ -53,6 +53,30 @@ class CommandDelegationTest {
     }
 
     @Test
+    void perSquadSkillPersistsAndLegacyPoliciesDefaultToBalancedSkill() {
+        CommandDelegation source = new CommandDelegation();
+        assertTrue(source.assign("skilled", CommandDelegation.Mode.AUTONOMOUS,
+                "captain", "hold-the-road", 48, true, false, true, 87));
+        CommandDelegation restored = new CommandDelegation();
+        restored.fromJson(source.toJson());
+        assertEquals(87, restored.get("skilled").skill());
+
+        restored.fromJson("{\"format\":\"wf-command-delegation/1\",\"policies\":["
+                + "{\"squad\":\"legacy\",\"mode\":\"DELEGATED\",\"commander\":\"captain\","
+                + "\"objective\":\"hold\",\"leash\":20,\"engage\":true,\"pursue\":false,\"retreat\":true}]}");
+        assertEquals(50, restored.get("legacy").skill());
+    }
+
+    @Test
+    void invalidSkillCannotBeStored() {
+        CommandDelegation delegation = new CommandDelegation();
+        assertFalse(delegation.assign("squad", CommandDelegation.Mode.AUTONOMOUS,
+                "captain", "hold", 20, true, false, true, -1));
+        assertFalse(delegation.assign("squad", CommandDelegation.Mode.AUTONOMOUS,
+                "captain", "hold", 20, true, false, true, 101));
+    }
+
+    @Test
     void invalidDelegationCannotCreateAnUnboundedCommandLeash() {
         CommandDelegation delegation = new CommandDelegation();
         assertFalse(delegation.assign("squad", CommandDelegation.Mode.DELEGATED,
