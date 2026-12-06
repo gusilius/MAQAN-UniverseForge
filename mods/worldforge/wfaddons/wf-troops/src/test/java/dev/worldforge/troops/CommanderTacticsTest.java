@@ -39,6 +39,24 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void delegatedTacticsRequireTheCurrentlyAppointedCommander() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Guard", java.util.List.of("troop-1"));
+        var policy = policy(CommandDelegation.Mode.DELEGATED, 40, true, true);
+        CommandDelegation delegation = new CommandDelegation();
+        assertFalse(delegation.isAppointedCommander(squad, policy));
+        squads.appointLeader(squad.id, "commander-1", false, 0);
+        assertFalse(delegation.isAppointedCommander(squad, policy));
+        var appointed = new CommandDelegation.Policy(policy.squadId(), policy.mode(),
+                "commander-1", policy.objective(), policy.leashBlocks(),
+                policy.allowEngagement(), policy.allowPursuit(), policy.allowRetreat());
+        assertTrue(delegation.isAppointedCommander(squad, appointed));
+        assertFalse(delegation.isAppointedCommander(squad,
+                new CommandDelegation.Policy(policy.squadId(), policy.mode(), "other-commander",
+                        policy.objective(), policy.leashBlocks(), true, false, true)));
+    }
+
+    @Test
     void directPlayerPolicyNeverRunsAutonomously() {
         assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(
                 policy(CommandDelegation.Mode.PLAYER_DIRECT, 0, true, true),
