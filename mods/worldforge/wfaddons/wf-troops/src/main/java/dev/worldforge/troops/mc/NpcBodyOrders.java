@@ -205,11 +205,12 @@ final class NpcBodyOrders {
     /** Apply formation presets to selected owned wf_people bodies as well as TroopEntity units. */
     static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
         if (context == null) return null;
-        int accepted = 0, rejected = 0;
+        int accepted = 0, rejected = 0, candidates = 0;
         List<String> diagnostics = new ArrayList<>();
         for (FormationOrders.Participant participant : context.participants) {
             Entity entity = participant.entity();
             if (!isNpc(entity)) continue;
+            candidates++;
             List<double[]> positions = context.positions(participant.squad());
             int slot = context.slot(participant);
             if (slot < 0 || slot >= positions.size()) {
@@ -226,6 +227,7 @@ final class NpcBodyOrders {
                 if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": " + failure);
             }
         }
+        if (candidates == 0) return null;
         String summary = "Строй NPC: принято " + accepted + ", отклонено " + rejected
                 + " · " + context.type.title;
         if (!diagnostics.isEmpty()) summary += " | " + String.join("; ", diagnostics);
