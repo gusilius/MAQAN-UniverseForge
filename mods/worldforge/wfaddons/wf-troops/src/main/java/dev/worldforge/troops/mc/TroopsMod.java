@@ -2270,10 +2270,6 @@ public class TroopsMod {
 
                 FormationOrders.Context formation = FormationOrders.collect(p, o);
                 if (formation == null) return ActionResult.fail("Не выбраны принадлежащие игроку участники построения");
-                ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
-                ActionResult workerResult = ModList.get().isLoaded("wf_settle")
-                        ? WorkerControl.formation(p, o, formation) : null;
-
                 Map<Squads.Squad, List<String>> troopGroups = new LinkedHashMap<>();
                 for (FormationOrders.Participant participant : formation.participants) {
                     if (!(participant.entity() instanceof TroopEntity troop)) continue;
@@ -2299,6 +2295,10 @@ public class TroopsMod {
                             || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
                         return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
                 }
+
+                ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
+                ActionResult workerResult = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, o, formation) : null;
 
                 int issuedTroops = 0;
                 for (Map.Entry<Squads.Squad, List<String>> entry : troopGroups.entrySet()) {
