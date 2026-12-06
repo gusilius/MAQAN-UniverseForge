@@ -347,4 +347,26 @@ class SquadRosterTest {
     }
 
 
+    @Test
+    void removingMixedMemberReleasesOnlyItsCanonicalFormationSlot() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Mixed", java.util.List.of("soldier"));
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "colony:worker");
+        assertTrue(squads.addMember(squad.id, npc));
+        assertTrue(squads.addMember(squad.id, worker));
+        int npcSlot = squads.ensureFormationSlot(squad.id, npc);
+        int workerSlot = squads.ensureFormationSlot(squad.id, worker);
+
+        assertTrue(squads.removeMember(squad.id, npc));
+        assertFalse(squad.formationSlots.containsKey("CHARACTER:npc"));
+        assertEquals(workerSlot, squads.ensureFormationSlot(squad.id, worker));
+        assertEquals(0, squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.CHARACTER, "replacement")));
+        assertNotEquals(npcSlot, workerSlot);
+        assertTrue(squad.members.contains("soldier"));
+        assertTrue(squad.roster.contains(worker));
+    }
+
+
 }
