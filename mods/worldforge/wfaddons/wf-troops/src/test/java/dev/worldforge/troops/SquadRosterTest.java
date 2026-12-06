@@ -303,11 +303,11 @@ class SquadRosterTest {
     @Test
     void invalidPersistedFormationSlotDoesNotExhaustAvailableSlots() {
         Squads squads = new Squads();
-        Squads.Squad squad = squads.create("owner", "Line", java.util.List.of("a"));
+        Squads.Squad squad = squads.create("owner", "Line", java.util.List.of("a", "b"));
         squad.formationSlots.put("TROOP:legacy-corrupt", Squads.MAX_SIZE + 500);
         int allocated = squads.ensureFormationSlot(squad.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "b"));
-        assertEquals(0, allocated,
+        assertEquals(1, allocated,
                 "out-of-range persisted values must not block the first valid slot");
         assertEquals(Squads.MAX_SIZE + 500, squad.formationSlots.get("TROOP:legacy-corrupt"),
                 "the allocator must ignore corrupt legacy data without rewriting unrelated identities");
