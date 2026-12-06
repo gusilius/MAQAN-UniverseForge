@@ -3075,7 +3075,13 @@ public class TroopsMod {
 
     /** Creates two isolated armies using the real troop entity, squad and combat executors. */
     private static int startAiTestBattle(ServerPlayer player, String type, int count) {
-        if (count < 1 || count > Squads.MAX_SIZE) {
+        return startConfiguredAiTestBattle(player, type, count, type, count, "field", "aggressive");
+    }
+
+    private static int startConfiguredAiTestBattle(ServerPlayer player, String attackerType, int attackerCount,
+                                                    String defenderType, int defenderCount, String mode, String doctrine) {
+        if (attackerCount < 1 || attackerCount > Squads.MAX_SIZE
+                || defenderCount < 1 || defenderCount > Squads.MAX_SIZE) {
             player.displayClientMessage(Component.literal("Для тестового боя укажите от 1 до "
                     + Squads.MAX_SIZE + " бойцов на каждой стороне."), true);
             return 0;
