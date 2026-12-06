@@ -181,11 +181,10 @@ public final class Squads {
 
     public int memberCount(Squad squad) { return squad == null ? 0 : squad.roster.size(); }
 
-    /** Allocate stable typed slots, repairing invalid/duplicate persisted values in O(roster). */
-    public int ensureFormationSlot(String squadId, MemberRef member) {
+    /** Repair every canonical roster slot once; safe to call once per controller pass. */
+    public void normalizeFormationSlots(String squadId) {
         Squad squad = squads.get(squadId);
-        if (squad == null || member == null) return -1;
-
+        if (squad == null) return;
         Map<Integer, MemberRef> firstOwnerBySlot = new LinkedHashMap<>();
         Map<MemberRef, Integer> existingByMember = new LinkedHashMap<>();
         for (MemberRef rosterMember : squad.roster) {
@@ -194,29 +193,37 @@ public final class Squads {
             if (existing != null && existing >= 0 && existing < MAX_SIZE)
                 firstOwnerBySlot.putIfAbsent(existing, rosterMember);
         }
-
         boolean[] occupied = new boolean[MAX_SIZE];
         for (Integer slot : firstOwnerBySlot.keySet()) occupied[slot] = true;
-        int targetSlot = -1;
         for (MemberRef rosterMember : squad.roster) {
             Integer existing = existingByMember.get(rosterMember);
-            int slot;
             if (existing != null && existing >= 0 && existing < MAX_SIZE
-                    && rosterMember.equals(firstOwnerBySlot.get(existing))) {
-                slot = existing;
-            } else {
-                slot = firstFreeFormationSlot(occupied);
-                if (slot < 0) return -1;
-                squad.formationSlots.put(formationSlotKey(rosterMember), slot);
-                occupied[slot] = true;
-            }
-            if (rosterMember.equals(member)) targetSlot = slot;
+                    && rosterMember.equals(firstOwnerBySlot.get(existing))) continue;
+            int slot = firstFreeFormationSlot(occupied);
+            if (slot < 0) break;
+            squad.formationSlots.put(formationSlotKey(rosterMember), slot);
+            occupied[slot] = true;
         }
-        if (targetSlot >= 0) return targetSlot;
+    }
 
-        Integer existing = readFormationSlot(squad, member);
-        if (existing != null && existing >= 0 && existing < MAX_SIZE && !occupied[existing])
-            return existing;
+    /** Read an already-normalized canonical slot without mutating persistent state. */
+    public int formationSlot(String squadId, MemberRef member) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || member == null) return -1;
+        Integer slot = readFormationSlot(squad, member);
+        return slot == null || slot < 0 || slot >= MAX_SIZE ? -1 : slot;
+    }
+
+    /** Ensure one slot for interactive/legacy callers; controller loops should normalize once. */
+    public int ensureFormationSlot(String squadId, MemberRef member) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || member == null) return -1;
+        normalizeFormationSlots(squadId);
+        int existing = formationSlot(squadId, member);
+        if (existing >= 0) return existing;
+        boolean[] occupied = new boolean[MAX_SIZE];
+        for (Integer slot : squad.formationSlots.values())
+            if (slot != null && slot >= 0 && slot < MAX_SIZE) occupied[slot] = true;
         int allocated = firstFreeFormationSlot(occupied);
         if (allocated >= 0) squad.formationSlots.put(formationSlotKey(member), allocated);
         return allocated;
