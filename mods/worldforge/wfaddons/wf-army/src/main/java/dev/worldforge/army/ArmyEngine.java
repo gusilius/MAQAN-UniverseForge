@@ -1067,7 +1067,7 @@ public final class ArmyEngine {
         if (!Double.isFinite(ownPower) || !Double.isFinite(enemyPower) || ownPower <= 0 || enemyPower < 0)
             return false;
         int judgement = WorldAiDifficulty.effectiveSkill(50);
-        double acceptedRatio = 0.92 + judgement * 0.002;
+        double acceptedRatio = 0.75 + judgement * 0.005;
         return enemyPower < ownPower * acceptedRatio;
     }
 
