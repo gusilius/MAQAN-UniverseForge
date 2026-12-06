@@ -2243,10 +2243,6 @@ public class TroopsMod {
                 return ActionResult.fail(failure);
             }
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
-                ActionResult npcFormationResult = o.action() == OrderPacket.FORMATION
-                        ? NpcBodyOrders.formation(p, o) : null;
-                ActionResult workerFormationResult = o.action() == OrderPacket.FORMATION
-                        && ModList.get().isLoaded("wf_settle") ? WorkerControl.formation(p, o) : null;
                 Map<Squads.Squad, List<TroopEntity>> selectedBySquad = new LinkedHashMap<>();
                 Set<String> seenTroops = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
@@ -2256,13 +2252,6 @@ public class TroopsMod {
                     Squads.Squad canonical = SQUADS.squadOf(id);
                     if (canonical != null && owner.equals(canonical.owner))
                         selectedBySquad.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(troop);
-                }
-                if (selectedBySquad.isEmpty()) {
-                    if (npcFormationResult != null && npcFormationResult.ok) return npcFormationResult;
-                    if (workerFormationResult != null && workerFormationResult.ok) return workerFormationResult;
-                    if (npcFormationResult != null) return npcFormationResult;
-                    if (workerFormationResult != null) return workerFormationResult;
-                    return ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
                 }
 
                 if (o.action() == OrderPacket.STANCE) {
@@ -2279,89 +2268,71 @@ public class TroopsMod {
                     return ActionResult.ok(message);
                 }
 
-                double facing;
-                if (o.queue()) {
-                    try { facing = Double.parseDouble(o.target()); }
-                    catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
-                    if (!Double.isFinite(facing) || !Double.isFinite(o.x()) || !Double.isFinite(o.z()))
-                        return ActionResult.fail("Координаты построения некорректны");
-                } else {
-                    facing = selectedBySquad.values().iterator().next().get(0).getYRot();
+                FormationOrders.Context formation = FormationOrders.collect(p, o);
+                if (formation == null) return ActionResult.fail("Не выбраны принадлежащие игроку участники построения");
+                ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
+                ActionResult workerResult = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, o, formation) : null;
+
+                Map<Squads.Squad, List<String>> troopGroups = new LinkedHashMap<>();
+                for (FormationOrders.Participant participant : formation.participants) {
+                    if (!(participant.entity() instanceof TroopEntity troop)) continue;
+                    if (participant.squad() == null || !owner.equals(participant.squad().owner)) continue;
+                    troopGroups.computeIfAbsent(participant.squad(), ignored -> new ArrayList<>())
+                            .add(troop.getUUID().toString());
+                    List<double[]> positions = formation.positions(participant.squad());
+                    int slot = formation.slot(participant);
+                    if (slot < 0 || slot >= positions.size())
+                        return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
+                    double[] point = positions.get(slot);
+                    int bx = net.minecraft.util.Mth.floor(point[0]);
+                    int bz = net.minecraft.util.Mth.floor(point[1]);
+                    BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                    if (!isChunkLoaded(p.serverLevel(), sample))
+                        return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
+                    int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                    BlockPos feet = new BlockPos(bx, ty, bz);
+                    BlockPos floor = feet.below();
+                    if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                            || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                            || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                            || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                        return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
                 }
 
-                Formations.Type requestedFormation =
-                        Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
-                List<TroopEntity> allSelected = selectedBySquad.values().stream().flatMap(Collection::stream).toList();
-                double overallX = 0.0D, overallZ = 0.0D;
-                for (TroopEntity troop : allSelected) { overallX += troop.getX(); overallZ += troop.getZ(); }
-                overallX /= allSelected.size();
-                overallZ /= allSelected.size();
-
-                Map<Squads.Squad, double[]> groupCenters = new LinkedHashMap<>();
-                Map<Squads.Squad, List<TroopEntity>> groupMembers = new LinkedHashMap<>();
-                for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : selectedBySquad.entrySet()) {
-                    List<TroopEntity> members = entry.getValue();
-                    double cx = 0.0D, cz = 0.0D;
-                    for (TroopEntity troop : members) { cx += troop.getX(); cz += troop.getZ(); }
-                    cx /= members.size(); cz /= members.size();
-                    double targetX = o.queue() ? o.x() + cx - overallX : cx;
-                    double targetZ = o.queue() ? o.z() + cz - overallZ : cz;
-                    List<String> roles = new ArrayList<>();
-                    List<double[]> local = new ArrayList<>();
-                    double rad = Math.toRadians(facing), rx = Math.cos(rad), rz = Math.sin(rad);
-                    for (TroopEntity troop : members) {
-                        roles.add(troop.def() == null ? "melee" : troop.def().role());
-                        local.add(new double[]{-(troop.getX() - cx) * rx - (troop.getZ() - cz) * rz, 0});
-                    }
-                    Formations.Plan plan = Formations.plan(requestedFormation, members.size(), 1.6D,
-                            roles, local, targetX, targetZ, facing);
-                    List<double[]> positions = plan.world();
-                    int[] assignment = plan.assignment();
-                    for (int i = 0; i < members.size(); i++) {
-                        double[] point = positions.get(assignment[i]);
-                        int bx = net.minecraft.util.Mth.floor(point[0]);
-                        int bz = net.minecraft.util.Mth.floor(point[1]);
-                        BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                        if (!isChunkLoaded(p.serverLevel(), sample))
-                            return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
-                        int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                        BlockPos feet = new BlockPos(bx, ty, bz);
-                        BlockPos floor = feet.below();
-                        if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
-                                || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
-                                || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
-                                || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
-                            return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
-                    }
-                    groupCenters.put(entry.getKey(), new double[]{targetX, targetZ});
-                    groupMembers.put(entry.getKey(), members);
-                }
-
-                int issued = 0;
-                for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : groupMembers.entrySet()) {
-                    List<String> ids = entry.getValue().stream().map(troop -> troop.getUUID().toString()).toList();
-                    double[] center = groupCenters.get(entry.getKey());
-                    Squads.Squad recipient = SQUADS.commandUnits(owner, ids,
+                int issuedTroops = 0;
+                for (Map.Entry<Squads.Squad, List<String>> entry : troopGroups.entrySet()) {
+                    Squads.Squad canonical = entry.getKey();
+                    double[] center = formation.destinationCenter(canonical);
+                    Squads.Squad recipient = SQUADS.commandUnits(owner, entry.getValue(),
                             new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
                     if (recipient == null) continue;
-                    // A full squad selection resolves to its canonical squad; a
-                    // partial marquee selection remains an ephemeral execution overlay.
-                    recipient.formation = requestedFormation;
+                    recipient.formation = formation.type;
                     recipient.formationLocked = true;
-                    recipient.yaw = facing;
+                    recipient.yaw = formation.yaw;
                     if (!recipient.transientSelection) {
-                        entry.getKey().formation = requestedFormation;
-                        entry.getKey().formationLocked = true;
-                        entry.getKey().yaw = facing;
+                        canonical.formation = formation.type;
+                        canonical.formationLocked = true;
+                        canonical.cx = center[0];
+                        canonical.cz = center[1];
+                        canonical.yaw = formation.yaw;
                     }
-                    issued += ids.size();
+                    issuedTroops += entry.getValue().size();
                 }
-                if (issued == 0) return ActionResult.fail("Не удалось создать приказ перестроения");
-                String message = "Строй: " + requestedFormation.title
-                        + " · перестроение: " + issued + " бойцов · групп: " + groupMembers.size();
+
+                int acceptedNpc = npcResult != null && npcResult.ok ? 1 : 0;
+                int acceptedWorkers = workerResult != null && workerResult.ok ? 1 : 0;
+                if (issuedTroops == 0 && acceptedNpc == 0 && acceptedWorkers == 0) {
+                    String failure = npcResult != null ? npcResult.message
+                            : workerResult != null ? workerResult.message
+                            : "Не удалось выдать приказ построения";
+                    return ActionResult.fail(failure);
+                }
+                String message = "Единый строй: " + formation.type.title
+                        + " · бойцов: " + issuedTroops
+                        + (npcResult == null ? "" : " · " + npcResult.message)
+                        + (workerResult == null ? "" : " · " + workerResult.message);
                 p.displayClientMessage(Component.literal(message), true);
-                if (npcFormationResult != null && npcFormationResult.ok) message += " · " + npcFormationResult.message;
-                if (workerFormationResult != null && workerFormationResult.ok) message += " · " + workerFormationResult.message;
                 return ActionResult.ok(message);
             }
             case OrderPacket.APPOINT -> {
