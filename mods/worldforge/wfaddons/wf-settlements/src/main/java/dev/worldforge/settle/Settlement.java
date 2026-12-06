@@ -1349,8 +1349,18 @@ public final class Settlement {
         });
     }
 
-    /** Stop means hold here and discard all queued waypoints. */
-    public void holdAt(int workerId,double x,double z) { mutate(() -> { moveTo(workerId, x, z, false); Worker w = worker(workerId); w.status = "приказ: удерживать позицию"; markMutation(); return null; }); }
+    /** Stop/hold is a persistent post: do not auto-resume the workplace on arrival. */
+    public void holdAt(int workerId,double x,double z) {
+        mutate(() -> {
+            moveToInternal(workerId, x, z, false);
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            w.formationHold = true;
+            w.status = "приказ: удерживать позицию";
+            markMutation();
+            return null;
+        });
+    }
 
     private void holdAtInternal(int workerId,double x,double z) {
         moveTo(workerId,x,z,false);
