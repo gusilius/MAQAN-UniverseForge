@@ -2528,7 +2528,7 @@ public class TroopsMod {
                                                                 StringArgumentType.getString(ctx, "squad"),
                                                                 StringArgumentType.getString(ctx, "mode"),
                                                                 com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash"),
-                                                                IntegerArgumentType.getInteger(ctx, "skill")))))))
+                                                                IntegerArgumentType.getInteger(ctx, "skill"))))))))
                 .then(Commands.literal("appoint")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .then(Commands.argument("character", StringArgumentType.word())
