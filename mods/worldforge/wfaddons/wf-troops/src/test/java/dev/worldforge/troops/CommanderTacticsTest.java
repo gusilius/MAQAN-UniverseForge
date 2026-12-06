@@ -74,6 +74,9 @@ class CommanderTacticsTest {
         assertFalse(delegation.isAppointedCommander(squad,
                 new CommandDelegation.Policy(policy.squadId(), policy.mode(), "other-commander",
                         policy.objective(), policy.leashBlocks(), true, false, true)));
+        assertFalse(delegation.isAppointedCommander(squad,
+                new CommandDelegation.Policy("another-squad", policy.mode(), "commander-1",
+                        policy.objective(), policy.leashBlocks(), true, false, true)));
     }
 
     @Test
