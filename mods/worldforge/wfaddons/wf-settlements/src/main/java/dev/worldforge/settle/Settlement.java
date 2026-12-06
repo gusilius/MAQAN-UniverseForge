@@ -1296,7 +1296,12 @@ public final class Settlement {
             throw new OrderException("Некорректная точка приказа");
         if(queue&&w.manualOrder){
             if(w.orderQueue.size()>=Worker.MAX_MANUAL_ORDERS)throw new OrderException("Очередь рабочего заполнена (максимум "+Worker.MAX_MANUAL_ORDERS+")");
+            // Appending a waypoint explicitly resumes movement after a persistent
+            // formation/hold post. Otherwise WFWorker intentionally suppresses
+            // waypoint advancement while formationHold is active and the queue stalls.
+            w.formationHold = false;
             w.orderQueue.addLast(new Worker.ManualOrder(x,z));
+            w.status = "приказ: очередь маршрута";
             return;
         }
         w.orderQueue.clear();
