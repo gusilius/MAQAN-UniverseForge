@@ -1,0 +1,87 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.army.ArmyEngine;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CampaignBattleDeploymentTest {
+    private static ArmyEngine.TacticalEncounter encounter() {
+        return new ArmyEngine.TacticalEncounter("campaign:3:9:17", 3, 17, "9",
+                List.of(11), List.of(12), Map.of(11, Map.of("levy", 40)),
+                Map.of(12, Map.of("archer", 20)), Map.of(11, "realm-a"),
+                Map.of(12, "realm-b"), true, 0, 0);
+    }
+
+    private static CampaignBattleField.Plan field() {
+        return new CampaignBattleField.Plan(17, 0, 0, 100,
+                List.of(new CampaignBattleField.Position(-30, 0)),
+                List.of(new CampaignBattleField.Position(30, 0)), 90, 270);
+    }
+
+    private static List<CampaignBattleDeployment.ArmyDeployment> deployments() {
+        CampaignArmyProjection.Snapshot a = CampaignArmyProjection.project(Map.of("levy", 40),
+                List.of(new CampaignArmyProjection.Participant("a1", "levy_spear", "levy", "person-a")),
+                Map.of("levy", "levy_spear"));
+        CampaignArmyProjection.Snapshot b = CampaignArmyProjection.project(Map.of("archer", 20),
+                List.of(new CampaignArmyProjection.Participant("b1", "archer", "archer", "person-b")),
+                Map.of("archer", "archer"));
+        return List.of(
+                new CampaignBattleDeployment.ArmyDeployment(
+                        new CampaignBattleSession.ArmyState(11, "realm-a", true, a), "minecraft:overworld",
+                        List.of(new CampaignBattleDeployment.PhysicalPosition("a1", "minecraft:overworld", -30, 0))),
+                new CampaignBattleDeployment.ArmyDeployment(
+                        new CampaignBattleSession.ArmyState(12, "realm-b", false, b), "minecraft:overworld",
+                        List.of(new CampaignBattleDeployment.PhysicalPosition("b1", "minecraft:overworld", 30, 0))));
+    }
+
+    @Test
+    void acceptsOnlyCompletePhysicalRosterInsideLoadedBattlefield() {
+        AtomicInteger checks = new AtomicInteger();
+        CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(
+                encounter(), field(), deployments(), position -> { checks.incrementAndGet(); return true; });
+        assertEquals("minecraft:overworld", ready.dimension());
+        assertEquals(2, ready.participantPositions().size());
+        assertEquals(2, checks.get());
+        assertFalse(ready.session().readyToResolve());
+    }
+
+    @Test
+    void unloadedChunkAndMissingParticipantFailClosed() {
+        assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), deployments(), position -> false));
+        var complete = deployments();
+        var a = complete.get(0);
+        var missing = new CampaignBattleDeployment.ArmyDeployment(a.army(), a.dimension(), List.of());
+        assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), List.of(missing, complete.get(1)), position -> true));
+    }
+
+    @Test
+    void differentDimensionsOrOutsideBattleRadiusAreRejected() {
+        var complete = deployments();
+        var b = complete.get(1);
+        var wrongDimension = new CampaignBattleDeployment.ArmyDeployment(b.army(),
+                "minecraft:the_nether", b.participants());
+        assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), List.of(complete.get(0), wrongDimension), position -> true));
+
+        var far = new CampaignBattleDeployment.ArmyDeployment(b.army(), b.dimension(),
+                List.of(new CampaignBattleDeployment.PhysicalPosition("b1", b.dimension(), 500, 500)));
+        assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), List.of(complete.get(0), far), position -> true));
+    }
+
+    @Test
+    void everyCampaignArmyMustBePresentExactlyOnce() {
+        assertThrows(IllegalArgumentException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), List.of(deployments().get(0)), position -> true));
+        var both = deployments();
+        assertThrows(IllegalArgumentException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), List.of(both.get(0), both.get(0), both.get(1)), position -> true));
+    }
+}
