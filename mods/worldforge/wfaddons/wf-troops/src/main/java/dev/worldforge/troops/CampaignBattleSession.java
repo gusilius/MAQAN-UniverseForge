@@ -87,6 +87,7 @@ public final class CampaignBattleSession {
 
     public String encounterId() { return encounter.id(); }
     public ArmyEngine.TacticalEncounter encounter() { return encounter; }
+    public Collection<ArmyState> armies() { return armies.values(); }
     public Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
 
     /**
