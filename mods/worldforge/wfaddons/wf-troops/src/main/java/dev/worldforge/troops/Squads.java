@@ -307,6 +307,7 @@ public final class Squads {
                 if (slot != null) garrison.formationSlots.put("TROOP:" + member, slot);
             }
             squads.put(garrison.id, garrison);
+            if (source.members.isEmpty() && source.roster.isEmpty()) squads.remove(source.id);
             changed++;
         }
         return changed;
