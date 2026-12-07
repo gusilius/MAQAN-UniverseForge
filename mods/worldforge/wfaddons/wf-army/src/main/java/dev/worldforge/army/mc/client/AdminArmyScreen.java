@@ -49,6 +49,11 @@ public final class AdminArmyScreen extends Screen {
         }
     }
 
+    /** Opens the admin army placement screen from the shared client view router. */
+    public static void open(String payload) {
+        net.minecraft.client.Minecraft.getInstance().setScreen(new AdminArmyScreen(payload == null ? "{}" : payload));
+    }
+
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     @Override public boolean isPauseScreen() { return false; }
 
