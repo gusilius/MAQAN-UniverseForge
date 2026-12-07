@@ -2677,7 +2677,7 @@ public class TroopsMod {
                                     CampaignBattleRosterSnapshot.BodyState.DEAD, "", 0, 0, "", realm, armyId));
                             continue;
                         }
-                        if (TRANSITIONS.hasCompletedEntity(id)) {
+                        if (TRANSITIONS.hasCompletedEntity(id) || ArmyLink.hasReturnReceipt(id)) {
                             bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
                                     CampaignBattleRosterSnapshot.BodyState.RETURNED, "", 0, 0, "", realm, armyId));
                             continue;
