@@ -3065,7 +3065,8 @@ public class TroopsMod {
             String allegiance = fort.realm;
             if (!participant.realm().equals(allegiance) && !resultWinnerRealm(session).equals(allegiance))
                 throw new IllegalStateException("Крепость сменила владельца вне результата этого боя: " + participant.fortId());
-            String garrisonOwner = fort.owner == null || fort.owner.isBlank()\n                    ? "fort:" + participant.fortId() : fort.owner;
+            String garrisonOwner = fort.owner == null || fort.owner.isBlank()
+                    ? "fort:" + participant.fortId() : fort.owner;
             body.setCampaignAllegiance(garrisonOwner, allegiance, participant.fortId());
             body.forced = null;
             body.engage = TroopEntity.Engage.NEAR;
