@@ -77,6 +77,22 @@ class CampaignBattleDeploymentTest {
     }
 
     @Test
+    void reserveOnlyArmyCanJoinAnEncounterWithPhysicalAllies() {
+        var complete = deployments();
+        var reserveOnly = new CampaignBattleDeployment.ArmyDeployment(
+                new CampaignBattleSession.ArmyState(11, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of("levy", 40), List.of(),
+                                Map.of("levy", "levy_spear"))),
+                "minecraft:overworld", List.of());
+        var result = CampaignBattleDeployment.prepare(encounter(), field(),
+                List.of(reserveOnly, complete.get(1)), position -> true);
+        assertEquals(1, result.participantPositions().size());
+        assertEquals(40, result.session().armies().stream()
+                .filter(army -> army.armyId() == 11).findFirst().orElseThrow()
+                .projection().strategicReserve().get("levy"));
+    }
+
+    @Test
     void everyCampaignArmyMustBePresentExactlyOnce() {
         assertThrows(IllegalArgumentException.class, () -> CampaignBattleDeployment.prepare(
                 encounter(), field(), List.of(deployments().get(0)), position -> true));
