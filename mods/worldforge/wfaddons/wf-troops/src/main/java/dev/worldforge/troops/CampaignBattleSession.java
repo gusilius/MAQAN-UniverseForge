@@ -111,6 +111,115 @@ public final class CampaignBattleSession {
         return observations.size() == participantArmy.size();
     }
 
+
+    /** Durable snapshot of physical ownership and terminal observations for restart recovery. */
+    public synchronized String toJson() {
+        List<Object> armyRows = new ArrayList<>();
+        for (ArmyState state : armies.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("armyId", state.armyId());
+            row.put("realm", state.realm());
+            row.put("sideA", state.sideA());
+            row.put("reserve", state.projection().strategicReserve());
+            row.put("deployed", state.projection().deployedByStrategicType());
+            row.put("combined", state.projection().combinedRoster());
+            List<Object> participants = new ArrayList<>();
+            for (CampaignArmyProjection.Participant participant : state.projection().participants()) {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("entity", participant.entityId());
+                p.put("unit", participant.troopUnitId());
+                p.put("strategicUnit", participant.strategicUnitId());
+                p.put("character", participant.characterId());
+                participants.add(p);
+            }
+            row.put("participants", participants);
+            armyRows.add(row);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("format", "wf-campaign-battle-session/1");
+        root.put("encounter", encounter.id());
+        root.put("armies", armyRows);
+        Map<String, String> outcomes = new TreeMap<>();
+        observations.forEach((id, outcome) -> outcomes.put(id, outcome.name()));
+        root.put("observations", outcomes);
+        return dev.worldforge.mod.Json.write(root);
+    }
+
+    /** Restores ownership only against the exact immutable encounter; world entities are revalidated separately. */
+    public static CampaignBattleSession fromJson(ArmyEngine.TacticalEncounter encounter, String json) {
+        Object parsed = dev.worldforge.mod.Json.parse(Objects.requireNonNull(json, "json"));
+        if (!(parsed instanceof Map<?, ?> root)
+                || !"wf-campaign-battle-session/1".equals(root.get("format"))
+                || !Objects.equals(encounter == null ? null : encounter.id(), root.get("encounter"))
+                || !(root.get("armies") instanceof List<?> rows))
+            throw new IllegalArgumentException("invalid or mismatched campaign battle session snapshot");
+        List<ArmyState> states = new ArrayList<>();
+        for (Object value : rows) {
+            if (!(value instanceof Map<?, ?> row))
+                throw new IllegalArgumentException("invalid campaign battle army row");
+            int armyId = integer(row.get("armyId"), "army ID");
+            String realm = string(row.get("realm"), "realm");
+            if (!(row.get("sideA") instanceof Boolean sideA))
+                throw new IllegalArgumentException("invalid campaign battle side");
+            Map<String, Integer> reserve = counts(row.get("reserve"));
+            Map<String, Integer> deployed = counts(row.get("deployed"));
+            Map<String, Integer> combined = counts(row.get("combined"));
+            if (!(row.get("participants") instanceof List<?> participants))
+                throw new IllegalArgumentException("campaign battle participants are missing");
+            List<CampaignArmyProjection.Participant> physical = new ArrayList<>();
+            for (Object item : participants) {
+                if (!(item instanceof Map<?, ?> p))
+                    throw new IllegalArgumentException("invalid campaign physical participant");
+                physical.add(new CampaignArmyProjection.Participant(
+                        string(p.get("entity"), "entity UUID"),
+                        string(p.get("unit"), "unit ID"),
+                        string(p.get("strategicUnit"), "strategic unit ID"),
+                        string(p.get("character"), "Character UUID")));
+            }
+            CampaignArmyProjection.Snapshot projection =
+                    new CampaignArmyProjection.Snapshot(reserve, deployed, combined, physical);
+            states.add(new ArmyState(armyId, realm, sideA, projection));
+        }
+        CampaignBattleSession session = new CampaignBattleSession(encounter, states);
+        if (!(root.get("observations") instanceof Map<?, ?> outcomes))
+            throw new IllegalArgumentException("campaign battle observations are missing");
+        for (Map.Entry<?, ?> entry : outcomes.entrySet()) {
+            String id = string(entry.getKey(), "observation entity UUID");
+            Outcome outcome;
+            try { outcome = Outcome.valueOf(string(entry.getValue(), "participant outcome")); }
+            catch (RuntimeException error) { throw new IllegalArgumentException("invalid campaign participant outcome", error); }
+            session.observe(id, outcome);
+        }
+        return session;
+    }
+
+    private static Map<String, Integer> counts(Object value) {
+        if (!(value instanceof Map<?, ?> source))
+            throw new IllegalArgumentException("invalid campaign roster counts");
+        Map<String, Integer> result = new TreeMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            String key = string(entry.getKey(), "roster type");
+            int count = integer(entry.getValue(), "roster count");
+            if (count < 0 || result.putIfAbsent(key, count) != null)
+                throw new IllegalArgumentException("invalid or duplicate campaign roster count");
+        }
+        return result;
+    }
+
+    private static int integer(Object value, String field) {
+        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())
+                || number.doubleValue() != Math.rint(number.doubleValue())
+                || number.doubleValue() < Integer.MIN_VALUE || number.doubleValue() > Integer.MAX_VALUE)
+            throw new IllegalArgumentException("invalid " + field);
+        return number.intValue();
+    }
+
+    private static String string(Object value, String field) {
+        if (!(value instanceof String text) || text.isBlank())
+            throw new IllegalArgumentException("invalid " + field);
+        return text;
+    }
+
     public synchronized Result resolve(String winnerRealm) {
         if (!readyToResolve())
             throw new IllegalStateException("campaign battle still has unloaded or unresolved physical participants");
