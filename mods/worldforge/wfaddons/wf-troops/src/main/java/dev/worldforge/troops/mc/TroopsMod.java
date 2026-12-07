@@ -3089,12 +3089,14 @@ public class TroopsMod {
                 throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
         }
 
-        // Apply each fort's final headcount/control once. The receipt is persisted with Forts
-        // so a restart between strategic completion and cleanup cannot replay losses/capture.
+        // Defeated survivors become captives; captured forts never inherit them as a new garrison.
+        String winnerRealm = resultWinnerRealm(session);
+        captureCampaignPrisoners(session, winnerRealm);
+
+        // Only surviving defenders on the winning side remain assigned to the old garrison.
         Map<Integer, List<CampaignBattleSession.FortParticipant>> byFort = new TreeMap<>();
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
             byFort.computeIfAbsent(participant.fortId(), ignored -> new ArrayList<>()).add(participant);
-        String winnerRealm = resultWinnerRealm(session);
         for (Map.Entry<Integer, List<CampaignBattleSession.FortParticipant>> entry : byFort.entrySet()) {
             List<CampaignBattleSession.FortParticipant> participants = entry.getValue();
             String originalRealm = participants.get(0).realm();
@@ -3102,7 +3104,7 @@ public class TroopsMod {
                 throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + entry.getKey());
             int survivors = (int) participants.stream().filter(p -> {
                 CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
-                return outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED;
+                return winnerRealm.equals(p.realm()) && outcome == CampaignBattleSession.Outcome.ALIVE;
             }).count();
             FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm, survivors);
         }
@@ -3134,6 +3136,7 @@ public class TroopsMod {
             CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
             if (outcome != CampaignBattleSession.Outcome.ALIVE
                     && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
+            if (CAPTIVES.hasEntity(participant.entityId())) continue;
             TroopEntity body = LIVE.get(participant.entityId());
             if (body == null || !body.isAlive())
                 throw new IllegalStateException("Выживший защитник не загружен; ждём чанк: " + participant.entityId());
@@ -3165,8 +3168,7 @@ public class TroopsMod {
             List<String> survivingIds = entry.getValue().stream()
                     .filter(p -> {
                         CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
-                        return outcome == CampaignBattleSession.Outcome.ALIVE
-                                || outcome == CampaignBattleSession.Outcome.RETREATED;
+                        return winnerRealm.equals(p.realm()) && outcome == CampaignBattleSession.Outcome.ALIVE;
                     }).map(CampaignBattleSession.FortParticipant::entityId).toList();
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !survivingIds.isEmpty()) {
