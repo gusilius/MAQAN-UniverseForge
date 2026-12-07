@@ -98,9 +98,9 @@ public final class BattleRegion {
             throw new IllegalArgumentException("invalid force position or tick");
         ForceSnapshot previous = forces.get(forceId);
         if (previous == null) throw new IllegalArgumentException("unregistered force: " + forceId);
-        if (previous.withdrawn()) return BoundaryState.WITHDRAWN;
         if (previous.lastObservedTick() > tick)
             throw new IllegalArgumentException("battle tick cannot move backwards");
+        if (previous.withdrawn()) return BoundaryState.WITHDRAWN;
 
         boolean inside = squaredDistance(x, z) <= radiusSquared;
         if (inside) {
