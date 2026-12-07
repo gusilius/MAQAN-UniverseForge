@@ -434,6 +434,34 @@ public final class ArmyEngine {
         return a;
     }
 
+    /** Creates an explicitly placed campaign army for administrator-authored scenarios. No treasury or levy is consumed. */
+    public synchronized Army createScenarioArmy(String realm, int location, String name, Map<String, Integer> roster) {
+        if (realm == null || realm.isBlank() || !d().realms.containsKey(realm))
+            throw new TitleEditor.EditException("Неизвестное государство для сценарной армии");
+        TitleData.Title place = d().get(location);
+        if (place == null || place.tier != 0 || d().realmOf(place) == null || !realm.equals(d().realmOf(place).id))
+            throw new TitleEditor.EditException("Точка размещения должна быть баронством выбранного государства");
+        if (roster == null || roster.isEmpty() || roster.size() > 32)
+            throw new TitleEditor.EditException("Состав армии должен содержать от 1 до 32 типов войск");
+        int total = 0;
+        for (Map.Entry<String, Integer> entry : roster.entrySet()) {
+            String type = entry.getKey(); Integer count = entry.getValue();
+            if (type == null || !types.containsKey(type) || count == null || count <= 0 || count > 100_000)
+                throw new TitleEditor.EditException("Некорректный тип или численность войск");
+            if (total > 100_000 - count) throw new TitleEditor.EditException("Сценарная армия превышает 100000 бойцов");
+            total += count;
+        }
+        String armyName = name == null ? "" : name.trim();
+        if (armyName.isEmpty()) armyName = "Сценарная армия " + nextArmy;
+        if (armyName.length() > 64 || armyName.indexOf('\n') >= 0 || armyName.indexOf('\r') >= 0)
+            throw new TitleEditor.EditException("Название армии должно быть не длиннее 64 символов");
+        Army army = new Army(nextArmy++, realm, armyName, location);
+        roster.forEach(army::add);
+        armies.put(army.id, army);
+        invalidate();
+        return army;
+    }
+
     public Army army(int id) { Army a = armies.get(id); if (a == null) throw new TitleEditor.EditException("Нет армии " + id); return a; }
 
     /**
