@@ -1251,6 +1251,105 @@ public final class ArmyEngine {
             battleHistory.remove(battleHistory.keySet().iterator().next());
     }
 
+    /**
+     * Explicit player-selected auto-resolve. This uses the same strategic combat resolver
+     * as ordinary campaign battles, but only after revalidating the frozen encounter snapshot.
+     * It never runs merely because two armies share a barony.
+     */
+    public synchronized boolean resolveTacticalBattleAutomatically(TacticalEncounter encounter) {
+        List<Army> sideA = validatedEncounterSide(encounter, true);
+        List<Army> sideB = validatedEncounterSide(encounter, false);
+        War active = encounterWar(encounter);
+        War.Side sideOfA = active.sides.get(sideA.get(0).realm);
+        if (sideOfA == null) throw new IllegalStateException("campaign encounter side is no longer part of its war");
+        List<ArmyCombatCompute.Battle> request = List.of(new ArmyCombatCompute.Battle(
+                sideA, sideB, war.day * 7919L + encounter.location(), encounter.defenderA()));
+        List<ArmyCombatCompute.Result> result = ArmyCombatCompute.trySimulateBatch(request, types);
+        fight(active, encounter.location(), sideOfA, sideA, sideB, encounter.defenderA(),
+                result == null ? null : result.get(0));
+        return true;
+    }
+
+    /**
+     * Explicit withdrawal before combat. The initiating side must have a safe adjacent
+     * destination; otherwise no roster, path or siege state is mutated.
+     */
+    public synchronized boolean withdrawFromEncounter(TacticalEncounter encounter, String withdrawingRealm) {
+        List<Army> sideA = validatedEncounterSide(encounter, true);
+        List<Army> sideB = validatedEncounterSide(encounter, false);
+        encounterWar(encounter);
+        boolean sideAWithdraws = encounter.sideARealms().containsValue(withdrawingRealm);
+        boolean sideBWithdraws = encounter.sideBRealms().containsValue(withdrawingRealm);
+        if (sideAWithdraws == sideBWithdraws)
+            throw new IllegalArgumentException("withdrawing realm must belong to exactly one encounter side");
+        List<Army> withdrawing = sideAWithdraws ? sideA : sideB;
+        Map<Army, Integer> destinations = new LinkedHashMap<>();
+        for (Army army : withdrawing) {
+            int destination = safeRetreatLocation(army);
+            if (destination == 0)
+                throw new IllegalStateException("no safe adjacent retreat location for campaign army " + army.id);
+            destinations.put(army, destination);
+        }
+        for (Map.Entry<Army, Integer> entry : destinations.entrySet()) {
+            Army army = entry.getKey();
+            if (army.siegeTitle > 0) sieges.remove(army.siegeTitle);
+            army.siegeTitle = 0;
+            army.location = entry.getValue();
+            army.path.clear();
+            army.moveAcc = 0;
+            army.lastEvent = "отступила до начала сражения";
+        }
+        return true;
+    }
+
+    private int safeRetreatLocation(Army army) {
+        int fallback = 0;
+        for (int neighbour : nb(army.location)) {
+            if (ownerOf(neighbour).equals(army.realm)) return neighbour;
+            boolean occupiedByEnemy = false;
+            for (Army other : armies.values()) {
+                if (other != army && other.location == neighbour && other.men() > 0
+                        && enemyWar(army.realm, other.realm) != null) {
+                    occupiedByEnemy = true;
+                    break;
+                }
+            }
+            if (!occupiedByEnemy && fallback == 0) fallback = neighbour;
+        }
+        return fallback;
+    }
+
+    private List<Army> validatedEncounterSide(TacticalEncounter encounter, boolean sideA) {
+        if (encounter == null || battleHistory.containsKey(encounter.id()))
+            throw new IllegalStateException("campaign encounter is missing or already resolved");
+        List<Integer> ids = sideA ? encounter.sideAArmyIds() : encounter.sideBArmyIds();
+        Map<Integer, Map<String, Integer>> rosters = sideA ? encounter.sideARosters() : encounter.sideBRosters();
+        Map<Integer, String> realms = sideA ? encounter.sideARealms() : encounter.sideBRealms();
+        if (!rosters.keySet().equals(new HashSet<>(ids)) || !realms.keySet().equals(new HashSet<>(ids)))
+            throw new IllegalArgumentException("campaign encounter snapshot is incomplete");
+        List<Army> result = new ArrayList<>();
+        for (int id : ids) {
+            Army army = armies.get(id);
+            if (army == null || army.men() <= 0 || army.location != encounter.location()
+                    || !Objects.equals(army.realm, realms.get(id))
+                    || !army.units.equals(rosters.get(id)))
+                throw new IllegalStateException("campaign army changed since encounter was offered: " + id);
+            result.add(army);
+        }
+        if (result.isEmpty()) throw new IllegalStateException("campaign encounter side is empty");
+        return result;
+    }
+
+    private War encounterWar(TacticalEncounter encounter) {
+        for (String realmA : new LinkedHashSet<>(encounter.sideARealms().values()))
+            for (String realmB : new LinkedHashSet<>(encounter.sideBRealms().values())) {
+                War candidate = enemyWar(realmA, realmB);
+                if (candidate != null && Integer.toString(candidate.id).equals(encounter.warId()))
+                    return candidate;
+            }
+        throw new IllegalStateException("campaign encounter no longer belongs to an active war");
+    }
+
     public CampaignBattle campaignBattle(String battleId) { return battleHistory.get(battleId); }
 
     private int men(List<Army> l) { int n = 0; for (Army a : l) n += a.men(); return n; }
