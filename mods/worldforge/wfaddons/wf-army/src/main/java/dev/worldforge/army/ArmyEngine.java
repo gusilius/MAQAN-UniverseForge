@@ -1282,6 +1282,23 @@ public final class ArmyEngine {
      * Explicit withdrawal before combat. The initiating side must have a safe adjacent
      * destination; otherwise no roster, path or siege state is mutated.
      */
+    /** Side-effect-free preflight used before the player's retreat choice is durably committed. */
+    public synchronized boolean canWithdrawFromEncounter(TacticalEncounter encounter, String withdrawingRealm) {
+        try {
+            List<Army> sideA = validatedEncounterSide(encounter, true);
+            List<Army> sideB = validatedEncounterSide(encounter, false);
+            encounterWar(encounter);
+            boolean sideAWithdraws = encounter.sideARealms().containsValue(withdrawingRealm);
+            boolean sideBWithdraws = encounter.sideBRealms().containsValue(withdrawingRealm);
+            if (sideAWithdraws == sideBWithdraws) return false;
+            List<Army> withdrawing = sideAWithdraws ? sideA : sideB;
+            for (Army army : withdrawing) if (safeRetreatLocation(army) == 0) return false;
+            return true;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
     public synchronized boolean withdrawFromEncounter(TacticalEncounter encounter, String withdrawingRealm) {
         List<Army> sideA = validatedEncounterSide(encounter, true);
         List<Army> sideB = validatedEncounterSide(encounter, false);
