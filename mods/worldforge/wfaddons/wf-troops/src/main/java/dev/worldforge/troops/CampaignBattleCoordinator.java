@@ -98,7 +98,7 @@ public final class CampaignBattleCoordinator {
             row.put("id", e.id()); row.put("day", e.day()); row.put("location", e.location());
             row.put("war", e.warId()); row.put("sideA", e.sideAArmyIds()); row.put("sideB", e.sideBArmyIds());
             row.put("rosterA", encodeRosters(e.sideARosters())); row.put("rosterB", encodeRosters(e.sideBRosters()));
-            row.put("realmsA", e.sideARealms()); row.put("realmsB", e.sideBRealms());
+            row.put("realmsA", encodeRealmMap(e.sideARealms())); row.put("realmsB", encodeRealmMap(e.sideBRealms()));
             row.put("defenderA", e.defenderA()); row.put("centerX", e.centerX()); row.put("centerZ", e.centerZ());
             row.put("initiator", d.initiatorRealm()); row.put("defender", d.defenderRealm());
             row.put("choice", d.choice() == null ? "" : d.choice().name());
@@ -139,6 +139,11 @@ public final class CampaignBattleCoordinator {
         decisions.clear(); decisions.putAll(restoredDecisions);
     }
 
+    private static Map<String, Object> encodeRealmMap(Map<Integer, String> source) {
+        Map<String, Object> result = new TreeMap<>();
+        source.forEach((id, realm) -> result.put(Integer.toString(id), realm));
+        return result;
+    }
     private static Map<String, Object> encodeRosters(Map<Integer, Map<String, Integer>> source) {
         Map<String, Object> result = new TreeMap<>();
         source.forEach((id, roster) -> result.put(Integer.toString(id), roster));
