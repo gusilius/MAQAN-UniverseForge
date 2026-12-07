@@ -101,7 +101,8 @@ public final class CampaignBattleCoordinator {
             row.put("realmsA", e.sideARealms()); row.put("realmsB", e.sideBRealms());
             row.put("defenderA", e.defenderA()); row.put("centerX", e.centerX()); row.put("centerZ", e.centerZ());
             row.put("initiator", d.initiatorRealm()); row.put("defender", d.defenderRealm());
-            row.put("choice", d.choice() == null ? "" : d.choice().name());\n            row.put("completed", d.completed());
+            row.put("choice", d.choice() == null ? "" : d.choice().name());
+            row.put("completed", d.completed());
             rows.add(row);
         }
         Map<String, Object> root = new LinkedHashMap<>();
@@ -129,7 +130,8 @@ public final class CampaignBattleCoordinator {
                     Boolean.TRUE.equals(row.get("defenderA")), decimal(row.get("centerX")), decimal(row.get("centerZ")));
             CampaignBattleDecision d = new CampaignBattleDecision(id, string(row.get("initiator")), string(row.get("defender")));
             String choice = string(row.get("choice"));
-            if (!choice.isBlank()) d.choose(CampaignBattleDecision.Choice.valueOf(choice));\n            if (Boolean.TRUE.equals(row.get("completed"))) d.complete();
+            if (!choice.isBlank()) d.choose(CampaignBattleDecision.Choice.valueOf(choice));
+            if (Boolean.TRUE.equals(row.get("completed"))) d.complete();
             if (restoredEncounters.putIfAbsent(id, e) != null || restoredDecisions.putIfAbsent(id, d) != null)
                 throw new IllegalArgumentException("duplicate campaign encounter in snapshot: " + id);
         }
