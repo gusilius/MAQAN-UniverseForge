@@ -31,6 +31,42 @@ public final class ArmyEngine {
     public final Set<String> humans = new LinkedHashSet<>();                 // государства под управлением игроков: ИИ их не трогает
     public final Map<Integer, double[]> sieges = new LinkedHashMap<>();       // баронство -> {id армии, прогресс, нужно дней}
     public final List<String> events = new ArrayList<>();
+    /** Bounded, durable encounter ledger used to hand strategic battles to the tactical battle layer. */
+    public static final int MAX_BATTLE_HISTORY = 512;
+    public record CampaignBattle(String id, long day, int location, String warId,
+                                  List<Integer> sideAArmyIds, List<Integer> sideBArmyIds,
+                                  Map<Integer, Map<String, Integer>> sideARosters,
+                                  Map<Integer, Map<String, Integer>> sideBRosters,
+                                  int sideACasualties, int sideBCasualties, String winnerRealm,
+                                  String engagement, double centerX, double centerZ) {
+        public CampaignBattle {
+            if (id == null || id.isBlank() || id.length() > 256 || day < 0 || location <= 0
+                    || warId == null || warId.isBlank() || sideACasualties < 0 || sideBCasualties < 0
+                    || !Double.isFinite(centerX) || !Double.isFinite(centerZ))
+                throw new IllegalArgumentException("Invalid campaign battle record");
+            sideAArmyIds = List.copyOf(sideAArmyIds == null ? List.of() : sideAArmyIds);
+            sideBArmyIds = List.copyOf(sideBArmyIds == null ? List.of() : sideBArmyIds);
+            sideARosters = freezeRosters(sideARosters);
+            sideBRosters = freezeRosters(sideBRosters);
+            winnerRealm = winnerRealm == null ? "" : winnerRealm;
+            engagement = engagement == null || engagement.isBlank() ? "FIELD" : engagement;
+        }
+        private static Map<Integer, Map<String, Integer>> freezeRosters(Map<Integer, Map<String, Integer>> source) {
+            Map<Integer, Map<String, Integer>> copy = new LinkedHashMap<>();
+            if (source != null) source.forEach((id, roster) -> {
+                if (id == null || id <= 0 || roster == null) throw new IllegalArgumentException("Invalid campaign roster snapshot");
+                Map<String, Integer> units = new TreeMap<>();
+                roster.forEach((type, count) -> {
+                    if (type == null || type.isBlank() || count == null || count < 0)
+                        throw new IllegalArgumentException("Invalid campaign unit snapshot");
+                    if (count > 0) units.put(type, count);
+                });
+                copy.put(id, Map.copyOf(units));
+            });
+            return Map.copyOf(copy);
+        }
+    }
+    private final LinkedHashMap<String, CampaignBattle> battleHistory = new LinkedHashMap<>();
     public boolean ai = true;
     private int nextArmy = 1;
     /** Durable idempotency receipts for roster transitions to/from physical troop entities. */
@@ -1288,7 +1324,7 @@ public final class ArmyEngine {
     public String toJson() {
         for (String realm : new ArrayList<>(gold.keySet())) gold(realm); // migrate every wf-army/1 balance before dropping the legacy field
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("format", "wf-army/4");
+        root.put("format", "wf-army/5");
         root.put("next", nextArmy);
         root.put("dayAccumulator", dayAccumulator);
         root.put("pool", new LinkedHashMap<String, Object>(pool));
@@ -1317,16 +1353,87 @@ public final class ArmyEngine {
         Map<String, Object> sg = new LinkedHashMap<>();
         for (Map.Entry<Integer, double[]> e : sieges.entrySet()) sg.put(String.valueOf(e.getKey()), List.of(e.getValue()[0], e.getValue()[1], e.getValue()[2]));
         root.put("sieges", sg);
+        List<Object> battleRows = new ArrayList<>();
+        for (CampaignBattle battle : battleHistory.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", battle.id()); row.put("day", battle.day()); row.put("location", battle.location());
+            row.put("warId", battle.warId()); row.put("sideAArmyIds", battle.sideAArmyIds());
+            row.put("sideBArmyIds", battle.sideBArmyIds()); row.put("sideARosters", battle.sideARosters());
+            row.put("sideBRosters", battle.sideBRosters()); row.put("sideACasualties", battle.sideACasualties());
+            row.put("sideBCasualties", battle.sideBCasualties()); row.put("winnerRealm", battle.winnerRealm());
+            row.put("engagement", battle.engagement()); row.put("centerX", battle.centerX()); row.put("centerZ", battle.centerZ());
+            battleRows.add(row);
+        }
+        root.put("battleHistory", battleRows);
         return Json.write(root);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static CampaignBattle decodeCampaignBattle(Map<?, ?> row) {
+        String id = requireString(row.get("id"), "battle id");
+        String warId = requireString(row.get("warId"), "war id");
+        String winner = row.get("winnerRealm") instanceof String value ? value : "";
+        String engagement = row.get("engagement") instanceof String value ? value : "FIELD";
+        return new CampaignBattle(id, requireNumber(row.get("day"), "battle day").longValue(),
+                requireNumber(row.get("location"), "battle location").intValue(), warId,
+                decodeIds(row.get("sideAArmyIds")), decodeIds(row.get("sideBArmyIds")),
+                decodeRosters(row.get("sideARosters")), decodeRosters(row.get("sideBRosters")),
+                requireNumber(row.get("sideACasualties"), "side A casualties").intValue(),
+                requireNumber(row.get("sideBCasualties"), "side B casualties").intValue(), winner, engagement,
+                requireNumber(row.get("centerX"), "battle center X").doubleValue(),
+                requireNumber(row.get("centerZ"), "battle center Z").doubleValue());
+    }
+
+    private static String requireString(Object value, String field) {
+        if (!(value instanceof String text) || text.isBlank() || text.length() > 256)
+            throw new IllegalArgumentException("Повреждено поле " + field);
+        return text;
+    }
+    private static Number requireNumber(Object value, String field) {
+        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue()))
+            throw new IllegalArgumentException("Повреждено поле " + field);
+        return number;
+    }
+    private static List<Integer> decodeIds(Object value) {
+        if (!(value instanceof List<?> rows) || rows.size() > 4096) throw new IllegalArgumentException("Повреждён список армий боя");
+        List<Integer> ids = new ArrayList<>();
+        for (Object raw : rows) { int id = requireNumber(raw, "army id").intValue(); if (id <= 0) throw new IllegalArgumentException("Invalid army id"); ids.add(id); }
+        return ids;
+    }
+    private static Map<Integer, Map<String, Integer>> decodeRosters(Object value) {
+        if (!(value instanceof Map<?, ?> rows) || rows.size() > 4096) throw new IllegalArgumentException("Повреждён состав сторон боя");
+        Map<Integer, Map<String, Integer>> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : rows.entrySet()) {
+            int armyId;
+            try { armyId = Integer.parseInt(String.valueOf(entry.getKey())); }
+            catch (NumberFormatException malformed) { throw new IllegalArgumentException("Повреждён ID армии в составе боя", malformed); }
+            if (!(entry.getValue() instanceof Map<?, ?> units) || units.size() > 64) throw new IllegalArgumentException("Повреждён состав армии в записи боя");
+            Map<String, Integer> roster = new TreeMap<>();
+            for (Map.Entry<?, ?> unit : units.entrySet()) {
+                String type = requireString(unit.getKey(), "unit type");
+                int count = requireNumber(unit.getValue(), "unit count").intValue();
+                if (count < 0) throw new IllegalArgumentException("Отрицательное число бойцов в записи боя");
+                if (count > 0) roster.put(type, count);
+            }
+            result.put(armyId, roster);
+        }
+        return result;
+    }
+
+    public List<CampaignBattle> battleHistory() { return List.copyOf(battleHistory.values()); }
+    public CampaignBattle latestBattle() {
+        CampaignBattle latest = null;
+        for (CampaignBattle battle : battleHistory.values()) latest = battle;
+        return latest;
     }
 
     @SuppressWarnings("unchecked")
     public void fromJson(String json) {
         Map<String, Object> root = (Map<String, Object>) Json.parse(json);
         String format = String.valueOf(root.get("format"));
-        if (!"wf-army/1".equals(format) && !"wf-army/2".equals(format) && !"wf-army/3".equals(format) && !"wf-army/4".equals(format))
+        if (!"wf-army/1".equals(format) && !"wf-army/2".equals(format) && !"wf-army/3".equals(format) && !"wf-army/4".equals(format) && !"wf-army/5".equals(format))
             throw new IllegalArgumentException("Неверный формат армий");
-        armies.clear(); sieges.clear(); pacts.clear(); gold.clear(); pool.clear(); humans.clear(); rosterOperations.clear(); pendingRecruitments.clear();
+        armies.clear(); sieges.clear(); pacts.clear(); gold.clear(); pool.clear(); humans.clear(); rosterOperations.clear(); pendingRecruitments.clear(); battleHistory.clear();
         nextArmy = ((Number) root.get("next")).intValue();
         Object savedAccumulator = root.get("dayAccumulator");
         dayAccumulator = savedAccumulator instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() >= 0 && n.doubleValue() < 1 ? n.doubleValue() : 0;
@@ -1390,6 +1497,15 @@ public final class ArmyEngine {
         for (Map.Entry<String, Object> e : ((Map<String, Object>) root.get("sieges")).entrySet()) {
             List<Object> v = (List<Object>) e.getValue();
             sieges.put(Integer.parseInt(e.getKey()), new double[]{((Number) v.get(0)).doubleValue(), ((Number) v.get(1)).doubleValue(), ((Number) v.get(2)).doubleValue()});
+        }
+        if (root.get("battleHistory") instanceof List<?> rows) {
+            if (rows.size() > MAX_BATTLE_HISTORY) throw new IllegalArgumentException("Слишком много записей сражений");
+            for (Object raw : rows) {
+                if (!(raw instanceof Map<?, ?> row)) throw new IllegalArgumentException("Повреждена запись сражения");
+                CampaignBattle battle = decodeCampaignBattle(row);
+                if (battleHistory.putIfAbsent(battle.id(), battle) != null)
+                    throw new IllegalArgumentException("Повторный ID сражения: " + battle.id());
+            }
         }
         invalidate();
     }
