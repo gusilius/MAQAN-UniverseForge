@@ -101,7 +101,12 @@ public final class CampaignBattleSession {
         return previous == null;
     }
 
-    /** Records a battlefield-boundary retreat as a surviving terminal outcome, never as a casualty. */\n    public synchronized boolean observeRetreat(String entityId) {\n        return observe(entityId, Outcome.RETREATED);\n    }\n\n    public synchronized boolean readyToResolve() {
+    /** Records a battlefield-boundary retreat as a surviving terminal outcome, never as a casualty. */
+    public synchronized boolean observeRetreat(String entityId) {
+        return observe(entityId, Outcome.RETREATED);
+    }
+
+    public synchronized boolean readyToResolve() {
         return observations.size() == participantArmy.size();
     }
 
@@ -114,16 +119,20 @@ public final class CampaignBattleSession {
         Map<Integer, Map<String, Integer>> survivorsA = new TreeMap<>(), survivorsB = new TreeMap<>();
         boolean winnerHasSurvivors = false;
         Map<Integer, Map<String, Integer>> deployedA = new TreeMap<>(), deployedB = new TreeMap<>();
-        int liveA = 0, liveB = 0, deadA = 0, deadB = 0;\n        Set<String> retreated = new TreeSet<>();
+        int liveA = 0, liveB = 0, deadA = 0, deadB = 0;
+        Set<String> retreated = new TreeSet<>();
         for (ArmyState state : armies.values()) {
             List<String> survivingIds = state.projection().participants().stream()
                     .map(CampaignArmyProjection.Participant::entityId)
-                     .filter(id -> observations.get(id) == Outcome.ALIVE\n                            || observations.get(id) == Outcome.RETREATED).toList();
+                     .filter(id -> observations.get(id) == Outcome.ALIVE
+                            || observations.get(id) == Outcome.RETREATED).toList();
             Map<String, Integer> roster = CampaignArmyProjection.survivors(state.projection(), survivingIds);
             (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), roster);
             (state.sideA() ? deployedA : deployedB).put(state.armyId(),
                     state.projection().deployedByStrategicType());
-            for (String id : survivingIds)\n                if (observations.get(id) == Outcome.RETREATED) retreated.add(id);\n            int survivors = survivingIds.size();
+            for (String id : survivingIds)
+                if (observations.get(id) == Outcome.RETREATED) retreated.add(id);
+            int survivors = survivingIds.size();
             if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
             int losses = state.projection().participants().size() - survivors;
             if (state.sideA()) { liveA += survivors; deadA += losses; }
