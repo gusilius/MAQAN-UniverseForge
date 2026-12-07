@@ -25,7 +25,7 @@ public final class Squads {
     }
 
     public static final class Squad {
-        public final String id; public String name; public final String owner; public String realm = "";
+        public final String id; public String name; public String owner; public String realm = "";
         public final List<String> members = new ArrayList<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         public final Map<String, Integer> formationSlots = new LinkedHashMap<>();
@@ -259,6 +259,29 @@ public final class Squads {
     public List<Squad> of(String owner) { List<Squad> l = new ArrayList<>(); for (Squad s : squads.values()) if (!s.transientSelection && s.owner.equals(owner)) l.add(s); return l; }
 
     public Squad squadOf(String unit) { for (Squad s : squads.values()) if (!s.transientSelection && s.members.contains(unit)) return s; return null; }
+
+    /**
+     * Transfers complete permanent troop squads with a captured fort. Partial squad
+     * transfers are rejected so a campaign result cannot silently split a fixed roster.
+     */
+    public int transferTroopSquads(Collection<String> troopIds, String newOwner, String newRealm) {
+        if (troopIds == null || newOwner == null || newOwner.isBlank()
+                || newRealm == null || newRealm.isBlank())
+            throw new IllegalArgumentException("fort squad transfer requires troop IDs, owner and realm");
+        Set<String> transferred = new HashSet<>(troopIds);
+        List<Squad> affected = squads.values().stream()
+                .filter(s -> !s.transientSelection && s.members.stream().anyMatch(transferred::contains))
+                .toList();
+        for (Squad squad : affected) {
+            if (!transferred.containsAll(squad.members))
+                throw new IllegalStateException("captured fort contains only part of permanent squad " + squad.id);
+        }
+        for (Squad squad : affected) {
+            squad.owner = newOwner;
+            squad.realm = newRealm;
+        }
+        return affected.size();
+    }
 
     /**
      * Returns every permanent squad completely covered by a direct selection.
