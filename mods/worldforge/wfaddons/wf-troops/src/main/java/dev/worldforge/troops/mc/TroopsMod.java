@@ -344,7 +344,7 @@ public class TroopsMod {
         for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet())
             for (Map.Entry<String, CampaignBattleSession> sessionEntry : mapEntry.getValue().entrySet())
                 snapshots.put(root.resolve("wf_campaign_session_" + safeMapFile(mapEntry.getKey())
-                        + "_" + safeMapFile(sessionEntry.getKey()) + ".json"), sessionEntry.getValue().toJson());
+                        + "_" + safeSessionFile(sessionEntry.getKey()) + ".json"), sessionEntry.getValue().toJson());
         Map<Path, Path> staged = new LinkedHashMap<>(), backups = new LinkedHashMap<>();
         Set<Path> replaced = new LinkedHashSet<>();
         try {
@@ -2577,6 +2577,16 @@ public class TroopsMod {
 
     private static String safeMapFile(String mapId) { return mapId.replaceAll("[^A-Za-z0-9_.-]", "_"); }
 
+    /** URL-safe reversible filename component; encounter IDs contain ':' and must round-trip exactly. */
+    private static String safeSessionFile(String encounterId) {
+        return java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(encounterId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String sessionIdFromFile(String encoded) {
+        return new String(java.util.Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+    }
+
     private static void installCampaignBattleBridges() {
         if (server == null || !ModList.get().isLoaded("wf_army")) return;
         for (MapData map : WorldForgeMod.loadedMaps().values()) {
@@ -2599,7 +2609,7 @@ public class TroopsMod {
                 for (Path sessionFile : files.filter(path -> path.getFileName().toString().startsWith(prefix)
                         && path.getFileName().toString().endsWith(".json")).toList()) {
                     String fileName = sessionFile.getFileName().toString();
-                    String encounterId = fileName.substring(prefix.length(), fileName.length() - ".json".length());
+                    String encounterId = sessionIdFromFile(fileName.substring(prefix.length(), fileName.length() - ".json".length()));
                     ArmyEngine.TacticalEncounter encounter = coordinator.encounter(encounterId);
                     if (encounter == null)
                         throw new IllegalStateException("saved physical session has no matching strategic encounter: " + encounterId);
