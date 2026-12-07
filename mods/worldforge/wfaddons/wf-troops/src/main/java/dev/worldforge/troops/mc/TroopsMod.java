@@ -2884,6 +2884,12 @@ public class TroopsMod {
                             if (army.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
                             else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
                         }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (participant.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
+                        else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
+                    }
                     if (aliveA > 0 && aliveB > 0) {
                         centerAX /= aliveA; centerAZ /= aliveA; centerBX /= aliveB; centerBZ /= aliveB;
                         for (CampaignBattleSession.ArmyState army : session.armies())
@@ -2898,6 +2904,17 @@ public class TroopsMod {
                                 troop.engageAnchorX = troop.destX;
                                 troop.engageAnchorZ = troop.destZ;
                             }
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            troop.engage = TroopEntity.Engage.FULL;
+                            troop.hasDest = true;
+                            troop.destX = participant.sideA() ? centerBX : centerAX;
+                            troop.destZ = participant.sideA() ? centerBZ : centerAZ;
+                            troop.hasEngageAnchor = true;
+                            troop.engageAnchorX = troop.destX;
+                            troop.engageAnchorZ = troop.destZ;
+                        }
                     }
                     boolean sideAEliminated = true, sideBEliminated = true;
                     for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
