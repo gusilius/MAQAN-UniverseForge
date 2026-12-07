@@ -1,0 +1,108 @@
+package dev.worldforge.troops;
+
+import java.util.*;
+
+/**
+ * Reconciles the durable muster journal with the currently authoritative physical bodies
+ * before a campaign army can be handed to a tactical battle.
+ *
+ * A missing body is never inferred to be dead: the caller must provide an explicit terminal
+ * receipt (DEAD or RETURNED), or an exact loaded/alive body snapshot. Incomplete muster
+ * operations and unresolved UUIDs fail closed.
+ */
+public final class CampaignBattleRosterSnapshot {
+    private CampaignBattleRosterSnapshot() {}
+
+    public enum BodyState { DEPLOYED, DEAD, RETURNED, UNRESOLVED }
+
+    public record PhysicalBody(BodyState state, String dimension, double x, double z,
+                               String unitId, String realm, int armyId) {
+        public PhysicalBody {
+            Objects.requireNonNull(state, "body state");
+            dimension = dimension == null ? "" : dimension;
+            unitId = unitId == null ? "" : unitId;
+            realm = realm == null ? "" : realm;
+            if (state == BodyState.DEPLOYED
+                    && (dimension.isBlank() || unitId.isBlank()
+                    || !Double.isFinite(x) || !Double.isFinite(z)))
+                throw new IllegalArgumentException("deployed body requires a valid dimension, unit and position");
+        }
+    }
+
+    public record PhysicalPosition(String entityId, String dimension, double x, double z) {
+        public PhysicalPosition {
+            if (entityId == null || entityId.isBlank() || dimension == null || dimension.isBlank()
+                    || !Double.isFinite(x) || !Double.isFinite(z))
+                throw new IllegalArgumentException("invalid physical campaign participant");
+        }
+    }
+
+    public record Snapshot(CampaignArmyProjection.Snapshot projection,
+                           List<PhysicalPosition> participants) {
+        public Snapshot {
+            Objects.requireNonNull(projection, "army projection");
+            participants = List.copyOf(participants);
+            if (projection.participants().size() != participants.size())
+                throw new IllegalArgumentException("projection and physical participant counts differ");
+        }
+    }
+
+    /**
+     * Builds one map-scoped army projection. The bodyStates map must contain an explicit
+     * status for every spawn UUID in every matching muster operation, including old operations.
+     */
+    public static Snapshot build(String worldId, String mapId, int armyId, String realm,
+                                 Map<String, Integer> strategicReserve,
+                                 Map<String, String> armyTypeMap,
+                                 Collection<MilitaryMusterLedger.Operation> operations,
+                                 Map<String, PhysicalBody> bodyStates) {
+        if (worldId == null || worldId.isBlank() || mapId == null || mapId.isBlank()
+                || armyId <= 0 || realm == null || realm.isBlank()
+                || strategicReserve == null || armyTypeMap == null
+                || operations == null || bodyStates == null)
+            throw new IllegalArgumentException("complete campaign army identity and source snapshots are required");
+
+        List<MilitaryMusterLedger.Operation> matching = operations.stream()
+                .filter(Objects::nonNull)
+                .filter(op -> op.worldId().equals(worldId) && op.mapId().equals(mapId)
+                        && op.armyId() == armyId)
+                .toList();
+        if (matching.isEmpty())
+            throw new IllegalStateException("campaign army has no durable muster history");
+
+        Set<String> seen = new HashSet<>();
+        List<CampaignArmyProjection.Participant> projected = new ArrayList<>();
+        List<PhysicalPosition> positions = new ArrayList<>();
+        for (MilitaryMusterLedger.Operation operation : matching) {
+            if (!realm.equals(operation.realm()))
+                throw new IllegalStateException("muster receipt realm differs from the current campaign army");
+            if (operation.phase() != MilitaryMusterLedger.Phase.COMMITTED)
+                throw new IllegalStateException("campaign army has an incomplete muster operation: " + operation.id());
+
+            for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
+                String id = spawn.entityId();
+                if (!seen.add(id))
+                    throw new IllegalStateException("physical UUID occurs in multiple muster receipts: " + id);
+                PhysicalBody body = bodyStates.get(id);
+                if (body == null || body.state() == BodyState.UNRESOLVED)
+                    throw new IllegalStateException("physical participant state is unresolved (unloaded or missing): " + id);
+                if (body.state() == BodyState.DEAD || body.state() == BodyState.RETURNED)
+                    continue;
+                if (body.armyId() != armyId || !realm.equals(body.realm())
+                        || !spawn.dimension().equals(body.dimension())
+                        || !spawn.unitId().equals(body.unitId()))
+                    throw new IllegalStateException("loaded physical body identity differs from its durable muster receipt: " + id);
+                projected.add(new CampaignArmyProjection.Participant(id, spawn.unitId(),
+                        spawn.strategicUnitId(), spawn.characterGlobalId()));
+                positions.add(new PhysicalPosition(id, body.dimension(), body.x(), body.z()));
+            }
+        }
+
+        CampaignArmyProjection.Snapshot projection = CampaignArmyProjection.project(
+                strategicReserve, projected, armyTypeMap);
+        if (projection.participants().isEmpty())
+            throw new IllegalStateException("campaign army has no deployed physical participants");
+        positions.sort(Comparator.comparing(PhysicalPosition::entityId));
+        return new Snapshot(projection, positions);
+    }
+}
