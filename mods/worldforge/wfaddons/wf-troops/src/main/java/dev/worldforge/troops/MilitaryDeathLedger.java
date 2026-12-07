@@ -76,11 +76,12 @@ public final class MilitaryDeathLedger {
 
     /** Moves a pending outbox row to a durable terminal tombstone. */
     public synchronized boolean complete(String characterGlobalId) {
-        Pending value = pending.remove(characterGlobalId);
+        Pending value = pending.get(characterGlobalId);
         if (value == null) return false;
         Pending previous = completedByEntity.putIfAbsent(value.troopEntityId(), value);
         if (previous != null && !previous.equals(value))
             throw new IllegalStateException("completed death tombstone collision for troop " + value.troopEntityId());
+        pending.remove(characterGlobalId, value);
         return true;
     }
 
