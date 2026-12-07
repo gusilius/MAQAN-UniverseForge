@@ -2496,56 +2496,60 @@ public class TroopsMod {
         return r;
     }
 
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> testBattleCommand() {
+        return Commands.literal("testbattle").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("setup")
+                        .then(Commands.argument("attacker", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                                .then(Commands.argument("attackerCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                        .then(Commands.argument("defender", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                                                .then(Commands.argument("defenderCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                                        .then(Commands.argument("mode", StringArgumentType.word())
+                                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("field", "siege"), builder))
+                                                                .then(Commands.argument("doctrine", StringArgumentType.word())
+                                                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("aggressive", "defensive", "cautious"), builder))
+                                                                        .executes(ctx -> {
+                                                                            try {
+                                                                                return startConfiguredAiTestBattle(ctx.getSource().getPlayerOrException(),
+                                                                                        StringArgumentType.getString(ctx, "attacker"),
+                                                                                        IntegerArgumentType.getInteger(ctx, "attackerCount"),
+                                                                                        StringArgumentType.getString(ctx, "defender"),
+                                                                                        IntegerArgumentType.getInteger(ctx, "defenderCount"),
+                                                                                        StringArgumentType.getString(ctx, "mode"),
+                                                                                        StringArgumentType.getString(ctx, "doctrine"));
+                                                                            } catch (Exception failure) {
+                                                                                ctx.getSource().sendFailure(Component.literal("Настройку боя можно запускать только от имени игрока."));
+                                                                                return 0;
+                                                                            }
+                                                                        })))))))
+                .then(Commands.literal("stop").executes(ctx -> {
+                    try { return stopAiTestBattle(ctx.getSource().getPlayerOrException()); }
+                    catch (Exception failure) {
+                        ctx.getSource().sendFailure(Component.literal("Команда доступна только игроку."));
+                        return 0;
+                    }
+                }))
+                .then(Commands.argument("type", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                .executes(ctx -> {
+                                    try {
+                                        return startAiTestBattle(ctx.getSource().getPlayerOrException(),
+                                                StringArgumentType.getString(ctx, "type"),
+                                                IntegerArgumentType.getInteger(ctx, "count"));
+                                    } catch (Exception failure) {
+                                        ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
+                                        return 0;
+                                    }
+                                })));
+    }
+
     // ---- команды ----
     @SubscribeEvent
     public void commands(RegisterCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("wftroops")
-                .then(Commands.literal("testbattle").requires(source -> source.hasPermission(2))
-                        .then(Commands.literal("setup")
-                                .then(Commands.argument("attacker", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
-                                        .then(Commands.argument("attackerCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
-                                                .then(Commands.argument("defender", StringArgumentType.word())
-                                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
-                                                        .then(Commands.argument("defenderCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
-                                                                .then(Commands.argument("mode", StringArgumentType.word())
-                                                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("field", "siege"), builder))
-                                                                        .then(Commands.argument("doctrine", StringArgumentType.word())
-                                                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("aggressive", "defensive", "cautious"), builder))
-                                                                                .executes(ctx -> {
-                                                                                    try {
-                                                                                        return startConfiguredAiTestBattle(ctx.getSource().getPlayerOrException(),
-                                                                                                StringArgumentType.getString(ctx, "attacker"),
-                                                                                                IntegerArgumentType.getInteger(ctx, "attackerCount"),
-                                                                                                StringArgumentType.getString(ctx, "defender"),
-                                                                                                IntegerArgumentType.getInteger(ctx, "defenderCount"),
-                                                                                                StringArgumentType.getString(ctx, "mode"),
-                                                                                                StringArgumentType.getString(ctx, "doctrine"));
-                                                                                    } catch (Exception failure) {
-                                                                                        ctx.getSource().sendFailure(Component.literal("Настройку боя можно запускать только от имени игрока."));
-                                                                                        return 0;
-                                                                                    }
-                                                                                }))))))))
-                        .then(Commands.literal("stop").executes(ctx -> {
-                            try { return stopAiTestBattle(ctx.getSource().getPlayerOrException()); }
-                            catch (Exception failure) {
-                                ctx.getSource().sendFailure(Component.literal("Команда доступна только игроку."));
-                                return 0;
-                            }
-                        }))
-                        .then(Commands.argument("type", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
-                                        .executes(ctx -> {
-                                            try {
-                                                return startAiTestBattle(ctx.getSource().getPlayerOrException(),
-                                                        StringArgumentType.getString(ctx, "type"),
-                                                        IntegerArgumentType.getInteger(ctx, "count"));
-                                            } catch (Exception failure) {
-                                                ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
-                                                return 0;
-                                            }
-                                        }))))
+                .then(testBattleCommand())
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
                         c.getSource().sendSuccess(() -> Component.literal(u.id() + ": " + u.name() + " [" + u.role() + "] " + u.cost() + " зол. | здание: " + DEFS.recruitmentBuilding(u)), false);
