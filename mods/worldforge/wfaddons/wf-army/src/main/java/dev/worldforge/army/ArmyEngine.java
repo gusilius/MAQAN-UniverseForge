@@ -1082,13 +1082,19 @@ public final class ArmyEngine {
             for (Map.Entry<String, Integer> unit : deployedRoster.entrySet())
                 if (unit.getKey() == null || unit.getKey().isBlank() || unit.getValue() == null || unit.getValue() < 0)
                     throw new IllegalArgumentException("Invalid deployed roster for army #" + id);
-            for (Map.Entry<String, Integer> unit : result.entrySet()) {
-                Integer reserve = original.get(unit.getKey());
-                Integer deployedCount = deployedRoster.getOrDefault(unit.getKey(), 0);
-                long maximum = (long) (reserve == null ? 0 : reserve) + deployedCount;
-                if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0
-                        || unit.getValue() > maximum)
+            for (Map.Entry<String, Integer> unit : original.entrySet()) {
+                int surviving = result.getOrDefault(unit.getKey(), 0);
+                int deployedCount = deployedRoster.getOrDefault(unit.getKey(), 0);
+                if (surviving < unit.getValue())
+                    throw new IllegalArgumentException("Tactical battle cannot remove un-deployed strategic reserve for army #" + id);
+                long maximum = (long) unit.getValue() + deployedCount;
+                if (surviving > maximum)
                     throw new IllegalArgumentException("Tactical survivors exceed the reserve plus deployed roster for army #" + id);
+            }
+            for (Map.Entry<String, Integer> unit : result.entrySet()) {
+                if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0
+                        || !original.containsKey(unit.getKey()) && !deployedRoster.containsKey(unit.getKey()))
+                    throw new IllegalArgumentException("Tactical survivors contain an unknown unit type for army #" + id);
             }
             output.add(army);
         }
