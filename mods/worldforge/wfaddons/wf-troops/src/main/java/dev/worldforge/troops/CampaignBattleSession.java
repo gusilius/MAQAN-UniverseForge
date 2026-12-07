@@ -12,7 +12,7 @@ import java.util.*;
  * UUID has an explicit terminal observation.
  */
 public final class CampaignBattleSession {
-    public enum Outcome { ALIVE, RETREATED, DEAD }
+    public enum Outcome { ALIVE, RETREATED, CAPTURED, DEAD }
 
     public record ArmyState(int armyId, String realm, boolean sideA,
                             CampaignArmyProjection.Snapshot projection) {
@@ -136,6 +136,11 @@ public final class CampaignBattleSession {
     /** Records a battlefield-boundary retreat as a surviving terminal outcome, never as a casualty. */
     public synchronized boolean observeRetreat(String entityId) {
         return observe(entityId, Outcome.RETREATED);
+    }
+
+    /** Living loser who surrendered or was surrounded; removed from military rosters as a captive. */
+    public synchronized boolean observeCaptured(String entityId) {
+        return observe(entityId, Outcome.CAPTURED);
     }
 
     public synchronized boolean readyToResolve() {
