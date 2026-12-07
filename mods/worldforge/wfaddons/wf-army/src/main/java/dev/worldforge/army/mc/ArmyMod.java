@@ -93,8 +93,8 @@ public class ArmyMod {
                     dev.worldforge.mod.TitleData.Title next = map.titles.get(army.path.get(0));
                     if (next != null) {
                         double progress = Math.max(0.0, Math.min(0.999999, army.moveAcc));
-                        marker.x = location.capX + (next.capX - location.capX) * progress;
-                        marker.z = location.capZ + (next.capZ - location.capZ) * progress;
+                        marker.x = (int) Math.round(location.capX + (next.capX - location.capX) * progress);
+                        marker.z = (int) Math.round(location.capZ + (next.capZ - location.capZ) * progress);
                     }
                 }
                 dev.worldforge.mod.TitleData.Realm realm = map.titles.realms.get(army.realm);
