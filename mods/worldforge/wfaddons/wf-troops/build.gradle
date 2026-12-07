@@ -46,6 +46,9 @@ repositories {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    // Tests exercise the same cross-addon contracts as production; compileTestJava must see
+    // the copied core and wf-army jars, not only testRuntimeOnly.
+    testImplementation fileTree(dir: 'libs', include: ['worldforge-*.jar', 'wf_army-*.jar'])
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
     // Squad JSON migration tests execute Json at runtime; compileOnly alone is insufficient.
