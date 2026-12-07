@@ -30,6 +30,10 @@ public final class CampaignBattleDeployment {
         }
     }
 
+    public record FortDeployment(CampaignBattleSession.FortParticipant participant) {
+        public FortDeployment { Objects.requireNonNull(participant, "fort participant"); }
+    }
+
     public record Ready(CampaignBattleSession session, String dimension,
                         Map<String, CampaignBattleField.Position> participantPositions) {
         public Ready {
@@ -57,10 +61,19 @@ public final class CampaignBattleDeployment {
                                 CampaignBattleField.Plan field,
                                 Collection<ArmyDeployment> deployments,
                                 Predicate<CampaignBattleField.Position> chunkLoaded) {
+        return prepare(encounter, field, deployments, List.of(), chunkLoaded);
+    }
+
+    public static Ready prepare(dev.worldforge.army.ArmyEngine.TacticalEncounter encounter,
+                                CampaignBattleField.Plan field,
+                                Collection<ArmyDeployment> deployments,
+                                Collection<FortDeployment> fortDeployments,
+                                Predicate<CampaignBattleField.Position> chunkLoaded) {
         Objects.requireNonNull(encounter, "encounter");
         Objects.requireNonNull(field, "field");
         Objects.requireNonNull(chunkLoaded, "chunkLoaded");
-        if (deployments == null) throw new IllegalArgumentException("army deployments are required");
+        if (deployments == null || fortDeployments == null)
+            throw new IllegalArgumentException("army and fort deployments are required");
         if (field.location() != encounter.location())
             throw new IllegalArgumentException("battlefield does not match strategic encounter location");
 
@@ -114,10 +127,33 @@ public final class CampaignBattleDeployment {
 
         if (!byArmy.keySet().equals(expectedArmies))
             throw new IllegalArgumentException("every participating campaign army must be deployed exactly once");
+        List<CampaignBattleSession.FortParticipant> forts = new ArrayList<>();
+        for (FortDeployment deployment : fortDeployments) {
+            CampaignBattleSession.FortParticipant participant = deployment.participant();
+            boolean sideA = encounter.sideARealms().containsValue(participant.realm());
+            boolean sideB = encounter.sideBRealms().containsValue(participant.realm());
+            if (sideA == sideB)
+                throw new IllegalArgumentException("fort realm must belong to exactly one side of the encounter");
+            if (dimension == null) dimension = participant.dimension();
+            else if (!dimension.equals(participant.dimension()))
+                throw new IllegalStateException("fort garrison is in a different Minecraft dimension");
+            if (participant.sideA() != sideA)
+                throw new IllegalArgumentException("fort participant side differs from its realm");
+            if (!expectedParticipants.add(participant.entityId()))
+                throw new IllegalArgumentException("fort participant duplicates an army or fort UUID");
+            CampaignBattleField.Position position = new CampaignBattleField.Position(participant.x(), participant.z());
+            double dx = participant.x() - field.centerX(), dz = participant.z() - field.centerZ();
+            if (dx * dx + dz * dz > field.radius() * field.radius())
+                throw new IllegalStateException("fort garrison is outside the campaign battlefield");
+            if (!chunkLoaded.test(position))
+                throw new IllegalStateException("fort garrison participant chunk is not fully loaded");
+            positions.put(participant.entityId(), position);
+            forts.add(participant);
+        }
         if (dimension == null || positions.isEmpty())
             throw new IllegalStateException("no physical participants are available for the campaign battle");
         CampaignBattleSession session = new CampaignBattleSession(encounter,
-                byArmy.values().stream().map(ArmyDeployment::army).toList());
+                byArmy.values().stream().map(ArmyDeployment::army).toList(), forts);
         return new Ready(session, dimension, positions);
     }
 }
