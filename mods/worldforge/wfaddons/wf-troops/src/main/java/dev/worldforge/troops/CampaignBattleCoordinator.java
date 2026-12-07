@@ -26,6 +26,14 @@ public final class CampaignBattleCoordinator {
                         + encounter.id());
             return existing;
         }
+        // ArmyEngine's encounter ID contains the campaign day. A paused unresolved
+        // confrontation must not generate a new offer every strategic day.
+        for (Map.Entry<String, ArmyEngine.TacticalEncounter> pending : encounters.entrySet()) {
+            CampaignBattleDecision decision = decisions.get(pending.getKey());
+            ArmyEngine.TacticalEncounter prior = pending.getValue();
+            if (decision != null && decision.pending() && sameConfrontation(prior, encounter))
+                return decision;
+        }
         String initiator = encounter.defenderA()
                 ? encounter.sideBRealms().values().stream().sorted().findFirst().orElseThrow()
                 : encounter.sideARealms().values().stream().sorted().findFirst().orElseThrow();
@@ -160,6 +168,12 @@ public final class CampaignBattleCoordinator {
     public synchronized void clear() {
         encounters.clear();
         decisions.clear();
+    }
+
+    private static boolean sameConfrontation(ArmyEngine.TacticalEncounter a, ArmyEngine.TacticalEncounter b) {
+        return a != null && b != null && a.location() == b.location() && a.warId().equals(b.warId())
+                && a.sideAArmyIds().equals(b.sideAArmyIds()) && a.sideBArmyIds().equals(b.sideBArmyIds())
+                && a.sideARealms().equals(b.sideARealms()) && a.sideBRealms().equals(b.sideBRealms());
     }
 
     private static boolean sameSnapshot(ArmyEngine.TacticalEncounter a, ArmyEngine.TacticalEncounter b) {
