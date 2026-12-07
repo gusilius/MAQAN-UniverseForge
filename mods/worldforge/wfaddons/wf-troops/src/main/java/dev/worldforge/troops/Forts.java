@@ -85,7 +85,7 @@ public final class Forts {
         if (!expectedRealm.equals(winnerRealm)) {
             // Campaign control belongs to the winning realm. A player-owner UUID is not transferable
             // to another realm, so the new realm controls the fort without retaining the old owner.
-            fort.owner = "";
+            fort.owner = "fort:" + fort.id;
             fort.realm = winnerRealm;
             fort.capture = 0;
             fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
