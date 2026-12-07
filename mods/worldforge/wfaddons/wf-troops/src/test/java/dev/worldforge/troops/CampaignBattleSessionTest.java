@@ -71,6 +71,20 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void retreatIsARecordedSurvivalAndNotACasualty() {
+        CampaignBattleSession session = session();
+        session.observeRetreat("a1");
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+
+        CampaignBattleSession.Result result = session.resolve("realm-a");
+        assertEquals(1, result.deployedSurvivorsA());
+        assertEquals(1, result.deployedLossesA());
+        assertEquals(java.util.Set.of("a1"), result.retreatedEntityIds());
+        assertEquals(Map.of("levy", 50), result.survivorsA().get(1));
+    }
+
+    @Test
     void identicalObservationsAreIdempotentAndContradictionsFail() {
         CampaignBattleSession session = session();
         assertTrue(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
