@@ -108,6 +108,7 @@ public class TroopsMod {
     /** Per-squad delegation policy; player-direct remains the default for legacy saves. */
     public static final dev.worldforge.troops.CommandDelegation DELEGATION = new dev.worldforge.troops.CommandDelegation();
     public static final Forts FORTS = new Forts();
+    public static final dev.worldforge.troops.CampaignCaptiveLedger CAPTIVES = new dev.worldforge.troops.CampaignCaptiveLedger();
     public static final Map<String, TroopEntity> LIVE = new ConcurrentHashMap<>();
     /** One durable encounter-decision ledger per political map. */
     private static final Map<String, CampaignBattleCoordinator> CAMPAIGN_BATTLES = new ConcurrentHashMap<>();
@@ -278,6 +279,8 @@ public class TroopsMod {
         server = e.getServer();
         DEFS = load(dir(server).resolve("wf_troops_units.json"));
         try {
+            Path prisonerFile = dir(server).resolve("wf_campaign_captives.json");
+            CAPTIVES.fromJson(Files.exists(prisonerFile) ? Files.readString(prisonerFile) : new dev.worldforge.troops.CampaignCaptiveLedger().toJson());
             DEATHS.clear();
             TRANSITIONS.clear();
             MUSTERS.clear();
@@ -340,6 +343,7 @@ public class TroopsMod {
         snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson());
         snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson());
         snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson());
+        snapshots.put(root.resolve("wf_campaign_captives.json"), CAPTIVES.toJson());
         snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson());
         snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson());
         snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson());
@@ -492,6 +496,13 @@ public class TroopsMod {
     public void join(EntityJoinLevelEvent e) {
         if (e.getLevel().isClientSide || !(e.getEntity() instanceof TroopEntity troop)) return;
         String entityId = troop.getUUID().toString();
+
+        if (CAPTIVES.hasEntity(entityId)) {
+            removeLive(entityId);
+            SQUADS.remove(entityId);
+            troop.discard();
+            return;
+        }
 
         if (TRANSITIONS.hasCompletedEntity(entityId)) {
             removeLive(entityId);
