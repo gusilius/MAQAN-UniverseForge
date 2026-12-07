@@ -2601,11 +2601,11 @@ public class TroopsMod {
         MapData map = EditorManager.dataFor(source.getLevel());
         if (map == null || map.titles == null) { source.sendFailure(Component.literal("Откройте политическую карту")); return 0; }
         CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
-        if (coordinator == null || coordinator.pending().isEmpty()) {
+        if (coordinator == null || coordinator.active().isEmpty()) {
             source.sendSuccess(() -> Component.literal("Нет ожидающих решений о столкновении"), false); return 1;
         }
         String realm = playerRealm(source, map); int shown = 0;
-        for (CampaignBattleDecision decision : coordinator.pending()) {
+        for (CampaignBattleDecision decision : coordinator.active()) {
             if (!source.hasPermission(2) && !Objects.equals(realm, decision.initiatorRealm())
                     && !Objects.equals(realm, decision.defenderRealm())) continue;
             ArmyEngine.TacticalEncounter encounter = coordinator.encounter(decision.encounterId());
@@ -2633,7 +2633,7 @@ public class TroopsMod {
         CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
         CampaignBattleDecision decision = coordinator == null ? null : coordinator.decision(encounterId);
         ArmyEngine.TacticalEncounter encounter = coordinator == null ? null : coordinator.encounter(encounterId);
-        if (decision == null || encounter == null || !decision.pending()) {
+        if (decision == null || encounter == null || decision.completed()) {
             source.sendFailure(Component.literal("Столкновение уже разрешено или не существует")); return 0;
         }
         String realm = playerRealm(source, map);
@@ -2663,7 +2663,9 @@ public class TroopsMod {
                 if (engine.campaignBattle(encounterId) == null) engine.resolveTacticalBattleAutomatically(encounter);
                 if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить результат авторасчёта и кампанию");
             } else {
-                engine.withdrawFromEncounter(encounter, decision.initiatorRealm());
+                String withdrawingRealm = encounter.sideARealms().containsValue(realm) || encounter.sideBRealms().containsValue(realm)
+                        ? realm : decision.initiatorRealm();
+                engine.withdrawFromEncounter(encounter, withdrawingRealm);
                 if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить отступление и кампанию");
             }
             coordinator.complete(encounterId);
