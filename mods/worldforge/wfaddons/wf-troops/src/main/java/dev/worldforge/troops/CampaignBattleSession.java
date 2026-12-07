@@ -23,11 +23,16 @@ public final class CampaignBattleSession {
     }
 
     /** A fort defender joins the physical fight but never becomes campaign army manpower. */
-    public record FortParticipant(String entityId, int fortId, String realm, String troopUnitId) {
+    public record FortParticipant(String entityId, int fortId, String realm, String troopUnitId,
+                                   boolean sideA, String dimension, double x, double z) {
         public FortParticipant {
             if (entityId == null || entityId.isBlank() || fortId <= 0 || realm == null || realm.isBlank()
-                    || troopUnitId == null || troopUnitId.isBlank())
+                    || troopUnitId == null || troopUnitId.isBlank() || dimension == null || dimension.isBlank()
+                    || !Double.isFinite(x) || !Double.isFinite(z))
                 throw new IllegalArgumentException("invalid fort battle participant");
+        }
+        public FortParticipant(String entityId, int fortId, String realm, String troopUnitId) {
+            this(entityId, fortId, realm, troopUnitId, false, "minecraft:overworld", 0, 0);
         }
     }
 
@@ -172,6 +177,10 @@ public final class CampaignBattleSession {
             row.put("fortId", participant.fortId());
             row.put("realm", participant.realm());
             row.put("unit", participant.troopUnitId());
+            row.put("sideA", participant.sideA());
+            row.put("dimension", participant.dimension());
+            row.put("x", participant.x());
+            row.put("z", participant.z());
             fortRows.add(row);
         }
         root.put("fortParticipants", fortRows);
@@ -225,7 +234,11 @@ public final class CampaignBattleSession {
                         string(row.get("entity"), "fort participant UUID"),
                         integer(row.get("fortId"), "fort ID"),
                         string(row.get("realm"), "fort realm"),
-                        string(row.get("unit"), "fort troop unit")));
+                        string(row.get("unit"), "fort troop unit"),
+                        Boolean.TRUE.equals(row.get("sideA")),
+                        row.get("dimension") instanceof String value ? value : "minecraft:overworld",
+                        row.get("x") instanceof Number x ? x.doubleValue() : 0,
+                        row.get("z") instanceof Number z ? z.doubleValue() : 0));
             }
         CampaignBattleSession session = new CampaignBattleSession(encounter, states, fortParticipants);
         if (!(root.get("observations") instanceof Map<?, ?> outcomes))
