@@ -2873,45 +2873,30 @@ public class TroopsMod {
         ArmyEngine.TacticalEncounter encounter = session.encounter();
         if (engine.campaignBattle(encounter.id()) == null) {
             String winner = null;
-            for (CampaignBattleSession.ArmyState army : session.armies()) {
-                boolean alive = army.projection().participants().stream().anyMatch(participant ->
-                        session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.ALIVE
-                                || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED);
-                if (alive) { winner = army.realm(); break; }
-            }
-            if (winner == null) throw new IllegalStateException("Невозможно определить победителя без выживших");
-            CampaignBattleSession.Result result = session.resolve(winner);
-            if (!engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
-                    result.deployedA(), result.deployedB(), result.winnerRealm())
-                    && engine.campaignBattle(encounter.id()) == null)
-                throw new IllegalStateException("Стратегический движок отклонил исход физического боя");
-            if (!ArmyMod.persistActionMutation())
-                throw new IllegalStateException("Стратегический исход не удалось сохранить");
-        }
+            // Survivors remain the same physical soldiers in their campaign army.
+        // The strategic engine has already credited their surviving headcount; demobilizing
+        // these Characters here would duplicate manpower and detach the live army from its bodies.
         for (CampaignBattleSession.ArmyState army : session.armies()) {
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.ALIVE
-                        && session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.RETREATED) continue;
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
                 TroopEntity body = LIVE.get(participant.entityId());
-                if (body == null || !body.isAlive()) continue;
-                if (ModList.get().isLoaded("wf_people")) {
-                    try (PersonBinding binding = bindPerson(body, false)) {
-                        if (binding == null) throw new IllegalStateException("Не найден Character выжившего бойца " + participant.entityId());
-                        var receipt = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
-                                binding.character().globalId, participant.entityId(),
-                                dev.worldforge.troops.MilitaryTransitionLedger.Kind.STRATEGIC_RETURN,
-                                Math.max(1, PeopleMod.YEAR), "");
-                        TRANSITIONS.stage(receipt);
-                        if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить возврат выжившего");
-                        if (!completeStrategicReturnTransition(receipt, body))
-                            throw new IllegalStateException("Не удалось завершить возврат выжившего " + participant.entityId());
-                    }
-                } else {
-                    if (!releaseBodyDurably(body)) throw new IllegalStateException("Не удалось освободить физического бойца");
-                    body.discard();
-                }
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Выживший боец не загружен; завершение ждёт его чанк: "
+                            + participant.entityId());
+                body.forced = null;
+                body.engage = TroopEntity.Engage.NEAR;
+                body.hasDest = false;
+                body.hasEngageAnchor = false;
+                body.destYaw = Double.NaN;
+                body.getNavigation().stop();
+                body.setInvulnerable(false);
+                syncMilitaryMorale(body);
             }
         }
+        if (!saveDurably())
+            throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов");
         coordinator.complete(encounter.id());
         if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить подтверждение завершения боя");
         coordinator.purgeCompleted();
