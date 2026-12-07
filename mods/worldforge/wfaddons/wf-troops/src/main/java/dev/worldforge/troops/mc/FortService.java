@@ -148,6 +148,11 @@ final class FortService {
                     guard.setCampaignAllegiance(newOwner, f.realm, f.id);
                 }
                 TroopsMod.SQUADS.transferTroopSquads(survivingGuards, newOwner, f.realm);
+                for (String id : survivingGuards) {
+                    TroopEntity guard = TroopsMod.LIVE.get(id);
+                    Squads.Squad squad = TroopsMod.SQUADS.squadOf(id);
+                    if (guard != null && squad != null) guard.setSquadId(squad.id);
+                }
                 f.garrison = survivingGuards.size();
                 if (!TroopsMod.saveDurably())
                     throw new IllegalStateException("Не удалось сохранить передачу захваченного гарнизона");
