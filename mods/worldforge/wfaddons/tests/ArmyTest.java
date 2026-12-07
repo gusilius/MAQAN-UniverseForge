@@ -176,6 +176,17 @@ public class ArmyTest {
         t.tick(1);
         ok(cav.men() > arch.men(), "конница бьёт лучников: " + cav.men() + " против " + arch.men());
         ok(t.war.wars.values().iterator().next().score != 0, "бой изменил счёт");
+        ArmyEngine.CampaignBattle campaignBattle = t.latestBattle();
+        ok(campaignBattle != null && campaignBattle.sideAArmyIds().contains(cav.id)
+                        && campaignBattle.sideBArmyIds().contains(arch.id),
+                "strategic battle publishes stable army identities for tactical handoff");
+        ok(campaignBattle != null && campaignBattle.sideARosters().get(cav.id).getOrDefault("cavalry", 0) == 100
+                        && campaignBattle.sideBRosters().get(arch.id).getOrDefault("archer", 0) == 100,
+                "campaign battle preserves both original army compositions before casualties");
+        ArmyEngine battleReload = new ArmyEngine(t.war);
+        battleReload.fromJson(t.toJson());
+        ok(battleReload.latestBattle() != null && battleReload.latestBattle().id().equals(campaignBattle.id()),
+                "campaign battle handoff record survives save and reload");
 
         // Custom datapacks may define counters outside the Rust v1 numeric envelope.
         // This must choose Java before native ownership, never fail halfway through the tick.
