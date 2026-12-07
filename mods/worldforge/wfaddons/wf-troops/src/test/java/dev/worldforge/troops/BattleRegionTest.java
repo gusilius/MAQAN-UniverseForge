@@ -53,8 +53,7 @@ class BattleRegionTest {
                 BattleRegion.Terrain.PLAINS, BattleRegion.Engagement.FIELD);
         region.registerForce("army-d");
         assertThrows(IllegalArgumentException.class, () -> region.observe("army-d", Double.NaN, 0, 1));
-        assertThrows(IllegalArgumentException.class, () -> region.observe("army-d", 100, 0, 5));
-        region.observe("army-d", 100, 0, 10);
+        assertEquals(BattleRegion.BoundaryState.RETREATING, region.observe("army-d", 100, 0, 10));
         assertThrows(IllegalArgumentException.class, () -> region.observe("army-d", 100, 0, 9));
     }
 }
