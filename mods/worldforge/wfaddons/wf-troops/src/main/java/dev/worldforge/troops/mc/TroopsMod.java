@@ -2093,6 +2093,35 @@ public class TroopsMod {
 
     // ---- приказы от клиента ----
     static void handleOrder(ServerPlayer p, OrderPacket o) {
+        // Campaign management is a server-authoritative, read-only/action RPC surface for the in-game workspace.
+        if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
+            String choice = switch (o.kind()) { case 0 -> "attack"; case 1 -> "auto"; case 2 -> "retreat"; default -> ""; };
+            int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice);
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), accepted > 0,
+                    accepted > 0 ? "Решение принято и сохранено" : "Решение отклонено; проверьте журнал столкновения",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        if (o.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
+            var captive = CAPTIVES.get(o.target());
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (captive == null || !Objects.equals(realm, captive.captorRealm()) || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Пленник недоступен вашему государству или сохранение заблокировано",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int released = executeMilitaryCommand(p.createCommandSourceStack(), "military.prisoner_release",
+                    o.target(), captive.captorRealm(),
+                    () -> releaseCampaignCaptive(o.target(), captive.captorRealm()) ? 1 : 0);
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), released > 0,
+                    released > 0 ? "Пленник освобождён" : "Освобождение не выполнено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
         // Read-only permanent-squad queries do not require a physical selection.
         if (o.action() == OrderPacket.SQUAD_LIST) { sendSquadList(p, o); return; }
         if (o.action() == OrderPacket.SQUAD_SELECT) { selectPersistentSquad(p, o); return; }
@@ -3528,6 +3557,53 @@ public class TroopsMod {
                     return 1;
                 }))
                 .then(Commands.literal("disband").executes(c -> disband(c.getSource()))));
+    }
+
+    private static void sendCampaignBattleList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        CampaignBattleCoordinator coordinator = map == null ? null : CAMPAIGN_BATTLES.get(map.name);
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        if (coordinator != null) for (CampaignBattleDecision decision : coordinator.active()) {
+            if (!player.hasPermissions(2) && !realm.equals(decision.initiatorRealm())
+                    && !realm.equals(decision.defenderRealm())) continue;
+            ArmyEngine.TacticalEncounter encounter = coordinator.encounter(decision.encounterId());
+            if (encounter == null) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", decision.encounterId());
+            row.put("attacker", decision.initiatorRealm());
+            row.put("defender", decision.defenderRealm());
+            row.put("location", encounter.location());
+            row.put("state", decision.state().name());
+            row.put("choice", decision.choice() == null ? "" : decision.choice().name());
+            row.put("canChoose", decision.pending());
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "battles", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Столкновения: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
+    }
+
+    private static void sendCampaignPrisonerList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) continue;
+            if (!player.hasPermissions(2) && !realm.equals(captive.captorRealm())) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("entity", captive.entityId()); row.put("character", captive.characterId());
+            row.put("unit", captive.unitId()); row.put("sourceRealm", captive.sourceRealm());
+            row.put("captorRealm", captive.captorRealm()); row.put("wounded", captive.wounded());
+            row.put("severity", captive.woundSeverity()); row.put("healingTicks", captive.healingTicks());
+            row.put("canRelease", realm.equals(captive.captorRealm()) || player.hasPermissions(2));
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "prisoners", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Пленные: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
     }
 
     private static int listCampaignPrisoners(CommandSourceStack source) {
