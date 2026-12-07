@@ -35,6 +35,21 @@ class CampaignBattleRosterSnapshotTest {
     }
 
     @Test
+    void reserveOnlyArmyWithNoMusterHistoryProducesEmptyPhysicalProjection() {
+        var result = build(List.of(), Map.of());
+        assertTrue(result.projection().participants().isEmpty());
+        assertTrue(result.participants().isEmpty());
+        assertEquals(Map.of("levy", 30), result.projection().strategicReserve());
+        assertTrue(result.projection().deployedByStrategicType().isEmpty());
+    }
+
+    @Test
+    void physicalBodyWithoutMusterHistoryIsRejected() {
+        assertThrows(IllegalStateException.class, () -> build(List.of(),
+                Map.of("00000000-0000-0000-0000-000000000031", deployed())));
+    }
+
+    @Test
     void acceptsCommittedMusterAndKeepsStrategicReserveSeparate() {
         var result = build(List.of(operation("00000000-0000-0000-0000-000000000011",
                         "00000000-0000-0000-0000-000000000021", MilitaryMusterLedger.Phase.COMMITTED)),
