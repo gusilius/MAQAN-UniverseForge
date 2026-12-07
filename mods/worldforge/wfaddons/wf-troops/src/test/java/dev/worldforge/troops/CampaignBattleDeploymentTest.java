@@ -102,6 +102,32 @@ class CampaignBattleDeploymentTest {
     }
 
     @Test
+    void fortGarrisonParticipantsJoinCorrectSideAndLoadedBattlefield() {
+        var forts = List.of(new CampaignBattleDeployment.FortDeployment(
+                new CampaignBattleSession.FortParticipant("fort-a", 4, "realm-a", "levy_spear",
+                        true, "minecraft:overworld", 0, 0)));
+        var result = CampaignBattleDeployment.prepare(encounter(), field(), deployments(), forts,
+                position -> true);
+        assertEquals(3, result.participantPositions().size());
+        assertEquals(1, result.session().fortParticipants().size());
+        assertTrue(result.participantPositions().containsKey("fort-a"));
+    }
+
+    @Test
+    void fortGarrisonWithWrongSideOrUnloadedChunkIsRejected() {
+        var wrongSide = List.of(new CampaignBattleDeployment.FortDeployment(
+                new CampaignBattleSession.FortParticipant("fort-a", 4, "realm-a", "levy_spear",
+                        false, "minecraft:overworld", 0, 0)));
+        assertThrows(IllegalArgumentException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), deployments(), wrongSide, position -> true));
+        var valid = List.of(new CampaignBattleDeployment.FortDeployment(
+                new CampaignBattleSession.FortParticipant("fort-a", 4, "realm-a", "levy_spear",
+                        true, "minecraft:overworld", 0, 0)));
+        assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
+                encounter(), field(), deployments(), valid, position -> false));
+    }
+
+    @Test
     void everyCampaignArmyMustBePresentExactlyOnce() {
         assertThrows(IllegalArgumentException.class, () -> CampaignBattleDeployment.prepare(
                 encounter(), field(), List.of(deployments().get(0)), position -> true));
