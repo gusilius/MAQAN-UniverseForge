@@ -307,6 +307,59 @@ public class ArmyMod {
                         persistNow(c.getSource().getServer()) ? 1 : 0)));
     }
 
+    private static int createScenarioArmy(CommandSourceStack source, String realm, int location,
+                                          String type, int count, String name) {
+        if (!source.hasPermission(2)) { source.sendFailure(Component.literal("Нужны права администратора")); return 0; }
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) { source.sendFailure(Component.literal("На этой карте нет политической карты")); return 0; }
+        if (actionPersistenceBlocked) { source.sendFailure(Component.literal("Сохранение армий заблокировано до восстановления")); return 0; }
+        try {
+            ArmyEngine engine = armies(map);
+            if (!engine.types.containsKey(type)) throw new IllegalArgumentException("Неизвестный тип войск: " + type);
+            dev.worldforge.army.Army army = engine.createScenarioArmy(realm, location, name, Map.of(type, count));
+            if (!persistActionMutation()) {
+                actionPersistenceBlocked = true;
+                source.sendFailure(Component.literal("Армия создана в памяти, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Создана армия #" + army.id + " «" + army.name + "», "
+                    + army.men() + " бойцов, " + engine.title(army.location) + " (" + realm + ")"), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось создать армию: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int adminScreen(CommandSourceStack source) {
+        if (!source.hasPermission(2)) { source.sendFailure(Component.literal("Нужны права администратора")); return 0; }
+        net.minecraft.server.level.ServerPlayer player = source.getPlayer();
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (player == null || map == null || map.titles == null) {
+            source.sendFailure(Component.literal("Откройте редактор на политической карте")); return 0;
+        }
+        ArmyEngine engine = armies(map);
+        List<Object> realms = new ArrayList<>();
+        for (dev.worldforge.mod.TitleData.Realm realm : map.titles.realmList()) {
+            if (realm == null || realm.id == null || realm.id.isBlank()) continue;
+            Map<String, Object> item = new LinkedHashMap<>(); item.put("id", realm.id); item.put("name", realm.name);
+            List<Object> baronies = new ArrayList<>();
+            for (int id : engine.baroniesOf(realm.id)) {
+                dev.worldforge.mod.TitleData.Title title = map.titles.get(id);
+                if (title == null) continue;
+                Map<String, Object> place = new LinkedHashMap<>(); place.put("id", id); place.put("name", title.name); baronies.add(place);
+            }
+            item.put("baronies", baronies); realms.add(item);
+        }
+        List<Object> units = new ArrayList<>();
+        for (dev.worldforge.army.UnitType unit : engine.types.values()) {
+            Map<String, Object> item = new LinkedHashMap<>(); item.put("id", unit.id); item.put("name", unit.name); units.add(item);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>(); payload.put("realms", realms); payload.put("units", units);
+        dev.worldforge.mod.WFNet.sendView(player, "wf_army:admin", dev.worldforge.mod.Json.write(payload));
+        return 1;
+    }
+
     private static int screen(CommandSourceStack s, String realm) {
         if (actionPersistenceBlocked) {
             s.sendFailure(Component.literal("Стратегические сохранения не прошли проверку. Файлы сохранены без перезаписи; приказы и экран армий заблокированы до сверки."));
