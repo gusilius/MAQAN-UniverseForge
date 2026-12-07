@@ -4,6 +4,10 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.logging.LogUtils;
 import dev.worldforge.mod.api.ActionResult;
+import dev.worldforge.army.ArmyEngine;
+import dev.worldforge.army.mc.ArmyMod;
+import dev.worldforge.troops.CampaignBattleCoordinator;
+import dev.worldforge.troops.CampaignBattleDecision;
 import dev.worldforge.mod.api.TreasuryApi;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.mod.economy.TreasuryLedger;
@@ -100,6 +104,9 @@ public class TroopsMod {
     public static final dev.worldforge.troops.CommandDelegation DELEGATION = new dev.worldforge.troops.CommandDelegation();
     public static final Forts FORTS = new Forts();
     public static final Map<String, TroopEntity> LIVE = new ConcurrentHashMap<>();
+    /** One durable encounter-decision ledger per political map. */
+    private static final Map<String, CampaignBattleCoordinator> CAMPAIGN_BATTLES = new ConcurrentHashMap<>();
+    private static final Map<String, ArmyEngine.TacticalBattleBridge> CAMPAIGN_BRIDGES = new ConcurrentHashMap<>();
 
     private static void removeLive(String entityId) {
         if (LIVE.remove(entityId) != null)
@@ -289,6 +296,7 @@ public class TroopsMod {
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
+            installCampaignBattleBridges();
         } catch (Exception ex) {
             militaryLoadFailed = true;
             actionPersistenceBlocked = true;
@@ -317,6 +325,8 @@ public class TroopsMod {
         snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson());
         snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson());
         snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson());
+        for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
+            snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"), entry.getValue().toJson());
         Map<Path, Path> staged = new LinkedHashMap<>(), backups = new LinkedHashMap<>();
         Set<Path> replaced = new LinkedHashSet<>();
         try {
@@ -1597,6 +1607,7 @@ public class TroopsMod {
     public void tick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || server == null) return;
         ticks++;
+        installCampaignBattleBridges();
         if (ticks % 10 == 0) TroopController.step(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
@@ -2545,10 +2556,125 @@ public class TroopsMod {
                                 }))));
     }
 
+    private static String safeMapFile(String mapId) { return mapId.replaceAll("[^A-Za-z0-9_.-]", "_"); }
+
+    private static void installCampaignBattleBridges() {
+        if (server == null || !ModList.get().isLoaded("wf_army")) return;
+        for (MapData map : WorldForgeMod.loadedMaps().values()) {
+            if (map == null || map.titles == null || CAMPAIGN_BRIDGES.containsKey(map.name)) continue;
+            CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.computeIfAbsent(map.name, ignored -> new CampaignBattleCoordinator());
+            Path snapshot = dir(server).resolve("wf_campaign_battles_" + safeMapFile(map.name) + ".json");
+            if (Files.exists(snapshot)) {
+                try { coordinator.fromJson(Files.readString(snapshot)); }
+                catch (Exception failure) {
+                    actionPersistenceBlocked = true; militaryLoadFailed = true;
+                    LOGGER.error("wf_troops: campaign encounter ledger is corrupt for map {}; blocking military mutations", map.name, failure);
+                    continue;
+                }
+            }
+            ArmyEngine engine = ArmyMod.armies(map);
+            ArmyEngine.TacticalBattleBridge bridge = encounter -> {
+                CampaignBattleDecision prior = coordinator.decision(encounter.id());
+                coordinator.offer(encounter);
+                if (prior == null && !saveDurably())
+                    throw new IllegalStateException("campaign encounter offer could not be durably saved");
+                return true;
+            };
+            engine.installTacticalBattleBridge(bridge);
+            CAMPAIGN_BRIDGES.put(map.name, bridge);
+        }
+    }
+
+    private static int listCampaignBattles(CommandSourceStack source) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) { source.sendFailure(Component.literal("Откройте политическую карту")); return 0; }
+        CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
+        if (coordinator == null || coordinator.pending().isEmpty()) {
+            source.sendSuccess(() -> Component.literal("Нет ожидающих решений о столкновении"), false); return 1;
+        }
+        String realm = playerRealm(source, map); int shown = 0;
+        for (CampaignBattleDecision decision : coordinator.pending()) {
+            if (!source.hasPermission(2) && !Objects.equals(realm, decision.initiatorRealm())
+                    && !Objects.equals(realm, decision.defenderRealm())) continue;
+            ArmyEngine.TacticalEncounter encounter = coordinator.encounter(decision.encounterId());
+            String line = decision.encounterId() + " · " + decision.initiatorRealm() + " vs " + decision.defenderRealm()
+                    + " · title #" + encounter.location() + " · /wftroops campaign choose " + decision.encounterId() + " <attack|auto|retreat>";
+            source.sendSuccess(() -> Component.literal(line), false); shown++;
+        }
+        if (shown == 0) source.sendFailure(Component.literal("Нет столкновений, доступных вашему государству"));
+        return shown;
+    }
+
+    private static String playerRealm(CommandSourceStack source, MapData map) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return "";
+        TitleData.Title province = map.provinceAt(player.getBlockX(), player.getBlockZ());
+        TitleData.Realm realm = province == null ? null : map.titles.realmOf(province);
+        return realm == null ? "" : realm.id;
+    }
+
+    private static int chooseCampaignBattle(CommandSourceStack source, String encounterId, String rawChoice) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || server == null || actionPersistenceBlocked) {
+            source.sendFailure(Component.literal("Кампанийные решения недоступны или сохранение заблокировано")); return 0;
+        }
+        CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
+        CampaignBattleDecision decision = coordinator == null ? null : coordinator.decision(encounterId);
+        ArmyEngine.TacticalEncounter encounter = coordinator == null ? null : coordinator.encounter(encounterId);
+        if (decision == null || encounter == null || !decision.pending()) {
+            source.sendFailure(Component.literal("Столкновение уже разрешено или не существует")); return 0;
+        }
+        String realm = playerRealm(source, map);
+        if (!source.hasPermission(2) && !Objects.equals(realm, decision.initiatorRealm())
+                && !Objects.equals(realm, decision.defenderRealm())) {
+            source.sendFailure(Component.literal("Решение могут принять только участники столкновения")); return 0;
+        }
+        CampaignBattleDecision.Choice choice = switch (rawChoice.toLowerCase(Locale.ROOT)) {
+            case "attack" -> CampaignBattleDecision.Choice.ATTACK;
+            case "auto", "auto_resolve" -> CampaignBattleDecision.Choice.AUTO_RESOLVE;
+            case "retreat" -> CampaignBattleDecision.Choice.RETREAT;
+            default -> null;
+        };
+        if (choice == null) { source.sendFailure(Component.literal("Выберите attack, auto или retreat")); return 0; }
+        if (choice == CampaignBattleDecision.Choice.ATTACK) {
+            source.sendFailure(Component.literal("Физическое развёртывание ещё не подключено; выбор не зафиксирован")); return 0;
+        }
+        try {
+            coordinator.choose(encounterId, choice);
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить выбор столкновения");
+            ArmyEngine engine = ArmyMod.armies(map);
+            if (choice == CampaignBattleDecision.Choice.AUTO_RESOLVE) {
+                if (engine.campaignBattle(encounterId) == null) engine.resolveTacticalBattleAutomatically(encounter);
+                if (!ArmyMod.persistNow(server)) throw new IllegalStateException("Не удалось сохранить результат авторасчёта");
+            } else {
+                engine.withdrawFromEncounter(encounter, decision.initiatorRealm());
+                if (!ArmyMod.persistNow(server)) throw new IllegalStateException("Не удалось сохранить отступление");
+            }
+            coordinator.complete(encounterId);
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить завершение столкновения");
+            source.sendSuccess(() -> Component.literal(choice == CampaignBattleDecision.Choice.AUTO_RESOLVE
+                    ? "Авторасчёт завершён; результат записан в кампанию" : "Армия отступила; столкновение снято"), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            actionPersistenceBlocked = true;
+            source.sendFailure(Component.literal("Решение не подтверждено: " + failure.getMessage()
+                    + ". Военные действия заблокированы до восстановления сохранения."));
+            LOGGER.error("wf_troops: campaign decision failed for {}: {}", encounterId, failure.toString(), failure);
+            return 0;
+        }
+    }
+
     // ---- команды ----
     @SubscribeEvent
     public void commands(RegisterCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("wftroops")
+                .then(Commands.literal("campaign")
+                        .then(Commands.literal("list").executes(ctx -> listCampaignBattles(ctx.getSource())))
+                        .then(Commands.literal("choose")
+                                .then(Commands.argument("encounter", StringArgumentType.word())
+                                        .then(Commands.argument("choice", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("attack", "auto", "retreat"), builder))
+                                                .executes(ctx -> chooseCampaignBattle(ctx.getSource(), StringArgumentType.getString(ctx, "encounter"), StringArgumentType.getString(ctx, "choice")))))))
                 .then(testBattleCommand())
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
