@@ -392,5 +392,65 @@ class SquadRosterTest {
         assertEquals(3, new java.util.HashSet<>(squad.formationSlots.values()).size());
     }
 
+    @Test
+    void capturedFortTransfersOnlyItsSurvivingMembersAndPreservesMixedFieldSquad() {
+        Squads squads = new Squads();
+        Squads.Squad field = squads.create("defender-player", "Mixed field company",
+                java.util.List.of("guard-a", "guard-b", "field-soldier"));
+        field.realm = "realm-defender";
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "colony:worker-1");
+        assertTrue(squads.addMember(field.id, worker));
+        int oldSlot = squads.ensureFormationSlot(field.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "guard-a"));
+        int fieldSlot = squads.ensureFormationSlot(field.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "field-soldier"));
+
+        int changed = squads.transferTroopSquads(
+                java.util.List.of("guard-a", "guard-b"), "fort:7", "realm-attacker");
+        assertEquals(1, changed);
+        Squads.Squad transferred = squads.squadOf("guard-a");
+        assertNotNull(transferred);
+        assertNotSame(field, transferred);
+        assertEquals("fort:7", transferred.owner);
+        assertEquals("realm-attacker", transferred.realm);
+        assertEquals(java.util.List.of("guard-a", "guard-b"), transferred.members);
+        assertEquals(oldSlot, squads.ensureFormationSlot(transferred.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "guard-a")));
+
+        assertEquals(java.util.List.of("field-soldier"), field.members);
+        assertEquals(java.util.List.of(worker), squads.rosterOf(field.id));
+        assertEquals(fieldSlot, squads.ensureFormationSlot(field.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "field-soldier")));
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        assertEquals("fort:7", restored.squadOf("guard-a").owner);
+        assertEquals("realm-attacker", restored.squadOf("guard-b").realm);
+        assertEquals("defender-player", restored.squadOf("field-soldier").owner);
+        assertTrue(restored.rosterOf(field.id).contains(worker));
+    }
+
+    @Test
+    void completeCapturedSquadTransfersInPlaceWithoutChangingItsFormation() {
+        Squads squads = new Squads();
+        Squads.Squad guards = squads.create("old-owner", "Gate guards",
+                java.util.List.of("guard-1", "guard-2"));
+        guards.realm = "old-realm";
+        guards.formation = Formations.Type.LINE;
+        guards.formationLocked = true;
+        int slot = squads.ensureFormationSlot(guards.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "guard-1"));
+
+        assertEquals(1, squads.transferTroopSquads(
+                java.util.List.of("guard-1", "guard-2"), "fort:3", "new-realm"));
+        assertSame(guards, squads.squadOf("guard-1"));
+        assertEquals("fort:3", guards.owner);
+        assertEquals("new-realm", guards.realm);
+        assertEquals(Formations.Type.LINE, guards.formation);
+        assertTrue(guards.formationLocked);
+        assertEquals(slot, squads.ensureFormationSlot(guards.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "guard-1")));
+    }
+
 
 }
