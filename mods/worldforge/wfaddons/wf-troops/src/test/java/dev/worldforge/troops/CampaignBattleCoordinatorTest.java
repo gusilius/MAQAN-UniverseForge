@@ -85,7 +85,10 @@ class CampaignBattleCoordinatorTest {
         coordinator.offer(encounter());
         coordinator.choose("campaign:4:war:2", CampaignBattleDecision.Choice.AUTO_RESOLVE);
         coordinator.complete("campaign:4:war:2");
+        assertNotNull(coordinator.encounter("campaign:4:war:2"));
+        assertEquals(1, coordinator.purgeCompleted());
         assertNull(coordinator.encounter("campaign:4:war:2"));
+        assertEquals(0, coordinator.purgeCompleted());
         assertTrue(coordinator.pending().isEmpty());
     }
 }
