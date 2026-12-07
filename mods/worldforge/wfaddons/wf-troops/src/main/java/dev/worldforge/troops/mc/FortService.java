@@ -109,6 +109,9 @@ final class FortService {
 
     static void step(MinecraftServer server, int ticks) {
         for (Forts.Fort f : new ArrayList<>(TroopsMod.FORTS.all())) {
+            // Campaign battle owns this garrison until its durable result is committed.
+            // Do not let the local siege tick zero its headcount or capture it mid-battle.
+            if (TroopsMod.campaignFortEngaged(f.id)) continue;
             ServerLevel lv = level(server, f.dim);
             if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
             double r = f.radius + 40;
