@@ -2723,10 +2723,12 @@ public class TroopsMod {
         // step may form them up locally, but must never teleport an army across the world.
         for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
             TroopEntity troop = entry.getValue();
-            double dx = troop.getX() - field.centerX(), dz = troop.getZ() - field.centerZ();
-            if (dx * dx + dz * dz > field.radius() * field.radius())
+            try {
+                CampaignBattleDeployment.requireAtBattlefield(field, troop.getX(), troop.getZ());
+            } catch (IllegalStateException tooFar) {
                 throw new IllegalStateException("Физический отряд находится слишком далеко от места столкновения: "
-                        + entry.getKey() + ". Переместите армию к точке встречи.");
+                        + entry.getKey() + ". Переместите армию к точке встречи.", tooFar);
+            }
         }
         ServerLevel battleLevel = server.getLevel(ResourceLocation.tryParse(dimension) == null
                 ? net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
