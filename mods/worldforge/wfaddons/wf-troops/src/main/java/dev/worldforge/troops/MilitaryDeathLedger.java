@@ -41,12 +41,8 @@ public final class MilitaryDeathLedger {
             return false;
         }
         Pending terminal = completedByEntity.get(value.troopEntityId());
-        if (terminal != null) {
-            if (!terminal.equals(value))
-                throw new IllegalStateException("completed death identity collision for troop " + value.troopEntityId());
-            // Re-open only when the caller is rolling back an uncommitted tombstone save.
-            completedByEntity.remove(value.troopEntityId());
-        }
+        if (terminal != null)
+            throw new IllegalStateException("troop entity already has a completed death receipt: " + value.troopEntityId());
         for (Pending entry : pending.values()) {
             if (entry.troopEntityId().equals(value.troopEntityId()))
                 throw new IllegalStateException("troop entity already has a pending Character death");
@@ -57,6 +53,16 @@ public final class MilitaryDeathLedger {
 
     public synchronized Pending get(String characterGlobalId) {
         return pending.get(characterGlobalId);
+    }
+
+    /** Reopens a tombstone only when the caller rolls back a failed snapshot acknowledgement. */
+    public synchronized boolean reopen(Pending value) {
+        if (value == null || pending.containsKey(value.characterGlobalId())) return false;
+        Pending terminal = completedByEntity.get(value.troopEntityId());
+        if (!value.equals(terminal)) return false;
+        completedByEntity.remove(value.troopEntityId());
+        pending.put(value.characterGlobalId(), value);
+        return true;
     }
 
     /** True for a terminal death receipt, including after the Character outbox was acknowledged. */
