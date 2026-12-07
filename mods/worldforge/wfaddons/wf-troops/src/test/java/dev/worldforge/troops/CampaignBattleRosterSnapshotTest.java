@@ -130,6 +130,21 @@ class CampaignBattleRosterSnapshotTest {
     }
 
     @Test
+    void durableReturnReceiptIsRequiredAndExcludesReturnedBody() {
+        String entity = "00000000-0000-0000-0000-000000000041";
+        var op = operation("00000000-0000-0000-0000-000000000042", entity,
+                MilitaryMusterLedger.Phase.COMMITTED);
+        var returned = new CampaignBattleRosterSnapshot.PhysicalBody(
+                CampaignBattleRosterSnapshot.BodyState.RETURNED, "", 0, 0, "", REALM, 7);
+        assertThrows(IllegalStateException.class, () -> build(List.of(op), Map.of(entity, returned)));
+        var result = CampaignBattleRosterSnapshot.build(WORLD, "map-a", 7, REALM,
+                Map.of("levy", 30), Map.of("levy", "levy_spear"), List.of(op),
+                Map.of(entity, returned), List.of(), Set.of(entity));
+        assertTrue(result.projection().participants().isEmpty());
+        assertEquals(Map.of("levy", 30), result.projection().strategicReserve());
+    }
+
+    @Test
     void explicitDeathAndReturnReceiptsAreNotCountedAsDeployedBodies() {
         String deadId = "00000000-0000-0000-0000-000000000025";
         var deadOperation = operation("00000000-0000-0000-0000-000000000016", deadId,
