@@ -150,7 +150,13 @@ final class FortService {
                 for (String id : survivingGuards) {
                     TroopEntity guard = TroopsMod.LIVE.get(id);
                     Squads.Squad squad = TroopsMod.SQUADS.squadOf(id);
-                    if (guard != null && squad != null) guard.setSquadId(squad.id);
+                    if (guard != null && squad != null) {
+                        guard.setSquadId(squad.id);
+                        squad.cx = f.x;
+                        squad.cz = f.z;
+                        squad.queue.clear();
+                        squad.queue.addLast(new Squads.Order(Squads.Kind.HOLD, f.x, f.z, ""));
+                    }
                 }
                 f.garrison = survivingGuards.size();
                 if (!TroopsMod.saveDurably())
