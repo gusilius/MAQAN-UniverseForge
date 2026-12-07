@@ -886,6 +886,66 @@ public class TroopsMod {
         }
     }
 
+    private static int campaignWoundSeverity(TroopEntity troop) {
+        if (troop == null || !ModList.get().isLoaded("wf_people")
+                || troop.characterId == null || troop.characterId.isBlank()) return 0;
+        try (PersonBinding binding = acquirePersonGlobal(troop.characterId)) {
+            if (binding == null || !binding.character().alive) return 0;
+            return Math.max(0, Math.min(3, CharacterDevelopment.injuryCount(binding.character())));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Cannot inspect captive injuries for " + troop.characterId, failure);
+        }
+    }
+
+    private static void stageCampaignCaptive(CampaignBattleSession session, String captorRealm,
+                                              String sourceRealm, int fortId, TroopEntity body) {
+        int severity = campaignWoundSeverity(body);
+        CAPTIVES.capture(new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                body.getUUID().toString(), body.characterId, body.unitId(), sourceRealm, captorRealm,
+                session.encounterId(), fortId, body.level().dimension().location().toString(),
+                body.getX(), body.getZ(), severity > 0, severity, severity * 1200,
+                dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD));
+    }
+
+    private static void captureCampaignPrisoners(CampaignBattleSession session, String winnerRealm) {
+        List<TroopEntity> bodies = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState army : session.armies()) {
+            if (winnerRealm.equals(army.realm())) continue;
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.ALIVE) continue;
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Captured field soldier is not loaded: " + participant.entityId());
+                stageCampaignCaptive(session, winnerRealm, army.realm(), 0, body);
+                bodies.add(body);
+            }
+        }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.ALIVE) continue;
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body == null || !body.isAlive())
+                throw new IllegalStateException("Captured defender is not loaded: " + participant.entityId());
+            stageCampaignCaptive(session, winnerRealm, participant.realm(), participant.fortId(), body);
+            bodies.add(body);
+        }
+        if (bodies.isEmpty()) return;
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Captive ledger could not be persisted; physical bodies retained");
+        }
+        for (TroopEntity body : bodies) {
+            SQUADS.remove(body.getUUID().toString());
+            body.setInvulnerable(true);
+            removeLive(body.getUUID().toString());
+            body.discard();
+        }
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Could not persist removal of captive bodies from active squads");
+        }
+    }
+
     /** Combat hot path reads the value synchronized at join/injury, never hydrates or leases an NPC. */
     static double injuryCombatMultiplier(TroopEntity troop) {
         return troop == null ? 1.0 : troop.canonicalInjuryCombatMultiplier();
