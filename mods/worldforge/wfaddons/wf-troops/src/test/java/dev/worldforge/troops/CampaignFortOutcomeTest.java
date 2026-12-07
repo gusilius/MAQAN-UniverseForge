@@ -23,7 +23,7 @@ class CampaignFortOutcomeTest {
                 "realm-defender", "realm-attacker", 3));
         assertEquals(3, fort.garrison);
         assertEquals("realm-attacker", fort.realm);
-        assertEquals("", fort.owner);
+        assertEquals("fort:" + fort.id, fort.owner);
 
         String saved = forts.toJson();
         Forts restored = new Forts();
@@ -75,6 +75,12 @@ class CampaignFortOutcomeTest {
     }
     @Test
     void armyAttacksFortRecordsLossesCapturesAndReturnsLivingDefendersAfterReload() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Campaign Keep", "defender-owner", "realm-defender",
+                "minecraft:overworld", 128, 256, 24, 2);
+        keep.garrison = 5;
+        int fortId = keep.id;
+
         ArmyEngine.TacticalEncounter encounter = new ArmyEngine.TacticalEncounter(
                 "campaign:fort-assault:war-9", 9, 44, "9",
                 List.of(11), List.of(22),
@@ -82,24 +88,21 @@ class CampaignFortOutcomeTest {
                 Map.of(22, Map.of("infantry", 80)),
                 Map.of(11, "realm-attacker"), Map.of(22, "realm-defender"),
                 false, 128, 256);
-
         CampaignArmyProjection.Snapshot attackerProjection = new CampaignArmyProjection.Snapshot(
                 Map.of("infantry", 100), Map.of("infantry", 10), Map.of("infantry", 110),
                 List.of(new CampaignArmyProjection.Participant(
                         "attacker-body", "infantry", "infantry", "character-attacker")));
         CampaignArmyProjection.Snapshot defenderProjection = new CampaignArmyProjection.Snapshot(
                 Map.of("infantry", 80), Map.of(), Map.of("infantry", 80), List.of());
-
         List<CampaignBattleSession.FortParticipant> guards = List.of(
-                new CampaignBattleSession.FortParticipant("guard-1", 7, "realm-defender", "infantry", false, "minecraft:overworld", 128, 256),
-                new CampaignBattleSession.FortParticipant("guard-2", 7, "realm-defender", "infantry", false, "minecraft:overworld", 129, 256),
-                new CampaignBattleSession.FortParticipant("guard-3", 7, "realm-defender", "infantry", false, "minecraft:overworld", 130, 256),
-                new CampaignBattleSession.FortParticipant("guard-4", 7, "realm-defender", "infantry", false, "minecraft:overworld", 131, 256),
-                new CampaignBattleSession.FortParticipant("guard-5", 7, "realm-defender", "infantry", false, "minecraft:overworld", 132, 256));
+                new CampaignBattleSession.FortParticipant("guard-1", fortId, "realm-defender", "infantry", false, "minecraft:overworld", 128, 256),
+                new CampaignBattleSession.FortParticipant("guard-2", fortId, "realm-defender", "infantry", false, "minecraft:overworld", 129, 256),
+                new CampaignBattleSession.FortParticipant("guard-3", fortId, "realm-defender", "infantry", false, "minecraft:overworld", 130, 256),
+                new CampaignBattleSession.FortParticipant("guard-4", fortId, "realm-defender", "infantry", false, "minecraft:overworld", 131, 256),
+                new CampaignBattleSession.FortParticipant("guard-5", fortId, "realm-defender", "infantry", false, "minecraft:overworld", 132, 256));
         CampaignBattleSession session = new CampaignBattleSession(encounter, List.of(
                 new CampaignBattleSession.ArmyState(11, "realm-attacker", true, attackerProjection),
                 new CampaignBattleSession.ArmyState(22, "realm-defender", false, defenderProjection)), guards);
-
         session.observe("attacker-body", CampaignBattleSession.Outcome.ALIVE);
         session.observe("guard-1", CampaignBattleSession.Outcome.ALIVE);
         session.observe("guard-2", CampaignBattleSession.Outcome.ALIVE);
@@ -115,14 +118,8 @@ class CampaignFortOutcomeTest {
         assertEquals(0, result.deployedLossesA());
         assertEquals("realm-attacker", result.winnerRealm());
 
-        Forts forts = new Forts();
-        Forts.Fort keep = forts.create("Campaign Keep", "defender-owner", "realm-defender",
-                "minecraft:overworld", 128, 256, 24, 2);
-        keep.garrison = 5;
-        int fortId = keep.id;
         assertTrue(forts.applyCampaignBattleOutcome(result.encounterId(), fortId,
                 "realm-defender", result.winnerRealm(), 3));
-
         Forts reloaded = new Forts();
         reloaded.fromJson(forts.toJson());
         Forts.Fort captured = reloaded.get(fortId);
