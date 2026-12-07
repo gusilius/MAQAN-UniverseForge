@@ -45,6 +45,8 @@ public final class CampaignArmyProjection {
             throw new IllegalArgumentException("physical participants and army type map are required");
 
         List<Participant> ordered = new ArrayList<>(physicalParticipants);
+        if (ordered.stream().anyMatch(Objects::isNull))
+            throw new IllegalArgumentException("physical participant list contains null");
         ordered.sort(Comparator.comparing(Participant::entityId));
         Set<String> seen = new HashSet<>();
         Map<String, Integer> deployed = new TreeMap<>();
@@ -84,27 +86,11 @@ public final class CampaignArmyProjection {
             Participant participant = participants.get(entityId);
             if (participant == null)
                 throw new IllegalArgumentException("survivor was not part of the original encounter: " + entityId);
-            Map<String, Integer> source = Muster.back(participant.troopUnitId(),
-                    participant.strategicUnitId(), strategicMapFor(snapshot));
-            source.forEach((type, count) -> result.merge(type, count, Math::addExact));
+            if (participant.strategicUnitId().isBlank())
+                throw new IllegalStateException("surviving physical participant has no canonical strategic source: " + entityId);
+            result.merge(participant.strategicUnitId(), Muster.SCALE, Math::addExact);
         }
         return Collections.unmodifiableMap(result);
-    }
-
-    /*
-     * The source type is already frozen into deployedByStrategicType. Reconstructing
-     * per-participant mappings from that aggregate would be ambiguous, so survivor
-     * conversion uses the participant's canonical strategicUnitId. Legacy participants
-     * with no source ID are intentionally not accepted by this projection.
-     */
-    private static Map<String, String> strategicMapFor(Snapshot snapshot) {
-        Map<String, String> map = new HashMap<>();
-        for (Participant participant : snapshot.participants()) {
-            if (participant.strategicUnitId().isBlank())
-                throw new IllegalStateException("legacy physical participant needs an explicit source mapping");
-            map.put(participant.strategicUnitId(), participant.troopUnitId());
-        }
-        return map;
     }
 
     private static Map<String, Integer> immutableCounts(Map<String, Integer> source) {
