@@ -76,6 +76,8 @@ public final class CommandMode {
     static final KeyMapping RADIAL_COMMAND = new KeyMapping("key.wf_troops.radial_command", GLFW.GLFW_KEY_LEFT_ALT, "key.categories.wf_troops");
     /** Opens the standalone configurable AI battle laboratory. */
     static final KeyMapping BATTLE_SETUP = new KeyMapping("key.wf_troops.battle_setup", GLFW.GLFW_KEY_F7, "key.categories.wf_troops");
+    /** Opens the unified campaign, siege and prisoner management workspace. */
+    static final KeyMapping CAMPAIGN_MANAGEMENT = new KeyMapping("key.wf_troops.campaign_management", GLFW.GLFW_KEY_F6, "key.categories.wf_troops");
     static boolean firstPersonCommand;
     static boolean active;
     private static CommandScreen hostedCommandView;
@@ -108,6 +110,15 @@ public final class CommandMode {
     public static void handleOrderResult(dev.worldforge.troops.mc.OrderResultPacket result) {
         Minecraft mc = Minecraft.getInstance();
         if (result == null || mc.player == null) return;
+        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_LIST || result.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) {
+            CampaignManagementScreen.acceptPayload(result.action(), result.target(), result.message());
+            return;
+        }
+        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE || result.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
+            if (mc.screen instanceof CampaignManagementScreen screen) screen.actionResult(result.accepted(), result.message());
+            else mc.player.displayClientMessage(Component.literal(result.message()), true);
+            return;
+        }
         if (result.action() == OrderPacket.SQUAD_LIST) {
             CommandScreen.setSquadPayload(result.target());
             mc.player.displayClientMessage(Component.literal(result.message()), true);
@@ -421,6 +432,7 @@ public final class CommandMode {
         e.register(MODE_CYCLE);
         e.register(RADIAL_COMMAND);
         e.register(BATTLE_SETUP);
+        e.register(CAMPAIGN_MANAGEMENT);
         MinecraftForge.EVENT_BUS.register(new Runtime());
     }
 
@@ -1283,6 +1295,10 @@ public final class CommandMode {
                 return;
             }
             publishWorkspaceSelection(mc);
+            while (CAMPAIGN_MANAGEMENT.consumeClick()) {
+                if (mc.screen == null || mc.screen instanceof CommandScreen)
+                    mc.setScreen(new CampaignManagementScreen());
+            }
             while (BATTLE_SETUP.consumeClick()) {
                 if (mc.screen == null && mc.player.hasPermissions(2))
                     mc.setScreen(new BattleSetupScreen());
