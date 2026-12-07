@@ -894,6 +894,8 @@ public final class ArmyEngine {
     private void fight(War w, int loc, War.Side sideOfA, List<Army> A, List<Army> B,
                        boolean defA, ArmyCombatCompute.Result nativeCombat) {
         int menA0 = men(A), menB0 = men(B);
+        Map<Integer, Map<String, Integer>> rosterA0 = snapshotRosters(A);
+        Map<Integer, Map<String, Integer>> rosterB0 = snapshotRosters(B);
         double tA = 1, tB = 1;
         if (defA) tA = 1.15; else tB = 1.15;
         if (nativeCombat == null) {
@@ -928,12 +930,41 @@ public final class ArmyEngine {
         double weight = Math.max(1, Math.min(5, (la + lb) / 150.0));
         String txt = "Битва за " + title(loc) + ": победа " + realmName(win.get(0).realm) + " (потери " + (aWins ? la : lb) + " против " + (aWins ? lb : la) + ")";
         war.battle(w.id, ws, weight, txt);
+        recordCampaignBattle(w, loc, A, B, rosterA0, rosterB0, aWins ? la : lb, aWins ? lb : la,
+                win.isEmpty() ? "" : win.get(0).realm);
         say(txt);
         for (Army x : lose) retreat(x);
         for (Army x : win) { x.lastEvent = "победила в " + title(loc); x.path.clear(); }
         for (Army x : A) x.path.clear();
         for (Army x : B) x.path.clear();
     }
+
+    private static Map<Integer, Map<String, Integer>> snapshotRosters(List<Army> side) {
+        Map<Integer, Map<String, Integer>> snapshot = new LinkedHashMap<>();
+        for (Army army : side) snapshot.put(army.id, new TreeMap<>(army.units));
+        return snapshot;
+    }
+
+    private void recordCampaignBattle(War battleWar, int location, List<Army> sideA, List<Army> sideB,
+                                      Map<Integer, Map<String, Integer>> rosterA,
+                                      Map<Integer, Map<String, Integer>> rosterB,
+                                      int casualtiesA, int casualtiesB, String winnerRealm) {
+        String battleId = "campaign:" + war.day + ":" + battleWar.id + ":" + location;
+        if (battleHistory.containsKey(battleId)) return;
+        TitleData.Title terrain = d().get(location);
+        double centerX = terrain == null ? 0 : terrain.capX;
+        double centerZ = terrain == null ? 0 : terrain.capZ;
+        List<Integer> idsA = sideA.stream().map(army -> army.id).sorted().toList();
+        List<Integer> idsB = sideB.stream().map(army -> army.id).sorted().toList();
+        CampaignBattle battle = new CampaignBattle(battleId, war.day, location, Integer.toString(battleWar.id),
+                idsA, idsB, rosterA, rosterB, Math.max(0, casualtiesA), Math.max(0, casualtiesB),
+                winnerRealm, "FIELD", centerX, centerZ);
+        battleHistory.put(battleId, battle);
+        while (battleHistory.size() > MAX_BATTLE_HISTORY)
+            battleHistory.remove(battleHistory.keySet().iterator().next());
+    }
+
+    public CampaignBattle campaignBattle(String battleId) { return battleHistory.get(battleId); }
 
     private int men(List<Army> l) { int n = 0; for (Army a : l) n += a.men(); return n; }
 
