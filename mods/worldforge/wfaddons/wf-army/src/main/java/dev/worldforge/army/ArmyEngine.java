@@ -987,50 +987,86 @@ public final class ArmyEngine {
      * any campaign state is changed. The existing strategic battle/war ledger remains
      * the single source of truth for campaign consequences.
      */
-    public synchronized boolean completeTacticalBattle(String battleId, Map<Integer, Map<String, Integer>> survivorsA,
+    public synchronized boolean completeTacticalBattle(TacticalEncounter encounter,
+                                                        Map<Integer, Map<String, Integer>> survivorsA,
                                                         Map<Integer, Map<String, Integer>> survivorsB,
                                                         String winnerRealm) {
-        if (battleId == null || battleId.isBlank()) throw new IllegalArgumentException("Missing tactical battle ID");
+        if (encounter == null || survivorsA == null || survivorsB)
+            throw new IllegalArgumentException("Missing tactical battle result");
+        String battleId = encounter.id();
         if (battleHistory.containsKey(battleId)) return false;
-        CampaignBattle completed = null;
-        // The bridge must retain the offered immutable encounter and supply survivor
-        // rosters. This method validates and commits only against armies still present.
-        if (survivorsA == null || survivorsB == null) throw new IllegalArgumentException("Missing survivor rosters");
-        Map<Integer, Map<String, Integer>> beforeA = new LinkedHashMap<>(), beforeB = new LinkedHashMap<>();
-        List<Army> sideA = new ArrayList<>(), sideB = new ArrayList<>();
-        for (Map.Entry<Integer, Map<String, Integer>> entry : survivorsA.entrySet()) {
-            Army army = army(entry.getKey());
-            validateSurvivorRoster(army, entry.getValue());
-            beforeA.put(army.id, new TreeMap<>(army.units));
-            sideA.add(army);
-        }
-        for (Map.Entry<Integer, Map<String, Integer>> entry : survivorsB.entrySet()) {
-            Army army = army(entry.getKey());
-            validateSurvivorRoster(army, entry.getValue());
-            beforeB.put(army.id, new TreeMap<>(army.units));
-            sideB.add(army);
-        }
-        if (sideA.isEmpty() || sideB.isEmpty()) throw new IllegalArgumentException("Both tactical sides must contain armies");
-        int beforeMenA = men(sideA), beforeMenB = men(sideB);
-        int afterMenA = rosterMen(survivorsA), afterMenB = rosterMen(survivorsB);
-        int casualtiesA = Math.max(0, beforeMenA - afterMenA), casualtiesB = Math.max(0, beforeMenB - afterMenB);
-        for (Army army : sideA) { army.units.clear(); army.units.putAll(survivorsA.get(army.id)); army.path.clear(); army.lastEvent = "завершила тактическое сражение"; }
-        for (Army army : sideB) { army.units.clear(); army.units.putAll(survivorsB.get(army.id)); army.path.clear(); army.lastEvent = "завершила тактическое сражение"; }
-        boolean aWins = winnerRealm != null && sideA.stream().anyMatch(a -> a.realm.equals(winnerRealm));
+        if (!survivorsA.keySet().equals(encounter.sideARosters().keySet())
+                || !survivorsB.keySet().equals(encounter.sideBRosters().keySet()))
+            throw new IllegalArgumentException("Tactical result does not match the original army roster");
+        if (winnerRealm == null || winnerRealm.isBlank()
+                || !encounter.sideARealms().containsValue(winnerRealm)
+                && !encounter.sideBRealms().containsValue(winnerRealm))
+            throw new IllegalArgumentException("Winner must belong to one of the participating sides");
+
         War battleWar = null;
-        for (Army a : sideA) for (Army b : sideB) {
-            battleWar = enemyWar(a.realm, b.realm);
-            if (battleWar != null) break;
-        }
+        for (String realmA : new LinkedHashSet<>(encounter.sideARealms().values()))
+            for (String realmB : new LinkedHashSet<>(encounter.sideBRealms().values())) {
+                War candidate = enemyWar(realmA, realmB);
+                if (candidate != null && Integer.toString(candidate.id).equals(encounter.warId())) {
+                    battleWar = candidate;
+                    break;
+                }
+            }
         if (battleWar == null) throw new IllegalStateException("Tactical battle no longer belongs to an active war");
+
+        List<Army> sideA = new ArrayList<>(), sideB = new ArrayList<>();
+        validateTacticalSide(encounter.sideAArmyIds(), encounter.sideARosters(), encounter.sideARealms(),
+                survivorsA, encounter.location(), sideA);
+        validateTacticalSide(encounter.sideBArmyIds(), encounter.sideBRosters(), encounter.sideBRealms(),
+                survivorsB, encounter.location(), sideB);
+
+        int casualtiesA = rosterMen(encounter.sideARosters()) - rosterMen(survivorsA);
+        int casualtiesB = rosterMen(encounter.sideBRosters()) - rosterMen(survivorsB);
+        for (Army army : sideA) {
+            army.units.clear(); army.units.putAll(survivorsA.get(army.id));
+            army.path.clear(); army.moveAcc = 0; army.lastEvent = "завершила тактическое сражение";
+        }
+        for (Army army : sideB) {
+            army.units.clear(); army.units.putAll(survivorsB.get(army.id));
+            army.path.clear(); army.moveAcc = 0; army.lastEvent = "завершила тактическое сражение";
+        }
+
+        boolean aWins = encounter.sideARealms().containsValue(winnerRealm);
         War.Side sideOfA = battleWar.sides.get(sideA.get(0).realm);
+        if (sideOfA == null) throw new IllegalStateException("Encounter side no longer belongs to the recorded war");
         double weight = Math.max(1, Math.min(5, (casualtiesA + casualtiesB) / 150.0));
-        war.battle(battleWar.id, aWins ? sideOfA : sideOfA.opposite(), weight,
-                "Тактическая битва завершена: " + winnerRealm + " победила; потери " + casualtiesA + " / " + casualtiesB);
-        TitleData.Title location = d().get(sideA.get(0).location);
-        recordCampaignBattle(battleWar, sideA.get(0).location, sideA, sideB, beforeA, beforeB,
-                casualtiesA, casualtiesB, winnerRealm);
+        String summary = "Тактическая битва за " + title(encounter.location()) + ": победа "
+                + realmName(winnerRealm) + " (потери " + casualtiesA + " / " + casualtiesB + ")";
+        war.battle(battleWar.id, aWins ? sideOfA : sideOfA.opposite(), weight, summary);
+        recordCampaignBattle(battleWar, encounter.location(), sideA, sideB,
+                encounter.sideARosters(), encounter.sideBRosters(), casualtiesA, casualtiesB, winnerRealm);
+        for (Army army : (aWins ? sideB : sideA)) {
+            army.lastEvent = "отступает после тактического поражения";
+            retreat(army);
+        }
+        for (Army army : (aWins ? sideA : sideB)) army.lastEvent = "победила в " + title(encounter.location());
+        say(summary);
         return true;
+    }
+
+    private void validateTacticalSide(List<Integer> ids, Map<Integer, Map<String, Integer>> originals,
+                                      Map<Integer, String> realms, Map<Integer, Map<String, Integer>> survivors,
+                                      int location, List<Army> output) {
+        for (int id : ids) {
+            Army army = army(id);
+            Map<String, Integer> original = originals.get(id), result = survivors.get(id);
+            if (original == null || result == null || !Objects.equals(realms.get(id), army.realm)
+                    || army.location != location || !army.units.equals(original))
+                throw new IllegalStateException("Campaign army #" + id + " changed while tactical battle was active");
+            if (result.size() > 64) throw new IllegalArgumentException("Too many unit types in tactical result");
+            for (Map.Entry<String, Integer> unit : result.entrySet()) {
+                Integer before = original.get(unit.getKey());
+                if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0
+                        || before == null || unit.getValue() > before)
+                    throw new IllegalArgumentException("Tactical survivors exceed the original roster for army #" + id);
+            }
+            output.add(army);
+        }
     }
 
     private static int rosterMen(Map<Integer, Map<String, Integer>> rosters) {
@@ -1042,15 +1078,6 @@ public final class ArmyEngine {
                 if (total > Integer.MAX_VALUE) throw new IllegalArgumentException("Survivor roster exceeds supported size");
             }
         return (int) total;
-    }
-
-    private static void validateSurvivorRoster(Army army, Map<String, Integer> survivors) {
-        if (survivors == null || survivors.size() > 64) throw new IllegalArgumentException("Invalid survivor roster");
-        for (Map.Entry<String, Integer> unit : survivors.entrySet()) {
-            int original = army.units.getOrDefault(unit.getKey(), 0);
-            if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0 || unit.getValue() > original)
-                throw new IllegalArgumentException("Tactical survivors exceed the campaign roster for army #" + army.id);
-        }
     }
 
     private double[] strength(List<Army> side, List<Army> foe) {
