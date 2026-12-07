@@ -257,6 +257,9 @@ final class FortService {
                 return 0;
             }
         }
+        // Persist the expected count immediately; do not wait for the periodic siege tick.
+        // Campaign battle preparation uses it to fail closed if the garrison's chunks unload.
+        f.garrison += made.size();
         TroopsMod.save();
         String quantity = made.size() == n ? "+" + made.size() : "+" + made.size() + " из " + n;
         src.sendSuccess(() -> Component.literal("Гарнизон «" + f.name + "»: " + quantity + " × " + u.name()), false);
