@@ -51,6 +51,15 @@ class CampaignBattleDeploymentTest {
     }
 
     @Test
+    void remotePhysicalArmyCannotBeTeleportedIntoCampaignBattle() {
+        assertDoesNotThrow(() -> CampaignBattleDeployment.requireAtBattlefield(field(), -30, 0));
+        assertThrows(IllegalStateException.class,
+                () -> CampaignBattleDeployment.requireAtBattlefield(field(), 500, 500));
+        assertThrows(IllegalArgumentException.class,
+                () -> CampaignBattleDeployment.requireAtBattlefield(field(), Double.NaN, 0));
+    }
+
+    @Test
     void unloadedChunkAndMissingParticipantFailClosed() {
         assertThrows(IllegalStateException.class, () -> CampaignBattleDeployment.prepare(
                 encounter(), field(), deployments(), position -> false));
