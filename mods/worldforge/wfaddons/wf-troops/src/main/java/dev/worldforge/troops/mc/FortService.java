@@ -137,7 +137,20 @@ final class FortService {
             }
             if (tk.wallFell()) tell(lv, f, "Стены «" + f.name + "» пали! Путь в крепость открыт.");
             if (tk.captured() && captor != null) {
-                TroopsMod.FORTS.capture(f, captor.ownerId(), captor.realm);
+                String newOwner = captor.ownerId() == null || captor.ownerId().isBlank()
+                        ? "fort:" + f.id : captor.ownerId();
+                TroopsMod.FORTS.capture(f, newOwner, captor.realm);
+                List<String> survivingGuards = troops.stream()
+                        .filter(t -> t.isAlive() && t.fortId == f.id)
+                        .map(t -> t.getUUID().toString()).toList();
+                for (TroopEntity guard : troops) {
+                    if (!guard.isAlive() || guard.fortId != f.id) continue;
+                    guard.setCampaignAllegiance(newOwner, f.realm, f.id);
+                }
+                TroopsMod.SQUADS.transferTroopSquads(survivingGuards, newOwner, f.realm);
+                f.garrison = survivingGuards.size();
+                if (!TroopsMod.saveDurably())
+                    throw new IllegalStateException("Не удалось сохранить передачу захваченного гарнизона");
                 tell(lv, f, "«" + f.name + "» захвачена!");
             }
             if (ticks % 60 == 0) ring(lv, f);
