@@ -94,6 +94,49 @@ public final class ArmyEngine {
         boolean persist();
     }
     private transient volatile PersistenceBridge persistenceBridge;
+
+    /**
+     * Immutable campaign encounter offered to the Minecraft tactical layer before
+     * strategic combat can mutate rosters. Returning true means the encounter is
+     * owned by the tactical layer (newly launched or already active); false keeps
+     * the legacy strategic resolver as the exclusive owner.
+     */
+    public record TacticalEncounter(String id, long day, int location, String warId,
+                                    List<Integer> sideAArmyIds, List<Integer> sideBArmyIds,
+                                    Map<Integer, Map<String, Integer>> sideARosters,
+                                    Map<Integer, Map<String, Integer>> sideBRosters,
+                                    Map<Integer, String> sideARealms, Map<Integer, String> sideBRealms,
+                                    boolean defenderA, double centerX, double centerZ) {
+        public TacticalEncounter {
+            if (id == null || id.isBlank() || day < 0 || location <= 0 || warId == null || warId.isBlank()
+                    || !Double.isFinite(centerX) || !Double.isFinite(centerZ))
+                throw new IllegalArgumentException("Invalid tactical encounter");
+            sideAArmyIds = List.copyOf(sideAArmyIds);
+            sideBArmyIds = List.copyOf(sideBArmyIds);
+            sideARosters = immutableRosters(sideARosters);
+            sideBRosters = immutableRosters(sideBRosters);
+            sideARealms = Map.copyOf(sideARealms);
+            sideBRealms = Map.copyOf(sideBRealms);
+        }
+        private static Map<Integer, Map<String, Integer>> immutableRosters(Map<Integer, Map<String, Integer>> source) {
+            Map<Integer, Map<String, Integer>> copy = new LinkedHashMap<>();
+            source.forEach((id, roster) -> copy.put(id, Map.copyOf(roster)));
+            return Map.copyOf(copy);
+        }
+    }
+    @FunctionalInterface
+    public interface TacticalBattleBridge {
+        /** true: tactical layer accepted/owns this battle; false: use strategic simulation. */
+        boolean request(TacticalEncounter encounter);
+    }
+    private transient volatile TacticalBattleBridge tacticalBattleBridge;
+
+    public void installTacticalBattleBridge(TacticalBattleBridge bridge) {
+        tacticalBattleBridge = Objects.requireNonNull(bridge, "tactical battle bridge");
+    }
+    public void clearTacticalBattleBridge(TacticalBattleBridge bridge) {
+        if (tacticalBattleBridge == bridge) tacticalBattleBridge = null;
+    }
     /** WorldSim is the sole strategic recruitment planner when its proposal pipeline is active. */
     private volatile boolean autonomousRecruitmentEnabled = true;
 
@@ -886,17 +929,127 @@ public final class ArmyEngine {
         }
         if (plans.isEmpty()) return;
 
-        List<ArmyCombatCompute.Battle> requests = new ArrayList<>(plans.size());
-        for (BattlePlan plan : plans) requests.add(new ArmyCombatCompute.Battle(
+        // Offer encounters to the physical Minecraft battle layer before any strategic
+        // casualty calculation. Once accepted, the tactical layer exclusively owns the
+        // outcome and must later commit its result through the campaign result API.
+        TacticalBattleBridge bridge = tacticalBattleBridge;
+        List<BattlePlan> strategicPlans = new ArrayList<>(plans.size());
+        for (BattlePlan plan : plans) {
+            if (bridge == null) {
+                strategicPlans.add(plan);
+                continue;
+            }
+            TacticalEncounter encounter = tacticalEncounter(plan);
+            final boolean accepted;
+            try {
+                accepted = bridge.request(encounter);
+            } catch (RuntimeException failure) {
+                // Fail closed: never silently resolve a physical encounter strategically
+                // after the tactical provider has partially accepted it.
+                throw new IllegalStateException("Tactical battle bridge failed for " + encounter.id(), failure);
+            }
+            if (!accepted) strategicPlans.add(plan);
+        }
+        if (strategicPlans.isEmpty()) return;
+
+        List<ArmyCombatCompute.Battle> requests = new ArrayList<>(strategicPlans.size());
+        for (BattlePlan plan : strategicPlans) requests.add(new ArmyCombatCompute.Battle(
                 plan.sideA(), plan.sideB(), war.day * 7919L + plan.location(), plan.defenderA()));
         List<ArmyCombatCompute.Result> results = ArmyCombatCompute.trySimulateBatch(requests, types);
 
-        for (int i = 0; i < plans.size(); i++) {
-            BattlePlan plan = plans.get(i);
+        for (int i = 0; i < strategicPlans.size(); i++) {
+            BattlePlan plan = strategicPlans.get(i);
             // A missing provider selects the exclusive Java fallback for every battle.
             // A discovered provider failure throws and never mixes Java/Rust ownership.
             fight(plan.war(), plan.location(), plan.sideOfA(), plan.sideA(), plan.sideB(),
                     plan.defenderA(), results == null ? null : results.get(i));
+        }
+    }
+
+    private TacticalEncounter tacticalEncounter(BattlePlan plan) {
+        Map<Integer, Map<String, Integer>> rosterA = snapshotRosters(plan.sideA());
+        Map<Integer, Map<String, Integer>> rosterB = snapshotRosters(plan.sideB());
+        Map<Integer, String> realmsA = new LinkedHashMap<>(), realmsB = new LinkedHashMap<>();
+        for (Army army : plan.sideA()) realmsA.put(army.id, army.realm);
+        for (Army army : plan.sideB()) realmsB.put(army.id, army.realm);
+        TitleData.Title place = d().get(plan.location());
+        String id = "campaign:" + war.day + ":" + plan.war().id + ":" + plan.location();
+        return new TacticalEncounter(id, war.day, plan.location(), Integer.toString(plan.war().id),
+                plan.sideA().stream().map(army -> army.id).sorted().toList(),
+                plan.sideB().stream().map(army -> army.id).sorted().toList(),
+                rosterA, rosterB, realmsA, realmsB, plan.defenderA(),
+                place == null ? 0 : place.capX, place == null ? 0 : place.capZ);
+    }
+
+    /**
+     * Applies a completed physical battle exactly once. Casualties are deltas from the
+     * immutable encounter rosters; army IDs and realm ownership are revalidated before
+     * any campaign state is changed. The existing strategic battle/war ledger remains
+     * the single source of truth for campaign consequences.
+     */
+    public synchronized boolean completeTacticalBattle(String battleId, Map<Integer, Map<String, Integer>> survivorsA,
+                                                        Map<Integer, Map<String, Integer>> survivorsB,
+                                                        String winnerRealm) {
+        if (battleId == null || battleId.isBlank()) throw new IllegalArgumentException("Missing tactical battle ID");
+        if (battleHistory.containsKey(battleId)) return false;
+        CampaignBattle completed = null;
+        // The bridge must retain the offered immutable encounter and supply survivor
+        // rosters. This method validates and commits only against armies still present.
+        if (survivorsA == null || survivorsB == null) throw new IllegalArgumentException("Missing survivor rosters");
+        Map<Integer, Map<String, Integer>> beforeA = new LinkedHashMap<>(), beforeB = new LinkedHashMap<>();
+        List<Army> sideA = new ArrayList<>(), sideB = new ArrayList<>();
+        for (Map.Entry<Integer, Map<String, Integer>> entry : survivorsA.entrySet()) {
+            Army army = army(entry.getKey());
+            validateSurvivorRoster(army, entry.getValue());
+            beforeA.put(army.id, new TreeMap<>(army.units));
+            sideA.add(army);
+        }
+        for (Map.Entry<Integer, Map<String, Integer>> entry : survivorsB.entrySet()) {
+            Army army = army(entry.getKey());
+            validateSurvivorRoster(army, entry.getValue());
+            beforeB.put(army.id, new TreeMap<>(army.units));
+            sideB.add(army);
+        }
+        if (sideA.isEmpty() || sideB.isEmpty()) throw new IllegalArgumentException("Both tactical sides must contain armies");
+        int beforeMenA = men(sideA), beforeMenB = men(sideB);
+        int afterMenA = rosterMen(survivorsA), afterMenB = rosterMen(survivorsB);
+        int casualtiesA = Math.max(0, beforeMenA - afterMenA), casualtiesB = Math.max(0, beforeMenB - afterMenB);
+        for (Army army : sideA) { army.units.clear(); army.units.putAll(survivorsA.get(army.id)); army.path.clear(); army.lastEvent = "завершила тактическое сражение"; }
+        for (Army army : sideB) { army.units.clear(); army.units.putAll(survivorsB.get(army.id)); army.path.clear(); army.lastEvent = "завершила тактическое сражение"; }
+        boolean aWins = winnerRealm != null && sideA.stream().anyMatch(a -> a.realm.equals(winnerRealm));
+        War battleWar = null;
+        for (Army a : sideA) for (Army b : sideB) {
+            battleWar = enemyWar(a.realm, b.realm);
+            if (battleWar != null) break;
+        }
+        if (battleWar == null) throw new IllegalStateException("Tactical battle no longer belongs to an active war");
+        War.Side sideOfA = battleWar.sides.get(sideA.get(0).realm);
+        double weight = Math.max(1, Math.min(5, (casualtiesA + casualtiesB) / 150.0));
+        war.battle(battleWar.id, aWins ? sideOfA : sideOfA.opposite(), weight,
+                "Тактическая битва завершена: " + winnerRealm + " победила; потери " + casualtiesA + " / " + casualtiesB);
+        TitleData.Title location = d().get(sideA.get(0).location);
+        recordCampaignBattle(battleWar, sideA.get(0).location, sideA, sideB, beforeA, beforeB,
+                casualtiesA, casualtiesB, winnerRealm);
+        return true;
+    }
+
+    private static int rosterMen(Map<Integer, Map<String, Integer>> rosters) {
+        long total = 0;
+        for (Map<String, Integer> roster : rosters.values())
+            for (Integer count : roster.values()) {
+                if (count == null || count < 0) throw new IllegalArgumentException("Invalid survivor count");
+                total += count;
+                if (total > Integer.MAX_VALUE) throw new IllegalArgumentException("Survivor roster exceeds supported size");
+            }
+        return (int) total;
+    }
+
+    private static void validateSurvivorRoster(Army army, Map<String, Integer> survivors) {
+        if (survivors == null || survivors.size() > 64) throw new IllegalArgumentException("Invalid survivor roster");
+        for (Map.Entry<String, Integer> unit : survivors.entrySet()) {
+            int original = army.units.getOrDefault(unit.getKey(), 0);
+            if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0 || unit.getValue() > original)
+                throw new IllegalArgumentException("Tactical survivors exceed the campaign roster for army #" + army.id);
         }
     }
 
