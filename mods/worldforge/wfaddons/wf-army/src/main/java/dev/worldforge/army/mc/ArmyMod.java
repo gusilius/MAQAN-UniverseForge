@@ -286,6 +286,20 @@ public class ArmyMod {
     public void onCommands(RegisterCommandsEvent e) {
         CommandDispatcher<CommandSourceStack> d = e.getDispatcher();
         d.register(Commands.literal("wfarmy")
+                .then(Commands.literal("admin").requires(source -> source.hasPermission(2))
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("realm", StringArgumentType.word())
+                                        .then(Commands.argument("location", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("type", StringArgumentType.word())
+                                                        .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                                        .executes(ctx -> createScenarioArmy(ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "realm"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "location"),
+                                                                                StringArgumentType.getString(ctx, "type"),
+                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count"),
+                                                                                StringArgumentType.getString(ctx, "name")))))))))
+                        .then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource()))))
                 .then(Commands.literal("screen")
                         .executes(c -> screen(c.getSource(), ""))
                         .then(Commands.argument("realm", StringArgumentType.word()).executes(c -> screen(c.getSource(), StringArgumentType.getString(c, "realm")))))
