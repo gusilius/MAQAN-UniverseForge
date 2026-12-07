@@ -901,11 +901,14 @@ public class TroopsMod {
     private static void stageCampaignCaptive(CampaignBattleSession session, String captorRealm,
                                               String sourceRealm, int fortId, TroopEntity body) {
         int severity = campaignWoundSeverity(body);
-        CAPTIVES.capture(new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+        var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
                 body.getUUID().toString(), body.characterId, body.unitId(), sourceRealm, captorRealm,
                 session.encounterId(), fortId, body.level().dimension().location().toString(),
                 body.getX(), body.getZ(), severity > 0, severity, severity * 1200,
-                dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD));
+                dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+        CAPTIVES.capture(captive);
+        // Character is canonical; persist captivity and detach the old soldier duty before discarding the body.
+        markCharacterCaptive(captive);
     }
 
     private static void captureCampaignPrisoners(CampaignBattleSession session, String winnerRealm) {
@@ -964,6 +967,8 @@ public class TroopsMod {
             binding.registry().setDuty(person.id, Duty.SOLDIER, false, PeopleMod.YEAR);
             binding.registry().unbindEntity(person.id, "troop", captive.entityId());
             binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            if (server == null || !PeopleMod.persistCharacter(person, server))
+                throw new IllegalStateException("Could not persist captive Character " + person.globalId);
         }
     }
 
@@ -992,6 +997,8 @@ public class TroopsMod {
                 person.props.remove("military.captive_encounter");
                 person.props.remove("military.captive_since_year");
                 binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+                if (server == null || !PeopleMod.persistCharacter(person, server))
+                    throw new IllegalStateException("Could not persist released Character " + person.globalId);
             }
         }
         if (CAPTIVES.transition(entityId, captorRealm, dev.worldforge.troops.CampaignCaptiveLedger.Status.RELEASED) == null) return false;
@@ -3401,6 +3408,12 @@ public class TroopsMod {
                                         .then(Commands.argument("choice", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("attack", "auto", "retreat"), builder))
                                                 .executes(ctx -> chooseCampaignBattle(ctx.getSource(), StringArgumentType.getString(ctx, "encounter"), StringArgumentType.getString(ctx, "choice")))))))
+                .then(Commands.literal("prisoners")
+                        .then(Commands.literal("list").executes(ctx -> listCampaignPrisoners(ctx.getSource())))
+                        .then(Commands.literal("release")
+                                .then(Commands.argument("entity", StringArgumentType.word())
+                                        .executes(ctx -> releaseCampaignPrisonerCommand(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "entity"))))))
                 .then(testBattleCommand())
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
@@ -3515,6 +3528,44 @@ public class TroopsMod {
                     return 1;
                 }))
                 .then(Commands.literal("disband").executes(c -> disband(c.getSource()))));
+    }
+
+    private static int listCampaignPrisoners(CommandSourceStack source) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) {
+            source.sendFailure(Component.literal("Реестр пленных недоступен на этой карте"));
+            return 0;
+        }
+        String realm = playerRealm(source, map);
+        int shown = 0;
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) continue;
+            if (!source.hasPermission(2) && !Objects.equals(realm, captive.captorRealm())) continue;
+            String line = captive.entityId() + " | " + captive.unitId() + " | "
+                    + captive.sourceRealm() + " -> " + captive.captorRealm()
+                    + (captive.wounded() ? " | ранен: " + captive.woundSeverity() : " | здоров");
+            source.sendSuccess(() -> Component.literal(line), false);
+            shown++;
+        }
+        final int count = shown;
+        source.sendSuccess(() -> Component.literal("Пленных: " + count), false);
+        return shown;
+    }
+
+    private static int releaseCampaignPrisonerCommand(CommandSourceStack source, String entityId) {
+        var captive = CAPTIVES.get(entityId);
+        if (captive == null || captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) {
+            source.sendFailure(Component.literal("Такого пленника нет в реестре"));
+            return 0;
+        }
+        MapData map = EditorManager.dataFor(source.getLevel());
+        String realm = map == null ? "" : playerRealm(source, map);
+        if (!source.hasPermission(2) && !Objects.equals(realm, captive.captorRealm())) {
+            source.sendFailure(Component.literal("Освободить пленника может только захватившее его государство"));
+            return 0;
+        }
+        return executeMilitaryCommand(source, "military.prisoner_release", entityId, captive.captorRealm(),
+                () -> releaseCampaignCaptive(entityId, captive.captorRealm()) ? 1 : 0);
     }
 
     static int executeMilitaryCommand(CommandSourceStack source, String actionId, String target, String payload,
