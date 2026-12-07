@@ -65,6 +65,98 @@ public final class CampaignBattleCoordinator {
         encounters.remove(encounterId);
     }
 
+    /** Stable JSON snapshot for world-save persistence; no entity is inferred alive from this ledger. */
+    public synchronized String toJson() {
+        List<Object> rows = new ArrayList<>();
+        for (Map.Entry<String, ArmyEngine.TacticalEncounter> entry : encounters.entrySet()) {
+            ArmyEngine.TacticalEncounter e = entry.getValue();
+            CampaignBattleDecision d = decisions.get(entry.getKey());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", e.id()); row.put("day", e.day()); row.put("location", e.location());
+            row.put("war", e.warId()); row.put("sideA", e.sideAArmyIds()); row.put("sideB", e.sideBArmyIds());
+            row.put("rosterA", encodeRosters(e.sideARosters())); row.put("rosterB", encodeRosters(e.sideBRosters()));
+            row.put("realmsA", e.sideARealms()); row.put("realmsB", e.sideBRealms());
+            row.put("defenderA", e.defenderA()); row.put("centerX", e.centerX()); row.put("centerZ", e.centerZ());
+            row.put("initiator", d.initiatorRealm()); row.put("defender", d.defenderRealm());
+            row.put("choice", d.choice() == null ? "" : d.choice().name());
+            rows.add(row);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("version", 1); root.put("encounters", rows);
+        return dev.worldforge.mod.Json.write(root);
+    }
+
+    /** Restores decisions and immutable encounter snapshots; physical sessions must revalidate all entities. */
+    @SuppressWarnings("unchecked")
+    public synchronized void fromJson(String json) {
+        Object parsed = dev.worldforge.mod.Json.parse(Objects.requireNonNull(json, "json"));
+        if (!(parsed instanceof Map<?, ?> root) || number(root.get("version")) != 1
+                || !(root.get("encounters") instanceof List<?> rows))
+            throw new IllegalArgumentException("invalid campaign battle coordinator snapshot");
+        Map<String, ArmyEngine.TacticalEncounter> restoredEncounters = new LinkedHashMap<>();
+        Map<String, CampaignBattleDecision> restoredDecisions = new LinkedHashMap<>();
+        for (Object value : rows) {
+            if (!(value instanceof Map<?, ?> row)) throw new IllegalArgumentException("invalid campaign encounter row");
+            String id = string(row.get("id"));
+            ArmyEngine.TacticalEncounter e = new ArmyEngine.TacticalEncounter(id, longNumber(row.get("day")),
+                    (int) number(row.get("location")), string(row.get("war")),
+                    intList(row.get("sideA")), intList(row.get("sideB")),
+                    decodeRosters(row.get("rosterA")), decodeRosters(row.get("rosterB")),
+                    stringMap(row.get("realmsA")), stringMap(row.get("realmsB")),
+                    Boolean.TRUE.equals(row.get("defenderA")), decimal(row.get("centerX")), decimal(row.get("centerZ")));
+            CampaignBattleDecision d = new CampaignBattleDecision(id, string(row.get("initiator")), string(row.get("defender")));
+            String choice = string(row.get("choice"));
+            if (!choice.isBlank()) d.choose(CampaignBattleDecision.Choice.valueOf(choice));
+            if (restoredEncounters.putIfAbsent(id, e) != null || restoredDecisions.putIfAbsent(id, d) != null)
+                throw new IllegalArgumentException("duplicate campaign encounter in snapshot: " + id);
+        }
+        encounters.clear(); encounters.putAll(restoredEncounters);
+        decisions.clear(); decisions.putAll(restoredDecisions);
+    }
+
+    private static Map<String, Object> encodeRosters(Map<Integer, Map<String, Integer>> source) {
+        Map<String, Object> result = new TreeMap<>();
+        source.forEach((id, roster) -> result.put(Integer.toString(id), roster));
+        return result;
+    }
+    private static Map<Integer, Map<String, Integer>> decodeRosters(Object value) {
+        if (!(value instanceof Map<?, ?> source)) throw new IllegalArgumentException("invalid campaign rosters");
+        Map<Integer, Map<String, Integer>> result = new TreeMap<>();
+        source.forEach((key, rosterValue) -> {
+            if (!(rosterValue instanceof Map<?, ?> roster)) throw new IllegalArgumentException("invalid campaign roster");
+            Map<String, Integer> counts = new TreeMap<>();
+            roster.forEach((unit, count) -> counts.put(string(unit), (int) number(count)));
+            result.put(Integer.parseInt(string(key)), counts);
+        });
+        return result;
+    }
+    private static Map<Integer, String> stringMap(Object value) {
+        if (!(value instanceof Map<?, ?> source)) throw new IllegalArgumentException("invalid campaign realm map");
+        Map<Integer, String> result = new TreeMap<>();
+        source.forEach((key, item) -> result.put(Integer.parseInt(string(key)), string(item)));
+        return result;
+    }
+    private static List<Integer> intList(Object value) {
+        if (!(value instanceof List<?> source)) throw new IllegalArgumentException("invalid campaign army IDs");
+        return source.stream().map(v -> (int) number(v)).toList();
+    }
+    private static String string(Object value) {
+        if (!(value instanceof String s)) throw new IllegalArgumentException("invalid campaign snapshot string");
+        return s;
+    }
+    private static double number(Object value) {
+        if (!(value instanceof Number n) || !Double.isFinite(n.doubleValue()))
+            throw new IllegalArgumentException("invalid campaign snapshot number");
+        return n.doubleValue();
+    }
+    private static long longNumber(Object value) {
+        double n = number(value);
+        if (n != Math.rint(n) || n < 0 || n > Long.MAX_VALUE)
+            throw new IllegalArgumentException("invalid campaign snapshot integer");
+        return (long) n;
+    }
+    private static double decimal(Object value) { return number(value); }
+
     public synchronized void clear() {
         encounters.clear();
         decisions.clear();
