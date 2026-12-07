@@ -58,6 +58,19 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void rejectsWinnerWhosePhysicalForceWasCompletelyDestroyed() {
+        CampaignBattleSession session = session();
+        session.observe("a1", CampaignBattleSession.Outcome.DEAD);
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertThrows(IllegalArgumentException.class, () -> session.resolve("realm-a"));
+        CampaignBattleSession.Result result = session.resolve("realm-b");
+        assertEquals("realm-b", result.winnerRealm());
+        assertEquals(0, result.deployedSurvivorsA());
+        assertEquals(1, result.deployedSurvivorsB());
+    }
+
+    @Test
     void identicalObservationsAreIdempotentAndContradictionsFail() {
         CampaignBattleSession session = session();
         assertTrue(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
