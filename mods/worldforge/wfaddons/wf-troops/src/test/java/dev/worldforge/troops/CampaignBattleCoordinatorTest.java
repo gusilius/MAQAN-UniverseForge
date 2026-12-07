@@ -45,7 +45,9 @@ class CampaignBattleCoordinatorTest {
         assertEquals(CampaignBattleDecision.State.TACTICAL,
                 coordinator.decision("campaign:4:war:2").state());
         assertNotNull(coordinator.encounter("campaign:4:war:2"));
-        assertThrows(IllegalStateException.class, () -> coordinator.complete("campaign:4:war:2"));
+        assertTrue(coordinator.decision("campaign:4:war:2").chosen());
+        assertFalse(coordinator.decision("campaign:4:war:2").completed());
+        assertEquals(1, coordinator.active().size());
     }
 
     @Test
@@ -61,6 +63,7 @@ class CampaignBattleCoordinatorTest {
         CampaignBattleCoordinator restored = new CampaignBattleCoordinator();
         restored.fromJson(coordinator.toJson());
         assertEquals(1, restored.pending().size());
+        assertEquals(2, restored.active().size());
         assertEquals(CampaignBattleDecision.Choice.RETREAT,
                 restored.decision("campaign:5:war:2").choice());
         assertEquals(Map.of(3, Map.of("archer", 30)),
