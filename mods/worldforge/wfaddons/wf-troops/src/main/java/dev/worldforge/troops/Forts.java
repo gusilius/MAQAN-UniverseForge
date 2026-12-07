@@ -97,7 +97,7 @@ public final class Forts {
         for (Fort f : forts.values()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", f.id); m.put("name", f.name); m.put("owner", f.owner); m.put("realm", f.realm); m.put("dim", f.dim); m.put("x", f.x); m.put("z", f.z);
-            m.put("radius", f.radius); m.put("wall", f.wall); m.put("wallMax", f.wallMax); m.put("towers", f.towers); m.put("capture", f.capture);
+            m.put("radius", f.radius); m.put("wall", f.wall); m.put("wallMax", f.wallMax); m.put("towers", f.towers); m.put("capture", f.capture); m.put("garrison", f.garrison);
             l.add(m);
         }
         Map<String, Object> root = new LinkedHashMap<>();
@@ -119,6 +119,7 @@ public final class Forts {
             f.dim = String.valueOf(m.get("dim")); f.x = ((Number) m.get("x")).doubleValue(); f.z = ((Number) m.get("z")).doubleValue();
             f.radius = ((Number) m.get("radius")).doubleValue(); f.wall = ((Number) m.get("wall")).doubleValue(); f.wallMax = ((Number) m.get("wallMax")).doubleValue();
             f.towers = ((Number) m.get("towers")).intValue(); f.capture = ((Number) m.get("capture")).doubleValue();
+            f.garrison = m.get("garrison") instanceof Number garrison ? Math.max(0, garrison.intValue()) : 0;
             forts.put(f.id, f);
             next = Math.max(next, f.id + 1);
         }
