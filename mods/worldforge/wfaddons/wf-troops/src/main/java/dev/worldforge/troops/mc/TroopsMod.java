@@ -306,6 +306,7 @@ public class TroopsMod {
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
+            reconcileCampaignCaptives();
             installCampaignBattleBridges();
         } catch (Exception ex) {
             militaryLoadFailed = true;
@@ -950,6 +951,52 @@ public class TroopsMod {
     }
 
 
+    private static void markCharacterCaptive(dev.worldforge.troops.CampaignCaptiveLedger.Captive captive) {
+        if (!ModList.get().isLoaded("wf_people") || captive.characterId().isBlank()) return;
+        try (PersonBinding binding = acquirePersonGlobal(captive.characterId())) {
+            if (binding == null) throw new IllegalStateException("Canonical captive Character is unavailable: " + captive.characterId());
+            Character person = binding.character();
+            person.props.put("military.captive", true);
+            person.props.put("military.captive_by_realm", captive.captorRealm());
+            person.props.put("military.captive_from_realm", captive.sourceRealm());
+            person.props.put("military.captive_encounter", captive.encounterId());
+            person.props.put("military.captive_since_year", Math.max(1, PeopleMod.YEAR));
+            binding.registry().setDuty(person.id, Duty.SOLDIER, false, PeopleMod.YEAR);
+            binding.registry().unbindEntity(person.id, "troop", captive.entityId());
+            binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+        }
+    }
+
+    private static void reconcileCampaignCaptives() {
+        if (!ModList.get().isLoaded("wf_people")) return;
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD || captive.characterId().isBlank()) continue;
+            try { markCharacterCaptive(captive); }
+            catch (RuntimeException failure) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: captive Character reconciliation failed for {}: {}", captive.characterId(), failure.toString(), failure);
+            }
+        }
+    }
+
+    private static boolean releaseCampaignCaptive(String entityId, String captorRealm) {
+        var captive = CAPTIVES.get(entityId);
+        if (captive == null || captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD || !captive.captorRealm().equals(captorRealm)) return false;
+        if (!captive.characterId().isBlank() && ModList.get().isLoaded("wf_people")) {
+            try (PersonBinding binding = acquirePersonGlobal(captive.characterId())) {
+                if (binding == null) throw new IllegalStateException("Prisoner Character is unavailable");
+                Character person = binding.character();
+                person.props.remove("military.captive");
+                person.props.remove("military.captive_by_realm");
+                person.props.remove("military.captive_from_realm");
+                person.props.remove("military.captive_encounter");
+                person.props.remove("military.captive_since_year");
+                binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            }
+        }
+        if (CAPTIVES.transition(entityId, captorRealm, dev.worldforge.troops.CampaignCaptiveLedger.Status.RELEASED) == null) return false;
+        return saveDurably();
+    }
     /** Combat hot path reads the value synchronized at join/injury, never hydrates or leases an NPC. */
     static double injuryCombatMultiplier(TroopEntity troop) {
         return troop == null ? 1.0 : troop.canonicalInjuryCombatMultiplier();
