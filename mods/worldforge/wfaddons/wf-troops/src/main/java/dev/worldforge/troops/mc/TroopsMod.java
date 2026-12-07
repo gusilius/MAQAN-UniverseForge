@@ -2726,13 +2726,17 @@ public class TroopsMod {
                 ResourceLocation.tryParse(dimension)));
         if (battleLevel == null) throw new IllegalStateException("Измерение поля боя недоступно");
         List<CampaignBattleDeployment.ArmyDeployment> positioned = new ArrayList<>();
+        int sideAOffset = 0, sideBOffset = 0;
         for (CampaignBattleDeployment.ArmyDeployment deployment : deployments) {
             boolean sideA = deployment.army().sideA();
             List<CampaignBattleField.Position> slots = sideA ? field.sideA() : field.sideB();
+            int offset = sideA ? sideAOffset : sideBOffset;
             List<CampaignArmyProjection.Participant> participants = deployment.army().projection().participants();
             List<CampaignBattleDeployment.PhysicalPosition> positions = new ArrayList<>();
+            if (offset + participants.size() > slots.size())
+                throw new IllegalStateException("Недостаточно позиций для всех физических участников армии");
             for (int i = 0; i < participants.size(); i++) {
-                CampaignBattleField.Position slot = slots.get(positions.size());
+                CampaignBattleField.Position slot = slots.get(offset + i);
                 int x = net.minecraft.util.Mth.floor(slot.x()), z = net.minecraft.util.Mth.floor(slot.z());
                 BlockPos target = new BlockPos(x, battleLevel.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
                 if (!isChunkLoaded(battleLevel, target))
@@ -2741,6 +2745,7 @@ public class TroopsMod {
                         participants.get(i).entityId(), dimension, slot.x(), slot.z()));
             }
             positioned.add(new CampaignBattleDeployment.ArmyDeployment(deployment.army(), dimension, positions));
+            if (sideA) sideAOffset += participants.size(); else sideBOffset += participants.size();
         }
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(encounter, field, positioned,
                 position -> isChunkLoaded(battleLevel, BlockPos.containing(position.x(), 64, position.z())));
