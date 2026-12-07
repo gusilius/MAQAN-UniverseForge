@@ -56,6 +56,22 @@ class MilitaryDeathLedgerTest {
     }
 
     @Test
+    void explicitRollbackReopensOnlyTheExactUnacknowledgedReceipt() {
+        MilitaryDeathLedger ledger = new MilitaryDeathLedger();
+        ledger.stage(pending());
+        ledger.complete(CHARACTER);
+        assertTrue(ledger.reopen(pending()));
+        assertEquals(pending(), ledger.get(CHARACTER));
+        assertFalse(ledger.hasCompletedEntity(ENTITY));
+        assertFalse(ledger.reopen(pending()));
+
+        ledger.complete(CHARACTER);
+        var conflicting = new MilitaryDeathLedger.Pending(CHARACTER, ENTITY, 43, "fall");
+        assertFalse(ledger.reopen(conflicting));
+        assertTrue(ledger.hasCompletedEntity(ENTITY));
+    }
+
+    @Test
     void rejectsReplayingDifferentDeathForAnAlreadyCompletedBody() {
         MilitaryDeathLedger ledger = new MilitaryDeathLedger();
         ledger.stage(pending());
