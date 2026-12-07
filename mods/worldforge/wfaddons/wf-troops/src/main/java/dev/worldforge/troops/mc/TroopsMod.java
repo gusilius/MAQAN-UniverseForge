@@ -2829,6 +2829,16 @@ public class TroopsMod {
         }
     }
 
+    /** A fort's garrison/ownership is frozen while its defenders are deployed in a campaign battle. */
+    static boolean campaignFortEngaged(int fortId) {
+        if (fortId <= 0) return false;
+        for (Map<String, CampaignBattleSession> sessions : CAMPAIGN_SESSIONS.values())
+            for (CampaignBattleSession session : sessions.values())
+                for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+                    if (participant.fortId() == fortId) return true;
+        return false;
+    }
+
     /** Advances physical encounters; missing/unloaded UUIDs remain unresolved and never become casualties. */
     private static void processCampaignBattles() {
         if (server == null || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")) return;
