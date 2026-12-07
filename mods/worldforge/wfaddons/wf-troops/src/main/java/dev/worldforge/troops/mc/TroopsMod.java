@@ -3065,7 +3065,8 @@ public class TroopsMod {
             String allegiance = fort.realm;
             if (!participant.realm().equals(allegiance) && !resultWinnerRealm(session).equals(allegiance))
                 throw new IllegalStateException("Крепость сменила владельца вне результата этого боя: " + participant.fortId());
-            body.setCampaignAllegiance("", allegiance, participant.fortId());
+            String garrisonOwner = "fort:" + participant.fortId();
+            body.setCampaignAllegiance(garrisonOwner, allegiance, participant.fortId());
             body.forced = null;
             body.engage = TroopEntity.Engage.NEAR;
             body.hasDest = true;
@@ -3076,8 +3077,21 @@ public class TroopsMod {
             body.setInvulnerable(false);
             syncMilitaryMorale(body);
         }
+        // Transfer the permanent squad records as well as the physical entities. A captured
+        // garrison must no longer remain command-owned by the defeated realm/player.
+        for (Map.Entry<Integer, List<CampaignBattleSession.FortParticipant>> entry : byFort.entrySet()) {
+            List<String> survivingIds = entry.getValue().stream()
+                    .filter(p -> {
+                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        return outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.RETREATED;
+                    }).map(CampaignBattleSession.FortParticipant::entityId).toList();
+            Forts.Fort fort = FORTS.get(entry.getKey());
+            if (fort != null && !survivingIds.isEmpty())
+                SQUADS.transferTroopSquads(survivingIds, "fort:" + fort.id, fort.realm);
+        }
         if (!saveDurably())
-            throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов");
+            throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов и отрядов гарнизона");
         coordinator.complete(encounter.id());
         if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить подтверждение завершения боя");
         coordinator.purgeCompleted();
