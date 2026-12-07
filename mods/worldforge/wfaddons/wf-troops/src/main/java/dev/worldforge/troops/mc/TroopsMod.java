@@ -3093,7 +3093,13 @@ public class TroopsMod {
                 for (String id : survivingIds) {
                     TroopEntity body = LIVE.get(id);
                     Squads.Squad squad = SQUADS.squadOf(id);
-                    if (body != null && squad != null) body.setSquadId(squad.id);
+                    if (body != null && squad != null) {
+                        body.setSquadId(squad.id);
+                        squad.cx = fort.x;
+                        squad.cz = fort.z;
+                        squad.queue.clear();
+                        squad.queue.addLast(new Squads.Order(Squads.Kind.HOLD, fort.x, fort.z, ""));
+                    }
                 }
             }
         }
