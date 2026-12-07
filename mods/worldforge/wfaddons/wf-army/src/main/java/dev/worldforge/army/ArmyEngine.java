@@ -1051,6 +1051,17 @@ public final class ArmyEngine {
         validateTacticalSide(encounter.sideBArmyIds(), encounter.sideBRosters(), encounter.sideBRealms(),
                 survivorsB, deployedB, encounter.location(), preserveUndeployedReserve, sideB);
 
+        // Enforce the winner invariant at the authoritative campaign boundary too:
+        // callers that bypass CampaignBattleSession must not be able to award a win
+        // to a realm whose physical force has no survivors.
+        long winnerSurvivors = 0;
+        for (Army army : sideA) if (winnerRealm.equals(army.realm))
+            winnerSurvivors += rosterMen(Map.of(army.id, survivorsA.get(army.id)));
+        for (Army army : sideB) if (winnerRealm.equals(army.realm))
+            winnerSurvivors += rosterMen(Map.of(army.id, survivorsB.get(army.id)));
+        if (winnerSurvivors <= 0)
+            throw new IllegalArgumentException("Tactical battle winner has no surviving campaign troops");
+
         Map<Integer, Map<String, Integer>> originalA = mergeRosters(encounter.sideARosters(), deployedA);
         Map<Integer, Map<String, Integer>> originalB = mergeRosters(encounter.sideBRosters(), deployedB);
         int casualtiesA = rosterMen(originalA) - rosterMen(survivorsA);
