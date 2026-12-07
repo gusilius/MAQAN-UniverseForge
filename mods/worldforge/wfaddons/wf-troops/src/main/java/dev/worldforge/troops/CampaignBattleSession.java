@@ -22,6 +22,15 @@ public final class CampaignBattleSession {
         }
     }
 
+    /** A fort defender joins the physical fight but never becomes campaign army manpower. */
+    public record FortParticipant(String entityId, int fortId, String realm, String troopUnitId) {
+        public FortParticipant {
+            if (entityId == null || entityId.isBlank() || fortId <= 0 || realm == null || realm.isBlank()
+                    || troopUnitId == null || troopUnitId.isBlank())
+                throw new IllegalArgumentException("invalid fort battle participant");
+        }
+    }
+
     public record Result(String encounterId,
                          Map<Integer, Map<String, Integer>> survivorsA,
                          Map<Integer, Map<String, Integer>> survivorsB,
@@ -52,10 +61,17 @@ public final class CampaignBattleSession {
     private final ArmyEngine.TacticalEncounter encounter;
     private final Map<Integer, ArmyState> armies;
     private final Map<String, Integer> participantArmy;
+    private final Map<String, FortParticipant> fortParticipants;
     private final Map<String, Outcome> observations = new LinkedHashMap<>();
 
     public CampaignBattleSession(ArmyEngine.TacticalEncounter encounter,
                                  Collection<ArmyState> armyStates) {
+        this(encounter, armyStates, List.of());
+    }
+
+    public CampaignBattleSession(ArmyEngine.TacticalEncounter encounter,
+                                 Collection<ArmyState> armyStates,
+                                 Collection<FortParticipant> fortParticipants) {
         this.encounter = Objects.requireNonNull(encounter, "encounter");
         if (armyStates == null) throw new IllegalArgumentException("campaign army states are required");
         Map<Integer, ArmyState> byId = new TreeMap<>();
@@ -81,13 +97,22 @@ public final class CampaignBattleSession {
         expectedIds.addAll(encounter.sideBArmyIds());
         if (!byId.keySet().equals(expectedIds))
             throw new IllegalArgumentException("campaign session must contain every army in the encounter exactly once");
+        Map<String, FortParticipant> forts = new TreeMap<>();
+        if (fortParticipants == null) throw new IllegalArgumentException("fort participants are required");
+        for (FortParticipant participant : fortParticipants) {
+            if (participant == null || participantOwners.containsKey(participant.entityId())
+                    || forts.putIfAbsent(participant.entityId(), participant) != null)
+                throw new IllegalArgumentException("duplicate or null physical campaign/fort participant");
+        }
         this.armies = Collections.unmodifiableMap(byId);
         this.participantArmy = Collections.unmodifiableMap(participantOwners);
+        this.fortParticipants = Collections.unmodifiableMap(forts);
     }
 
     public String encounterId() { return encounter.id(); }
     public ArmyEngine.TacticalEncounter encounter() { return encounter; }
     public Collection<ArmyState> armies() { return armies.values(); }
+    public Collection<FortParticipant> fortParticipants() { return fortParticipants.values(); }
     public Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
 
     /**
@@ -95,7 +120,7 @@ public final class CampaignBattleSession {
      * idempotent; contradictory states are rejected. An unloaded/missing UUID is not passed here.
      */
     public synchronized boolean observe(String entityId, Outcome outcome) {
-        if (entityId == null || !participantArmy.containsKey(entityId) || outcome == null)
+        if (entityId == null || !participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId) || outcome == null)
             throw new IllegalArgumentException("unknown campaign battle participant or outcome");
         Outcome previous = observations.putIfAbsent(entityId, outcome);
         if (previous != null && previous != outcome)
@@ -109,7 +134,7 @@ public final class CampaignBattleSession {
     }
 
     public synchronized boolean readyToResolve() {
-        return observations.size() == participantArmy.size();
+        return observations.size() == participantArmy.size() + fortParticipants.size();
     }
 
 
@@ -140,6 +165,16 @@ public final class CampaignBattleSession {
         root.put("format", "wf-campaign-battle-session/1");
         root.put("encounter", encounter.id());
         root.put("armies", armyRows);
+        List<Object> fortRows = new ArrayList<>();
+        for (FortParticipant participant : fortParticipants.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("entity", participant.entityId());
+            row.put("fortId", participant.fortId());
+            row.put("realm", participant.realm());
+            row.put("unit", participant.troopUnitId());
+            fortRows.add(row);
+        }
+        root.put("fortParticipants", fortRows);
         Map<String, String> outcomes = new TreeMap<>();
         observations.forEach((id, outcome) -> outcomes.put(id, outcome.name()));
         root.put("observations", outcomes);
@@ -181,7 +216,18 @@ public final class CampaignBattleSession {
                     new CampaignArmyProjection.Snapshot(reserve, deployed, combined, physical);
             states.add(new ArmyState(armyId, realm, sideA, projection));
         }
-        CampaignBattleSession session = new CampaignBattleSession(encounter, states);
+        List<FortParticipant> fortParticipants = new ArrayList<>();
+        if (root.get("fortParticipants") instanceof List<?> fortRows)
+            for (Object value : fortRows) {
+                if (!(value instanceof Map<?, ?> row))
+                    throw new IllegalArgumentException("invalid campaign fort participant row");
+                fortParticipants.add(new FortParticipant(
+                        string(row.get("entity"), "fort participant UUID"),
+                        integer(row.get("fortId"), "fort ID"),
+                        string(row.get("realm"), "fort realm"),
+                        string(row.get("unit"), "fort troop unit")));
+            }
+        CampaignBattleSession session = new CampaignBattleSession(encounter, states, fortParticipants);
         if (!(root.get("observations") instanceof Map<?, ?> outcomes))
             throw new IllegalArgumentException("campaign battle observations are missing");
         for (Map.Entry<?, ?> entry : outcomes.entrySet()) {
@@ -249,6 +295,11 @@ public final class CampaignBattleSession {
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
+        if (!winnerHasSurvivors)
+            winnerHasSurvivors = fortParticipants.values().stream().anyMatch(participant ->
+                    participant.realm().equals(winnerRealm)
+                            && (observations.get(participant.entityId()) == Outcome.ALIVE
+                            || observations.get(participant.entityId()) == Outcome.RETREATED));
         if (!winnerHasSurvivors)
             throw new IllegalArgumentException("winner realm has no surviving physical participants");
         return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
