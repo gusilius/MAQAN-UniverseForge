@@ -129,10 +129,12 @@ public final class CampaignManagementScreen extends Screen {
         }
     }
 
-    public void actionResult(boolean accepted, String message) {
-        status = message == null || message.isBlank()
+    public static void acceptActionResult(boolean accepted, String message) {
+        CampaignManagementScreen screen = current;
+        if (screen == null) return;
+        screen.status = message == null || message.isBlank()
                 ? (accepted ? "Операция выполнена" : "Операция отклонена") : message;
-        refresh();
+        screen.refresh();
     }
 
     private static String string(Map<?, ?> row, String key) {
