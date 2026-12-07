@@ -49,6 +49,34 @@ class CampaignBattleCoordinatorTest {
     }
 
     @Test
+    void pendingAndChosenDecisionsSurviveJsonRoundTrip() {
+        CampaignBattleCoordinator coordinator = new CampaignBattleCoordinator();
+        coordinator.offer(encounter());
+        coordinator.offer(new ArmyEngine.TacticalEncounter("campaign:5:war:2", 5, 11, "2",
+                List.of(3), List.of(4), Map.of(3, Map.of("archer", 30)),
+                Map.of(4, Map.of("infantry", 40)), Map.of(3, "realm-a"),
+                Map.of(4, "realm-b"), false, -12.5, 44.25));
+        coordinator.choose("campaign:5:war:2", CampaignBattleDecision.Choice.RETREAT);
+
+        CampaignBattleCoordinator restored = new CampaignBattleCoordinator();
+        restored.fromJson(coordinator.toJson());
+        assertEquals(1, restored.pending().size());
+        assertEquals(CampaignBattleDecision.Choice.RETREAT,
+                restored.decision("campaign:5:war:2").choice());
+        assertEquals(Map.of(3, Map.of("archer", 30)),
+                restored.encounter("campaign:5:war:2").sideARosters());
+        assertEquals(-12.5, restored.encounter("campaign:5:war:2").centerX());
+    }
+
+    @Test
+    void malformedSnapshotDoesNotPartiallyReplaceCurrentState() {
+        CampaignBattleCoordinator coordinator = new CampaignBattleCoordinator();
+        coordinator.offer(encounter());
+        assertThrows(IllegalArgumentException.class, () -> coordinator.fromJson("{\"version\":1,\"encounters\":[{}]}"));
+        assertEquals(1, coordinator.pending().size());
+    }
+
+    @Test
     void completedEncounterIsRemovedExactlyOnce() {
         CampaignBattleCoordinator coordinator = new CampaignBattleCoordinator();
         coordinator.offer(encounter());
