@@ -58,6 +58,35 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void fortDefendersAreIndependentParticipantsAndSurviveSessionRestore() {
+        CampaignBattleSession original = new CampaignBattleSession(encounter(), session().armies(),
+                List.of(new CampaignBattleSession.FortParticipant("fort-guard", 9, "realm-a",
+                        "levy_spear", true, "minecraft:overworld", 2, 3)));
+        original.observe("a1", CampaignBattleSession.Outcome.DEAD);
+        original.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        original.observe("b1", CampaignBattleSession.Outcome.DEAD);
+        assertFalse(original.readyToResolve());
+        original.observe("fort-guard", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(original.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), original.toJson());
+        assertEquals(1, restored.fortParticipants().size());
+        assertEquals("fort-guard", restored.fortParticipants().iterator().next().entityId());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals("realm-a", result.winnerRealm());
+        assertEquals(0, result.deployedSurvivorsA());
+        assertEquals(0, result.deployedSurvivorsB());
+    }
+
+    @Test
+    void rejectsFortParticipantDuplicatingArmyIdentity() {
+        assertThrows(IllegalArgumentException.class, () -> new CampaignBattleSession(encounter(),
+                session().armies(), List.of(new CampaignBattleSession.FortParticipant(
+                        "a1", 9, "realm-a", "levy_spear", true,
+                        "minecraft:overworld", 2, 3))));
+    }
+
+    @Test
     void rejectsWinnerWhosePhysicalForceWasCompletelyDestroyed() {
         CampaignBattleSession session = session();
         session.observe("a1", CampaignBattleSession.Outcome.DEAD);
