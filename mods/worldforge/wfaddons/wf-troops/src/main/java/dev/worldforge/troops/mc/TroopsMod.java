@@ -2803,8 +2803,21 @@ public class TroopsMod {
                         finalizeCampaignBattle(map, engine, coordinator, session);
                         continue;
                     }
-                    CampaignRuntime runtime = prepareCampaignRuntime(map, encounter);
-                    Map<String, TroopEntity> current = runtime.troops();
+                    // Do not rebuild the original muster projection during combat: completed death
+                    // receipts intentionally remove casualties from the live projection, while the
+                    // immutable session still owns their UUIDs until every participant is terminal.
+                    Map<String, TroopEntity> current = new LinkedHashMap<>();
+                    for (CampaignBattleSession.ArmyState army : session.armies()) {
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = LIVE.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            if (!(troop.level() instanceof ServerLevel level)
+                                    || EditorManager.dataFor(level) != map
+                                    || troop.armyId != army.armyId()
+                                    || !army.realm().equals(troop.realm)) continue;
+                            current.put(participant.entityId(), troop);
+                        }
+                    }
                     // Re-assert the battle command from the durable session every tick. Entity NBT
                     // is not the command journal; this also restores pursuit after a server restart.
                     double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
