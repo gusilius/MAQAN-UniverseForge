@@ -56,10 +56,24 @@ public final class CampaignBattleRosterSnapshot {
                                  Map<String, String> armyTypeMap,
                                  Collection<MilitaryMusterLedger.Operation> operations,
                                  Map<String, PhysicalBody> bodyStates) {
+        return build(worldId, mapId, armyId, realm, strategicReserve, armyTypeMap,
+                operations, bodyStates, List.of());
+    }
+
+    /**
+     * Death receipts are authoritative terminal tombstones. They close the gap between
+     * a successfully persisted Character death and removal of its physical entity from LIVE.
+     */
+    public static Snapshot build(String worldId, String mapId, int armyId, String realm,
+                                 Map<String, Integer> strategicReserve,
+                                 Map<String, String> armyTypeMap,
+                                 Collection<MilitaryMusterLedger.Operation> operations,
+                                 Map<String, PhysicalBody> bodyStates,
+                                 Collection<MilitaryDeathLedger.Pending> deathReceipts) {
         if (worldId == null || worldId.isBlank() || mapId == null || mapId.isBlank()
                 || armyId <= 0 || realm == null || realm.isBlank()
                 || strategicReserve == null || armyTypeMap == null
-                || operations == null || bodyStates == null)
+                || operations == null || bodyStates == null || deathReceipts == null)
             throw new IllegalArgumentException("complete campaign army identity and source snapshots are required");
 
         List<MilitaryMusterLedger.Operation> matching = operations.stream()
@@ -69,6 +83,13 @@ public final class CampaignBattleRosterSnapshot {
                 .toList();
         if (matching.isEmpty())
             throw new IllegalStateException("campaign army has no durable muster history");
+
+        Map<String, MilitaryDeathLedger.Pending> deathsByEntity = new HashMap<>();
+        for (MilitaryDeathLedger.Pending receipt : deathReceipts) {
+            if (receipt == null) throw new IllegalArgumentException("death receipt list contains null");
+            if (deathsByEntity.putIfAbsent(receipt.troopEntityId(), receipt) != null)
+                throw new IllegalStateException("duplicate terminal death receipt for entity " + receipt.troopEntityId());
+        }
 
         Set<String> seen = new HashSet<>();
         List<CampaignArmyProjection.Participant> projected = new ArrayList<>();
@@ -84,6 +105,14 @@ public final class CampaignBattleRosterSnapshot {
                 if (!seen.add(id))
                     throw new IllegalStateException("physical UUID occurs in multiple muster receipts: " + id);
                 PhysicalBody body = bodyStates.get(id);
+                MilitaryDeathLedger.Pending death = deathsByEntity.get(id);
+                if (death != null) {
+                    if (!spawn.characterGlobalId().equals(death.characterGlobalId()))
+                        throw new IllegalStateException("terminal death receipt Character differs from muster receipt: " + id);
+                    if (body != null && body.state() == BodyState.DEPLOYED)
+                        throw new IllegalStateException("terminally dead participant is still present as a living body: " + id);
+                    continue;
+                }
                 if (body == null || body.state() == BodyState.UNRESOLVED)
                     throw new IllegalStateException("physical participant state is unresolved (unloaded or missing): " + id);
                 if (body.state() == BodyState.DEAD || body.state() == BodyState.RETURNED)
