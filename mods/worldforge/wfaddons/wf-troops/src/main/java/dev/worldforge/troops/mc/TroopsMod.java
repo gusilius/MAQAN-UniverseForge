@@ -2896,10 +2896,28 @@ public class TroopsMod {
                                                 CampaignBattleSession session) {
         ArmyEngine.TacticalEncounter encounter = session.encounter();
         if (engine.campaignBattle(encounter.id()) == null) {
-            String winner = null;
-            // Survivors remain the same physical soldiers in their campaign army.
-        // The strategic engine has already credited their surviving headcount; demobilizing
-        // these Characters here would duplicate manpower and detach the live army from its bodies.
+            Map<String, Integer> survivingByRealm = new TreeMap<>();
+            for (CampaignBattleSession.ArmyState army : session.armies()) {
+                for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                    if (outcome == CampaignBattleSession.Outcome.ALIVE
+                            || outcome == CampaignBattleSession.Outcome.RETREATED)
+                        survivingByRealm.merge(army.realm(), 1, Integer::sum);
+                }
+            }
+            String winner = survivingByRealm.entrySet().stream()
+                    .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
+                    .map(Map.Entry::getKey)
+                    .orElseThrow(() -> new IllegalStateException("В бою не осталось подтверждённых выживших; требуется ручная сверка"));
+            CampaignBattleSession.Result result = session.resolve(winner);
+            engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
+                    result.deployedA(), result.deployedB(), result.winnerRealm());
+            if (!ArmyMod.persistActionMutation())
+                throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
+        }
+
+        // The engine has now atomically folded the survivors into their original armies.
+        // Keep each surviving entity UUID alive and attached; do not respawn or demobilize it.
         for (CampaignBattleSession.ArmyState army : session.armies()) {
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
@@ -3000,17 +3018,23 @@ public class TroopsMod {
                 source.sendSuccess(() -> Component.literal("Тактический бой начат. Участники развёрнуты; исход будет записан после завершения сражения."), true);
                 return 1;
             }
+            ArmyEngine engine = ArmyMod.armies(map);
+            if (choice == CampaignBattleDecision.Choice.RETREAT && decision.choice() == null) {
+                String withdrawingRealm = source.hasPermission(2) && realm.isBlank()
+                        ? decision.initiatorRealm() : realm;
+                if (!engine.canWithdrawFromEncounter(encounter, withdrawingRealm))
+                    throw new IllegalStateException("У выбранной стороны нет безопасного маршрута отступления; выбор не зафиксирован");
+            }
             if (decision.choice() == null) {
                 coordinator.choose(encounterId, choice);
                 if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить выбор столкновения");
             }
-            ArmyEngine engine = ArmyMod.armies(map);
             if (choice == CampaignBattleDecision.Choice.AUTO_RESOLVE) {
                 if (engine.campaignBattle(encounterId) == null) engine.resolveTacticalBattleAutomatically(encounter);
                 if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить результат авторасчёта и кампанию");
             } else {
-                String withdrawingRealm = encounter.sideARealms().containsValue(realm) || encounter.sideBRealms().containsValue(realm)
-                        ? realm : decision.initiatorRealm();
+                String withdrawingRealm = source.hasPermission(2) && realm.isBlank()
+                        ? decision.initiatorRealm() : realm;
                 engine.withdrawFromEncounter(encounter, withdrawingRealm);
                 if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить отступление и кампанию");
             }
