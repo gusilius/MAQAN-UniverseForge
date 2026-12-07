@@ -8,13 +8,14 @@ import java.util.Objects;
  */
 public final class CampaignBattleDecision {
     public enum Choice { ATTACK, AUTO_RESOLVE, RETREAT }
-    public enum State { PENDING, TACTICAL, AUTO_RESOLVED, WITHDRAWN }
+    public enum State { PENDING, TACTICAL, AUTO_RESOLVED, WITHDRAWN, COMPLETED }
 
     private final String encounterId;
     private final String initiatorRealm;
     private final String defenderRealm;
     private Choice choice;
     private State state = State.PENDING;
+    private boolean completed;
 
     public CampaignBattleDecision(String encounterId, String initiatorRealm, String defenderRealm) {
         this.encounterId = require(encounterId, "encounterId");
@@ -30,6 +31,7 @@ public final class CampaignBattleDecision {
      */
     public synchronized boolean choose(Choice requested) {
         Objects.requireNonNull(requested, "requested");
+        if (completed) throw new IllegalStateException("campaign encounter is already completed: " + encounterId);
         if (choice != null) {
             if (choice == requested) return false;
             throw new IllegalStateException("campaign encounter decision is already committed: " + encounterId);
@@ -48,7 +50,14 @@ public final class CampaignBattleDecision {
     public String defenderRealm() { return defenderRealm; }
     public synchronized Choice choice() { return choice; }
     public synchronized State state() { return state; }
-    public synchronized boolean pending() { return state == State.PENDING; }
+    /** True until the chosen action has been durably executed and acknowledged. */
+    public synchronized boolean pending() { return !completed; }
+    public synchronized boolean completed() { return completed; }
+    synchronized void complete() {
+        if (choice == null) throw new IllegalStateException("campaign encounter has no player decision: " + encounterId);
+        completed = true;
+        state = State.COMPLETED;
+    }
 
     private static String require(String value, String field) {
         if (value == null || value.isBlank() || value.length() > 256)
