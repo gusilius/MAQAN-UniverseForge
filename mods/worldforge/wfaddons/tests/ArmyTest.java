@@ -85,6 +85,16 @@ public class ArmyTest {
         ar.commander = "Marshal";
         ar.setCommanderGlobalId("11111111-1111-4111-8111-111111111111");
         ok(ar.men() == 50 && e.pool(A) == p0 - 50, "ополчение берётся из запаса");
+        double scenarioGold = e.gold(B), scenarioPool = e.pool(B);
+        int scenarioLocation = e.baroniesOf(B).get(0);
+        Army scenarioArmy = e.createScenarioArmy(B, scenarioLocation, "Admin Test Army", Map.of("levy", 75, "archer", 25));
+        ok(scenarioArmy.realm.equals(B) && scenarioArmy.location == scenarioLocation
+                        && scenarioArmy.men() == 100 && scenarioArmy.count("archer") == 25,
+                "admin scenario army is created at the exact selected enemy barony with a mixed roster");
+        ok(e.gold(B) == scenarioGold && e.pool(B) == scenarioPool,
+                "admin scenario placement does not debit campaign treasury or levy reserves");
+        ok(fails(() -> e.createScenarioArmy(B, e.baroniesOf(A).get(0), "Invalid", Map.of("levy", 10))),
+                "admin scenario placement rejects a barony owned by another realm");
         ok(Math.abs(e.gold(A) - ArmyEngine.START_GOLD) < 1e-8, "new realm receives its opening treasury balance exactly once");
         ok(fails(() -> e.raise(A, "levy", 1_000_000)), "нельзя набрать больше запаса");
         double g0 = e.gold(A);
