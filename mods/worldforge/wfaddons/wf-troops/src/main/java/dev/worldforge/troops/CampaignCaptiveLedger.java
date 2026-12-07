@@ -34,10 +34,11 @@ public final class CampaignCaptiveLedger {
                     healingTicks, next);
         }
 
-        public Captive withHealing(int ticks) {
+        public Captive withHealing(int ticks, int severity) {
+            int remainingSeverity = Math.max(0, severity);
             return new Captive(entityId, characterId, unitId, sourceRealm, captorRealm,
-                    encounterId, fortId, dimension, x, z, ticks > 0, ticks > 0 ? woundSeverity : 0,
-                    ticks, status);
+                    encounterId, fortId, dimension, x, z, remainingSeverity > 0,
+                    remainingSeverity, ticks, status);
         }
     }
 
@@ -84,17 +85,22 @@ public final class CampaignCaptiveLedger {
         return changed;
     }
 
-    /** Advances only held prisoners; wound recovery never changes prisoner ownership. */
-    public synchronized int advanceHealing(int ticks) {
-        if (ticks <= 0) return 0;
-        int healed = 0;
+    /** Advances held prisoners and returns the number of canonical injury points to heal per Character. */
+    public synchronized Map<String, Integer> advanceHealing(int ticks) {
+        if (ticks <= 0) return Map.of();
+        Map<String, Integer> healed = new TreeMap<>();
         for (Captive current : new ArrayList<>(captives.values())) {
-            if (current.status() != Status.HELD || current.healingTicks() <= 0) continue;
+            if (current.status() != Status.HELD || current.healingTicks() <= 0
+                    || current.woundSeverity() <= 0) continue;
             int remaining = Math.max(0, current.healingTicks() - ticks);
-            captives.put(current.entityId(), current.withHealing(remaining));
-            if (remaining == 0) healed++;
+            int points = Math.max(0, (current.healingTicks() + 1199) / 1200
+                    - (remaining + 1199) / 1200);
+            int severity = Math.max(0, current.woundSeverity() - points);
+            captives.put(current.entityId(), current.withHealing(remaining, severity));
+            if (points > 0 && !current.characterId().isBlank())
+                healed.put(current.characterId(), points);
         }
-        return healed;
+        return Map.copyOf(healed);
     }
 
     public synchronized String toJson() {
