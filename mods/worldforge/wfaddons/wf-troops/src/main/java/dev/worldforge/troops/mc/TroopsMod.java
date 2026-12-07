@@ -2801,6 +2801,32 @@ public class TroopsMod {
                     }
                     CampaignRuntime runtime = prepareCampaignRuntime(map, encounter);
                     Map<String, TroopEntity> current = runtime.troops();
+                    // Re-assert the battle command from the durable session every tick. Entity NBT
+                    // is not the command journal; this also restores pursuit after a server restart.
+                    double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
+                    int aliveA = 0, aliveB = 0;
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            if (army.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
+                            else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
+                        }
+                    if (aliveA > 0 && aliveB > 0) {
+                        centerAX /= aliveA; centerAZ /= aliveA; centerBX /= aliveB; centerBZ /= aliveB;
+                        for (CampaignBattleSession.ArmyState army : session.armies())
+                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                TroopEntity troop = current.get(participant.entityId());
+                                if (troop == null || !troop.isAlive()) continue;
+                                troop.engage = TroopEntity.Engage.FULL;
+                                troop.hasDest = true;
+                                troop.destX = army.sideA() ? centerBX : centerAX;
+                                troop.destZ = army.sideA() ? centerBZ : centerAZ;
+                                troop.hasEngageAnchor = true;
+                                troop.engageAnchorX = troop.destX;
+                                troop.engageAnchorZ = troop.destZ;
+                            }
+                    }
                     boolean sideAEliminated = true, sideBEliminated = true;
                     for (CampaignBattleSession.ArmyState army : session.armies()) {
                         for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
