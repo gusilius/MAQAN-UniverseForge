@@ -17,6 +17,7 @@ class BattleRegionTest {
         assertEquals(40, region.remainingWithdrawalTicks("army-a"));
         assertEquals(BattleRegion.BoundaryState.RETREATING, region.observe("army-a", 400, 200, 50));
         assertEquals(BattleRegion.BoundaryState.WITHDRAWN, region.observe("army-a", 400, 200, 51));
+        assertThrows(IllegalArgumentException.class, () -> region.observe("army-a", 100, 200, 50));
         assertEquals(BattleRegion.BoundaryState.WITHDRAWN, region.observe("army-a", 100, 200, 52));
     }
 
