@@ -1,0 +1,82 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.army.ArmyEngine;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CampaignBattleSessionTest {
+    private static ArmyEngine.TacticalEncounter encounter() {
+        return new ArmyEngine.TacticalEncounter("campaign:10:2:100", 10, 100, "2",
+                List.of(1), List.of(2), Map.of(1, Map.of("levy", 40)),
+                Map.of(2, Map.of("archer", 20)), Map.of(1, "realm-a"),
+                Map.of(2, "realm-b"), true, 0, 0);
+    }
+
+    private static CampaignBattleSession session() {
+        CampaignArmyProjection.Snapshot a = CampaignArmyProjection.project(Map.of("levy", 40),
+                List.of(new CampaignArmyProjection.Participant("a1", "levy_spear", "levy", "person-a"),
+                        new CampaignArmyProjection.Participant("a2", "levy_spear", "levy", "person-b")),
+                Map.of("levy", "levy_spear"));
+        CampaignArmyProjection.Snapshot b = CampaignArmyProjection.project(Map.of("archer", 20),
+                List.of(new CampaignArmyProjection.Participant("b1", "archer", "archer", "person-c")),
+                Map.of("archer", "archer"));
+        return new CampaignBattleSession(encounter(), List.of(
+                new CampaignBattleSession.ArmyState(1, "realm-a", true, a),
+                new CampaignBattleSession.ArmyState(2, "realm-b", false, b)));
+    }
+
+    @Test
+    void missingOrUnloadedParticipantsBlockResolution() {
+        CampaignBattleSession session = session();
+        session.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        session.observe("b1", CampaignBattleSession.Outcome.DEAD);
+        assertFalse(session.readyToResolve());
+        assertThrows(IllegalStateException.class, () -> session.resolve("realm-a"));
+    }
+
+    @Test
+    void returnsSurvivorsToTheirOriginalArmiesAndKeepsReserve() {
+        CampaignBattleSession session = session();
+        session.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(session.readyToResolve());
+
+        CampaignBattleSession.Result result = session.resolve("realm-a");
+        assertEquals(Map.of("levy", 50), result.survivorsA().get(1));
+        assertEquals(Map.of("archer", 30), result.survivorsB().get(2));
+        assertEquals(1, result.deployedSurvivorsA());
+        assertEquals(1, result.deployedSurvivorsB());
+        assertEquals(1, result.deployedLossesA());
+        assertEquals(0, result.deployedLossesB());
+    }
+
+    @Test
+    void identicalObservationsAreIdempotentAndContradictionsFail() {
+        CampaignBattleSession session = session();
+        assertTrue(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
+        assertFalse(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
+        assertThrows(IllegalStateException.class,
+                () -> session.observe("a1", CampaignBattleSession.Outcome.DEAD));
+    }
+
+    @Test
+    void rejectsCrossArmyDuplicatePhysicalIdentityAndMissingArmyState() {
+        CampaignArmyProjection.Snapshot duplicate = CampaignArmyProjection.project(Map.of(),
+                List.of(new CampaignArmyProjection.Participant("same", "levy_spear", "levy", "")),
+                Map.of("levy", "levy_spear"));
+        CampaignArmyProjection.Snapshot other = CampaignArmyProjection.project(Map.of(),
+                List.of(new CampaignArmyProjection.Participant("same", "archer", "archer", "")),
+                Map.of("archer", "archer"));
+        assertThrows(IllegalArgumentException.class, () -> new CampaignBattleSession(encounter(), List.of(
+                new CampaignBattleSession.ArmyState(1, "realm-a", true, duplicate),
+                new CampaignBattleSession.ArmyState(2, "realm-b", false, other))));
+        assertThrows(IllegalArgumentException.class, () -> new CampaignBattleSession(encounter(), List.of(
+                new CampaignBattleSession.ArmyState(1, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of("levy", 40), List.of(), Map.of())))));
+    }
+}
