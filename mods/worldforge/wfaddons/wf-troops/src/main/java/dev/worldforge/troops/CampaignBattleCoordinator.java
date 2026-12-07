@@ -31,7 +31,7 @@ public final class CampaignBattleCoordinator {
         for (Map.Entry<String, ArmyEngine.TacticalEncounter> pending : encounters.entrySet()) {
             CampaignBattleDecision decision = decisions.get(pending.getKey());
             ArmyEngine.TacticalEncounter prior = pending.getValue();
-            if (decision != null && decision.pending() && sameConfrontation(prior, encounter))
+            if (decision != null && !decision.completed() && sameConfrontation(prior, encounter))
                 return decision;
         }
         String initiator = encounter.defenderA()
@@ -63,6 +63,11 @@ public final class CampaignBattleCoordinator {
 
     public synchronized List<CampaignBattleDecision> pending() {
         return decisions.values().stream().filter(CampaignBattleDecision::pending).toList();
+    }
+
+    /** All encounters that have not yet been durably completed, including retryable choices. */
+    public synchronized List<CampaignBattleDecision> active() {
+        return decisions.values().stream().filter(decision -> !decision.completed()).toList();
     }
 
     public synchronized void complete(String encounterId) {
