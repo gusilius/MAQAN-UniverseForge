@@ -42,7 +42,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     }
 
     public boolean valid() {
-        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:(action==SQUAD_SELECT?128:40))||requestId==null||requestId.length()>36)return false;
+        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:(action>=CAMPAIGN_BATTLE_LIST?128:(action==SQUAD_SELECT?128:40)))||requestId==null||requestId.length()>36)return false;
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
