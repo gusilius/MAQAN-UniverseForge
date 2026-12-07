@@ -99,6 +99,14 @@ public class TroopEntity extends PathfinderMob {
 
     public String unitId() { return entityData.get(UNIT); }
     public String ownerId() { return entityData.get(OWNER); }
+    /** Changes campaign allegiance without replacing the physical entity or its Character UUID. */
+    public void setCampaignAllegiance(String owner, String newRealm, int newFortId) {
+        if (level().isClientSide) throw new IllegalStateException("campaign allegiance is server-authoritative");
+        entityData.set(OWNER, owner == null ? "" : owner);
+        realm = newRealm == null ? "" : newRealm;
+        fortId = Math.max(0, newFortId);
+        armyId = 0;
+    }
     public int moralePct() { return entityData.get(MORALE); }
     public void setMorale(int pct) { if (entityData.get(MORALE) != pct) entityData.set(MORALE, pct); }
     public String syncedCharacterId() { return entityData.get(CHARACTER); }
