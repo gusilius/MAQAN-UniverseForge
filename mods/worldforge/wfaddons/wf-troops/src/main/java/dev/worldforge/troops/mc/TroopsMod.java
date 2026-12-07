@@ -1130,7 +1130,8 @@ public class TroopsMod {
 
             DEATHS.complete(pending.characterGlobalId());
             if (!saveDurably()) {
-                DEATHS.stage(pending);
+                if (!DEATHS.reopen(pending))
+                    throw new IllegalStateException("cannot reopen unacknowledged death receipt " + pending.troopEntityId());
                 LOGGER.error("wf_troops: cannot acknowledge persisted death {}; retry remains staged",
                         pending.characterGlobalId());
                 return false;
