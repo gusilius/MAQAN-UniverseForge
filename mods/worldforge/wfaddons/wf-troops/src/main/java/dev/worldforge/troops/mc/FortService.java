@@ -137,8 +137,7 @@ final class FortService {
             }
             if (tk.wallFell()) tell(lv, f, "Стены «" + f.name + "» пали! Путь в крепость открыт.");
             if (tk.captured() && captor != null) {
-                String newOwner = captor.ownerId() == null || captor.ownerId().isBlank()
-                        ? "fort:" + f.id : captor.ownerId();
+                String newOwner = "fort:" + f.id;
                 TroopsMod.FORTS.capture(f, newOwner, captor.realm);
                 List<String> survivingGuards = troops.stream()
                         .filter(t -> t.isAlive() && t.fortId == f.id)
