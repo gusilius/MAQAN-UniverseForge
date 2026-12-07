@@ -25,6 +25,8 @@ public final class CampaignBattleSession {
     public record Result(String encounterId,
                          Map<Integer, Map<String, Integer>> survivorsA,
                          Map<Integer, Map<String, Integer>> survivorsB,
+                         Map<Integer, Map<String, Integer>> deployedA,
+                         Map<Integer, Map<String, Integer>> deployedB,
                          String winnerRealm,
                          int deployedSurvivorsA, int deployedSurvivorsB,
                          int deployedLossesA, int deployedLossesB) {
@@ -33,6 +35,8 @@ public final class CampaignBattleSession {
                 throw new IllegalArgumentException("invalid campaign battle result");
             survivorsA = freeze(survivorsA);
             survivorsB = freeze(survivorsB);
+            deployedA = freeze(deployedA);
+            deployedB = freeze(deployedB);
             if (deployedSurvivorsA < 0 || deployedSurvivorsB < 0 || deployedLossesA < 0 || deployedLossesB < 0)
                 throw new IllegalArgumentException("negative campaign battle totals");
         }
@@ -107,6 +111,7 @@ public final class CampaignBattleSession {
         if (!winnerPresent) throw new IllegalArgumentException("winner is not part of this campaign encounter");
 
         Map<Integer, Map<String, Integer>> survivorsA = new TreeMap<>(), survivorsB = new TreeMap<>();
+        Map<Integer, Map<String, Integer>> deployedA = new TreeMap<>(), deployedB = new TreeMap<>();
         int liveA = 0, liveB = 0, deadA = 0, deadB = 0;
         for (ArmyState state : armies.values()) {
             List<String> survivingIds = state.projection().participants().stream()
@@ -114,11 +119,14 @@ public final class CampaignBattleSession {
                     .filter(id -> observations.get(id) == Outcome.ALIVE).toList();
             Map<String, Integer> roster = CampaignArmyProjection.survivors(state.projection(), survivingIds);
             (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), roster);
+            (state.sideA() ? deployedA : deployedB).put(state.armyId(),
+                    state.projection().deployedByStrategicType());
             int survivors = survivingIds.size();
             int losses = state.projection().participants().size() - survivors;
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
-        return new Result(encounter.id(), survivorsA, survivorsB, winnerRealm, liveA, liveB, deadA, deadB);
+        return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
+                winnerRealm, liveA, liveB, deadA, deadB);
     }
 }
