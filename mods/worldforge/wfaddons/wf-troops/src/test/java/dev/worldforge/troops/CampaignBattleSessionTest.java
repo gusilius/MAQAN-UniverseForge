@@ -94,6 +94,39 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void activeSessionRoundTripsParticipantsAndTerminalObservations() {
+        CampaignBattleSession original = session();
+        original.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        original.observeRetreat("b1");
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(
+                encounter(), original.toJson());
+
+        assertEquals(original.observations(), restored.observations());
+        assertFalse(restored.readyToResolve());
+        restored.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        assertTrue(restored.readyToResolve());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(Map.of("levy", 50), result.survivorsA().get(1));
+        assertEquals(java.util.Set.of("b1"), result.retreatedEntityIds());
+    }
+
+    @Test
+    void sessionSnapshotCannotBeAttachedToAnotherEncounter() {
+        CampaignBattleSession original = session();
+        String other = new ArmyEngine.TacticalEncounter("campaign:11:2:100", 11, 100, "2",
+                List.of(1), List.of(2), Map.of(1, Map.of("levy", 40)),
+                Map.of(2, Map.of("archer", 20)), Map.of(1, "realm-a"),
+                Map.of(2, "realm-b"), true, 0, 0).id();
+        ArmyEngine.TacticalEncounter mismatched = new ArmyEngine.TacticalEncounter(other, 11, 100, "2",
+                List.of(1), List.of(2), Map.of(1, Map.of("levy", 40)),
+                Map.of(2, Map.of("archer", 20)), Map.of(1, "realm-a"),
+                Map.of(2, "realm-b"), true, 0, 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> CampaignBattleSession.fromJson(mismatched, original.toJson()));
+    }
+
+    @Test
     void rejectsCrossArmyDuplicatePhysicalIdentityAndMissingArmyState() {
         CampaignArmyProjection.Snapshot duplicate = CampaignArmyProjection.project(Map.of(),
                 List.of(new CampaignArmyProjection.Participant("same", "levy_spear", "levy", "")),
