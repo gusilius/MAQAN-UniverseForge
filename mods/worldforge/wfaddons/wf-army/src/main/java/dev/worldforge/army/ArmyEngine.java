@@ -991,7 +991,7 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> survivorsA,
                                                         Map<Integer, Map<String, Integer>> survivorsB,
                                                         String winnerRealm) {
-        if (encounter == null || survivorsA == null || survivorsB)
+        if (encounter == null || survivorsA == null || survivorsB == null)
             throw new IllegalArgumentException("Missing tactical battle result");
         String battleId = encounter.id();
         if (battleHistory.containsKey(battleId)) return false;
