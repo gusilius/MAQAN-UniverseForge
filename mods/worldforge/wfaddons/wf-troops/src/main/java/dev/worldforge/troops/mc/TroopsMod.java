@@ -2719,6 +2719,15 @@ public class TroopsMod {
             throw new IllegalStateException("Для обеих сторон нужны физически развёрнутые бойцы");
         CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter, countA, countB,
                 Formations.Type.BLOCK, 1.8);
+        // Existing physical units must already be at the campaign location. The deployment
+        // step may form them up locally, but must never teleport an army across the world.
+        for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
+            TroopEntity troop = entry.getValue();
+            double dx = troop.getX() - field.centerX(), dz = troop.getZ() - field.centerZ();
+            if (dx * dx + dz * dz > field.radius() * field.radius())
+                throw new IllegalStateException("Физический отряд находится слишком далеко от места столкновения: "
+                        + entry.getKey() + ". Переместите армию к точке встречи.");
+        }
         ServerLevel battleLevel = server.getLevel(ResourceLocation.tryParse(dimension) == null
                 ? net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                 ResourceLocation.withDefaultNamespace("overworld"))
