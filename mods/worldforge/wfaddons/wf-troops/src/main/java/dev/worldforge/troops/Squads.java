@@ -272,22 +272,46 @@ public final class Squads {
         List<Squad> affected = squads.values().stream()
                 .filter(s -> !s.transientSelection && s.members.stream().anyMatch(transferred::contains))
                 .toList();
-        for (Squad squad : affected) {
-            if (!transferred.containsAll(squad.members))
-                throw new IllegalStateException("captured fort contains only part of permanent squad " + squad.id);
+        int changed = 0;
+        for (Squad source : affected) {
+            List<String> moving = source.members.stream().filter(transferred::contains).toList();
+            if (moving.isEmpty()) continue;
+            if (moving.size() == source.members.size()) {
+                source.owner = newOwner;
+                source.realm = newRealm;
+                changed++;
+                continue;
+            }
+            // A mixed/field squad may contain members that did not take part in this fort
+            // battle. Split only the transferred physical bodies; never transfer command
+            // ownership of unrelated workers or soldiers with them.
+            String id = "s" + counter++;
+            Squad garrison = new Squad(id, source.name + " · гарнизон", newOwner);
+            garrison.realm = newRealm;
+            garrison.formation = source.formation;
+            garrison.formationLocked = source.formationLocked;
+            garrison.stance = source.stance;
+            garrison.morale = source.morale;
+            garrison.routed = source.routed;
+            garrison.cx = source.cx;
+            garrison.cz = source.cz;
+            garrison.yaw = source.yaw;
+            garrison.initial = moving.size();
+            for (String member : moving) {
+                source.members.remove(member);
+                source.roster.remove(new MemberRef(MemberKind.TROOP, member));
+                Integer slot = source.formationSlots.remove("TROOP:" + member);
+                if (slot == null) slot = source.formationSlots.remove(member);
+                garrison.members.add(member);
+                garrison.roster.add(new MemberRef(MemberKind.TROOP, member));
+                if (slot != null) garrison.formationSlots.put("TROOP:" + member, slot);
+            }
+            squads.put(garrison.id, garrison);
+            changed++;
         }
-        for (Squad squad : affected) {
-            squad.owner = newOwner;
-            squad.realm = newRealm;
-        }
-        return affected.size();
+        return changed;
     }
 
-    /**
-     * Returns every permanent squad completely covered by a direct selection.
-     * Partial selections are transient execution overlays and must not reclaim
-     * command authority from the unselected members of their canonical squad.
-     */
     public List<String> fullySelectedSquadIds(String owner, Collection<String> selectedUnits) {
         if (owner == null || owner.isBlank() || selectedUnits == null || selectedUnits.isEmpty())
             return List.of();
