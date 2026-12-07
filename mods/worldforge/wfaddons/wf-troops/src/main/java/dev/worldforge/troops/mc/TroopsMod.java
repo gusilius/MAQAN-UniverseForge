@@ -106,6 +106,8 @@ public class TroopsMod {
     public static final Map<String, TroopEntity> LIVE = new ConcurrentHashMap<>();
     /** One durable encounter-decision ledger per political map. */
     private static final Map<String, CampaignBattleCoordinator> CAMPAIGN_BATTLES = new ConcurrentHashMap<>();
+    /** Durable physical battle sessions, keyed by immutable encounter ID and political map. */
+    private static final Map<String, Map<String, CampaignBattleSession>> CAMPAIGN_SESSIONS = new ConcurrentHashMap<>();
     private static final Map<String, ArmyEngine.TacticalBattleBridge> CAMPAIGN_BRIDGES = new ConcurrentHashMap<>();
 
     private static void removeLive(String entityId) {
@@ -315,6 +317,7 @@ public class TroopsMod {
         CAMPAIGN_BRIDGES.clear();
         save();
         CAMPAIGN_BATTLES.clear();
+        CAMPAIGN_SESSIONS.clear();
         LIVE.clear();
         server = null;
     }
@@ -338,6 +341,10 @@ public class TroopsMod {
         snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson());
         for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
             snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"), entry.getValue().toJson());
+        for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet())
+            for (Map.Entry<String, CampaignBattleSession> sessionEntry : mapEntry.getValue().entrySet())
+                snapshots.put(root.resolve("wf_campaign_session_" + safeMapFile(mapEntry.getKey())
+                        + "_" + safeMapFile(sessionEntry.getKey()) + ".json"), sessionEntry.getValue().toJson());
         Map<Path, Path> staged = new LinkedHashMap<>(), backups = new LinkedHashMap<>();
         Set<Path> replaced = new LinkedHashSet<>();
         try {
@@ -2584,6 +2591,27 @@ public class TroopsMod {
                     LOGGER.error("wf_troops: campaign encounter ledger is corrupt for map {}; blocking military mutations", map.name, failure);
                     continue;
                 }
+            }
+            Map<String, CampaignBattleSession> restoredSessions = CAMPAIGN_SESSIONS.computeIfAbsent(
+                    map.name, ignored -> new ConcurrentHashMap<>());
+            try (var files = Files.list(dir(server))) {
+                String prefix = "wf_campaign_session_" + safeMapFile(map.name) + "_";
+                for (Path sessionFile : files.filter(path -> path.getFileName().toString().startsWith(prefix)
+                        && path.getFileName().toString().endsWith(".json")).toList()) {
+                    String fileName = sessionFile.getFileName().toString();
+                    String encounterId = fileName.substring(prefix.length(), fileName.length() - ".json".length());
+                    ArmyEngine.TacticalEncounter encounter = coordinator.encounter(encounterId);
+                    if (encounter == null)
+                        throw new IllegalStateException("saved physical session has no matching strategic encounter: " + encounterId);
+                    CampaignBattleSession session = CampaignBattleSession.fromJson(encounter, Files.readString(sessionFile));
+                    if (restoredSessions.putIfAbsent(encounterId, session) != null)
+                        throw new IllegalStateException("duplicate physical campaign session: " + encounterId);
+                }
+            } catch (Exception failure) {
+                actionPersistenceBlocked = true; militaryLoadFailed = true;
+                LOGGER.error("wf_troops: physical campaign session snapshot is corrupt for map {}; blocking military mutations",
+                        map.name, failure);
+                continue;
             }
             ArmyEngine engine = ArmyMod.armies(map);
             ArmyEngine.TacticalBattleBridge bridge = encounter -> {
