@@ -2715,10 +2715,22 @@ public class TroopsMod {
                 if (sideA) countA += positions.size(); else countB += positions.size();
             }
         }
-        if (dimension == null || countA == 0 || countB == 0)
-            throw new IllegalStateException("Для обеих сторон нужны физически развёрнутые бойцы");
-        CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter, countA, countB,
-                Formations.Type.BLOCK, 1.8);
+        if (dimension == null)
+            throw new IllegalStateException("Не удалось определить измерение полевых армий");
+        CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter,
+                Math.max(1, countA), Math.max(1, countB), Formations.Type.BLOCK, 1.8);
+        FortService.CampaignGarrisonSnapshot garrisons = FortService.campaignParticipants(
+                server, field, dimension, level -> EditorManager.dataFor(level) == map,
+                encounter.sideARealms(), encounter.sideBRealms());
+        for (Map.Entry<String, TroopEntity> entry : garrisons.troops().entrySet()) {
+            if (troops.putIfAbsent(entry.getKey(), entry.getValue()) != null)
+                throw new IllegalStateException("Гарнизонный UUID уже принадлежит полевой армии: " + entry.getKey());
+        }
+        int totalA = countA + garrisons.sideACount();
+        int totalB = countB + garrisons.sideBCount();
+        if (totalA == 0 || totalB == 0)
+            throw new IllegalStateException("Для обеих сторон нужны физические бойцы или защитники гарнизона");
+        field = CampaignBattleField.plan(map, encounter, totalA, totalB, Formations.Type.BLOCK, 1.8);
         // Existing physical units must already be at the campaign location. The deployment
         // step may form them up locally, but must never teleport an army across the world.
         for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
@@ -2763,6 +2775,7 @@ public class TroopsMod {
             if (sideA) sideAOffset += participants.size(); else sideBOffset += participants.size();
         }
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(encounter, field, positioned,
+                garrisons.deployments(),
                 position -> isChunkLoaded(battleLevel, BlockPos.containing(position.x(), 64, position.z())));
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
@@ -2793,6 +2806,26 @@ public class TroopsMod {
                 troop.engageAnchorZ = troop.destZ;
                 troop.setInvulnerable(false);
             }
+        }
+        for (CampaignBattleSession.FortParticipant participant : runtime.ready().session().fortParticipants()) {
+            TroopEntity troop = runtime.troops().get(participant.entityId());
+            CampaignBattleField.Position position = positions.get(participant.entityId());
+            if (troop == null || position == null || !troop.isAlive()
+                    || troop.fortId != participant.fortId() || !participant.realm().equals(troop.realm))
+                throw new IllegalStateException("Гарнизонный участник изменился во время развёртывания: "
+                        + participant.entityId());
+            troop.moveTo(position.x(), troop.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    net.minecraft.util.Mth.floor(position.x()), net.minecraft.util.Mth.floor(position.z())),
+                    position.z(), participant.sideA() ? (float) runtime.field().sideAYaw()
+                            : (float) runtime.field().sideBYaw(), 0);
+            troop.engage = TroopEntity.Engage.FULL;
+            troop.hasDest = true;
+            troop.destX = participant.sideA() ? sideBX : sideAX;
+            troop.destZ = participant.sideA() ? sideBZ : sideAZ;
+            troop.hasEngageAnchor = true;
+            troop.engageAnchorX = troop.destX;
+            troop.engageAnchorZ = troop.destZ;
+            troop.setInvulnerable(false);
         }
     }
 
@@ -2829,6 +2862,17 @@ public class TroopsMod {
                             current.put(participant.entityId(), troop);
                         }
                     }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = LIVE.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (!(troop.level() instanceof ServerLevel level)
+                                || EditorManager.dataFor(level) != map
+                                || troop.fortId != participant.fortId()
+                                || !participant.realm().equals(troop.realm)
+                                || !participant.dimension().equals(level.dimension().location().toString()))
+                            continue;
+                        current.put(participant.entityId(), troop);
+                    }
                     // Re-assert the battle command from the durable session every tick. Entity NBT
                     // is not the command journal; this also restores pursuit after a server restart.
                     double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
@@ -2856,6 +2900,20 @@ public class TroopsMod {
                             }
                     }
                     boolean sideAEliminated = true, sideBEliminated = true;
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        String id = participant.entityId();
+                        if (DEATHS.hasCompletedEntity(id)) {
+                            session.observe(id, CampaignBattleSession.Outcome.DEAD);
+                            continue;
+                        }
+                        if (TRANSITIONS.hasCompletedEntity(id)) {
+                            session.observeRetreat(id);
+                            continue;
+                        }
+                        TroopEntity troop = current.get(id);
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (participant.sideA()) sideAEliminated = false; else sideBEliminated = false;
+                    }
                     for (CampaignBattleSession.ArmyState army : session.armies()) {
                         for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                             String id = participant.entityId();
@@ -2873,6 +2931,13 @@ public class TroopsMod {
                         }
                     }
                     if (sideAEliminated || sideBEliminated) {
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            String id = participant.entityId();
+                            if (session.observations().containsKey(id)) continue;
+                            TroopEntity troop = current.get(id);
+                            if (troop != null && troop.isAlive())
+                                session.observe(id, CampaignBattleSession.Outcome.ALIVE);
+                        }
                         for (CampaignBattleSession.ArmyState army : session.armies())
                             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                                 String id = participant.entityId();
@@ -2905,13 +2970,23 @@ public class TroopsMod {
                         survivingByRealm.merge(army.realm(), 1, Integer::sum);
                 }
             }
+            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), 1, Integer::sum);
+            }
             String winner = survivingByRealm.entrySet().stream()
                     .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
                     .map(Map.Entry::getKey)
                     .orElseThrow(() -> new IllegalStateException("В бою не осталось подтверждённых выживших; требуется ручная сверка"));
             CampaignBattleSession.Result result = session.resolve(winner);
+            boolean winnerHasFortGarrison = session.fortParticipants().stream().anyMatch(participant ->
+                    participant.realm().equals(result.winnerRealm())
+                            && (session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.ALIVE
+                            || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED));
             engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
-                    result.deployedA(), result.deployedB(), result.winnerRealm());
+                    result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison);
             if (!ArmyMod.persistActionMutation())
                 throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
         }
@@ -2936,6 +3011,28 @@ public class TroopsMod {
                 body.setInvulnerable(false);
                 syncMilitaryMorale(body);
             }
+        }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome != CampaignBattleSession.Outcome.ALIVE
+                    && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body == null || !body.isAlive())
+                throw new IllegalStateException("Выживший защитник не загружен; ждём чанк: " + participant.entityId());
+            Forts.Fort fort = FORTS.get(participant.fortId());
+            if (fort == null || !fort.realm.equals(participant.realm())
+                    || !fort.dim.equals(participant.dimension()))
+                throw new IllegalStateException("Исходная крепость гарнизона отсутствует или сменила владельца: "
+                        + participant.fortId());
+            body.forced = null;
+            body.engage = TroopEntity.Engage.NEAR;
+            body.hasDest = true;
+            body.destX = fort.x;
+            body.destZ = fort.z;
+            body.hasEngageAnchor = false;
+            body.destYaw = Double.NaN;
+            body.setInvulnerable(false);
+            syncMilitaryMorale(body);
         }
         if (!saveDurably())
             throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов");
