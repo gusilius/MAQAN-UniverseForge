@@ -107,10 +107,11 @@ public final class CampaignBattleSession {
     public synchronized Result resolve(String winnerRealm) {
         if (!readyToResolve())
             throw new IllegalStateException("campaign battle still has unloaded or unresolved physical participants");
-        boolean winnerPresent = armies.values().stream().anyMatch(state -> state.realm().equals(winnerRealm));
-        if (!winnerPresent) throw new IllegalArgumentException("winner is not part of this campaign encounter");
+        if (winnerRealm == null || winnerRealm.isBlank())
+            throw new IllegalArgumentException("winner realm is required");
 
         Map<Integer, Map<String, Integer>> survivorsA = new TreeMap<>(), survivorsB = new TreeMap<>();
+        boolean winnerHasSurvivors = false;
         Map<Integer, Map<String, Integer>> deployedA = new TreeMap<>(), deployedB = new TreeMap<>();
         int liveA = 0, liveB = 0, deadA = 0, deadB = 0;
         for (ArmyState state : armies.values()) {
@@ -122,10 +123,13 @@ public final class CampaignBattleSession {
             (state.sideA() ? deployedA : deployedB).put(state.armyId(),
                     state.projection().deployedByStrategicType());
             int survivors = survivingIds.size();
+            if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
             int losses = state.projection().participants().size() - survivors;
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
+        if (!winnerHasSurvivors)
+            throw new IllegalArgumentException("winner realm has no surviving physical participants");
         return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
                 winnerRealm, liveA, liveB, deadA, deadB);
     }
