@@ -39,6 +39,16 @@ public final class CampaignBattleDeployment {
         }
     }
 
+    /** Rejects remote physical armies; this deployment gate is never a world-scale teleport. */
+    public static void requireAtBattlefield(CampaignBattleField.Plan field, double x, double z) {
+        Objects.requireNonNull(field, "battlefield");
+        if (!Double.isFinite(x) || !Double.isFinite(z))
+            throw new IllegalArgumentException("physical army position must be finite");
+        double dx = x - field.centerX(), dz = z - field.centerZ();
+        if (dx * dx + dz * dz > field.radius() * field.radius())
+            throw new IllegalStateException("campaign army is not physically present at the battlefield");
+    }
+
     /**
      * The caller supplies a chunk-loaded predicate backed by getChunk(..., FULL, false).
      * A missing/unloaded entity or chunk rejects the entire deployment; it is never a casualty.
