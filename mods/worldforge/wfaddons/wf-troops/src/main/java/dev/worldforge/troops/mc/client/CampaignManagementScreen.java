@@ -109,7 +109,7 @@ public final class CampaignManagementScreen extends Screen {
 
     public static void acceptPayload(int action, String payload, String message) {
         CampaignManagementScreen screen = current;
-        if (screen == null || screen.isRemoved()) return;
+        if (screen == null) return;
         int expected = screen.tab == Tab.BATTLES
                 ? OrderPacket.CAMPAIGN_BATTLE_LIST : OrderPacket.CAMPAIGN_PRISONER_LIST;
         if (action != expected) return;
