@@ -1264,6 +1264,7 @@ public final class ArmyEngine {
      * It never runs merely because two armies share a barony.
      */
     public synchronized boolean resolveTacticalBattleAutomatically(TacticalEncounter encounter) {
+        if (encounter != null && battleHistory.containsKey(encounter.id())) return true;
         List<Army> sideA = validatedEncounterSide(encounter, true);
         List<Army> sideB = validatedEncounterSide(encounter, false);
         War active = encounterWar(encounter);
