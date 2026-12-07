@@ -3087,8 +3087,14 @@ public class TroopsMod {
                                 || outcome == CampaignBattleSession.Outcome.RETREATED;
                     }).map(CampaignBattleSession.FortParticipant::entityId).toList();
             Forts.Fort fort = FORTS.get(entry.getKey());
-            if (fort != null && !survivingIds.isEmpty())
+            if (fort != null && !survivingIds.isEmpty()) {
                 SQUADS.transferTroopSquads(survivingIds, "fort:" + fort.id, fort.realm);
+                for (String id : survivingIds) {
+                    TroopEntity body = LIVE.get(id);
+                    Squads.Squad squad = SQUADS.squadOf(id);
+                    if (body != null && squad != null) body.setSquadId(squad.id);
+                }
+            }
         }
         if (!saveDurably())
             throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов и отрядов гарнизона");
