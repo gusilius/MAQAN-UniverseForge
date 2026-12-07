@@ -21,7 +21,7 @@ public final class CampaignCaptiveLedger {
                     || sourceRealm == null || sourceRealm.isBlank()
                     || captorRealm == null || captorRealm.isBlank()
                     || encounterId == null || encounterId.isBlank()
-                    || fortId <= 0 || dimension == null || dimension.isBlank()
+                    || fortId < 0 || dimension == null || dimension.isBlank()
                     || !Double.isFinite(x) || !Double.isFinite(z) || woundSeverity < 0
                     || woundSeverity > 3 || healingTicks < 0 || status == null)
                 throw new IllegalArgumentException("invalid campaign captive");
@@ -64,6 +64,7 @@ public final class CampaignCaptiveLedger {
     }
 
     public synchronized Captive get(String entityId) { return captives.get(entityId); }
+    public synchronized boolean hasEntity(String entityId) { return captives.containsKey(entityId); }
 
     public synchronized List<Captive> heldBy(String captorRealm) {
         return captives.values().stream()
