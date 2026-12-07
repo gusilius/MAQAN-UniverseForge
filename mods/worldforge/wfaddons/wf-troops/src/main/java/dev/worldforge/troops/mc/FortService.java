@@ -34,6 +34,75 @@ final class FortService {
 
     private FortService() {}
 
+    record CampaignGarrisonSnapshot(List<dev.worldforge.troops.CampaignBattleDeployment.FortDeployment> deployments,
+                                    Map<String, TroopEntity> troops, int sideACount, int sideBCount) {
+        CampaignGarrisonSnapshot {
+            deployments = List.copyOf(deployments);
+            troops = Map.copyOf(troops);
+        }
+    }
+
+    /**
+     * Returns only campaign fort defenders that are physically present in the encounter's
+     * map, dimension and battlefield. Every chunk covering a non-empty garrison must be
+     * FULL-loaded; a partial roster blocks attack instead of silently omitting defenders.
+     */
+    static CampaignGarrisonSnapshot campaignParticipants(
+            MinecraftServer server,
+            dev.worldforge.troops.CampaignBattleField.Plan field,
+            String dimension,
+            java.util.function.Predicate<ServerLevel> belongsToMap,
+            Map<Integer, String> sideARealms,
+            Map<Integer, String> sideBRealms) {
+        List<dev.worldforge.troops.CampaignBattleDeployment.FortDeployment> deployments = new ArrayList<>();
+        Map<String, TroopEntity> troopsById = new LinkedHashMap<>();
+        int sideA = 0, sideB = 0;
+        Set<String> realmsA = new HashSet<>(sideARealms.values());
+        Set<String> realmsB = new HashSet<>(sideBRealms.values());
+        for (Forts.Fort fort : TroopsMod.FORTS.all()) {
+            if (!dimension.equals(fort.dim)) continue;
+            boolean onA = realmsA.contains(fort.realm), onB = realmsB.contains(fort.realm);
+            if (onA == onB) continue;
+            if (Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ()) > field.radius() + fort.radius)
+                continue;
+            ServerLevel level = level(server, fort.dim);
+            if (level == null || !belongsToMap.test(level))
+                throw new IllegalStateException("Крепость участника находится вне загруженной карты: " + fort.id);
+            int minChunkX = net.minecraft.util.Mth.floor((fort.x - fort.radius) / 16.0);
+            int maxChunkX = net.minecraft.util.Mth.floor((fort.x + fort.radius) / 16.0);
+            int minChunkZ = net.minecraft.util.Mth.floor((fort.z - fort.radius) / 16.0);
+            int maxChunkZ = net.minecraft.util.Mth.floor((fort.z + fort.radius) / 16.0);
+            boolean allChunksLoaded = true;
+            for (int cx = minChunkX; cx <= maxChunkX; cx++)
+                for (int cz = minChunkZ; cz <= maxChunkZ; cz++)
+                    if (level.getChunk(cx, cz, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null)
+                        allChunksLoaded = false;
+            if (!allChunksLoaded && fort.garrison > 0)
+                throw new IllegalStateException("Гарнизон крепости " + fort.id + " частично выгружен; бой заблокирован до загрузки всех его чанков");
+            if (!allChunksLoaded) continue;
+            double radius = fort.radius + 1.5;
+            List<TroopEntity> guards = level.getEntitiesOfClass(TroopEntity.class,
+                    new AABB(fort.x - radius, level.getMinBuildHeight(), fort.z - radius,
+                            fort.x + radius, level.getMaxBuildHeight(), fort.z + radius),
+                    troop -> troop.isAlive() && troop.fortId == fort.id);
+            if (fort.garrison > 0 && guards.size() != fort.garrison)
+                throw new IllegalStateException("Состав гарнизона крепости " + fort.id
+                        + " не совпадает с сохранённой численностью; требуется сверка UUID");
+            for (TroopEntity troop : guards) {
+                String id = troop.getUUID().toString();
+                if (troopsById.putIfAbsent(id, troop) != null)
+                    throw new IllegalStateException("Физический UUID повторяется в нескольких гарнизонах: " + id);
+                if (!fort.realm.equals(troop.realm) || !dimension.equals(level.dimension().location().toString()))
+                    throw new IllegalStateException("Гарнизонный боец не совпадает с владельцем/измерением крепости: " + id);
+                deployments.add(new dev.worldforge.troops.CampaignBattleDeployment.FortDeployment(
+                        new dev.worldforge.troops.CampaignBattleSession.FortParticipant(
+                                id, fort.id, fort.realm, troop.unitId(), onA, dimension, troop.getX(), troop.getZ())));
+                if (onA) sideA++; else sideB++;
+            }
+        }
+        return new CampaignGarrisonSnapshot(deployments, troopsById, sideA, sideB);
+    }
+
     static ServerLevel level(MinecraftServer server, String dim) {
         return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(dim)));
     }
