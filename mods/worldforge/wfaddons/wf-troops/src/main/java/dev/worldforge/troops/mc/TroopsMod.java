@@ -2542,7 +2542,7 @@ public class TroopsMod {
                                         ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
                                         return 0;
                                     }
-                                })));
+                                }))));
     }
 
     // ---- команды ----
