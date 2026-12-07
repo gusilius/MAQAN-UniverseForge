@@ -83,7 +83,7 @@ public final class CampaignBattleDeployment {
             for (CampaignArmyProjection.Participant participant : army.projection().participants())
                 if (projected.putIfAbsent(participant.entityId(), participant) != null)
                     throw new IllegalArgumentException("duplicate participant in army projection");
-            if (deployment.participants().size() != projected.size() || projected.isEmpty())
+            if (deployment.participants().size() != projected.size())
                 throw new IllegalStateException("every deployed soldier must be loaded before tactical ownership can transfer");
 
             for (PhysicalPosition physical : deployment.participants()) {
