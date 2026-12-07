@@ -41,6 +41,8 @@ public final class Forts {
     public record Tick(boolean captured, double towerDps, boolean wallFell) {}
 
     private final Map<Integer, Fort> forts = new LinkedHashMap<>();
+    /** Durable per-encounter receipts prevent casualty/capture replay after restart. */
+    private final Map<String, String> campaignOutcomeReceipts = new TreeMap<>();
     private int next = 1;
 
     public Collection<Fort> all() { return forts.values(); }
@@ -57,6 +59,45 @@ public final class Forts {
     }
 
     public boolean remove(int id) { return forts.remove(id) != null; }
+
+    /**
+     * Applies the final garrison state of a campaign battle exactly once.
+     * The receipt and the ownership/count mutation are part of the same persisted Forts snapshot.
+     */
+    public synchronized boolean applyCampaignBattleOutcome(String encounterId, int fortId,
+                                                             String expectedRealm, String winnerRealm,
+                                                             int survivingDefenders) {
+        if (encounterId == null || encounterId.isBlank() || expectedRealm == null || expectedRealm.isBlank()
+                || winnerRealm == null || winnerRealm.isBlank() || survivingDefenders < 0)
+            throw new IllegalArgumentException("invalid campaign fort outcome");
+        Fort fort = forts.get(fortId);
+        if (fort == null) throw new IllegalStateException("campaign fort no longer exists: " + fortId);
+        String receiptId = encounterId + "|" + fortId;
+        String payload = expectedRealm + "|" + winnerRealm + "|" + survivingDefenders;
+        String previous = campaignOutcomeReceipts.get(receiptId);
+        if (previous != null) {
+            if (!previous.equals(payload))
+                throw new IllegalStateException("campaign fort outcome conflicts with its durable receipt: " + receiptId);
+            return false;
+        }
+        if (!expectedRealm.equals(fort.realm) && !winnerRealm.equals(fort.realm))
+            throw new IllegalStateException("fort ownership changed outside this campaign outcome: " + fortId);
+        if (!expectedRealm.equals(winnerRealm)) {
+            // Campaign control belongs to the winning realm. A player-owner UUID is not transferable
+            // to another realm, so the new realm controls the fort without retaining the old owner.
+            fort.owner = "";
+            fort.realm = winnerRealm;
+            fort.capture = 0;
+            fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
+        }
+        fort.garrison = survivingDefenders;
+        campaignOutcomeReceipts.put(receiptId, payload);
+        return true;
+    }
+
+    public synchronized boolean hasCampaignOutcome(String encounterId, int fortId) {
+        return campaignOutcomeReceipts.containsKey(encounterId + "|" + fortId);
+    }
 
     /** Урон стене; возвращает true, если стена только что рухнула. */
     public boolean damageWall(Fort f, double dmg) {
@@ -101,17 +142,24 @@ public final class Forts {
             l.add(m);
         }
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("v", "wf-forts/1"); root.put("next", next); root.put("forts", l);
+        root.put("v", "wf-forts/2"); root.put("next", next); root.put("forts", l);
+        root.put("campaignOutcomes", new TreeMap<>(campaignOutcomeReceipts));
         return Json.write(root);
     }
 
     @SuppressWarnings("unchecked")
     public void fromJson(String json) {
         forts.clear();
+        campaignOutcomeReceipts.clear();
         Object o = Json.parse(json);
         if (!(o instanceof Map)) return;
         Map<String, Object> root = (Map<String, Object>) o;
         next = root.get("next") instanceof Number n ? n.intValue() : 1;
+        if (root.get("campaignOutcomes") instanceof Map<?, ?> receipts)
+            for (Map.Entry<?, ?> entry : receipts.entrySet()) {
+                if (entry.getKey() instanceof String id && entry.getValue() instanceof String payload)
+                    campaignOutcomeReceipts.put(id, payload);
+            }
         if (root.get("forts") instanceof List<?> l) for (Object x : l) {
             Map<String, Object> m = (Map<String, Object>) x;
             Fort f = new Fort();
