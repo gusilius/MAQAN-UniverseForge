@@ -997,7 +997,8 @@ public final class ArmyEngine {
         Map<Integer, Map<String, Integer>> deployedB = new LinkedHashMap<>();
         encounter.sideAArmyIds().forEach(id -> deployedA.put(id, Map.of()));
         encounter.sideBArmyIds().forEach(id -> deployedB.put(id, Map.of()));
-        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm, false);
+        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB,
+                winnerRealm, false, false);
     }
 
     /**
@@ -1011,7 +1012,20 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> deployedA,
                                                         Map<Integer, Map<String, Integer>> deployedB,
                                                         String winnerRealm) {
-        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm, true);
+        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB,
+                winnerRealm, true, false);
+    }
+
+    /** Allows a realm whose only surviving physical defenders are in a fort garrison to win. */
+    public synchronized boolean completeTacticalBattle(TacticalEncounter encounter,
+                                                        Map<Integer, Map<String, Integer>> survivorsA,
+                                                        Map<Integer, Map<String, Integer>> survivorsB,
+                                                        Map<Integer, Map<String, Integer>> deployedA,
+                                                        Map<Integer, Map<String, Integer>> deployedB,
+                                                        String winnerRealm,
+                                                        boolean survivingFortGarrison) {
+        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB,
+                winnerRealm, true, survivingFortGarrison);
     }
 
     private synchronized boolean completeTacticalBattleInternal(TacticalEncounter encounter,
@@ -1020,7 +1034,8 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> deployedA,
                                                         Map<Integer, Map<String, Integer>> deployedB,
                                                         String winnerRealm,
-                                                        boolean preserveUndeployedReserve) {
+                                                        boolean preserveUndeployedReserve,
+                                                        boolean survivingFortGarrison) {
         if (encounter == null || survivorsA == null || survivorsB == null
                 || deployedA == null || deployedB == null)
             throw new IllegalArgumentException("Missing tactical battle result");
@@ -1059,8 +1074,8 @@ public final class ArmyEngine {
             winnerSurvivors += rosterMen(Map.of(army.id, survivorsA.get(army.id)));
         for (Army army : sideB) if (winnerRealm.equals(army.realm))
             winnerSurvivors += rosterMen(Map.of(army.id, survivorsB.get(army.id)));
-        if (winnerSurvivors <= 0)
-            throw new IllegalArgumentException("Tactical battle winner has no surviving campaign troops");
+        if (winnerSurvivors <= 0 && !survivingFortGarrison)
+            throw new IllegalArgumentException("Tactical battle winner has no surviving campaign troops or fort garrison");
 
         Map<Integer, Map<String, Integer>> originalA = mergeRosters(encounter.sideARosters(), deployedA);
         Map<Integer, Map<String, Integer>> originalB = mergeRosters(encounter.sideBRosters(), deployedB);
