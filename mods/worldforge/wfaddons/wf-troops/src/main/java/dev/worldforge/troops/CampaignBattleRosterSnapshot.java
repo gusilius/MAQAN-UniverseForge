@@ -81,8 +81,10 @@ public final class CampaignBattleRosterSnapshot {
                 .filter(op -> op.worldId().equals(worldId) && op.mapId().equals(mapId)
                         && op.armyId() == armyId)
                 .toList();
-        if (matching.isEmpty())
-            throw new IllegalStateException("campaign army has no durable muster history");
+        // An army may have a strategic reserve and no physically mustered soldiers yet.
+        // This is a valid empty physical projection; any known body still requires a receipt.
+        if (matching.isEmpty() && !bodyStates.isEmpty())
+            throw new IllegalStateException("campaign army has physical bodies but no durable muster history");
 
         Map<String, MilitaryDeathLedger.Pending> deathsByEntity = new HashMap<>();
         for (MilitaryDeathLedger.Pending receipt : deathReceipts) {
