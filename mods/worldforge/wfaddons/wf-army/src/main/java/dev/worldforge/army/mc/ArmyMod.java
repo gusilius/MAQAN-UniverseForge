@@ -85,8 +85,18 @@ public class ArmyMod {
                 marker.id = "wf_army:" + map.name + ":" + army.id;
                 marker.name = army.name == null || army.name.isBlank() ? "Армия " + army.id : army.name;
                 marker.type = "army";
+                // Reuse the existing army marker/model. While travelling, interpolate its
+                // map position between the current barony and the next route node.
                 marker.x = location.capX;
                 marker.z = location.capZ;
+                if (army.moving()) {
+                    dev.worldforge.mod.TitleData.Title next = map.titles.get(army.path.get(0));
+                    if (next != null) {
+                        double progress = Math.max(0.0, Math.min(0.999999, army.moveAcc));
+                        marker.x = location.capX + (next.capX - location.capX) * progress;
+                        marker.z = location.capZ + (next.capZ - location.capZ) * progress;
+                    }
+                }
                 dev.worldforge.mod.TitleData.Realm realm = map.titles.realms.get(army.realm);
                 marker.rgb = realm == null ? location.rgb : realm.rgb;
                 String commanderName = army.commander == null || army.commander.isBlank()
@@ -98,7 +108,9 @@ public class ArmyMod {
                         + ";leaderEntity=" + (leader == null ? "" : leader.entityUuid())
                         + ";leaderType=" + (leader == null ? "" : leader.entityTypeId())
                         + ";leaderModel=" + (leader == null ? "" : leader.modelProfile())
-                        + ";title=" + army.location + ";moving=" + army.moving();
+                        + ";title=" + army.location + ";moving=" + army.moving()
+                        + ";nextTitle=" + (army.moving() ? army.path.get(0) : 0)
+                        + ";moveProgress=" + (army.moving() ? Math.max(0.0, Math.min(0.999999, army.moveAcc)) : 0.0);
                 markers.add(marker);
             }
             return markers;
