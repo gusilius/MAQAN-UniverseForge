@@ -38,6 +38,7 @@ public final class CampaignBattleSession {
             survivorsB = freeze(survivorsB);
             deployedA = freeze(deployedA);
             deployedB = freeze(deployedB);
+            retreatedEntityIds = Collections.unmodifiableSet(new TreeSet<>(retreatedEntityIds == null ? Set.of() : retreatedEntityIds));
             if (deployedSurvivorsA < 0 || deployedSurvivorsB < 0 || deployedLossesA < 0 || deployedLossesB < 0)
                 throw new IllegalArgumentException("negative campaign battle totals");
         }
