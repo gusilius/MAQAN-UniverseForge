@@ -2654,7 +2654,7 @@ public class TroopsMod {
         if (server == null || WorldForgeMod.worldId() == null || !ModList.get().isLoaded("wf_army"))
             throw new IllegalStateException("Мир или стратегический мод ещё не готов");
         List<CampaignBattleSession.ArmyState> armyStates = new ArrayList<>();
-        List<CampaignBattleDeployment.ArmyDeployment> deployments = new ArrayList<>();
+        Map<Integer, List<CampaignBattleDeployment.PhysicalPosition>> physicalPositionsByArmy = new LinkedHashMap<>();
         Map<String, TroopEntity> troops = new LinkedHashMap<>();
         String dimension = null;
         int countA = 0, countB = 0;
@@ -2711,7 +2711,7 @@ public class TroopsMod {
                 List<CampaignBattleDeployment.PhysicalPosition> positions = snapshot.participants().stream()
                         .map(position -> new CampaignBattleDeployment.PhysicalPosition(
                                 position.entityId(), position.dimension(), position.x(), position.z())).toList();
-                deployments.add(new CampaignBattleDeployment.ArmyDeployment(state, dimension, positions));
+                physicalPositionsByArmy.put(armyId, positions);
                 if (sideA) countA += positions.size(); else countB += positions.size();
             }
         }
@@ -2725,6 +2725,10 @@ public class TroopsMod {
                 : net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
                 ResourceLocation.tryParse(dimension)));
         if (battleLevel == null) throw new IllegalStateException("Измерение поля боя недоступно");
+        List<CampaignBattleDeployment.ArmyDeployment> deployments = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState state : armyStates)
+            deployments.add(new CampaignBattleDeployment.ArmyDeployment(
+                    state, dimension, physicalPositionsByArmy.getOrDefault(state.armyId(), List.of())));
         List<CampaignBattleDeployment.ArmyDeployment> positioned = new ArrayList<>();
         int sideAOffset = 0, sideBOffset = 0;
         for (CampaignBattleDeployment.ArmyDeployment deployment : deployments) {
