@@ -90,6 +90,8 @@ public final class CampaignBattleDeployment {
                 CampaignArmyProjection.Participant identity = projected.get(physical.entityId());
                 if (identity == null || !expectedParticipants.add(physical.entityId()))
                     throw new IllegalArgumentException("physical participant identity differs from campaign projection");
+                if (!deployment.dimension().equals(physical.dimension()))
+                    throw new IllegalStateException("physical participant is in a different Minecraft dimension");
                 CampaignBattleField.Position position = new CampaignBattleField.Position(physical.x(), physical.z());
                 double dx = physical.x() - field.centerX(), dz = physical.z() - field.centerZ();
                 if (dx * dx + dz * dz > field.radius() * field.radius())
