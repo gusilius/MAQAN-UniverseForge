@@ -70,10 +70,22 @@ public final class CampaignBattleRosterSnapshot {
                                  Collection<MilitaryMusterLedger.Operation> operations,
                                  Map<String, PhysicalBody> bodyStates,
                                  Collection<MilitaryDeathLedger.Pending> deathReceipts) {
+        return build(worldId, mapId, armyId, realm, strategicReserve, armyTypeMap,
+                operations, bodyStates, deathReceipts, Set.of());
+    }
+
+    /** Return tombstones are supplied separately because they do not represent Character death. */
+    public static Snapshot build(String worldId, String mapId, int armyId, String realm,
+                                 Map<String, Integer> strategicReserve,
+                                 Map<String, String> armyTypeMap,
+                                 Collection<MilitaryMusterLedger.Operation> operations,
+                                 Map<String, PhysicalBody> bodyStates,
+                                 Collection<MilitaryDeathLedger.Pending> deathReceipts,
+                                 Collection<String> returnReceipts) {
         if (worldId == null || worldId.isBlank() || mapId == null || mapId.isBlank()
                 || armyId <= 0 || realm == null || realm.isBlank()
                 || strategicReserve == null || armyTypeMap == null
-                || operations == null || bodyStates == null || deathReceipts == null)
+                || operations == null || bodyStates == null || deathReceipts == null || returnReceipts == null)
             throw new IllegalArgumentException("complete campaign army identity and source snapshots are required");
 
         List<MilitaryMusterLedger.Operation> matching = operations.stream()
@@ -92,6 +104,11 @@ public final class CampaignBattleRosterSnapshot {
             if (deathsByEntity.putIfAbsent(receipt.troopEntityId(), receipt) != null)
                 throw new IllegalStateException("duplicate terminal death receipt for entity " + receipt.troopEntityId());
         }
+
+        Set<String> returnedByEntity = new HashSet<>();
+        for (String id : returnReceipts)
+            if (id == null || id.isBlank() || !returnedByEntity.add(id))
+                throw new IllegalStateException("invalid or duplicate durable return receipt");
 
         Set<String> seen = new HashSet<>();
         List<CampaignArmyProjection.Participant> projected = new ArrayList<>();
@@ -117,8 +134,15 @@ public final class CampaignBattleRosterSnapshot {
                 }
                 if (body == null || body.state() == BodyState.UNRESOLVED)
                     throw new IllegalStateException("physical participant state is unresolved (unloaded or missing): " + id);
-                if (body.state() == BodyState.DEAD || body.state() == BodyState.RETURNED)
+                if (body.state() == BodyState.DEAD)
+                    throw new IllegalStateException("dead body is missing its durable death receipt: " + id);
+                if (body.state() == BodyState.RETURNED) {
+                    if (!returnedByEntity.contains(id))
+                        throw new IllegalStateException("returned body is missing its durable return receipt: " + id);
                     continue;
+                }
+                if (returnedByEntity.contains(id))
+                    throw new IllegalStateException("durably returned participant is still projected as deployed: " + id);
                 if (body.armyId() != armyId || !realm.equals(body.realm())
                         || !spawn.dimension().equals(body.dimension())
                         || !spawn.unitId().equals(body.unitId()))
