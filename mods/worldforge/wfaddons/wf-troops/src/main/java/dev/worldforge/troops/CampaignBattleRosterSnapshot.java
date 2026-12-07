@@ -129,8 +129,8 @@ public final class CampaignBattleRosterSnapshot {
 
         CampaignArmyProjection.Snapshot projection = CampaignArmyProjection.project(
                 strategicReserve, projected, armyTypeMap);
-        if (projection.participants().isEmpty())
-            throw new IllegalStateException("campaign army has no deployed physical participants");
+        // A campaign army may consist entirely of strategic reserve. Its allied armies
+        // can still deploy; the encounter as a whole enforces that both sides have bodies.
         positions.sort(Comparator.comparing(PhysicalPosition::entityId));
         return new Snapshot(projection, positions);
     }
