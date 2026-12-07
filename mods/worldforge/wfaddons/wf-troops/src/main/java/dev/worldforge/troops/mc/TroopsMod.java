@@ -1710,6 +1710,24 @@ public class TroopsMod {
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
         if (ticks % 100 == 0) {
+            Map<String, Integer> healedPrisoners = CAPTIVES.advanceHealing(100);
+            if (!healedPrisoners.isEmpty() && ModList.get().isLoaded("wf_people")) {
+                for (Map.Entry<String, Integer> healed : healedPrisoners.entrySet()) {
+                    try (PersonBinding binding = acquirePersonGlobal(healed.getKey())) {
+                        if (binding == null) continue;
+                        CharacterDevelopment.healInjury(binding.character(), healed.getValue());
+                        binding.registry().access().mutateGlobal(binding.character().globalId, ignored -> { });
+                    } catch (RuntimeException failure) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf_troops: captive injury recovery failed for {}: {}",
+                                healed.getKey(), failure.toString(), failure);
+                    }
+                }
+                if (!saveDurably()) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: captive recovery journal could not be persisted");
+                }
+            }
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
