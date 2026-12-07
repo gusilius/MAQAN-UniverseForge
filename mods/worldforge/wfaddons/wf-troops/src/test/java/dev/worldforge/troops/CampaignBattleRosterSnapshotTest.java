@@ -78,6 +78,43 @@ class CampaignBattleRosterSnapshotTest {
     }
 
     @Test
+    void durableDeathReceiptClosesMissingBodyWithoutTreatingChunkUnloadAsDeath() {
+        String entity = "00000000-0000-0000-0000-000000000027";
+        String character = "00000000-0000-0000-0000-000000000028";
+        var op = new MilitaryMusterLedger.Operation(
+                "00000000-0000-0000-0000-000000000018", WORLD, "map-a", 7, REALM, "owner-a",
+                Map.of("levy", -10), List.of(),
+                List.of(new MilitaryMusterLedger.SquadPlan("squad-death", "Infantry", "owner-a",
+                        REALM, 0, 0, List.of(entity))),
+                List.of(new MilitaryMusterLedger.Spawn(entity, "levy_spear", "levy",
+                        "squad-death", DIM, 10, 64, 10, 0, character)),
+                MilitaryMusterLedger.Phase.COMMITTED);
+        var receipt = new MilitaryDeathLedger.Pending(character, entity, 42, "mob");
+        var result = CampaignBattleRosterSnapshot.build(WORLD, "map-a", 7, REALM,
+                Map.of("levy", 30), Map.of("levy", "levy_spear"),
+                List.of(op), Map.of(), List.of(receipt));
+        assertTrue(result.projection().participants().isEmpty());
+        assertTrue(result.participants().isEmpty());
+    }
+
+    @Test
+    void missingBodyWithoutTerminalDeathReceiptStillFailsClosed() {
+        String entity = "00000000-0000-0000-0000-000000000029";
+        String character = "00000000-0000-0000-0000-000000000030";
+        var op = new MilitaryMusterLedger.Operation(
+                "00000000-0000-0000-0000-000000000019", WORLD, "map-a", 7, REALM, "owner-a",
+                Map.of("levy", -10), List.of(),
+                List.of(new MilitaryMusterLedger.SquadPlan("squad-unloaded", "Infantry", "owner-a",
+                        REALM, 0, 0, List.of(entity))),
+                List.of(new MilitaryMusterLedger.Spawn(entity, "levy_spear", "levy",
+                        "squad-unloaded", DIM, 10, 64, 10, 0, character)),
+                MilitaryMusterLedger.Phase.COMMITTED);
+        assertThrows(IllegalStateException.class, () -> CampaignBattleRosterSnapshot.build(
+                WORLD, "map-a", 7, REALM, Map.of("levy", 30),
+                Map.of("levy", "levy_spear"), List.of(op), Map.of(), List.of()));
+    }
+
+    @Test
     void explicitDeathAndReturnReceiptsAreNotCountedAsDeployedBodies() {
         String deadId = "00000000-0000-0000-0000-000000000025";
         var deadOperation = operation("00000000-0000-0000-0000-000000000016", deadId,
