@@ -49,6 +49,8 @@ class CampaignBattleSessionTest {
         CampaignBattleSession.Result result = session.resolve("realm-a");
         assertEquals(Map.of("levy", 50), result.survivorsA().get(1));
         assertEquals(Map.of("archer", 30), result.survivorsB().get(2));
+        assertEquals(Map.of(1, Map.of("levy", 20)), result.deployedA());
+        assertEquals(Map.of(2, Map.of("archer", 10)), result.deployedB());
         assertEquals(1, result.deployedSurvivorsA());
         assertEquals(1, result.deployedSurvivorsB());
         assertEquals(1, result.deployedLossesA());
