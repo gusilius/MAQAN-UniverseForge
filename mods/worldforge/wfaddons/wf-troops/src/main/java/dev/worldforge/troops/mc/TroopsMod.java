@@ -3008,6 +3008,26 @@ public class TroopsMod {
                 throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
         }
 
+        // Apply each fort's final headcount/control once. The receipt is persisted with Forts
+        // so a restart between strategic completion and cleanup cannot replay losses/capture.
+        Map<Integer, List<CampaignBattleSession.FortParticipant>> byFort = new TreeMap<>();
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            byFort.computeIfAbsent(participant.fortId(), ignored -> new ArrayList<>()).add(participant);
+        String winnerRealm = resultWinnerRealm(session);
+        for (Map.Entry<Integer, List<CampaignBattleSession.FortParticipant>> entry : byFort.entrySet()) {
+            List<CampaignBattleSession.FortParticipant> participants = entry.getValue();
+            String originalRealm = participants.get(0).realm();
+            if (participants.stream().anyMatch(p -> !p.realm().equals(originalRealm)))
+                throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + entry.getKey());
+            int survivors = (int) participants.stream().filter(p -> {
+                CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                return outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED;
+            }).count();
+            FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm, survivors);
+        }
+        if (!saveDurably())
+            throw new IllegalStateException("Не удалось сохранить потери и контроль гарнизонов");
+
         // The engine has now atomically folded the survivors into their original armies.
         // Keep each surviving entity UUID alive and attached; do not respawn or demobilize it.
         for (CampaignBattleSession.ArmyState army : session.armies()) {
@@ -3037,10 +3057,15 @@ public class TroopsMod {
             if (body == null || !body.isAlive())
                 throw new IllegalStateException("Выживший защитник не загружен; ждём чанк: " + participant.entityId());
             Forts.Fort fort = FORTS.get(participant.fortId());
-            if (fort == null || !fort.realm.equals(participant.realm())
-                    || !fort.dim.equals(participant.dimension()))
-                throw new IllegalStateException("Исходная крепость гарнизона отсутствует или сменила владельца: "
+            if (fort == null || !fort.dim.equals(participant.dimension()))
+                throw new IllegalStateException("Крепость гарнизона отсутствует или сменила измерение: "
                         + participant.fortId());
+            // A captured fort transfers surviving defenders to the winning realm while preserving
+            // their UUID/Character identity. The fort receipt makes this transition replay-safe.
+            String allegiance = fort.realm;
+            if (!participant.realm().equals(allegiance) && !resultWinnerRealm(session).equals(allegiance))
+                throw new IllegalStateException("Крепость сменила владельца вне результата этого боя: " + participant.fortId());
+            body.setCampaignAllegiance("", allegiance, participant.fortId());
             body.forced = null;
             body.engage = TroopEntity.Engage.NEAR;
             body.hasDest = true;
@@ -3058,6 +3083,25 @@ public class TroopsMod {
         coordinator.purgeCompleted();
         CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).remove(encounter.id());
         if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить очистку боевой сессии");
+    }
+
+    private static String resultWinnerRealm(CampaignBattleSession session) {
+        Map<String, Integer> survivingByRealm = new TreeMap<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(army.realm(), 1, Integer::sum);
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), 1, Integer::sum);
+        }
+        return survivingByRealm.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
+                .map(Map.Entry::getKey)
+                .orElseThrow(() -> new IllegalStateException("Нет подтверждённых выживших для определения победителя"));
     }
 
     private static int listCampaignBattles(CommandSourceStack source) {
