@@ -21,6 +21,7 @@ public final class AdminArmyScreen extends Screen {
     private final List<String[]> units = new ArrayList<>();
     private int realmIndex, placeIndex, unitIndex, count = 100;
     private EditBox armyName;
+    private String nameValue = "Армия сценария";
     private String error = "";
 
     public AdminArmyScreen(String payload) {
@@ -93,7 +94,8 @@ public final class AdminArmyScreen extends Screen {
         row += 31;
         armyName = new EditBox(font, left + 20, row, 270, 20, Component.literal("Название армии"));
         armyName.setMaxLength(64);
-        armyName.setValue("Армия сценария");
+        armyName.setValue(nameValue);
+        armyName.setResponder(value -> nameValue = value);
         addRenderableWidget(armyName);
         row += 28;
         boolean ready = realm() != null && place() != null && unit() != null;
@@ -108,7 +110,7 @@ public final class AdminArmyScreen extends Screen {
     private void create() {
         Realm r = realm(); Place p = place(); String[] u = unit();
         if (r == null || p == null || u == null || minecraft == null || minecraft.player == null) return;
-        String name = armyName == null ? "Армия сценария" : armyName.getValue().trim();
+        String name = armyName == null ? nameValue.trim() : armyName.getValue().trim();
         if (name.isBlank()) name = "Армия сценария";
         ClientViews.command("wfarmy admin create " + r.id() + " " + p.id() + " " + u[0] + " " + count + " " + name);
         onClose();
