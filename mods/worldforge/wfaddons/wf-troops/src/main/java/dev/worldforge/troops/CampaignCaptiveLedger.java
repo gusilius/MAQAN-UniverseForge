@@ -1,0 +1,159 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.mod.Json;
+
+import java.util.*;
+
+/**
+ * Durable register for living soldiers captured after a physical campaign battle.
+ * Prisoners are deliberately not members of a fort garrison or an active squad.
+ */
+public final class CampaignCaptiveLedger {
+    public enum Status { HELD, RELEASED, RECRUITED }
+
+    public record Captive(String entityId, String characterId, String unitId,
+                          String sourceRealm, String captorRealm, String encounterId,
+                          int fortId, String dimension, double x, double z,
+                          boolean wounded, int woundSeverity, int healingTicks,
+                          Status status) {
+        public Captive {
+            if (entityId == null || entityId.isBlank() || unitId == null || unitId.isBlank()
+                    || sourceRealm == null || sourceRealm.isBlank()
+                    || captorRealm == null || captorRealm.isBlank()
+                    || encounterId == null || encounterId.isBlank()
+                    || fortId <= 0 || dimension == null || dimension.isBlank()
+                    || !Double.isFinite(x) || !Double.isFinite(z) || woundSeverity < 0
+                    || woundSeverity > 3 || healingTicks < 0 || status == null)
+                throw new IllegalArgumentException("invalid campaign captive");
+            characterId = characterId == null ? "" : characterId;
+        }
+
+        public Captive withStatus(Status next) {
+            return new Captive(entityId, characterId, unitId, sourceRealm, captorRealm,
+                    encounterId, fortId, dimension, x, z, wounded, woundSeverity,
+                    healingTicks, next);
+        }
+
+        public Captive withHealing(int ticks) {
+            return new Captive(entityId, characterId, unitId, sourceRealm, captorRealm,
+                    encounterId, fortId, dimension, x, z, ticks > 0, ticks > 0 ? woundSeverity : 0,
+                    ticks, status);
+        }
+    }
+
+    private final Map<String, Captive> captives = new TreeMap<>();
+    private final Map<String, String> receipts = new TreeMap<>();
+
+    public synchronized boolean capture(Captive captive) {
+        Objects.requireNonNull(captive, "captive");
+        String receiptId = captive.encounterId() + "|" + captive.entityId();
+        String payload = captive.sourceRealm() + "|" + captive.captorRealm() + "|"
+                + captive.fortId() + "|" + captive.wounded() + "|" + captive.woundSeverity();
+        String previous = receipts.get(receiptId);
+        if (previous != null) {
+            if (!previous.equals(payload))
+                throw new IllegalStateException("conflicting prisoner receipt: " + receiptId);
+            return false;
+        }
+        Captive existing = captives.get(captive.entityId());
+        if (existing != null && existing.status() == Status.HELD)
+            throw new IllegalStateException("soldier is already held as a prisoner: " + captive.entityId());
+        captives.put(captive.entityId(), captive);
+        receipts.put(receiptId, payload);
+        return true;
+    }
+
+    public synchronized Captive get(String entityId) { return captives.get(entityId); }
+
+    public synchronized List<Captive> heldBy(String captorRealm) {
+        return captives.values().stream()
+                .filter(c -> c.status() == Status.HELD && c.captorRealm().equals(captorRealm))
+                .toList();
+    }
+
+    public synchronized List<Captive> all() { return List.copyOf(captives.values()); }
+
+    public synchronized Captive transition(String entityId, String captorRealm, Status next) {
+        if (next == Status.HELD) throw new IllegalArgumentException("held is not a terminal transition");
+        Captive current = captives.get(entityId);
+        if (current == null || current.status() != Status.HELD
+                || !current.captorRealm().equals(captorRealm)) return null;
+        Captive changed = current.withStatus(next);
+        captives.put(entityId, changed);
+        return changed;
+    }
+
+    /** Advances only held prisoners; wound recovery never changes prisoner ownership. */
+    public synchronized int advanceHealing(int ticks) {
+        if (ticks <= 0) return 0;
+        int healed = 0;
+        for (Captive current : new ArrayList<>(captives.values())) {
+            if (current.status() != Status.HELD || current.healingTicks() <= 0) continue;
+            int remaining = Math.max(0, current.healingTicks() - ticks);
+            captives.put(current.entityId(), current.withHealing(remaining));
+            if (remaining == 0) healed++;
+        }
+        return healed;
+    }
+
+    public synchronized String toJson() {
+        List<Object> rows = new ArrayList<>();
+        for (Captive c : captives.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("entity", c.entityId()); row.put("character", c.characterId());
+            row.put("unit", c.unitId()); row.put("sourceRealm", c.sourceRealm());
+            row.put("captorRealm", c.captorRealm()); row.put("encounter", c.encounterId());
+            row.put("fortId", c.fortId()); row.put("dimension", c.dimension());
+            row.put("x", c.x()); row.put("z", c.z()); row.put("wounded", c.wounded());
+            row.put("woundSeverity", c.woundSeverity()); row.put("healingTicks", c.healingTicks());
+            row.put("status", c.status().name()); rows.add(row);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("format", "wf-campaign-captives/1");
+        root.put("captives", rows);
+        root.put("receipts", new TreeMap<>(receipts));
+        return Json.write(root);
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized void fromJson(String json) {
+        Object parsed = Json.parse(Objects.requireNonNull(json, "json"));
+        if (!(parsed instanceof Map<?, ?> root)
+                || !"wf-campaign-captives/1".equals(root.get("format"))
+                || !(root.get("captives") instanceof List<?> rows)
+                || !(root.get("receipts") instanceof Map<?, ?> savedReceipts))
+            throw new IllegalArgumentException("invalid campaign captive ledger");
+        Map<String, Captive> restored = new TreeMap<>();
+        for (Object raw : rows) {
+            if (!(raw instanceof Map<?, ?> row)) throw new IllegalArgumentException("invalid captive row");
+            String id = required(row.get("entity")), unit = required(row.get("unit"));
+            Captive c = new Captive(id, optional(row.get("character")), unit,
+                    required(row.get("sourceRealm")), required(row.get("captorRealm")),
+                    required(row.get("encounter")), number(row.get("fortId")).intValue(),
+                    required(row.get("dimension")), number(row.get("x")).doubleValue(),
+                    number(row.get("z")).doubleValue(), Boolean.TRUE.equals(row.get("wounded")),
+                    number(row.get("woundSeverity")).intValue(), number(row.get("healingTicks")).intValue(),
+                    Status.valueOf(required(row.get("status"))));
+            if (restored.putIfAbsent(id, c) != null) throw new IllegalArgumentException("duplicate captive UUID");
+        }
+        Map<String, String> restoredReceipts = new TreeMap<>();
+        for (Map.Entry<?, ?> entry : savedReceipts.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || !(entry.getValue() instanceof String value))
+                throw new IllegalArgumentException("invalid captive receipt");
+            restoredReceipts.put(key, value);
+        }
+        captives.clear(); captives.putAll(restored);
+        receipts.clear(); receipts.putAll(restoredReceipts);
+    }
+
+    private static String required(Object value) {
+        if (!(value instanceof String s) || s.isBlank()) throw new IllegalArgumentException("missing captive field");
+        return s;
+    }
+    private static String optional(Object value) { return value instanceof String s ? s : ""; }
+    private static Number number(Object value) {
+        if (!(value instanceof Number n) || !Double.isFinite(n.doubleValue()))
+            throw new IllegalArgumentException("invalid captive number");
+        return n;
+    }
+}
