@@ -1180,6 +1180,12 @@ public final class ArmyEngine {
 
     private void fight(War w, int loc, War.Side sideOfA, List<Army> A, List<Army> B,
                        boolean defA, ArmyCombatCompute.Result nativeCombat) {
+        fight(w, loc, sideOfA, A, B, defA, nativeCombat, null);
+    }
+
+    /** Uses a frozen campaign encounter ID when the player explicitly chose auto-resolve. */
+    private void fight(War w, int loc, War.Side sideOfA, List<Army> A, List<Army> B,
+                       boolean defA, ArmyCombatCompute.Result nativeCombat, String stableBattleId) {
         int menA0 = men(A), menB0 = men(B);
         Map<Integer, Map<String, Integer>> rosterA0 = snapshotRosters(A);
         Map<Integer, Map<String, Integer>> rosterB0 = snapshotRosters(B);
@@ -1218,7 +1224,7 @@ public final class ArmyEngine {
         String txt = "Битва за " + title(loc) + ": победа " + realmName(win.get(0).realm) + " (потери " + (aWins ? la : lb) + " против " + (aWins ? lb : la) + ")";
         war.battle(w.id, ws, weight, txt);
         recordCampaignBattle(w, loc, A, B, rosterA0, rosterB0, aWins ? la : lb, aWins ? lb : la,
-                win.isEmpty() ? "" : win.get(0).realm);
+                win.isEmpty() ? "" : win.get(0).realm, stableBattleId);
         say(txt);
         for (Army x : lose) retreat(x);
         for (Army x : win) { x.lastEvent = "победила в " + title(loc); x.path.clear(); }
@@ -1235,8 +1241,9 @@ public final class ArmyEngine {
     private void recordCampaignBattle(War battleWar, int location, List<Army> sideA, List<Army> sideB,
                                       Map<Integer, Map<String, Integer>> rosterA,
                                       Map<Integer, Map<String, Integer>> rosterB,
-                                      int casualtiesA, int casualtiesB, String winnerRealm) {
-        String battleId = "campaign:" + war.day + ":" + battleWar.id + ":" + location;
+                                      int casualtiesA, int casualtiesB, String winnerRealm, String stableBattleId) {
+        String battleId = stableBattleId == null || stableBattleId.isBlank()
+                ? "campaign:" + war.day + ":" + battleWar.id + ":" + location : stableBattleId;
         if (battleHistory.containsKey(battleId)) return;
         TitleData.Title terrain = d().get(location);
         double centerX = terrain == null ? 0 : terrain.capX;
@@ -1266,7 +1273,7 @@ public final class ArmyEngine {
                 sideA, sideB, war.day * 7919L + encounter.location(), encounter.defenderA()));
         List<ArmyCombatCompute.Result> result = ArmyCombatCompute.trySimulateBatch(request, types);
         fight(active, encounter.location(), sideOfA, sideA, sideB, encounter.defenderA(),
-                result == null ? null : result.get(0));
+                result == null ? null : result.get(0), encounter.id());
         return true;
     }
 
