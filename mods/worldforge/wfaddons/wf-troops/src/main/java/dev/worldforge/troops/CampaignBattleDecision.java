@@ -51,7 +51,8 @@ public final class CampaignBattleDecision {
     public synchronized Choice choice() { return choice; }
     public synchronized State state() { return state; }
     /** True until the chosen action has been durably executed and acknowledged. */
-    public synchronized boolean pending() { return !completed; }
+    public synchronized boolean pending() { return choice == null && !completed; }
+    public synchronized boolean chosen() { return choice != null && !completed; }
     public synchronized boolean completed() { return completed; }
     synchronized void complete() {
         if (choice == null) throw new IllegalStateException("campaign encounter has no player decision: " + encounterId);
