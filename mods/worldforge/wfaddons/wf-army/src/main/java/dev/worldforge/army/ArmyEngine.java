@@ -1083,7 +1083,7 @@ public final class ArmyEngine {
                 + realmName(winnerRealm) + " (потери " + casualtiesA + " / " + casualtiesB + ")";
         war.battle(battleWar.id, aWins ? sideOfA : sideOfA.opposite(), weight, summary);
         recordCampaignBattle(battleWar, encounter.location(), sideA, sideB,
-                originalA, originalB, casualtiesA, casualtiesB, winnerRealm);
+                originalA, originalB, casualtiesA, casualtiesB, winnerRealm, encounter.id());
         for (Army army : (aWins ? sideB : sideA)) {
             army.lastEvent = "отступает после тактического поражения";
             retreat(army);
