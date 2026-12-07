@@ -296,41 +296,47 @@ public class ArmyMod {
 
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent e) {
-        CommandDispatcher<CommandSourceStack> d = e.getDispatcher();
-        d.register(Commands.literal("wfarmy")
-                .then(Commands.literal("admin").requires(source -> source.hasPermission(2))
-                        .then(Commands.literal("create")
-                                .then(Commands.argument("realm", StringArgumentType.word())
-                                        .then(Commands.argument("location", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
-                                                .then(Commands.argument("type", StringArgumentType.word())
-                                                        .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
-                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
-                                                                        .executes(ctx -> createScenarioArmy(ctx.getSource(),
-                                                                                StringArgumentType.getString(ctx, "realm"),
-                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "location"),
-                                                                                StringArgumentType.getString(ctx, "type"),
-                                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count"),
-                                                                                StringArgumentType.getString(ctx, "name")))))))))
-                        .then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource())))
-                        .then(Commands.literal("move")
-                                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
-                                        .then(Commands.argument("target", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
-                                                .executes(ctx -> adminMoveArmy(ctx.getSource(),
-                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
-                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "target"))))))
-                        .then(Commands.literal("add")
-                                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
-                                        .then(Commands.argument("type", StringArgumentType.word())
-                                                .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
-                                                        .executes(ctx -> adminAddUnits(ctx.getSource(),
-                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+        CommandDispatcher<CommandSourceStack> dispatcher = e.getDispatcher();
+        com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> admin =
+                Commands.literal("admin").requires(source -> source.hasPermission(2));
+
+        admin.then(Commands.literal("create")
+                .then(Commands.argument("realm", StringArgumentType.word())
+                        .then(Commands.argument("location", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                .then(Commands.argument("type", StringArgumentType.word())
+                                        .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                        .executes(ctx -> createScenarioArmy(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "realm"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "location"),
                                                                 StringArgumentType.getString(ctx, "type"),
-                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count")))))))
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count"),
+                                                                StringArgumentType.getString(ctx, "name")))))))));
+
+        admin.then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource())));
+        admin.then(Commands.literal("move")
+                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                .executes(ctx -> adminMoveArmy(ctx.getSource(),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "target"))))));
+        admin.then(Commands.literal("add")
+                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .then(Commands.argument("type", StringArgumentType.word())
+                                .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                        .executes(ctx -> adminAddUnits(ctx.getSource(),
+                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                                StringArgumentType.getString(ctx, "type"),
+                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count")))))));
+
+        dispatcher.register(Commands.literal("wfarmy")
+                .then(admin)
                 .then(Commands.literal("screen")
-                        .executes(c -> screen(c.getSource(), ""))
-                        .then(Commands.argument("realm", StringArgumentType.word()).executes(c -> screen(c.getSource(), StringArgumentType.getString(c, "realm")))))
-                .then(Commands.literal("save").requires(s -> s.hasPermission(2)).executes(c ->
-                        persistNow(c.getSource().getServer()) ? 1 : 0)));
+                        .executes(ctx -> screen(ctx.getSource(), ""))
+                        .then(Commands.argument("realm", StringArgumentType.word())
+                                .executes(ctx -> screen(ctx.getSource(), StringArgumentType.getString(ctx, "realm")))))
+                .then(Commands.literal("save").requires(source -> source.hasPermission(2))
+                        .executes(ctx -> persistNow(ctx.getSource().getServer()) ? 1 : 0)));
     }
 
     private static int createScenarioArmy(CommandSourceStack source, String realm, int location,
