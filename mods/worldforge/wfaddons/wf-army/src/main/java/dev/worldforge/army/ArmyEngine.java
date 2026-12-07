@@ -991,7 +991,13 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> survivorsA,
                                                         Map<Integer, Map<String, Integer>> survivorsB,
                                                         String winnerRealm) {
-        return completeTacticalBattle(encounter, survivorsA, survivorsB, Map.of(), Map.of(), winnerRealm);
+        if (encounter == null)
+            throw new IllegalArgumentException("Missing tactical battle result");
+        Map<Integer, Map<String, Integer>> deployedA = new LinkedHashMap<>();
+        Map<Integer, Map<String, Integer>> deployedB = new LinkedHashMap<>();
+        encounter.sideAArmyIds().forEach(id -> deployedA.put(id, Map.of()));
+        encounter.sideBArmyIds().forEach(id -> deployedB.put(id, Map.of()));
+        return completeTacticalBattle(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm);
     }
 
     /**
