@@ -2545,7 +2545,7 @@ public class TroopsMod {
                                                 ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
                                                 return 0;
                                             }
-                                        })))))
+                                        }))))
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
                         c.getSource().sendSuccess(() -> Component.literal(u.id() + ": " + u.name() + " [" + u.role() + "] " + u.cost() + " зол. | здание: " + DEFS.recruitmentBuilding(u)), false);
