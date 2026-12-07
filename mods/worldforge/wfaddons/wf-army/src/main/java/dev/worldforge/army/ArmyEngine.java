@@ -997,7 +997,7 @@ public final class ArmyEngine {
         Map<Integer, Map<String, Integer>> deployedB = new LinkedHashMap<>();
         encounter.sideAArmyIds().forEach(id -> deployedA.put(id, Map.of()));
         encounter.sideBArmyIds().forEach(id -> deployedB.put(id, Map.of()));
-        return completeTacticalBattle(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm);
+        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm, false);
     }
 
     /**
@@ -1011,6 +1011,16 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> deployedA,
                                                         Map<Integer, Map<String, Integer>> deployedB,
                                                         String winnerRealm) {
+        return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB, winnerRealm, true);
+    }
+
+    private synchronized boolean completeTacticalBattleInternal(TacticalEncounter encounter,
+                                                        Map<Integer, Map<String, Integer>> survivorsA,
+                                                        Map<Integer, Map<String, Integer>> survivorsB,
+                                                        Map<Integer, Map<String, Integer>> deployedA,
+                                                        Map<Integer, Map<String, Integer>> deployedB,
+                                                        String winnerRealm,
+                                                        boolean preserveUndeployedReserve) {
         if (encounter == null || survivorsA == null || survivorsB == null
                 || deployedA == null || deployedB == null)
             throw new IllegalArgumentException("Missing tactical battle result");
@@ -1037,9 +1047,9 @@ public final class ArmyEngine {
 
         List<Army> sideA = new ArrayList<>(), sideB = new ArrayList<>();
         validateTacticalSide(encounter.sideAArmyIds(), encounter.sideARosters(), encounter.sideARealms(),
-                survivorsA, deployedA, encounter.location(), sideA);
+                survivorsA, deployedA, encounter.location(), preserveUndeployedReserve, sideA);
         validateTacticalSide(encounter.sideBArmyIds(), encounter.sideBRosters(), encounter.sideBRealms(),
-                survivorsB, deployedB, encounter.location(), sideB);
+                survivorsB, deployedB, encounter.location(), preserveUndeployedReserve, sideB);
 
         Map<Integer, Map<String, Integer>> originalA = mergeRosters(encounter.sideARosters(), deployedA);
         Map<Integer, Map<String, Integer>> originalB = mergeRosters(encounter.sideBRosters(), deployedB);
@@ -1075,7 +1085,7 @@ public final class ArmyEngine {
     private void validateTacticalSide(List<Integer> ids, Map<Integer, Map<String, Integer>> originals,
                                       Map<Integer, String> realms, Map<Integer, Map<String, Integer>> survivors,
                                       Map<Integer, Map<String, Integer>> deployed,
-                                      int location, List<Army> output) {
+                                      int location, boolean preserveUndeployedReserve, List<Army> output) {
         for (int id : ids) {
             Army army = army(id);
             Map<String, Integer> original = originals.get(id), result = survivors.get(id);
@@ -1091,11 +1101,12 @@ public final class ArmyEngine {
             for (Map.Entry<String, Integer> unit : original.entrySet()) {
                 int surviving = result.getOrDefault(unit.getKey(), 0);
                 int deployedCount = deployedRoster.getOrDefault(unit.getKey(), 0);
-                if (surviving < unit.getValue())
+                if (preserveUndeployedReserve && surviving < unit.getValue())
                     throw new IllegalArgumentException("Tactical battle cannot remove un-deployed strategic reserve for army #" + id);
-                long maximum = (long) unit.getValue() + deployedCount;
+                long maximum = preserveUndeployedReserve
+                        ? (long) unit.getValue() + deployedCount : unit.getValue();
                 if (surviving > maximum)
-                    throw new IllegalArgumentException("Tactical survivors exceed the reserve plus deployed roster for army #" + id);
+                    throw new IllegalArgumentException("Tactical survivors exceed the original campaign roster for army #" + id);
             }
             for (Map.Entry<String, Integer> unit : result.entrySet()) {
                 if (unit.getKey() == null || unit.getValue() == null || unit.getValue() < 0
