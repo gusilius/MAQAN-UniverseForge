@@ -916,7 +916,9 @@ public class TroopsMod {
                 TroopEntity body = LIVE.get(participant.entityId());
                 if (body == null || !body.isAlive())
                     throw new IllegalStateException("Captured field soldier is not loaded: " + participant.entityId());
-                stageCampaignCaptive(session, winnerRealm, army.realm(), 0, body);
+                if (!CAPTIVES.hasEntity(participant.entityId()))
+                    stageCampaignCaptive(session, winnerRealm, army.realm(), 0, body);
+                session.observeCaptured(participant.entityId());
                 bodies.add(body);
             }
         }
@@ -926,13 +928,14 @@ public class TroopsMod {
             TroopEntity body = LIVE.get(participant.entityId());
             if (body == null || !body.isAlive())
                 throw new IllegalStateException("Captured defender is not loaded: " + participant.entityId());
-            stageCampaignCaptive(session, winnerRealm, participant.realm(), participant.fortId(), body);
+            if (!CAPTIVES.hasEntity(participant.entityId()))
+                stageCampaignCaptive(session, winnerRealm, participant.realm(), participant.fortId(), body);
+            session.observeCaptured(participant.entityId());
             bodies.add(body);
         }
-        if (bodies.isEmpty()) return;
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
-            throw new IllegalStateException("Captive ledger could not be persisted; physical bodies retained");
+            throw new IllegalStateException("Captive receipts and battle outcomes could not be persisted");
         }
         for (TroopEntity body : bodies) {
             SQUADS.remove(body.getUUID().toString());
@@ -940,11 +943,12 @@ public class TroopsMod {
             removeLive(body.getUUID().toString());
             body.discard();
         }
-        if (!saveDurably()) {
+        if (!bodies.isEmpty() && !saveDurably()) {
             actionPersistenceBlocked = true;
             throw new IllegalStateException("Could not persist removal of captive bodies from active squads");
         }
     }
+
 
     /** Combat hot path reads the value synchronized at join/injury, never hydrates or leases an NPC. */
     static double injuryCombatMultiplier(TroopEntity troop) {
@@ -3076,6 +3080,10 @@ public class TroopsMod {
                                                 CampaignBattleCoordinator coordinator,
                                                 CampaignBattleSession session) {
         ArmyEngine.TacticalEncounter encounter = session.encounter();
+        String winnerRealm = resultWinnerRealm(session);
+        // Commit prisoner status before calculating campaign survivors: captives leave
+        // the defeated army roster, while retreats remain field survivors.
+        captureCampaignPrisoners(session, winnerRealm);
         if (engine.campaignBattle(encounter.id()) == null) {
             Map<String, Integer> survivingByRealm = new TreeMap<>();
             for (CampaignBattleSession.ArmyState army : session.armies()) {
@@ -3106,10 +3114,6 @@ public class TroopsMod {
             if (!ArmyMod.persistActionMutation())
                 throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
         }
-
-        // Defeated survivors become captives; captured forts never inherit them as a new garrison.
-        String winnerRealm = resultWinnerRealm(session);
-        captureCampaignPrisoners(session, winnerRealm);
 
         // Only surviving defenders on the winning side remain assigned to the old garrison.
         Map<Integer, List<CampaignBattleSession.FortParticipant>> byFort = new TreeMap<>();
