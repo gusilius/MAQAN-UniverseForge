@@ -306,7 +306,18 @@ public class TroopsMod {
     }
 
     @SubscribeEvent
-    public void stopping(ServerStoppingEvent e) { save(); LIVE.clear(); server = null; }
+    public void stopping(ServerStoppingEvent e) {
+        for (Map.Entry<String, ArmyEngine.TacticalBattleBridge> entry : CAMPAIGN_BRIDGES.entrySet()) {
+            MapData map = WorldForgeMod.loadedMaps().get(entry.getKey());
+            if (map != null && ModList.get().isLoaded("wf_army"))
+                ArmyMod.armies(map).clearTacticalBattleBridge(entry.getValue());
+        }
+        CAMPAIGN_BRIDGES.clear();
+        save();
+        CAMPAIGN_BATTLES.clear();
+        LIVE.clear();
+        server = null;
+    }
 
     static void save() {
         if (!saveDurably()) LOGGER.error("wf_troops: durable save failed; latest military mutations must not be acknowledged as committed");
@@ -2561,8 +2572,9 @@ public class TroopsMod {
     private static void installCampaignBattleBridges() {
         if (server == null || !ModList.get().isLoaded("wf_army")) return;
         for (MapData map : WorldForgeMod.loadedMaps().values()) {
-            if (map == null || map.titles == null || CAMPAIGN_BRIDGES.containsKey(map.name)) continue;
+            if (map == null || map.titles == null) continue;
             CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.computeIfAbsent(map.name, ignored -> new CampaignBattleCoordinator());
+            if (CAMPAIGN_BRIDGES.containsKey(map.name)) continue;
             Path snapshot = dir(server).resolve("wf_campaign_battles_" + safeMapFile(map.name) + ".json");
             if (Files.exists(snapshot)) {
                 try { coordinator.fromJson(Files.readString(snapshot)); }
@@ -2640,25 +2652,30 @@ public class TroopsMod {
             source.sendFailure(Component.literal("Физическое развёртывание ещё не подключено; выбор не зафиксирован")); return 0;
         }
         try {
-            coordinator.choose(encounterId, choice);
-            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить выбор столкновения");
+            if (decision.choice() != null && decision.choice() != choice)
+                throw new IllegalStateException("Для этого столкновения уже сохранён другой вариант: " + decision.choice());
+            if (decision.choice() == null) {
+                coordinator.choose(encounterId, choice);
+                if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить выбор столкновения");
+            }
             ArmyEngine engine = ArmyMod.armies(map);
             if (choice == CampaignBattleDecision.Choice.AUTO_RESOLVE) {
                 if (engine.campaignBattle(encounterId) == null) engine.resolveTacticalBattleAutomatically(encounter);
-                if (!ArmyMod.persistNow(server)) throw new IllegalStateException("Не удалось сохранить результат авторасчёта");
+                if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить результат авторасчёта и кампанию");
             } else {
                 engine.withdrawFromEncounter(encounter, decision.initiatorRealm());
-                if (!ArmyMod.persistNow(server)) throw new IllegalStateException("Не удалось сохранить отступление");
+                if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить отступление и кампанию");
             }
             coordinator.complete(encounterId);
-            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить завершение столкновения");
+            if (!saveDurably()) throw new IllegalStateException("Результат исполнен, но подтверждение завершения не сохранено; повтор команды безопасен");
+            coordinator.purgeCompleted();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось очистить завершённую квитанцию; результат уже сохранён");
             source.sendSuccess(() -> Component.literal(choice == CampaignBattleDecision.Choice.AUTO_RESOLVE
                     ? "Авторасчёт завершён; результат записан в кампанию" : "Армия отступила; столкновение снято"), true);
             return 1;
         } catch (RuntimeException failure) {
-            actionPersistenceBlocked = true;
-            source.sendFailure(Component.literal("Решение не подтверждено: " + failure.getMessage()
-                    + ". Военные действия заблокированы до восстановления сохранения."));
+            source.sendFailure(Component.literal("Решение не завершено: " + failure.getMessage()
+                    + ". Повторите ту же команду после устранения причины; другой вариант выбора заблокирован."));
             LOGGER.error("wf_troops: campaign decision failed for {}: {}", encounterId, failure.toString(), failure);
             return 0;
         }
