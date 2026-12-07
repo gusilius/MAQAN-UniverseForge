@@ -311,7 +311,21 @@ public class ArmyMod {
                                                                                 StringArgumentType.getString(ctx, "type"),
                                                                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count"),
                                                                                 StringArgumentType.getString(ctx, "name")))))))))
-                        .then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource()))))
+                        .then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource())))
+                        .then(Commands.literal("move")
+                                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("target", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                                .executes(ctx -> adminMoveArmy(ctx.getSource(),
+                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "target"))))))
+                        .then(Commands.literal("add")
+                                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("type", StringArgumentType.word())
+                                                .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                                        .executes(ctx -> adminAddUnits(ctx.getSource(),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                                                StringArgumentType.getString(ctx, "type"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count")))))))
                 .then(Commands.literal("screen")
                         .executes(c -> screen(c.getSource(), ""))
                         .then(Commands.argument("realm", StringArgumentType.word()).executes(c -> screen(c.getSource(), StringArgumentType.getString(c, "realm")))))
@@ -339,6 +353,54 @@ public class ArmyMod {
             return 1;
         } catch (RuntimeException failure) {
             source.sendFailure(Component.literal("Не удалось создать армию: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Administrator campaign movement uses the same route/path and movement tick as ordinary armies. */
+    private static int adminMoveArmy(CommandSourceStack source, int armyId, int target) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || actionsBlocked()) {
+            source.sendFailure(Component.literal("Стратегическая карта недоступна или заблокирована"));
+            return 0;
+        }
+        try {
+            ArmyEngine engine = armies(map);
+            dev.worldforge.army.Army army = engine.army(armyId);
+            engine.move(armyId, target, army.realm);
+            if (!persistActionMutation()) {
+                source.sendFailure(Component.literal("Маршрут назначен, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Армия #" + armyId + " движется к " + engine.title(target)), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось назначить маршрут: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Adds a unit category to an existing campaign army without replacing its other categories. */
+    private static int adminAddUnits(CommandSourceStack source, int armyId, String type, int count) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || actionsBlocked()) {
+            source.sendFailure(Component.literal("Стратегическая карта недоступна или заблокирована"));
+            return 0;
+        }
+        try {
+            ArmyEngine engine = armies(map);
+            dev.worldforge.army.Army army = engine.army(armyId);
+            if (!engine.types.containsKey(type)) throw new IllegalArgumentException("Неизвестный тип войск: " + type);
+            if (army.men() > 100_000 - count) throw new IllegalArgumentException("Превышен лимит 100000 бойцов");
+            army.add(type, count);
+            if (!persistActionMutation()) {
+                source.sendFailure(Component.literal("Состав изменён в памяти, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("В армию #" + armyId + " добавлено " + count + " × " + type), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось изменить состав: " + failure.getMessage()));
             return 0;
         }
     }
