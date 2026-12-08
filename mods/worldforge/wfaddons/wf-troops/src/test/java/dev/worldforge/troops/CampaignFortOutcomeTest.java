@@ -44,6 +44,24 @@ class CampaignFortOutcomeTest {
     }
 
     @Test
+    void campaignSiegeDamagesWallsAndFiresTowersButNeverCapturesLocally() {
+        Forts forts = new Forts();
+        Forts.Fort fort = forts.create("Assault Keep", "defender", "realm-defender",
+                "minecraft:overworld", 0, 0, 20, 3);
+        double initialWall = fort.wall;
+        Forts.Tick first = forts.tickCampaignSiege(fort, 25, 0, true, 1.0);
+        assertTrue(first.wallFell() == (fort.wall <= 0));
+        assertTrue(fort.wall < initialWall);
+        assertTrue(first.towerDps() > 0);
+        for (int i = 0; i < 40; i++)
+            forts.tickCampaignSiege(fort, 25, 0, true, 1.0);
+        assertEquals("realm-defender", fort.realm);
+        assertEquals("defender", fort.owner);
+        assertEquals(0.0, fort.capture);
+        assertFalse(forts.hasCampaignOutcome("local-siege", fort.id));
+    }
+
+    @Test
     void defenderVictoryKeepsFortOwnerAndUpdatesSurvivorCount() {
         Forts forts = new Forts();
         Forts.Fort fort = forts.create("East Watch", "owner", "realm-a",
