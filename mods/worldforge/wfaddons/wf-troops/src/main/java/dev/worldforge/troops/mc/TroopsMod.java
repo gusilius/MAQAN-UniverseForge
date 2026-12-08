@@ -913,9 +913,8 @@ public class TroopsMod {
         for (CampaignBattleSession.ArmyState army : session.armies()) {
             if (winnerRealm.equals(army.realm())) continue;
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
-                if (outcome != CampaignBattleSession.Outcome.ALIVE
-                        && outcome != CampaignBattleSession.Outcome.WOUNDED) continue;
+                if (session.observations().get(participant.entityId())
+                        != CampaignBattleSession.Outcome.CAPTURED) continue;
                 TroopEntity body = LIVE.get(participant.entityId());
                 if (body == null || !body.isAlive())
                     throw new IllegalStateException("Captured field soldier is not loaded: " + participant.entityId());
@@ -927,8 +926,8 @@ public class TroopsMod {
         }
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
             if (winnerRealm.equals(participant.realm())
-                    || (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.ALIVE
-                    && session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.WOUNDED)) continue;
+                    || session.observations().get(participant.entityId())
+                    != CampaignBattleSession.Outcome.CAPTURED) continue;
             TroopEntity body = LIVE.get(participant.entityId());
             if (body == null || !body.isAlive())
                 throw new IllegalStateException("Captured defender is not loaded: " + participant.entityId());
