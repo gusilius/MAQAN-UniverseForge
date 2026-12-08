@@ -115,8 +115,9 @@ public final class CommandMode {
             return;
         }
         if (result.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE || result.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
-            if (mc.screen instanceof CampaignManagementScreen screen) screen.actionResult(result.accepted(), result.message());
-            else mc.player.displayClientMessage(Component.literal(result.message()), true);
+            CampaignManagementScreen.acceptActionResult(result.accepted(), result.message());
+            if (currentCommandView() == null)
+                mc.player.displayClientMessage(Component.literal(result.message()), true);
             return;
         }
         if (result.action() == OrderPacket.SQUAD_LIST) {
