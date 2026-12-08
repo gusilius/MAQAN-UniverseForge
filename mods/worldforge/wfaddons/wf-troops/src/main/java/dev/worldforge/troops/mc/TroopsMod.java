@@ -3035,7 +3035,8 @@ public class TroopsMod {
                     unloadedVirtualParticipants.add(new CampaignVirtualBattle.Participant(
                             participant.entityId(), participant.characterId(), participant.armyId(),
                             participant.realm(), sideA, participant.strategicUnitId(), participant.troopUnitId(),
-                            participant.strategicCount(), participant.attack(), participant.defense(),
+                            participant.strategicCount(), participant.reserveBacked(),
+                            participant.attack(), participant.defense(),
                             participant.morale(), participant.supply()));
                 }
                 List<CampaignBattleDeployment.PhysicalPosition> positions = snapshot.participants().stream()
