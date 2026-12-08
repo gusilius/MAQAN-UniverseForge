@@ -3103,8 +3103,19 @@ public class TroopsMod {
         // resolved by the deterministic campaign simulator while physical entities fight.
         List<CampaignVirtualBattle.Participant> virtual = CampaignVirtualBattle.fromReserves(
                 encounter, ready.session().armies(), DEFS.armyTypes());
-        ready.session().registerVirtualParticipants(virtual);
-        ready.session().applyVirtualOutcomes(CampaignVirtualBattle.simulate(encounter.id(), virtual));
+        if (!virtual.isEmpty()) {
+            long physicalPowerA = 0, physicalPowerB = 0;
+            for (CampaignBattleSession.ArmyState army : ready.session().armies()) {
+                long power = (long) army.projection().participants().size() * 100L;
+                if (army.sideA()) physicalPowerA += power; else physicalPowerB += power;
+            }
+            for (CampaignBattleSession.FortParticipant fort : ready.session().fortParticipants()) {
+                if (fort.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
+            }
+            ready.session().registerVirtualParticipants(virtual);
+            ready.session().applyVirtualOutcomes(CampaignVirtualBattle.simulate(
+                    encounter.id(), virtual, physicalPowerA, physicalPowerB));
+        }
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
 
