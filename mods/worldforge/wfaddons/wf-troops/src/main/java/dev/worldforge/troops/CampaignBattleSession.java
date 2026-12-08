@@ -174,6 +174,21 @@ public final class CampaignBattleSession {
     }
 
     /** Converts a previously deployed UUID to virtual execution while its Minecraft chunk is unloaded. */
+    /** Re-materializes the same UUID if its chunk returns before a virtual outcome is committed. */
+    public synchronized boolean materializeVirtualizedParticipant(String entityId) {
+        CampaignVirtualBattle.Participant participant = virtualParticipants.get(entityId);
+        if (participant == null || participant.reserveBacked() || observations.containsKey(entityId)) return false;
+        CampaignArmyProjection.Participant physical = physicalParticipantsById.get(entityId);
+        if (physical == null) throw new IllegalStateException("virtualized physical UUID has no original projection");
+        Integer previousOwner = armies.values().stream()
+                .filter(army -> army.projection().participants().contains(physical))
+                .map(ArmyState::armyId).findFirst().orElse(null);
+        if (previousOwner == null) throw new IllegalStateException("virtualized physical UUID has no army owner");
+        virtualParticipants.remove(entityId);
+        participantArmy.put(entityId, previousOwner);
+        return true;
+    }
+
     public synchronized boolean virtualizeUnloadedPhysicalParticipant(String entityId, String characterId,
                                                                        String troopUnitId, int morale, int supply) {
         if (entityId == null || characterId == null || characterId.isBlank()
