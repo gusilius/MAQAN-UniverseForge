@@ -130,7 +130,8 @@ class CampaignBattleSessionTest {
     @Test
     void capturedParticipantsAreNotCountedAsLivingSurvivors() {
         CampaignBattleSession session = session();
-        session.observeCaptured("a1");
+        session.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(session.observeCaptured("a1"));
         session.observe("a2", CampaignBattleSession.Outcome.DEAD);
         session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
         CampaignBattleSession.Result result = session.resolve("realm-b");
