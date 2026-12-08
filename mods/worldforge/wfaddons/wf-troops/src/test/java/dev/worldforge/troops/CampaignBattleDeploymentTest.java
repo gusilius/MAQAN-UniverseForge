@@ -48,6 +48,9 @@ class CampaignBattleDeploymentTest {
         assertEquals(2, ready.participantPositions().size());
         assertEquals(2, checks.get());
         assertFalse(ready.session().readyToResolve());
+        assertEquals(ready.participantPositions(), ready.session().deploymentPositions());
+        assertEquals("minecraft:overworld", ready.session().deploymentDimension());
+        assertFalse(ready.session().deploymentApplied());
     }
 
     @Test

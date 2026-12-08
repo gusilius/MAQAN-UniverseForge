@@ -3067,6 +3067,73 @@ public class TroopsMod {
             troop.engageAnchorZ = troop.destZ;
             troop.setInvulnerable(false);
         }
+        runtime.ready().session().markDeploymentApplied();
+    }
+
+    /** Replay the exact saved placement after a crash before deployment was acknowledged. */
+    private static void resumeCampaignDeployment(CampaignBattleSession session, Map<String, TroopEntity> current) {
+        if (session.deploymentApplied()) return;
+        Map<String, CampaignBattleField.Position> positions = session.deploymentPositions();
+        Set<String> expected = new HashSet<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) expected.add(participant.entityId());
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) expected.add(participant.entityId());
+        if (positions.isEmpty() || !positions.keySet().equals(expected))
+            throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
+        if (!current.keySet().containsAll(expected))
+            throw new IllegalStateException("Ожидание загрузки всех участников перед восстановлением развёртывания");
+        TroopEntity first = current.get(expected.iterator().next());
+        if (!(first.level() instanceof ServerLevel level)
+                || !level.dimension().location().toString().equals(session.deploymentDimension()))
+            throw new IllegalStateException("Измерение сохранённого развёртывания недоступно");
+        double ax = 0, az = 0, bx = 0, bz = 0;
+        int ac = 0, bc = 0;
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                CampaignBattleField.Position p = positions.get(participant.entityId());
+                if (army.sideA()) { ax += p.x(); az += p.z(); ac++; } else { bx += p.x(); bz += p.z(); bc++; }
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleField.Position p = positions.get(participant.entityId());
+            if (participant.sideA()) { ax += p.x(); az += p.z(); ac++; } else { bx += p.x(); bz += p.z(); bc++; }
+        }
+        if (ac == 0 || bc == 0) throw new IllegalStateException("В плане развёртывания отсутствует одна из сторон");
+        ax /= ac; az /= ac; bx /= bc; bz /= bc;
+        for (String id : expected) {
+            CampaignBattleField.Position p = positions.get(id);
+            if (!isChunkLoaded(level, BlockPos.containing(p.x(), 64, p.z())))
+                throw new IllegalStateException("Ожидание загрузки чанков поля боя");
+        }
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants())
+                restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
+                        army.sideA(), ax, az, bx, bz, level);
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
+                    participant.sideA(), ax, az, bx, bz, level);
+        session.markDeploymentApplied();
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось сохранить подтверждение восстановления развёртывания");
+        }
+    }
+
+    private static void restoreCampaignParticipant(TroopEntity troop, CampaignBattleField.Position position,
+                                                   boolean sideA, double ax, double az, double bx, double bz,
+                                                   ServerLevel level) {
+        if (troop == null || !troop.isAlive() || troop.level() != level)
+            throw new IllegalStateException("Физический участник изменился во время восстановления развёртывания");
+        troop.moveTo(position.x(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                net.minecraft.util.Mth.floor(position.x()), net.minecraft.util.Mth.floor(position.z())),
+                position.z(), sideA ? 90.0f : 270.0f, 0);
+        troop.engage = TroopEntity.Engage.FULL;
+        troop.hasDest = true;
+        troop.destX = sideA ? bx : ax;
+        troop.destZ = sideA ? bz : az;
+        troop.hasEngageAnchor = true;
+        troop.engageAnchorX = troop.destX;
+        troop.engageAnchorZ = troop.destZ;
+        troop.setInvulnerable(false);
     }
 
     /** A fort's garrison/ownership is frozen while its defenders are deployed in a campaign battle. */
@@ -3123,6 +3190,7 @@ public class TroopsMod {
                             continue;
                         current.put(participant.entityId(), troop);
                     }
+                    resumeCampaignDeployment(session, current);
                     // Re-assert the battle command from the durable session every tick. Entity NBT
                     // is not the command journal; this also restores pursuit after a server restart.
                     double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
@@ -3448,7 +3516,10 @@ public class TroopsMod {
                         throw new IllegalStateException("Не удалось сохранить физическую боевую сессию");
                     }
                     deployCampaignRuntime(runtime);
-                    if (!saveDurably()) throw new IllegalStateException("Сессия сохранена, но приказ развёртывания не удалось подтвердить");
+                    if (!saveDurably()) {
+                        actionPersistenceBlocked = true;
+                        throw new IllegalStateException("Сессия сохранена, но приказ развёртывания не удалось подтвердить");
+                    }
                 } else if (!CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).containsKey(encounterId)) {
                     throw new IllegalStateException("Для выбранной атаки отсутствует восстановленная физическая сессия");
                 }

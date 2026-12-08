@@ -141,6 +141,25 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void deploymentPlanAndAppliedReceiptSurviveRestart() {
+        CampaignBattleSession original = session();
+        Map<String, CampaignBattleField.Position> positions = Map.of(
+                "a1", new CampaignBattleField.Position(-30, 0),
+                "a2", new CampaignBattleField.Position(-32, 0),
+                "b1", new CampaignBattleField.Position(30, 0));
+        original.setDeploymentPlan("minecraft:overworld", positions);
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), original.toJson());
+        assertEquals("minecraft:overworld", restored.deploymentDimension());
+        assertEquals(positions, restored.deploymentPositions());
+        assertFalse(restored.deploymentApplied());
+        restored.markDeploymentApplied();
+        CampaignBattleSession applied = CampaignBattleSession.fromJson(encounter(), restored.toJson());
+        assertTrue(applied.deploymentApplied());
+        assertEquals(positions, applied.deploymentPositions());
+        assertThrows(IllegalStateException.class, () -> applied.setDeploymentPlan("minecraft:the_nether", positions));
+    }
+
+    @Test
     void sessionSnapshotCannotBeAttachedToAnotherEncounter() {
         CampaignBattleSession original = session();
         String other = new ArmyEngine.TacticalEncounter("campaign:11:2:100", 11, 100, "2",

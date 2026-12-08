@@ -68,6 +68,10 @@ public final class CampaignBattleSession {
     private final Map<String, Integer> participantArmy;
     private final Map<String, FortParticipant> fortParticipants;
     private final Map<String, Outcome> observations = new LinkedHashMap<>();
+    /** Immutable placement journal, persisted before the first entity is moved. */
+    private String deploymentDimension = "";
+    private Map<String, CampaignBattleField.Position> deploymentPositions = Map.of();
+    private boolean deploymentApplied;
 
     public CampaignBattleSession(ArmyEngine.TacticalEncounter encounter,
                                  Collection<ArmyState> armyStates) {
@@ -119,6 +123,36 @@ public final class CampaignBattleSession {
     public Collection<ArmyState> armies() { return armies.values(); }
     public Collection<FortParticipant> fortParticipants() { return fortParticipants.values(); }
     public Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
+    public synchronized String deploymentDimension() { return deploymentDimension; }
+    public synchronized Map<String, CampaignBattleField.Position> deploymentPositions() { return deploymentPositions; }
+    public synchronized boolean deploymentApplied() { return deploymentApplied; }
+
+    public synchronized void setDeploymentPlan(String dimension, Map<String, CampaignBattleField.Position> positions) {
+        if (deploymentApplied) throw new IllegalStateException("campaign deployment is already applied");
+        if (dimension == null || dimension.isBlank() || positions == null || positions.isEmpty())
+            throw new IllegalArgumentException("campaign deployment dimension and positions are required");
+        Set<String> expected = new HashSet<>(participantArmy.keySet());
+        expected.addAll(fortParticipants.keySet());
+        if (!positions.keySet().equals(expected))
+            throw new IllegalArgumentException("deployment plan must position every physical participant exactly once");
+        Map<String, CampaignBattleField.Position> copy = new TreeMap<>();
+        positions.forEach((id, position) -> {
+            if (id == null || id.isBlank() || position == null) throw new IllegalArgumentException("invalid deployment position");
+            copy.put(id, position);
+        });
+        if (!deploymentDimension.isBlank() && (!deploymentDimension.equals(dimension) || !deploymentPositions.equals(copy)))
+            throw new IllegalStateException("campaign deployment plan is immutable");
+        deploymentDimension = dimension;
+        deploymentPositions = Collections.unmodifiableMap(copy);
+    }
+
+    public synchronized void markDeploymentApplied() {
+        if (deploymentDimension.isBlank() || deploymentPositions.isEmpty())
+            throw new IllegalStateException("campaign deployment plan has not been persisted");
+        deploymentApplied = true;
+    }
+
+    private synchronized void markLegacyDeploymentApplied() { deploymentApplied = true; }
 
     /**
      * Records a terminal state for a physical UUID. Replayed identical observations are
@@ -192,6 +226,11 @@ public final class CampaignBattleSession {
         Map<String, String> outcomes = new TreeMap<>();
         observations.forEach((id, outcome) -> outcomes.put(id, outcome.name()));
         root.put("observations", outcomes);
+        root.put("deploymentDimension", deploymentDimension);
+        Map<String, Object> positions = new TreeMap<>();
+        deploymentPositions.forEach((id, point) -> positions.put(id, Map.of("x", point.x(), "z", point.z())));
+        root.put("deploymentPositions", positions);
+        root.put("deploymentApplied", deploymentApplied);
         return dev.worldforge.mod.Json.write(root);
     }
 
@@ -254,6 +293,21 @@ public final class CampaignBattleSession {
             try { outcome = Outcome.valueOf(string(entry.getValue(), "participant outcome")); }
             catch (RuntimeException error) { throw new IllegalArgumentException("invalid campaign participant outcome", error); }
             session.observe(id, outcome);
+        }
+        if (root.get("deploymentPositions") instanceof Map<?, ?> savedPositions) {
+            String dimension = string(root.get("deploymentDimension"), "deployment dimension");
+            Map<String, CampaignBattleField.Position> positions = new TreeMap<>();
+            for (Map.Entry<?, ?> entry : savedPositions.entrySet()) {
+                if (!(entry.getValue() instanceof Map<?, ?> point)
+                        || !(point.get("x") instanceof Number x) || !(point.get("z") instanceof Number z))
+                    throw new IllegalArgumentException("invalid saved campaign deployment position");
+                positions.put(string(entry.getKey(), "deployment entity UUID"),
+                        new CampaignBattleField.Position(x.doubleValue(), z.doubleValue()));
+            }
+            session.setDeploymentPlan(dimension, positions);
+            if (Boolean.TRUE.equals(root.get("deploymentApplied"))) session.markDeploymentApplied();
+        } else {
+            session.markLegacyDeploymentApplied();
         }
         return session;
     }

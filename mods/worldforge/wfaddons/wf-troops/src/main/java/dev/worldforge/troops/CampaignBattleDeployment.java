@@ -154,6 +154,7 @@ public final class CampaignBattleDeployment {
             throw new IllegalStateException("no physical participants are available for the campaign battle");
         CampaignBattleSession session = new CampaignBattleSession(encounter,
                 byArmy.values().stream().map(ArmyDeployment::army).toList(), forts);
+        session.setDeploymentPlan(dimension, positions);
         return new Ready(session, dimension, positions);
     }
 }
