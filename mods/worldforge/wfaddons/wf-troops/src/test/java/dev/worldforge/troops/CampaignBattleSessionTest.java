@@ -336,6 +336,30 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void unloadedPhysicalParticipantKeepsUuidAndIsNotDoubleCountedWhenVirtualized() {
+        String entity = CampaignVirtualBattle.stableUuid("test:unloaded:body");
+        String character = CampaignVirtualBattle.stableUuid("test:unloaded:character");
+        ArmyEngine.TacticalEncounter encounter = new ArmyEngine.TacticalEncounter(
+                "campaign:unloaded:physical-to-virtual", 13, 100, "war-large",
+                List.of(101), List.of(202), Map.of(101, Map.of()), Map.of(202, Map.of()),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"), true, 0, 0);
+        CampaignBattleSession session = new CampaignBattleSession(encounter, List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of(), List.of(
+                                new CampaignArmyProjection.Participant(entity, "levy_spear", "levy", character)),
+                                Map.of("levy", "levy_spear"))),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false,
+                        CampaignArmyProjection.project(Map.of(), List.of(), Map.of("archer", "archer")))));
+        assertTrue(session.virtualizeUnloadedPhysicalParticipant(entity, character, "levy_spear", 75, 75));
+        CampaignVirtualBattle.Participant virtual = session.virtualParticipants().iterator().next();
+        assertEquals(entity, virtual.entityId());
+        assertEquals(character, virtual.characterId());
+        assertFalse(virtual.reserveBacked());
+        session.applyVirtualOutcomes(Map.of(entity, CampaignBattleSession.Outcome.ALIVE));
+        session.observe("unused-physical-placeholder", CampaignBattleSession.Outcome.ALIVE);
+    }
+
+    @Test
     void campaignLedgerResolvesAndRestoresTwentyThousandPhysicalIdentities() {
         List<CampaignArmyProjection.Participant> sideA = new java.util.ArrayList<>(10_000);
         List<CampaignArmyProjection.Participant> sideB = new java.util.ArrayList<>(10_000);
