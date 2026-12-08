@@ -2129,7 +2129,7 @@ public class TroopsMod {
             var captive = CAPTIVES.get(o.target());
             MapData map = EditorManager.dataFor(p.serverLevel());
             String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
-            if (captive == null || !Objects.equals(realm, captive.captorRealm()) || actionPersistenceBlocked) {
+            if (captive == null || (!p.hasPermissions(2) && !Objects.equals(realm, captive.captorRealm())) || actionPersistenceBlocked) {
                 NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
                         "Пленник недоступен вашему государству или сохранение заблокировано",
                         o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
