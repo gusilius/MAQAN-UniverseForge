@@ -3011,6 +3011,11 @@ public class TroopsMod {
                             || !operation.mapId().equals(map.name) || operation.armyId() != armyId) continue;
                     for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
                         String id = spawn.entityId();
+                        // The durable muster dimension is authoritative even when every
+                        // corresponding Minecraft entity is currently unloaded.
+                        if (dimension == null) dimension = spawn.dimension();
+                        else if (!dimension.equals(spawn.dimension()))
+                            throw new IllegalStateException("Участники кампании находятся в разных измерениях");
                         if (DEATHS.hasCompletedEntity(id)) {
                             bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
                                     CampaignBattleRosterSnapshot.BodyState.DEAD, "", 0, 0, "", realm, armyId));
@@ -3452,9 +3457,9 @@ public class TroopsMod {
                     // Virtual reserve combat is resolved only after the real battlefield has
                     // produced terminal observations. Its strength therefore reflects actual
                     // physical survivors instead of a pre-battle estimate.
-                    if (!session.virtualParticipants().isEmpty()
-                            && session.observations().keySet().stream().noneMatch(id ->
-                            session.virtualParticipants().stream().anyMatch(v -> v.entityId().equals(id)))) {
+                    boolean virtualPending = session.virtualParticipants().stream()
+                            .anyMatch(participant -> !session.observations().containsKey(participant.entityId()));
+                    if (virtualPending) {
                         Set<String> physicalIds = new HashSet<>();
                         session.armies().forEach(a -> a.projection().participants()
                                 .forEach(p -> physicalIds.add(p.entityId())));
