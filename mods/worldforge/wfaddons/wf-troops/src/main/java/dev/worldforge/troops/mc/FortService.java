@@ -53,7 +53,8 @@ final class FortService {
             String dimension,
             java.util.function.Predicate<ServerLevel> belongsToMap,
             Map<Integer, String> sideARealms,
-            Map<Integer, String> sideBRealms) {
+            Map<Integer, String> sideBRealms,
+            int battleLocationId) {
         List<dev.worldforge.troops.CampaignBattleDeployment.FortDeployment> deployments = new ArrayList<>();
         Map<String, TroopEntity> troopsById = new LinkedHashMap<>();
         int sideA = 0, sideB = 0;
@@ -67,11 +68,8 @@ final class FortService {
             // joins only when its owner/bot explicitly enabled campaign support for that fort.
             // Both cases remain bounded by the battlefield footprint so distant garrisons never
             // get pulled into a fight or block it because their chunks are unloaded.
-            double distanceToBattle = Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ());
-            boolean defendingItsOwnLocation = fort.inside(field.centerX(), field.centerZ());
-            boolean optedIntoNearbyBattle = fort.supportsNearbyCampaignBattles
-                    && distanceToBattle <= field.radius();
-            if (!defendingItsOwnLocation && !optedIntoNearbyBattle) continue;
+            if (!fort.participatesInCampaignBattle(battleLocationId,
+                    field.centerX(), field.centerZ(), field.radius())) continue;
             ServerLevel level = level(server, fort.dim);
             if (level == null || !belongsToMap.test(level))
                 throw new IllegalStateException("Крепость участника находится вне загруженной карты: " + fort.id);
@@ -235,7 +233,12 @@ final class FortService {
             return 0;
         }
         boolean neutral = realm.equals("!");
-        Forts.Fort f = TroopsMod.FORTS.create(name, neutral ? "" : p.getUUID().toString(), neutral ? "" : realm, p.level().dimension().location().toString(), p.getX(), p.getZ(), radius, towers);
+        dev.worldforge.mod.MapData map = EditorManager.dataFor(p.serverLevel());
+        dev.worldforge.mod.TitleData.Title province = map == null ? null : map.provinceAt(p.getBlockX(), p.getBlockZ());
+        int locationId = province == null ? 0 : province.id;
+        Forts.Fort f = TroopsMod.FORTS.create(name, neutral ? "" : p.getUUID().toString(),
+                neutral ? "" : realm, p.level().dimension().location().toString(),
+                p.getX(), p.getZ(), radius, towers, locationId);
         src.sendSuccess(() -> Component.literal("Крепость #" + f.id + " «" + f.name + "»: радиус " + (int) f.radius + ", стена " + (int) f.wallMax + ", башен " + f.towers + (neutral ? " (бандитская: враг всем)" : "")
                 + ". Гарнизон: /wftroops fort garrison " + f.id + " <тип> <число>"), false);
         return 1;
