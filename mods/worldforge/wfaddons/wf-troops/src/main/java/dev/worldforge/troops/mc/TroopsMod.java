@@ -115,6 +115,7 @@ public class TroopsMod {
     /** Durable physical battle sessions, keyed by immutable encounter ID and political map. */
     private static final Map<String, Map<String, CampaignBattleSession>> CAMPAIGN_SESSIONS = new ConcurrentHashMap<>();
     private static final Map<String, ArmyEngine.TacticalBattleBridge> CAMPAIGN_BRIDGES = new ConcurrentHashMap<>();
+    private static final Map<String, ArmyEngine.ArmyMovementBridge> CAMPAIGN_MARCH_BRIDGES = new ConcurrentHashMap<>();
 
     private static void removeLive(String entityId) {
         if (LIVE.remove(entityId) != null)
@@ -2872,6 +2873,10 @@ public class TroopsMod {
                 continue;
             }
             ArmyEngine engine = ArmyMod.armies(map);
+            ArmyEngine.ArmyMovementBridge marchBridge = (armyId, realm, location) ->
+                    orderPhysicalArmyMarch(map, armyId, realm, location);
+            engine.installArmyMovementBridge(marchBridge);
+            CAMPAIGN_MARCH_BRIDGES.put(map.name, marchBridge);
             ArmyEngine.TacticalBattleBridge bridge = encounter -> {
                 CampaignBattleDecision prior = coordinator.decision(encounter.id());
                 coordinator.offer(encounter);
@@ -2884,6 +2889,52 @@ public class TroopsMod {
         }
     }
 
+
+    /**
+     * Keeps the physical members of a strategic army marching toward its authoritative
+     * barony. The strategic army remains the source of truth; no duplicate troops are spawned.
+     * Unloaded entities resume this order when they become live again.
+     */
+    private static void orderPhysicalArmyMarch(MapData map, int armyId, String realm, int location) {
+        if (map == null || map.titles == null || realm == null || realm.isBlank()) return;
+        TitleData.Title title = map.titles.get(location);
+        if (title == null) return;
+        double targetX = CampaignBattleField.pixelToBlock(title.capX, map.w, map.bpp);
+        double targetZ = CampaignBattleField.pixelToBlock(title.capZ, map.h, map.bpp);
+        for (TroopEntity troop : LIVE.values()) {
+            if (troop == null || !troop.isAlive() || troop.armyId != armyId
+                    || !realm.equals(troop.realm) || !(troop.level() instanceof ServerLevel level)
+                    || EditorManager.dataFor(level) != map || troop.engage == TroopEntity.Engage.FULL
+                    || campaignParticipantEngaged(troop.getUUID().toString())) continue;
+            int slot = Math.floorMod(troop.getUUID().hashCode(), 16);
+            double angle = slot * (Math.PI * 2.0 / 16.0);
+            double radius = 2.5 + (slot % 3) * 1.5;
+            double x = targetX + Math.cos(angle) * radius;
+            double z = targetZ + Math.sin(angle) * radius;
+            if (troop.distanceToSqr(x, troop.getY(), z) <= 9.0) {
+                troop.hasDest = false;
+                troop.getNavigation().stop();
+                continue;
+            }
+            troop.engage = TroopEntity.Engage.NEAR;
+            troop.hasDest = true;
+            troop.destX = x;
+            troop.destZ = z;
+            troop.hasEngageAnchor = false;
+            troop.destYaw = Double.NaN;
+        }
+    }
+
+    private static boolean campaignParticipantEngaged(String entityId) {
+        for (Map<String, CampaignBattleSession> sessions : CAMPAIGN_SESSIONS.values())
+            for (CampaignBattleSession session : sessions.values())
+                if (session.observations().containsKey(entityId)
+                        || session.armies().stream().flatMap(a -> a.projection().participants().stream())
+                        .anyMatch(p -> p.entityId().equals(entityId))
+                        || session.fortParticipants().stream().anyMatch(p -> p.entityId().equals(entityId)))
+                    return true;
+        return false;
+    }
 
     private record CampaignRuntime(CampaignBattleDeployment.Ready ready,
                                    CampaignBattleField.Plan field,
