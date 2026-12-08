@@ -3596,7 +3596,7 @@ public class TroopsMod {
                     if (outcome == CampaignBattleSession.Outcome.ALIVE
                             || outcome == CampaignBattleSession.Outcome.WOUNDED
                             || outcome == CampaignBattleSession.Outcome.RETREATED)
-                        survivingByRealm.merge(army.realm(), 1, Integer::sum);
+                        survivingByRealm.merge(army.realm(), Muster.SCALE, Integer::sum);
                 }
             }
             for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
@@ -3604,7 +3604,7 @@ public class TroopsMod {
                 if (outcome == CampaignBattleSession.Outcome.ALIVE
                         || outcome == CampaignBattleSession.Outcome.WOUNDED
                         || outcome == CampaignBattleSession.Outcome.RETREATED)
-                    survivingByRealm.merge(participant.realm(), 1, Integer::sum);
+                    survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
             }
             for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
@@ -3746,14 +3746,14 @@ public class TroopsMod {
                 if (outcome == CampaignBattleSession.Outcome.ALIVE
                         || outcome == CampaignBattleSession.Outcome.WOUNDED
                         || outcome == CampaignBattleSession.Outcome.RETREATED)
-                    survivingByRealm.merge(army.realm(), 1, Integer::sum);
+                    survivingByRealm.merge(army.realm(), Muster.SCALE, Integer::sum);
             }
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
             CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
             if (outcome == CampaignBattleSession.Outcome.ALIVE
                     || outcome == CampaignBattleSession.Outcome.WOUNDED
                     || outcome == CampaignBattleSession.Outcome.RETREATED)
-                survivingByRealm.merge(participant.realm(), 1, Integer::sum);
+                survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
         }
         for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
             CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
