@@ -208,9 +208,13 @@ public final class CampaignBattleSession {
         if (deploymentApplied) throw new IllegalStateException("campaign deployment is already applied");
         if (dimension == null || dimension.isBlank() || positions == null)
             throw new IllegalArgumentException("campaign deployment dimension and positions are required");
-        Set<String> expected = new HashSet<>(participantArmy.keySet());
+        // Deployment positions belong only to bodies that were physically deployed.
+        // Reserve-backed virtual identities never occupy Minecraft coordinates; a body
+        // virtualized after unloading retains its original position in the immutable projection.
+        Set<String> expected = new HashSet<>();
+        for (ArmyState army : armies.values())
+            army.projection().participants().forEach(participant -> expected.add(participant.entityId()));
         expected.addAll(fortParticipants.keySet());
-        expected.addAll(virtualParticipants.keySet());
         if (!positions.keySet().equals(expected))
             throw new IllegalArgumentException("deployment plan must position every physical participant exactly once");
         Map<String, CampaignBattleField.Position> copy = new TreeMap<>();
