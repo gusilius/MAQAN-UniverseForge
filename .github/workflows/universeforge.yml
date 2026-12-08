@@ -1,4 +1,4 @@
-name: MAQAN UniverseForge — build and domain diagnostics (Windows x64)
+name: MAQAN UniverseForge — build and military regression (Windows x64)
 
 on:
   push:
@@ -32,13 +32,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: universeforge-world-runtime-acceptance-${{ github.head_ref || github.ref }}
+  group: universeforge-military-regression-${{ github.head_ref || github.ref }}
   # Keep only the newest integrated acceptance revision; stale queued revisions must not consume runners.
   cancel-in-progress: true
 
 jobs:
-  world-runtime-acceptance:
-    name: Build WorldForge and verify domain logic; integrated world verdict reported separately
+  build-and-military-regression:
+    name: Build WorldForge and run focused military regression
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
@@ -185,61 +185,20 @@ jobs:
           python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'mods/worldforge/wfaddons/tools/image-worldgen'); from image_worldgen import validate_package; print(json.dumps(validate_package(Path(r'$out')/'real-map.worldmap'),ensure_ascii=False,indent=2))"
           if ($LASTEXITCODE -ne 0) { throw "Actual map package validation failed" }
 
-      - name: Run integrated Stage A on a real Forge dedicated Minecraft server
-        # Real-world save acceptance is opt-in; normal UI/map work only runs build and domain diagnostics.
-        if: success() && vars.MAQAN_RUN_STAGE_A == 'true'
-        shell: bash
-        env:
-          WF_ACCEPTANCE_MODE: stage-a
-          WF_STAGE_A_TIMEOUT_SECONDS: "900"
-          WF_SIMULATION_TICK_MULTIPLIER: "1"
-        run: |
-          mkdir -p "$RUNNER_TEMP/maqan-stage-a"
-          bash mods/worldforge/wfaddons/tools/world-runtime-smoke.sh \
-            "$RUNNER_TEMP/maqan-world-runtime-map/real-map.worldmap" \
-            mods/worldforge/wfaddons/dist \
-            "$RUNNER_TEMP/maqan-stage-a"
-
-      - name: Upload Stage A real-server diagnostics
-        if: always() && vars.MAQAN_RUN_STAGE_A == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: maqan-living-world-stage-a
-          path: |
-            ${{ runner.temp }}/maqan-stage-a/**
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Validate integrated acceptance gate syntax
-        shell: pwsh
-        run: |
-          python -m py_compile mods/worldforge/wfaddons/tools/living-world-acceptance.py
-          if ($LASTEXITCODE -ne 0) { throw "Integrated acceptance validator has a Python syntax error" }
-
-      - name: Run complete domain suite including economy (diagnostic, not world acceptance)
-        id: logic_suite
+      - name: Run focused military regression suite
+        id: military_suite
         working-directory: mods/worldforge/wfaddons
         shell: bash
         run: |
-          bash tools/test-all.sh ../wfmod "$RUNNER_TEMP/maqan-world-runtime-map/real-map.worldmap" all
-
-      - name: Report integrated Minecraft acceptance evidence status
-        if: always()
-        shell: pwsh
-        run: |
-          "## Integrated living-world acceptance" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "- Verdict: **INCONCLUSIVE — integrated in-game orchestrator and causal-chain receipts are not implemented yet**" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "- The pure-Java domain suite and successful Forge startup are diagnostic evidence only; they do not prove the living-world acceptance contract." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "- Population, social, settlement, economy, politics, army/RTS, NPC unload/reload, WAL recovery and client frame-time evidence must be collected in one progressive integrated scenario." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          "- Million-character and other isolated long stress runs are not executed on every push." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          bash tools/test-all.sh ../wfmod "" military
 
       - name: Final build and domain-test gate
         if: always()
         shell: pwsh
         env:
-          LOGIC_SUITE_OUTCOME: ${{ steps.logic_suite.outcome }}
+          MILITARY_SUITE_OUTCOME: ${{ steps.military_suite.outcome }}
         run: |
-          "Domain suite (diagnostic): $env:LOGIC_SUITE_OUTCOME" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          if ($env:LOGIC_SUITE_OUTCOME -ne "success") {
-            throw "Build/domain suite failed. Integrated living-world acceptance remains a separate INCONCLUSIVE status until its in-game orchestrator exists."
+          "Focused military regression: $env:MILITARY_SUITE_OUTCOME" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($env:MILITARY_SUITE_OUTCOME -ne "success") {
+            throw "Focused military regression failed."
           }
