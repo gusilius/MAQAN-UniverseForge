@@ -170,6 +170,21 @@ public class ArmyMod {
      * replaced; callers that are about to remove physical troops must require true before
      * acknowledging that removal.
      */
+    /**
+     * Supplies strategic army snapshots to a caller-owned multi-domain world transaction.
+     * This deliberately performs no disk writes and does not acknowledge the mutation.
+     */
+    public static Map<Path, byte[]> campaignSnapshotFiles(MinecraftServer server) {
+        if (server == null || actionsBlocked())
+            throw new IllegalStateException("Strategic army state is blocked or the server is unavailable");
+        Map<Path, byte[]> snapshots = new LinkedHashMap<>();
+        for (Map.Entry<MapData, ArmyEngine> entry : ARMIES.entrySet()) {
+            Path target = EditorManager.overlayDir(server, entry.getKey()).resolve("wf_army.json");
+            snapshots.put(target, entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+        }
+        return snapshots;
+    }
+
     public static boolean persistNow(MinecraftServer server) {
         if (server == null) return false;
         if (actionsBlocked()) {
