@@ -3620,6 +3620,7 @@ public class TroopsMod {
             row.put("wall", fort.wall); row.put("wallMax", fort.wallMax);
             row.put("towers", fort.towers); row.put("garrison", fort.garrison);
             row.put("capture", fort.capture); row.put("breached", fort.breached());
+            row.put("canRecruit", realm.equals(fort.realm) && !fort.realm.isBlank());
             rows.add(row);
         }
         String payload = dev.worldforge.mod.Json.write(Map.of("kind", "forts", "rows", rows));
