@@ -3395,10 +3395,20 @@ public class TroopsMod {
                     // receipts intentionally remove casualties from the live projection, while the
                     // immutable session still owns their UUIDs until every participant is terminal.
                     Map<String, TroopEntity> current = new LinkedHashMap<>();
+                    Set<String> alreadyVirtualized = session.virtualParticipants().stream()
+                            .map(CampaignVirtualBattle.Participant::entityId)
+                            .collect(java.util.stream.Collectors.toSet());
                     for (CampaignBattleSession.ArmyState army : session.armies()) {
                         for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                             TroopEntity troop = LIVE.get(participant.entityId());
                             if (troop == null || !troop.isAlive()) continue;
+                            CampaignBattleSession.Outcome virtualOutcome = session.observations().get(participant.entityId());
+                            if (alreadyVirtualized.contains(participant.entityId()) && virtualOutcome != null) {
+                                if (virtualOutcome == CampaignBattleSession.Outcome.DEAD
+                                        || virtualOutcome == CampaignBattleSession.Outcome.CAPTURED)
+                                    discardVirtualizedBody(participant.entityId());
+                                continue;
+                            }
                             if (!(troop.level() instanceof ServerLevel level)
                                     || EditorManager.dataFor(level) != map
                                     || troop.armyId != army.armyId()
