@@ -2976,6 +2976,7 @@ public class TroopsMod {
         if (server == null || WorldForgeMod.worldId() == null || !ModList.get().isLoaded("wf_army"))
             throw new IllegalStateException("Мир или стратегический мод ещё не готов");
         List<CampaignBattleSession.ArmyState> armyStates = new ArrayList<>();
+        List<CampaignVirtualBattle.Participant> unloadedVirtualParticipants = new ArrayList<>();
         Map<Integer, List<CampaignBattleDeployment.PhysicalPosition>> physicalPositionsByArmy = new LinkedHashMap<>();
         Map<String, TroopEntity> troops = new LinkedHashMap<>();
         String dimension = null;
@@ -3030,6 +3031,13 @@ public class TroopsMod {
                 CampaignBattleSession.ArmyState state = new CampaignBattleSession.ArmyState(
                         armyId, realm, sideA, snapshot.projection());
                 armyStates.add(state);
+                for (CampaignVirtualBattle.Participant participant : snapshot.virtualParticipants()) {
+                    unloadedVirtualParticipants.add(new CampaignVirtualBattle.Participant(
+                            participant.entityId(), participant.characterId(), participant.armyId(),
+                            participant.realm(), sideA, participant.strategicUnitId(), participant.troopUnitId(),
+                            participant.strategicCount(), participant.attack(), participant.defense(),
+                            participant.morale(), participant.supply()));
+                }
                 List<CampaignBattleDeployment.PhysicalPosition> positions = snapshot.participants().stream()
                         .map(position -> new CampaignBattleDeployment.PhysicalPosition(
                                 position.entityId(), position.dimension(), position.x(), position.z())).toList();
@@ -3108,8 +3116,14 @@ public class TroopsMod {
                 position -> isChunkLoaded(battleLevel, BlockPos.containing(position.x(), 64, position.z())));
         // Strategic reserve manpower receives stable UUID/Character identities and is
         // resolved by the deterministic campaign simulator while physical entities fight.
-        List<CampaignVirtualBattle.Participant> virtual = CampaignVirtualBattle.fromReserves(
+        List<CampaignVirtualBattle.Participant> reserveVirtual = CampaignVirtualBattle.fromReserves(
                 encounter, ready.session().armies(), DEFS.armyTypes());
+        Map<String, CampaignVirtualBattle.Participant> canonicalVirtual = new TreeMap<>();
+        for (CampaignVirtualBattle.Participant participant : unloadedVirtualParticipants)
+            canonicalVirtual.put(participant.entityId(), participant);
+        for (CampaignVirtualBattle.Participant participant : reserveVirtual)
+            canonicalVirtual.putIfAbsent(participant.entityId(), participant);
+        List<CampaignVirtualBattle.Participant> virtual = List.copyOf(canonicalVirtual.values());
         if (!virtual.isEmpty()) ready.session().registerVirtualParticipants(virtual);
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
