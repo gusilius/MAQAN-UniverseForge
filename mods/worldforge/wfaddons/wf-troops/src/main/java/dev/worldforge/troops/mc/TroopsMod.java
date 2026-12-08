@@ -13,6 +13,7 @@ import dev.worldforge.troops.CampaignBattleDeployment;
 import dev.worldforge.troops.CampaignBattleField;
 import dev.worldforge.troops.CampaignBattleRosterSnapshot;
 import dev.worldforge.troops.CampaignBattleSession;
+import dev.worldforge.troops.CampaignVirtualBattle;
 import dev.worldforge.mod.api.TreasuryApi;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.mod.economy.TreasuryLedger;
