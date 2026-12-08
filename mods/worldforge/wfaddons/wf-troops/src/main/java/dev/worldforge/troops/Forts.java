@@ -17,6 +17,8 @@ public final class Forts {
         public String name = "", owner = "", realm = "", dim = "minecraft:overworld";
         public double x, z, radius = 16, wall, wallMax = 400, capture, sinceHit = 999;
         public int towers = 2, garrison;
+        /** Nearby campaign battles are opt-in; a battle at this fort's own location always includes it. */
+        public boolean supportsNearbyCampaignBattles;
 
         /**
          * Кто для крепости враг: безхозная (бандитская) - все; свой владелец и то же государство - нет; два частных владельца без государств
@@ -139,6 +141,7 @@ public final class Forts {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", f.id); m.put("name", f.name); m.put("owner", f.owner); m.put("realm", f.realm); m.put("dim", f.dim); m.put("x", f.x); m.put("z", f.z);
             m.put("radius", f.radius); m.put("wall", f.wall); m.put("wallMax", f.wallMax); m.put("towers", f.towers); m.put("capture", f.capture); m.put("sinceHit", f.sinceHit); m.put("garrison", f.garrison);
+            m.put("supportsNearbyCampaignBattles", f.supportsNearbyCampaignBattles);
             l.add(m);
         }
         Map<String, Object> root = new LinkedHashMap<>();
@@ -169,6 +172,7 @@ public final class Forts {
             f.towers = ((Number) m.get("towers")).intValue(); f.capture = ((Number) m.get("capture")).doubleValue();
             f.sinceHit = m.get("sinceHit") instanceof Number sinceHit ? Math.max(0, sinceHit.doubleValue()) : 999;
             f.garrison = m.get("garrison") instanceof Number garrison ? Math.max(0, garrison.intValue()) : 0;
+            f.supportsNearbyCampaignBattles = Boolean.TRUE.equals(m.get("supportsNearbyCampaignBattles"));
             forts.put(f.id, f);
             next = Math.max(next, f.id + 1);
         }
