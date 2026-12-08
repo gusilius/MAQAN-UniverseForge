@@ -3043,7 +3043,7 @@ public class TroopsMod {
                 Math.max(1, countA), Math.max(1, countB), Formations.Type.BLOCK, 1.8);
         FortService.CampaignGarrisonSnapshot garrisons = FortService.campaignParticipants(
                 server, field, dimension, level -> EditorManager.dataFor(level) == map,
-                encounter.sideARealms(), encounter.sideBRealms());
+                encounter.sideARealms(), encounter.sideBRealms(), encounter.location());
         for (Map.Entry<String, TroopEntity> entry : garrisons.troops().entrySet()) {
             if (troops.putIfAbsent(entry.getKey(), entry.getValue()) != null)
                 throw new IllegalStateException("Гарнизонный UUID уже принадлежит полевой армии: " + entry.getKey());
