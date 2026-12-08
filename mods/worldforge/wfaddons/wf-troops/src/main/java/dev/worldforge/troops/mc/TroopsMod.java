@@ -2097,6 +2097,26 @@ public class TroopsMod {
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_FORT_LIST) { sendCampaignFortList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
+            String[] fields = o.target().split(":", 2);
+            int fortId = Integer.parseInt(fields[0]);
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            Forts.Fort fort = FORTS.get(fortId);
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (fort == null || !realm.equals(fort.realm) || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Гарнизон недоступен: крепость не принадлежит вашему государству или сохранение заблокировано",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int made = FortService.garrisonDirect(p.createCommandSourceStack(), fortId, fields[1], o.arg());
+            boolean ok = made > 0 && saveDurably();
+            if (!ok) actionPersistenceBlocked = true;
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), ok,
+                    ok ? "Гарнизон пополнен: +" + made : "Пополнение гарнизона отклонено или не сохранено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
             String choice = switch (o.kind()) { case 0 -> "attack"; case 1 -> "auto"; case 2 -> "retreat"; default -> ""; };
             int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice);
