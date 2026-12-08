@@ -38,6 +38,18 @@ public final class Forts {
         public boolean breached() { return wall <= 0; }
         public double wallShare() { return wallMax <= 0 ? 0 : wall / wallMax; }
         public boolean inside(double px, double pz) { return Math.hypot(px - x, pz - z) <= radius; }
+
+        /**
+         * A fort always defends a battle taking place at its own location.
+         * Participation in a nearby field battle is explicitly opt-in per fort.
+         */
+        public boolean participatesInCampaignBattle(double battleX, double battleZ, double battleRadius) {
+            if (!Double.isFinite(battleX) || !Double.isFinite(battleZ)
+                    || !Double.isFinite(battleRadius) || battleRadius < 0) return false;
+            if (inside(battleX, battleZ)) return true;
+            return supportsNearbyCampaignBattles
+                    && Math.hypot(battleX - x, battleZ - z) <= battleRadius;
+        }
     }
 
     public record Tick(boolean captured, double towerDps, boolean wallFell) {}
