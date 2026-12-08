@@ -180,9 +180,19 @@ public final class CampaignBattleSession {
         return observe(entityId, Outcome.WOUNDED);
     }
 
-    /** Living loser who surrendered or was surrounded; removed from military rosters as a captive. */
+    /**
+     * Captivity is finalized after battlefield observations: a living or wounded loser may
+     * be captured during post-battle control resolution. Death and retreat are immutable.
+     */
     public synchronized boolean observeCaptured(String entityId) {
-        return observe(entityId, Outcome.CAPTURED);
+        if (!participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId))
+            throw new IllegalArgumentException("unknown campaign battle participant: " + entityId);
+        Outcome previous = observations.get(entityId);
+        if (previous == Outcome.CAPTURED) return false;
+        if (previous != Outcome.ALIVE && previous != Outcome.WOUNDED)
+            throw new IllegalStateException("only a living, non-retreated participant can be captured: " + entityId);
+        observations.put(entityId, Outcome.CAPTURED);
+        return true;
     }
 
     public synchronized boolean readyToResolve() {
