@@ -47,4 +47,14 @@ class CampaignBattleFieldTest {
         assertTrue(sideA.stream().allMatch(p -> Double.isFinite(p[0]) && Double.isFinite(p[1])));
         assertTrue(sideB.stream().allMatch(p -> Double.isFinite(p[0]) && Double.isFinite(p[1])));
     }
+    @Test
+    void formationPlannerSupportsTenThousandPhysicalSlotsPerSide() {
+        assertEquals(10_000, CampaignBattleField.MAX_SIDE_PARTICIPANTS);
+        List<Formations.Slot> slots = Formations.slots(Formations.Type.BLOCK, 10_000, 1.8);
+        assertEquals(10_000, slots.size());
+        List<double[]> positions = Formations.place(slots, 0, 0, 90);
+        assertEquals(10_000, positions.size());
+        assertTrue(positions.stream().allMatch(p -> Double.isFinite(p[0]) && Double.isFinite(p[1])));
+    }
+
 }
