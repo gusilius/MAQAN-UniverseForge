@@ -328,7 +328,7 @@ class CampaignBattleSessionTest {
         assertEquals(Map.of("levy", 20), result.survivorsA().get(101));
         assertEquals(Map.of("archer", 10), result.survivorsB().get(202));
         assertEquals(Map.of("levy", 10), result.deployedA().get(101));
-        assertEquals(Map.of("archer", 0), result.deployedB().get(202));
+        assertEquals(Map.of(), result.deployedB().get(202));
     }
 
     @Test
