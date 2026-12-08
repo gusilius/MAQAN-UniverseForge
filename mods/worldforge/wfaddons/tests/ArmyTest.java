@@ -225,6 +225,12 @@ public class ArmyTest {
         War aw = ai.war.declare(ids[0], ids[1], "conquest", List.of(ai.war.goalCandidates(ids[1]).get(0).id));
         int day = 0;
         while (aw.active && day < 1500) { ai.tick(1); day++; }
+        System.out.println("AI_WAR_DIAGNOSTIC active=" + aw.active + " day=" + day
+                + " sides=" + aw.sides + " armies=" + ai.armies.values().stream()
+                .map(x -> x.realm + ":" + x.men() + "@" + x.location + (x.moving() ? "->" + x.path : ""))
+                .toList() + " pools=" + aw.sides.keySet().stream().map(r -> r + ":" + ai.pool(r)).toList()
+                + " capitals=" + aw.sides.keySet().stream().map(r -> r + ":" + ai.capital(r)).toList()
+                + " events=" + ai.events.size());
         ok(ai.events.size() > 5, "ИИ воевал: событий " + ai.events.size());
         ok(!aw.active || Math.abs(aw.score) > 0 || ai.events.stream().anyMatch(x -> x.contains("осаждает") || x.contains("взято") || x.contains("сражается")), "война не застыла: есть мирное соглашение, счёт или подтверждённые осады/захваты (день " + day + ", активна=" + aw.active + ", счёт " + Math.round(aw.score) + ")");
         ai.events.stream().limit(8).forEach(System.out::println);
