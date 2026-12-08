@@ -116,6 +116,8 @@ public class TroopsMod {
     private static final Map<String, CampaignBattleCoordinator> CAMPAIGN_BATTLES = new ConcurrentHashMap<>();
     /** Durable physical battle sessions, keyed by immutable encounter ID and political map. */
     private static final Map<String, Map<String, CampaignBattleSession>> CAMPAIGN_SESSIONS = new ConcurrentHashMap<>();
+    /** Throttles campaign-battle telemetry; sampled outside the per-participant hot loop. */
+    private static volatile long nextCampaignMetricsNanos;
     private static final Map<String, ArmyEngine.TacticalBattleBridge> CAMPAIGN_BRIDGES = new ConcurrentHashMap<>();
     private static final Map<String, ArmyEngine.ArmyMovementBridge> CAMPAIGN_MARCH_BRIDGES = new ConcurrentHashMap<>();
 
@@ -3226,9 +3228,40 @@ public class TroopsMod {
         return false;
     }
 
+    /** Emits bounded battle telemetry alongside the whole-server TPS/CPU sampler. */
+    private static void logCampaignBattleMetrics() {
+        long now = System.nanoTime();
+        if (now < nextCampaignMetricsNanos) return;
+        nextCampaignMetricsNanos = now + 10_000_000_000L;
+        int sessions = 0, canonical = 0, observed = 0, forts = 0, loaded = 0;
+        for (Map<String, CampaignBattleSession> byEncounter : CAMPAIGN_SESSIONS.values()) {
+            for (CampaignBattleSession session : byEncounter.values()) {
+                sessions++;
+                canonical += session.armies().stream()
+                        .mapToInt(army -> army.projection().participants().size()).sum();
+                forts += session.fortParticipants().size();
+                observed += session.observations().size();
+                for (CampaignBattleSession.ArmyState army : session.armies())
+                    for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                        TroopEntity body = LIVE.get(participant.entityId());
+                        if (body != null && body.isAlive()) loaded++;
+                    }
+                for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                    TroopEntity body = LIVE.get(participant.entityId());
+                    if (body != null && body.isAlive()) loaded++;
+                }
+            }
+        }
+        Runtime runtime = Runtime.getRuntime();
+        LOGGER.info("MAQAN_CAMPAIGN_BATTLE_PERF sessions={} canonical_participants={} fort_participants={} observed={} unresolved={} loaded_physical={} heap_used_bytes={} heap_max_bytes={}",
+                sessions, canonical + forts, forts, observed, Math.max(0, canonical + forts - observed),
+                loaded, runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory());
+    }
+
     /** Advances physical encounters; missing/unloaded UUIDs remain unresolved and never become casualties. */
     private static void processCampaignBattles() {
         if (server == null || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")) return;
+        logCampaignBattleMetrics();
         for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet()) {
             MapData map = WorldForgeMod.loadedMaps().get(mapEntry.getKey());
             if (map == null || map.titles == null) continue;
