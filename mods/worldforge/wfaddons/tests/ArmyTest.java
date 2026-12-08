@@ -141,9 +141,11 @@ public class ArmyTest {
         // осада
         e.tick(1);
         ok(ar.siegeTitle == far, "армия на земле врага осаждает");
-        for (int i = 0; i < 40 && w.occupied.get(far) == null; i++) e.tick(1);
-        ok(w.occupied.get(far) == War.Side.ATTACKER, "баронство взято");
-        ok(w.score > score0, "очки войны выросли от осады");
+        for (int i = 0; i < 40 && (ar.siegeTitle != far || !ar.lastEvent.contains("требуется тактический штурм")); i++) e.tick(1);
+        ok(ar.siegeTitle == far && ar.lastEvent.contains("требуется тактический штурм"),
+                "осада достигает готовности и ожидает отдельного тактического штурма");
+        ok(w.occupied.get(far) == null && w.score == score0,
+                "стратегическая осада не захватывает баронство и не начисляет очки без результата тактического штурма");
 
         // снабжение: в чужих землях припасы тают, дома восстанавливаются
         ArmyEngine sp = fresh(a[0], ids);
