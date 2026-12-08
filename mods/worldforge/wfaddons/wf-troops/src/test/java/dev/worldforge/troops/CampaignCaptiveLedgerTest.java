@@ -44,7 +44,12 @@ class CampaignCaptiveLedgerTest {
     void healingAdvancesOnlyHeldCaptivesAndCanFinishAllWounds() {
         CampaignCaptiveLedger ledger = new CampaignCaptiveLedger();
         ledger.capture(captive("entity-1", "character-1", 1, 1200));
-        assertNotNull(ledger.transition("entity-1", "realm-winner", CampaignCaptiveLedger.Status.RELEASED));
+        CampaignCaptiveLedger.Captive released = ledger.transition(
+                "entity-1", "realm-winner", CampaignCaptiveLedger.Status.RELEASED);
+        assertNotNull(released);
+        assertEquals(CampaignCaptiveLedger.Status.RELEASED, released.status());
+        assertNull(ledger.transition("entity-1", "realm-winner", CampaignCaptiveLedger.Status.RELEASED),
+                "a completed release cannot be replayed as a second state transition");
         assertTrue(ledger.planHealing(1200).isEmpty());
         assertEquals(0, ledger.advanceHealing(1200).size());
     }
