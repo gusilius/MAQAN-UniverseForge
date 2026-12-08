@@ -118,7 +118,7 @@ public final class CampaignBattleSession {
                 throw new IllegalArgumentException("duplicate or null physical campaign/fort participant");
         }
         this.armies = Collections.unmodifiableMap(byId);
-        this.participantArmy = Collections.unmodifiableMap(participantOwners);
+        this.participantArmy = participantOwners;
         this.fortParticipants = Collections.unmodifiableMap(forts);
     }
 
@@ -154,6 +154,38 @@ public final class CampaignBattleSession {
                 throw new IllegalArgumentException("reserve-backed virtual roster does not exactly represent reserve for army " + army.armyId());
         }
         virtualParticipants.putAll(additions);
+    }
+
+    private CampaignArmyProjection.Participant physicalParticipant(String entityId) {
+        for (ArmyState army : armies.values())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants())
+                if (participant.entityId().equals(entityId)) return participant;
+        return null;
+    }
+
+    /** Converts a previously deployed UUID to virtual execution while its Minecraft chunk is unloaded. */
+    public synchronized boolean virtualizeUnloadedPhysicalParticipant(String entityId, String characterId,
+                                                                       String troopUnitId, int morale, int supply) {
+        if (entityId == null || characterId == null || characterId.isBlank()
+                || troopUnitId == null || troopUnitId.isBlank())
+            throw new IllegalArgumentException("unloaded physical participant identity is incomplete");
+        Integer armyId = participantArmy.get(entityId);
+        if (armyId == null || observations.containsKey(entityId) || virtualParticipants.containsKey(entityId))
+            return false;
+        CampaignArmyProjection.Participant physical = physicalParticipant(entityId);
+        if (physical == null) throw new IllegalStateException("physical participant projection is missing");
+        ArmyState army = armies.get(armyId);
+        CampaignVirtualBattle.Participant virtual = new CampaignVirtualBattle.Participant(
+                entityId, characterId, armyId, army.realm(), army.sideA(),
+                physical.strategicUnitId(), troopUnitId, Muster.SCALE, false,
+                CampaignVirtualBattle.attackForUnit(troopUnitId),
+                CampaignVirtualBattle.defenseForUnit(troopUnitId),
+                Math.max(0, Math.min(100, morale)), Math.max(0, Math.min(100, supply)));
+        if (virtualParticipants.size() >= CampaignVirtualBattle.MAX_CANONICAL_PARTICIPANTS)
+            throw new IllegalStateException("campaign virtual participant limit exceeded");
+        participantArmy.remove(entityId);
+        virtualParticipants.put(entityId, virtual);
+        return true;
     }
 
     public synchronized void applyVirtualOutcomes(Map<String, Outcome> outcomes) {
@@ -464,9 +496,10 @@ public final class CampaignBattleSession {
         for (ArmyState state : armies.values()) {
             List<String> survivingIds = state.projection().participants().stream()
                     .map(CampaignArmyProjection.Participant::entityId)
-                     .filter(id -> observations.get(id) == Outcome.ALIVE
+                     .filter(id -> !virtualParticipants.containsKey(id)
+                            && (observations.get(id) == Outcome.ALIVE
                             || observations.get(id) == Outcome.WOUNDED
-                            || observations.get(id) == Outcome.RETREATED).toList();
+                            || observations.get(id) == Outcome.RETREATED)).toList();
             Map<String,Integer> roster = new TreeMap<>(state.projection().strategicReserve());
             Map<String,Integer> reserveVirtual = new TreeMap<>(), reserveSurvivors = new TreeMap<>();
             Map<String,Integer> unloadedDeployed = new TreeMap<>(), unloadedSurvivors = new TreeMap<>();
@@ -477,7 +510,8 @@ public final class CampaignBattleSession {
                     if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
                         reserveSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
                 } else {
-                    unloadedDeployed.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                    if (physicalParticipant(p.entityId()) == null)
+                        unloadedDeployed.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
                     if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
                         unloadedSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
                 }
@@ -507,7 +541,9 @@ public final class CampaignBattleSession {
             int survivors = survivingIds.size();
             if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
             int losses = (int) state.projection().participants().stream()
-                    .filter(p -> observations.get(p.entityId()) == Outcome.DEAD || observations.get(p.entityId()) == Outcome.CAPTURED).count();
+                    .filter(p -> !virtualParticipants.containsKey(p.entityId())
+                            && (observations.get(p.entityId()) == Outcome.DEAD
+                            || observations.get(p.entityId()) == Outcome.CAPTURED)).count();
             int virtualSurvivors=0, virtualLosses=0;
             for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId()==state.armyId()) {
                 Outcome outcome=observations.get(p.entityId());
