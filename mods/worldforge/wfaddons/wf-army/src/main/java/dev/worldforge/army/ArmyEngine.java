@@ -1524,9 +1524,13 @@ public final class ArmyEngine {
             double engines = a.count("siege");
             s[1] += Math.min(4, 1 + 0.002 * a.men() + 0.25 * engines) * (0.6 + 0.4 * a.morale);
             if (s[1] >= s[2]) {
-                sieges.remove(a.location);
-                a.siegeTitle = 0;
-                try { takeBarony(w, me, a.location); a.lastEvent = "взяла " + title(a.location); } catch (TitleEditor.EditException ex) { a.lastEvent = ex.getMessage(); }
+                // Strategic siege progress is only a readiness signal. It must never
+                // transfer a fortified province by itself: the physical fort layer owns
+                // wall damage, tower fire, garrison combat and the final assault/capture.
+                // Once the blockade is complete, keep the siege active until FortService
+                // records that assault and transfers the fort/province in one result.
+                s[1] = s[2];
+                a.lastEvent = "осада подготовлена; требуется тактический штурм " + title(a.location);
             }
         }
         // освобождение: армия хозяина стоит на занятой врагом земле без осаждающих
