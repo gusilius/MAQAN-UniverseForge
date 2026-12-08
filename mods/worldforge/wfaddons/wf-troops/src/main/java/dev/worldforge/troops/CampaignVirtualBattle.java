@@ -34,8 +34,9 @@ public final class CampaignVirtualBattle {
                 throw new IllegalArgumentException("invalid virtual campaign participant");
         }
 
-        public int power() {
-            return Math.max(1, (attack * 2 + defense) * Math.max(10, morale) * Math.max(10, supply) / 10_000);
+        public long power() {
+            long base = (long) (attack * 2 + defense) * strategicCount;
+            return Math.max(1L, base * Math.max(10, morale) * Math.max(10, supply) / 10_000L);
         }
     }
 
