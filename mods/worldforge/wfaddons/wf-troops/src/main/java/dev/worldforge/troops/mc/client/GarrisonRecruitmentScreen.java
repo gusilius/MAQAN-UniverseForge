@@ -44,6 +44,18 @@ final class GarrisonRecruitmentScreen extends Screen {
                 .bounds(cx - 45, top + 132, 90, 20).build());
     }
 
+    static void acceptActionResult(boolean accepted, String message) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof GarrisonRecruitmentScreen screen) {
+            screen.status = message == null || message.isBlank()
+                    ? (accepted ? "Гарнизон пополнен" : "Пополнение отклонено") : message;
+            if (accepted && screen.parent instanceof CampaignManagementScreen campaign)
+                campaign.refresh();
+        } else if (mc.player != null && message != null && !message.isBlank()) {
+            mc.player.displayClientMessage(Component.literal(message), true);
+        }
+    }
+
     private void recruit() {
         if (units.isEmpty()) return;
         String type = units.get(Math.floorMod(selected, units.size()));
