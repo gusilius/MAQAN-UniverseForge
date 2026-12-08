@@ -92,7 +92,7 @@ public final class CampaignManagementScreen extends Screen {
                     .bounds(left + panelWidth - 30, rowTop + visible * 34 - 2, 20, 20).build());
     }
 
-    private void refresh() {
+    void refresh() {
         if (minecraft == null || minecraft.player == null) return;
         rows = List.of();
         status = "Запрос к серверу…";
