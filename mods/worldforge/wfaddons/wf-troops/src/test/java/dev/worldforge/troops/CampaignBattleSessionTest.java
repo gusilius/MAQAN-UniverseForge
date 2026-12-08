@@ -259,4 +259,41 @@ class CampaignBattleSessionTest {
                 new CampaignBattleSession.ArmyState(1, "realm-a", true,
                         CampaignArmyProjection.project(Map.of("levy", 40), List.of(), Map.of())))));
     }
+    @Test
+    void campaignLedgerResolvesAndRestoresTwentyThousandPhysicalIdentities() {
+        List<CampaignArmyProjection.Participant> sideA = new java.util.ArrayList<>(10_000);
+        List<CampaignArmyProjection.Participant> sideB = new java.util.ArrayList<>(10_000);
+        for (int i = 0; i < 10_000; i++) {
+            sideA.add(new CampaignArmyProjection.Participant("a-" + i, "levy_spear", "levy", "person-a-" + i));
+            sideB.add(new CampaignArmyProjection.Participant("b-" + i, "archer", "archer", "person-b-" + i));
+        }
+        ArmyEngine.TacticalEncounter largeEncounter = new ArmyEngine.TacticalEncounter(
+                "campaign:large-scale:10k-vs-10k", 10, 100, "war-large",
+                List.of(101), List.of(202),
+                Map.of(101, Map.of("levy", 100_000)),
+                Map.of(202, Map.of("archer", 100_000)),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"), true, 0, 0);
+        CampaignBattleSession original = new CampaignBattleSession(largeEncounter, List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of(), sideA, Map.of("levy", "levy_spear"))),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false,
+                        CampaignArmyProjection.project(Map.of(), sideB, Map.of("archer", "archer")))));
+
+        for (int i = 0; i < 10_000; i++) {
+            original.observe("a-" + i, CampaignBattleSession.Outcome.ALIVE);
+            original.observe("b-" + i, CampaignBattleSession.Outcome.DEAD);
+        }
+        assertTrue(original.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(largeEncounter, original.toJson());
+        assertTrue(restored.readyToResolve());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(10_000, result.deployedSurvivorsA());
+        assertEquals(0, result.deployedSurvivorsB());
+        assertEquals(0, result.deployedLossesA());
+        assertEquals(10_000, result.deployedLossesB());
+        assertEquals(Map.of("levy", 100_000), result.survivorsA().get(101));
+        assertEquals(Map.of("archer", 0), result.survivorsB().get(202));
+    }
+
 }
