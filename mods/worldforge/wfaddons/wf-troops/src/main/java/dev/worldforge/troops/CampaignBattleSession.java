@@ -212,7 +212,7 @@ public final class CampaignBattleSession {
         return lastKnownPositions.getOrDefault(entityId, deploymentPositions.get(entityId));
     }
     public synchronized void recordParticipantPosition(String entityId, double x, double z) {
-        if (!participantArmy.containsKey(entityId) || !Double.isFinite(x) || !Double.isFinite(z))
+        if (!physicalParticipantsById.containsKey(entityId) || !Double.isFinite(x) || !Double.isFinite(z))
             throw new IllegalArgumentException("invalid physical participant position update");
         lastKnownPositions.put(entityId, new CampaignBattleField.Position(x, z));
     }
