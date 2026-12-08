@@ -69,6 +69,7 @@ public final class CampaignBattleSession {
     private final ArmyEngine.TacticalEncounter encounter;
     private final Map<Integer, ArmyState> armies;
     private final Map<String, Integer> participantArmy;
+    private final Map<String, CampaignArmyProjection.Participant> physicalParticipantsById;
     private final Map<String, FortParticipant> fortParticipants;
     private final Map<String, CampaignVirtualBattle.Participant> virtualParticipants = new TreeMap<>();
     private final Map<String, Outcome> observations = new LinkedHashMap<>();
@@ -89,6 +90,7 @@ public final class CampaignBattleSession {
         if (armyStates == null) throw new IllegalArgumentException("campaign army states are required");
         Map<Integer, ArmyState> byId = new TreeMap<>();
         Map<String, Integer> participantOwners = new HashMap<>();
+        Map<String, CampaignArmyProjection.Participant> physicalById = new HashMap<>();
         for (ArmyState state : armyStates) {
             if (state == null || byId.putIfAbsent(state.armyId(), state) != null)
                 throw new IllegalArgumentException("duplicate or null campaign army state");
@@ -102,7 +104,8 @@ public final class CampaignBattleSession {
                     || !expected.equals(state.projection().strategicReserve()))
                 throw new IllegalArgumentException("physical projection does not match immutable campaign army snapshot");
             for (CampaignArmyProjection.Participant participant : state.projection().participants()) {
-                if (participantOwners.putIfAbsent(participant.entityId(), state.armyId()) != null)
+                if (participantOwners.putIfAbsent(participant.entityId(), state.armyId()) != null
+                        || physicalById.putIfAbsent(participant.entityId(), participant) != null)
                     throw new IllegalArgumentException("physical entity belongs to more than one campaign army");
             }
         }
@@ -119,6 +122,7 @@ public final class CampaignBattleSession {
         }
         this.armies = Collections.unmodifiableMap(byId);
         this.participantArmy = participantOwners;
+        this.physicalParticipantsById = Collections.unmodifiableMap(physicalById);
         this.fortParticipants = Collections.unmodifiableMap(forts);
     }
 
@@ -164,10 +168,7 @@ public final class CampaignBattleSession {
     }
 
     private CampaignArmyProjection.Participant physicalParticipant(String entityId) {
-        for (ArmyState army : armies.values())
-            for (CampaignArmyProjection.Participant participant : army.projection().participants())
-                if (participant.entityId().equals(entityId)) return participant;
-        return null;
+        return physicalParticipantsById.get(entityId);
     }
 
     /** Converts a previously deployed UUID to virtual execution while its Minecraft chunk is unloaded. */
