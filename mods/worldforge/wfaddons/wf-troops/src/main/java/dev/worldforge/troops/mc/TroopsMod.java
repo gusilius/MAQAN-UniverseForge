@@ -3037,8 +3037,10 @@ public class TroopsMod {
                 if (sideA) countA += positions.size(); else countB += positions.size();
             }
         }
+        // Virtual-only campaign battles still need a stable world/dimension anchor for
+        // persistence and optional fort participation. They do not force-load chunks or entities.
         if (dimension == null)
-            throw new IllegalStateException("Не удалось определить измерение полевых армий");
+            dimension = server.overworld().dimension().location().toString();
         CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter,
                 Math.max(1, countA), Math.max(1, countB), Formations.Type.BLOCK, 1.8);
         FortService.CampaignGarrisonSnapshot garrisons = FortService.campaignParticipants(
@@ -3177,6 +3179,10 @@ public class TroopsMod {
         for (CampaignBattleSession.ArmyState army : session.armies())
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) expected.add(participant.entityId());
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) expected.add(participant.entityId());
+        if (expected.isEmpty() && positions.isEmpty()) {
+            session.markDeploymentApplied();
+            return;
+        }
         if (positions.isEmpty() || !positions.keySet().equals(expected))
             throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
         if (!current.keySet().containsAll(expected))
