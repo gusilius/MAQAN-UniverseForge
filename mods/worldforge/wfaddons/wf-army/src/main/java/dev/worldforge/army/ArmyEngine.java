@@ -130,6 +130,19 @@ public final class ArmyEngine {
         boolean request(TacticalEncounter encounter);
     }
     private transient volatile TacticalBattleBridge tacticalBattleBridge;
+    @FunctionalInterface
+    public interface ArmyMovementBridge {
+        /** Called after the authoritative strategic army reaches a new barony. */
+        void moved(int armyId, String realm, int location);
+    }
+    private transient volatile ArmyMovementBridge armyMovementBridge;
+
+    public void installArmyMovementBridge(ArmyMovementBridge bridge) {
+        armyMovementBridge = Objects.requireNonNull(bridge, "army movement bridge");
+    }
+    public void clearArmyMovementBridge(ArmyMovementBridge bridge) {
+        if (armyMovementBridge == bridge) armyMovementBridge = null;
+    }
 
     public void installTacticalBattleBridge(TacticalBattleBridge bridge) {
         tacticalBattleBridge = Objects.requireNonNull(bridge, "tactical battle bridge");
@@ -867,6 +880,15 @@ public final class ArmyEngine {
                     }
                     a.location = a.path.remove(0);
                     byLocation.computeIfAbsent(a.location, ignored -> new ArrayList<>()).add(a);
+                    ArmyMovementBridge movementBridge = armyMovementBridge;
+                    if (movementBridge != null) {
+                        try {
+                            movementBridge.moved(a.id, a.realm, a.location);
+                        } catch (RuntimeException failure) {
+                            throw new IllegalStateException("Physical army march synchronization failed for army "
+                                    + a.id + " at barony " + a.location, failure);
+                        }
+                    }
                     if (hostileArmyAt(a, byLocation)) {
                         a.path.clear();
                         a.lastEvent = "встретила врага в " + title(a.location);
