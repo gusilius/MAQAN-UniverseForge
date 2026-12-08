@@ -83,10 +83,17 @@ public final class CampaignManagementScreen extends Screen {
                 String entity = string(row, "entity");
                 addRenderableWidget(Button.builder(Component.literal("Освободить"), b -> release(entity))
                         .bounds(left + panelWidth - 112, y + 2, 100, 22).build());
-            } else if (tab == Tab.FORTS && Boolean.TRUE.equals(row.get("canRecruit"))) {
+            } else if (tab == Tab.FORTS) {
                 String id = string(row, "id");
-                addRenderableWidget(Button.builder(Component.literal("Пополнить"), b -> openRecruitment(id))
-                        .bounds(left + panelWidth - 112, y + 2, 100, 22).build());
+                if (Boolean.TRUE.equals(row.get("canManageNearbyBattleSupport"))) {
+                    boolean enabled = Boolean.TRUE.equals(row.get("nearbyBattleSupport"));
+                    addRenderableWidget(Button.builder(Component.literal(enabled ? "Помощь рядом: ВКЛ" : "Помощь рядом: ВЫКЛ"),
+                                    b -> toggleNearbySupport(id, !enabled))
+                            .bounds(left + panelWidth - 238, y + 2, 122, 22).build());
+                }
+                if (Boolean.TRUE.equals(row.get("canRecruit")))
+                    addRenderableWidget(Button.builder(Component.literal("Пополнить"), b -> openRecruitment(id))
+                            .bounds(left + panelWidth - 112, y + 2, 100, 22).build());
             }
         }
         if (scroll > 0)
@@ -125,6 +132,13 @@ public final class CampaignManagementScreen extends Screen {
         CommandMode.send(new OrderPacket(OrderPacket.CAMPAIGN_BATTLE_CHOOSE, List.of(), choice,
                 0, 0, encounter, false, 0, java.util.UUID.randomUUID().toString()));
         status = "Решение отправлено серверу…";
+    }
+
+    private void toggleNearbySupport(String fortId, boolean enabled) {
+        CommandMode.send(new OrderPacket(OrderPacket.CAMPAIGN_FORT_NEARBY_SUPPORT, List.of(),
+                enabled ? 1 : 0, 0, 0, fortId, false, 0, java.util.UUID.randomUUID().toString()));
+        status = enabled ? "Запрос на разрешение участия в соседних боях отправлен…"
+                : "Запрос на отключение участия в соседних боях отправлен…";
     }
 
     private void release(String entity) {
@@ -210,7 +224,8 @@ public final class CampaignManagementScreen extends Screen {
                         + " · " + string(row, "realm") + " · гарнизон " + string(row, "garrison");
                 String walls = "Стена " + string(row, "wall") + "/" + string(row, "wallMax")
                         + " · башни " + string(row, "towers")
-                        + " · " + (Boolean.TRUE.equals(row.get("breached")) ? "ПРОБИТА" : "стена цела");
+                        + " · " + (Boolean.TRUE.equals(row.get("breached")) ? "ПРОБИТА" : "стена цела")
+                        + " · соседние бои: " + (Boolean.TRUE.equals(row.get("nearbyBattleSupport")) ? "разрешены" : "только защита своего места");
                 g.drawString(font, trim(label, panelWidth - 140), left + 18, y + 4, 0xFFE7EAF0, false);
                 g.drawString(font, walls, left + 18, y + 16, 0xFFB8C4D4, false);
             }
