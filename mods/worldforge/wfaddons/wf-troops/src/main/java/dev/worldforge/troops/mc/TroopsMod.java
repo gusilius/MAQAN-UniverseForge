@@ -2109,11 +2109,16 @@ public class TroopsMod {
                         o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
                 return;
             }
-            int made = FortService.garrisonDirect(p.createCommandSourceStack(), fortId, fields[1], o.arg());
-            boolean ok = made > 0 && saveDurably();
-            if (!ok) actionPersistenceBlocked = true;
+            int[] made = {0};
+            int accepted = executeMilitaryCommand(p.createCommandSourceStack(), "military.campaign_fort_garrison",
+                    Integer.toString(fortId), fields[1] + "|" + o.arg(), () -> {
+                        made[0] = FortService.garrisonDirect(p.createCommandSourceStack(), fortId, fields[1], o.arg());
+                        return made[0] > 0 ? 1 : 0;
+                    });
+            boolean ok = accepted > 0;
             NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), ok,
-                    ok ? "Гарнизон пополнен: +" + made : "Пополнение гарнизона отклонено или не сохранено",
+                    ok ? (made[0] > 0 ? "Гарнизон пополнен: +" + made[0] : "Приказ пополнения уже был исполнен ранее")
+                            : "Пополнение гарнизона отклонено или не сохранено",
                     o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
             return;
         }
