@@ -19,6 +19,7 @@ import dev.worldforge.mod.economy.TreasuryLedger;
 import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.EditorManager;
 import dev.worldforge.mod.TitleData;
+import dev.worldforge.mod.TitleEditor;
 import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterDevelopment;
@@ -3373,6 +3374,32 @@ public class TroopsMod {
         }
     }
 
+    /**
+     * Transfers a fort's strategic province through the canonical political-title editor.
+     * The political overlay is checkpointed before the military receipt. Replaying a battle
+     * is safe because an already transferred province is accepted; third-party changes fail closed.
+     */
+    static void transferFortProvinceToRealm(MapData map, Forts.Fort fort, String winnerRealm) {
+        if (fort == null || fort.locationId <= 0) return; // legacy forts remain compatible until rebound
+        if (map == null || map.titles == null || winnerRealm == null || winnerRealm.isBlank())
+            throw new IllegalStateException("Нельзя передать провинцию крепости без политической карты и государства-победителя");
+        TitleData.Title province = map.titles.get(fort.locationId);
+        if (province == null || province.tier != 0)
+            throw new IllegalStateException("Крепость " + fort.id + " привязана не к существующей провинции: " + fort.locationId);
+        if (!map.titles.realms.containsKey(winnerRealm))
+            throw new IllegalStateException("Государство-победитель отсутствует на политической карте: " + winnerRealm);
+        TitleData.Realm currentOwner = map.titles.realmOf(province);
+        if (currentOwner != null && !currentOwner.id.equals(fort.realm)
+                && !currentOwner.id.equals(winnerRealm))
+            throw new IllegalStateException("Провинция крепости уже принадлежит третьему государству: " + province.id);
+        if (currentOwner != null && currentOwner.id.equals(winnerRealm)) return;
+        TitleEditor editor = EditorManager.editorFor(map);
+        if (editor == null) throw new IllegalStateException("Редактор политической карты недоступен");
+        editor.give(winnerRealm, province.id);
+        if (server == null || !EditorManager.saveDirtyChecked(server))
+            throw new IllegalStateException("Не удалось сохранить передачу провинции крепости государству-победителю");
+    }
+
     private static void finalizeCampaignBattle(MapData map, ArmyEngine engine,
                                                 CampaignBattleCoordinator coordinator,
                                                 CampaignBattleSession session) {
@@ -3425,6 +3452,9 @@ public class TroopsMod {
                 CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
                 return winnerRealm.equals(p.realm()) && outcome == CampaignBattleSession.Outcome.ALIVE;
             }).count();
+            Forts.Fort fort = FORTS.get(entry.getKey());
+            if (fort != null && !winnerRealm.equals(originalRealm))
+                transferFortProvinceToRealm(map, fort, winnerRealm);
             FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm, survivors);
         }
         if (!saveDurably())
@@ -3814,6 +3844,10 @@ public class TroopsMod {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", fort.id); row.put("name", fort.name); row.put("realm", fort.realm);
             row.put("owner", fort.owner); row.put("dimension", fort.dim);
+            row.put("locationId", fort.locationId);
+            TitleData.Title province = map == null || map.titles == null ? null : map.titles.get(fort.locationId);
+            row.put("locationName", province == null
+                    ? (fort.locationId > 0 ? "Провинция #" + fort.locationId : "Не привязана") : province.name);
             row.put("x", fort.x); row.put("z", fort.z); row.put("radius", fort.radius);
             row.put("wall", fort.wall); row.put("wallMax", fort.wallMax);
             row.put("towers", fort.towers); row.put("garrison", fort.garrison);
