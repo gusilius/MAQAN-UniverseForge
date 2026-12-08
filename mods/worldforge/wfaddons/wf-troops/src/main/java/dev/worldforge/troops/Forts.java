@@ -29,8 +29,11 @@ public final class Forts {
         public boolean hostileTo(String otherOwner, String otherRealm) {
             // Isolated battle-lab realms deliberately place both sides in one temporary realm.
             // Distinct owners must remain hostile there, unlike ordinary same-realm campaign armies.
-            if (realm != null && realm.startsWith("wf_ai_test:") && realm.equals(otherRealm))
-                return !Objects.equals(owner, otherOwner);
+            if (realm != null && realm.startsWith("wf_ai_test:")) {
+                // A battle-lab fort interacts only with participants in that exact isolated realm.
+                // Campaign realms must not become accidental enemies of a temporary test battle.
+                return realm.equals(otherRealm) && !Objects.equals(owner, otherOwner);
+            }
             if (owner.isEmpty() && realm.isEmpty()) return true;
             if (!owner.isEmpty() && owner.equals(otherOwner)) return false;
             if (!realm.isEmpty() && realm.equals(otherRealm)) return false;
