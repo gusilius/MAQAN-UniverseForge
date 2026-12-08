@@ -575,7 +575,7 @@ public final class CampaignBattleSession {
             }
             for (CampaignArmyProjection.Participant participant : state.projection().participants())
                 if (observations.get(participant.entityId()) == Outcome.CAPTURED) captured.add(participant.entityId());
-            int survivors = survivingIds.size();
+            int survivors = Math.multiplyExact(survivingIds.size(), Muster.SCALE);
             if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
             int losses = (int) state.projection().participants().stream()
                     .filter(p -> !virtualParticipants.containsKey(p.entityId())
@@ -584,10 +584,13 @@ public final class CampaignBattleSession {
             int virtualSurvivors=0, virtualLosses=0;
             for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId()==state.armyId()) {
                 Outcome outcome=observations.get(p.entityId());
-                if(outcome==Outcome.ALIVE||outcome==Outcome.WOUNDED||outcome==Outcome.RETREATED)virtualSurvivors++;
-                else if(outcome==Outcome.DEAD||outcome==Outcome.CAPTURED)virtualLosses++;
+                if(outcome==Outcome.ALIVE||outcome==Outcome.WOUNDED||outcome==Outcome.RETREATED)
+                    virtualSurvivors=Math.addExact(virtualSurvivors,p.strategicCount());
+                else if(outcome==Outcome.DEAD||outcome==Outcome.CAPTURED)
+                    virtualLosses=Math.addExact(virtualLosses,p.strategicCount());
             }
-            survivors+=virtualSurvivors; losses+=virtualLosses;
+            survivors=Math.addExact(survivors,virtualSurvivors);
+            losses=Math.addExact(Math.multiplyExact(losses,Muster.SCALE),virtualLosses);
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
