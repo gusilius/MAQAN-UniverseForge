@@ -118,8 +118,10 @@ final class FortService {
             // Campaign battle owns final control and garrison accounting, but local
             // fort simulation must continue applying wall damage and tower fire.
             boolean campaignOwned = TroopsMod.campaignFortEngaged(f.id);
+            boolean strategicSiegePending = false;
             ServerLevel lv = level(server, f.dim);
             if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
+            strategicSiegePending = TroopsMod.campaignFortSiegePending(EditorManager.dataFor(lv), f);
             double r = f.radius + 40;
             List<TroopEntity> troops = lv.getEntitiesOfClass(TroopEntity.class, new AABB(f.x - r, lv.getMinBuildHeight(), f.z - r, f.x + r, lv.getMaxBuildHeight(), f.z + r));
             double siege = 0;
@@ -138,7 +140,7 @@ final class FortService {
                     if (d <= f.radius + reach) siege += t.def().siege();
                 }
             }
-            Forts.Tick tk = campaignOwned
+            Forts.Tick tk = campaignOwned || strategicSiegePending
                     ? TroopsMod.FORTS.tickCampaignSiege(f, siege, defenders, !hostile.isEmpty(), 1.0)
                     : TroopsMod.FORTS.tick(f, siege, attackers, defenders, !hostile.isEmpty(), 1.0);
             if (tk.towerDps() > 0 && f.towers > 0) {
@@ -147,7 +149,7 @@ final class FortService {
                 for (int i = 0; i < f.towers && i < hostile.size(); i++) hostile.get(i).hurt(lv.damageSources().generic(), each);
             }
             if (tk.wallFell()) tell(lv, f, "Стены «" + f.name + "» пали! Путь в крепость открыт.");
-            if (tk.captured() && captor != null) {
+            if (tk.captured() && captor != null && !strategicSiegePending) {
                 TroopsMod.transferFortProvinceToRealm(EditorManager.dataFor(lv), f, captor.realm);
                 String newOwner = "fort:" + f.id;
                 TroopsMod.FORTS.capture(f, newOwner, captor.realm);
