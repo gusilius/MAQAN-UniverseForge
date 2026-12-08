@@ -110,7 +110,7 @@ public final class CommandMode {
     public static void handleOrderResult(dev.worldforge.troops.mc.OrderResultPacket result) {
         Minecraft mc = Minecraft.getInstance();
         if (result == null || mc.player == null) return;
-        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_LIST || result.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) {
+        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_LIST || result.action() == OrderPacket.CAMPAIGN_PRISONER_LIST || result.action() == OrderPacket.CAMPAIGN_FORT_LIST) {
             CampaignManagementScreen.acceptPayload(result.action(), result.target(), result.message());
             return;
         }
