@@ -3052,9 +3052,14 @@ public class TroopsMod {
         }
         int totalA = countA + garrisons.sideACount();
         int totalB = countB + garrisons.sideBCount();
-        if (totalA == 0 || totalB == 0)
-            throw new IllegalStateException("Для обеих сторон нужны физические бойцы или защитники гарнизона");
-        field = CampaignBattleField.plan(map, encounter, totalA, totalB, Formations.Type.BLOCK, 1.8);
+        boolean strategicA = encounter.sideARosters().values().stream()
+                .anyMatch(roster -> roster.values().stream().mapToInt(Integer::intValue).sum() > 0);
+        boolean strategicB = encounter.sideBRosters().values().stream()
+                .anyMatch(roster -> roster.values().stream().mapToInt(Integer::intValue).sum() > 0);
+        if (totalA == 0 && !strategicA || totalB == 0 && !strategicB)
+            throw new IllegalStateException("Для обеих сторон нужны физические или стратегические участники");
+        field = CampaignBattleField.plan(map, encounter, Math.max(1, totalA), Math.max(1, totalB),
+                Formations.Type.BLOCK, 1.8);
         // Existing physical units must already be at the campaign location. The deployment
         // step may form them up locally, but must never teleport an army across the world.
         for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
