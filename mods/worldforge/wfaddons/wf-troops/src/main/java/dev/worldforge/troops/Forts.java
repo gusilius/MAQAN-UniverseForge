@@ -158,6 +158,26 @@ public final class Forts {
         return new Tick(captured, dps, fell);
     }
 
+    /**
+     * Campaign-owned siege tick: walls, repairs and towers remain active during the
+     * tactical encounter, but this method can never capture the fort. Ownership is
+     * committed only by the campaign battle result transaction.
+     */
+    public Tick tickCampaignSiege(Fort f, double siegeDmg, int defenders,
+                                  boolean enemiesNearWalls, double dt) {
+        if (f == null || !Double.isFinite(siegeDmg) || siegeDmg < 0
+                || defenders < 0 || !Double.isFinite(dt) || dt <= 0)
+            throw new IllegalArgumentException("invalid campaign siege tick");
+        f.garrison = defenders;
+        boolean fell = damageWall(f, siegeDmg * dt);
+        f.sinceHit = siegeDmg > 0 ? 0 : f.sinceHit + dt;
+        if (f.sinceHit >= REPAIR_IDLE_SECONDS && f.wall < f.wallMax && defenders > 0)
+            f.wall = Math.min(f.wallMax, f.wall + REPAIR_PER_SEC * defenders * dt);
+        double dps = !enemiesNearWalls || f.towers == 0 ? 0
+                : f.towers * TOWER_DPS * (defenders > 0 ? 1 : TOWER_BLIND);
+        return new Tick(false, dps, fell);
+    }
+
     /** Смена владельца: новая власть, стена наполовину разрушена, гарнизона нет. */
     public void capture(Fort f, String newOwner, String newRealm) {
         f.owner = newOwner; f.realm = newRealm; f.capture = 0; f.garrison = 0;
