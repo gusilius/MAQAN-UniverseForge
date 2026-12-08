@@ -12,7 +12,7 @@ import java.util.*;
  * UUID has an explicit terminal observation.
  */
 public final class CampaignBattleSession {
-    public enum Outcome { ALIVE, RETREATED, CAPTURED, DEAD }
+    public enum Outcome { ALIVE, WOUNDED, RETREATED, CAPTURED, DEAD }
 
     public record ArmyState(int armyId, String realm, boolean sideA,
                             CampaignArmyProjection.Snapshot projection) {
@@ -44,7 +44,8 @@ public final class CampaignBattleSession {
                          String winnerRealm,
                          int deployedSurvivorsA, int deployedSurvivorsB,
                          int deployedLossesA, int deployedLossesB,
-                         Set<String> retreatedEntityIds) {
+                         Set<String> retreatedEntityIds,
+                         Set<String> woundedEntityIds, Set<String> capturedEntityIds) {
         public Result {
             if (encounterId == null || encounterId.isBlank() || winnerRealm == null || winnerRealm.isBlank())
                 throw new IllegalArgumentException("invalid campaign battle result");
@@ -53,6 +54,8 @@ public final class CampaignBattleSession {
             deployedA = freeze(deployedA);
             deployedB = freeze(deployedB);
             retreatedEntityIds = Collections.unmodifiableSet(new TreeSet<>(retreatedEntityIds == null ? Set.of() : retreatedEntityIds));
+            woundedEntityIds = Collections.unmodifiableSet(new TreeSet<>(woundedEntityIds == null ? Set.of() : woundedEntityIds));
+            capturedEntityIds = Collections.unmodifiableSet(new TreeSet<>(capturedEntityIds == null ? Set.of() : capturedEntityIds));
             if (deployedSurvivorsA < 0 || deployedSurvivorsB < 0 || deployedLossesA < 0 || deployedLossesB < 0)
                 throw new IllegalArgumentException("negative campaign battle totals");
         }
@@ -170,6 +173,11 @@ public final class CampaignBattleSession {
     /** Records a battlefield-boundary retreat as a surviving terminal outcome, never as a casualty. */
     public synchronized boolean observeRetreat(String entityId) {
         return observe(entityId, Outcome.RETREATED);
+    }
+
+    /** A wounded soldier remains alive and returns to the original strategic roster. */
+    public synchronized boolean observeWounded(String entityId) {
+        return observe(entityId, Outcome.WOUNDED);
     }
 
     /** Living loser who surrendered or was surrounded; removed from military rosters as a captive. */
@@ -357,20 +365,29 @@ public final class CampaignBattleSession {
         Map<Integer, Map<String, Integer>> deployedA = new TreeMap<>(), deployedB = new TreeMap<>();
         int liveA = 0, liveB = 0, deadA = 0, deadB = 0;
         Set<String> retreated = new TreeSet<>();
+        Set<String> wounded = new TreeSet<>();
+        Set<String> captured = new TreeSet<>();
         for (ArmyState state : armies.values()) {
             List<String> survivingIds = state.projection().participants().stream()
                     .map(CampaignArmyProjection.Participant::entityId)
                      .filter(id -> observations.get(id) == Outcome.ALIVE
+                            || observations.get(id) == Outcome.WOUNDED
                             || observations.get(id) == Outcome.RETREATED).toList();
             Map<String, Integer> roster = CampaignArmyProjection.survivors(state.projection(), survivingIds);
             (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), roster);
             (state.sideA() ? deployedA : deployedB).put(state.armyId(),
                     state.projection().deployedByStrategicType());
-            for (String id : survivingIds)
+            for (String id : survivingIds) {
                 if (observations.get(id) == Outcome.RETREATED) retreated.add(id);
+                if (observations.get(id) == Outcome.WOUNDED) wounded.add(id);
+            }
+            for (CampaignArmyProjection.Participant participant : state.projection().participants())
+                if (observations.get(participant.entityId()) == Outcome.CAPTURED) captured.add(participant.entityId());
             int survivors = survivingIds.size();
             if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
-            int losses = state.projection().participants().size() - survivors;
+            int losses = (int) state.projection().participants().stream()
+                    .filter(p -> observations.get(p.entityId()) == Outcome.DEAD
+                            || observations.get(p.entityId()) == Outcome.CAPTURED).count();
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
@@ -378,10 +395,16 @@ public final class CampaignBattleSession {
             winnerHasSurvivors = fortParticipants.values().stream().anyMatch(participant ->
                     participant.realm().equals(winnerRealm)
                             && (observations.get(participant.entityId()) == Outcome.ALIVE
+                            || observations.get(participant.entityId()) == Outcome.WOUNDED
                             || observations.get(participant.entityId()) == Outcome.RETREATED));
         if (!winnerHasSurvivors)
             throw new IllegalArgumentException("winner realm has no surviving physical participants");
+        for (FortParticipant participant : fortParticipants.values()) {
+            Outcome outcome = observations.get(participant.entityId());
+            if (outcome == Outcome.WOUNDED) wounded.add(participant.entityId());
+            if (outcome == Outcome.CAPTURED) captured.add(participant.entityId());
+        }
         return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
-                winnerRealm, liveA, liveB, deadA, deadB, retreated);
+                winnerRealm, liveA, liveB, deadA, deadB, retreated, wounded, captured);
     }
 }
