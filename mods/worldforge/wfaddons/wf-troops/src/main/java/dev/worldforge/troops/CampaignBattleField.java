@@ -13,9 +13,6 @@ import java.util.List;
  * This class only plans positions; it never creates entities, loads chunks or teleports troops.
  */
 public final class CampaignBattleField {
-    /** Hard safety ceiling for one physical campaign side; strategic rosters remain uncapped by this planner. */
-    public static final int MAX_SIDE_PARTICIPANTS = 10_000;
-
     private CampaignBattleField() {}
 
     public record Position(double x, double z) {
@@ -57,7 +54,7 @@ public final class CampaignBattleField {
                             Formations.Type formation, double spacing) {
         if (map == null || encounter == null || map.titles == null || formation == null)
             throw new IllegalArgumentException("political map, encounter and formation are required");
-        if (sideACount <= 0 || sideBCount <= 0 || sideACount > MAX_SIDE_PARTICIPANTS || sideBCount > MAX_SIDE_PARTICIPANTS
+        if (sideACount <= 0 || sideBCount <= 0 || sideACount > 5_000 || sideBCount > 5_000
                 || !Double.isFinite(spacing) || spacing < 0.8 || spacing > 8.0)
             throw new IllegalArgumentException("invalid battlefield force size or formation spacing");
         TitleData.Title title = map.titles.get(encounter.location());
@@ -69,9 +66,7 @@ public final class CampaignBattleField {
         int largest = Math.max(sideACount, sideBCount);
         double halfDepth = Math.ceil(Math.sqrt(largest)) * spacing;
         double separation = Math.max(24.0, halfDepth + 16.0);
-        // Keep the entire formation inside the validation radius at every supported spacing.
-        // A fixed 384-block cap clipped large, widely spaced armies and made valid 10k plans undeployable.
-        double radius = Math.max(64.0, separation + halfDepth + 32.0);
+        double radius = Math.min(384.0, Math.max(64.0, separation + halfDepth + 32.0));
 
         boolean sideADefends = encounter.defenderA();
         double sideACenterX = centerX + (sideADefends ? separation : -separation);
