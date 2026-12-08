@@ -1802,7 +1802,8 @@ public final class ArmyEngine {
         while (!q.isEmpty()) {
             int c = q.poll();
             int dd = dist.get(c);
-            if (dd > 25) break;
+            // Do not cap campaign AI target search at an arbitrary map distance.
+            // Neighboring realms can be separated by more than 25 barony edges on large maps.
             String o = ownerOf(c);
             War ow = enemyWar(a.realm, o);
             if (ow == w && w.occupied.get(c) != me) {
