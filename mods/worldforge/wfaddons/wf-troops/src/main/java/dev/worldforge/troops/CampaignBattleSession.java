@@ -498,8 +498,8 @@ public final class CampaignBattleSession {
             int virtualSurvivors=0, virtualLosses=0;
             for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId()==state.armyId()) {
                 Outcome outcome=observations.get(p.entityId());
-                if(outcome==Outcome.ALIVE||outcome==Outcome.WOUNDED||outcome==Outcome.RETREATED)virtualSurvivors+=p.strategicCount();
-                else if(outcome==Outcome.DEAD||outcome==Outcome.CAPTURED)virtualLosses+=p.strategicCount();
+                if(outcome==Outcome.ALIVE||outcome==Outcome.WOUNDED||outcome==Outcome.RETREATED)virtualSurvivors++;
+                else if(outcome==Outcome.DEAD||outcome==Outcome.CAPTURED)virtualLosses++;
             }
             survivors+=virtualSurvivors; losses+=virtualLosses;
             if (state.sideA()) { liveA += survivors; deadA += losses; }
@@ -507,6 +507,12 @@ public final class CampaignBattleSession {
         }
         if (!winnerHasSurvivors)
             winnerHasSurvivors = fortParticipants.values().stream().anyMatch(participant ->
+                    participant.realm().equals(winnerRealm)
+                            && (observations.get(participant.entityId()) == Outcome.ALIVE
+                            || observations.get(participant.entityId()) == Outcome.WOUNDED
+                            || observations.get(participant.entityId()) == Outcome.RETREATED));
+        if (!winnerHasSurvivors)
+            winnerHasSurvivors = virtualParticipants.values().stream().anyMatch(participant ->
                     participant.realm().equals(winnerRealm)
                             && (observations.get(participant.entityId()) == Outcome.ALIVE
                             || observations.get(participant.entityId()) == Outcome.WOUNDED
