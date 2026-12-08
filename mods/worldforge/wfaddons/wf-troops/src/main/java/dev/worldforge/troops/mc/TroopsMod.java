@@ -3473,7 +3473,12 @@ public class TroopsMod {
                                     if (outcome == CampaignBattleSession.Outcome.ALIVE
                                             || outcome == CampaignBattleSession.Outcome.WOUNDED
                                             || outcome == CampaignBattleSession.Outcome.RETREATED) {
-                                        if (army.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
+                                        TroopEntity body = current.get(participant.entityId());
+                                        long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                                Muster.SCALE, body == null ? 75 : body.moralePct(),
+                                                body == null ? 75 : (int) Math.round(body.supplyCombatMultiplier() * 100));
+                                        if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                                        else physicalPowerB = Math.addExact(physicalPowerB, power);
                                     }
                                 }
                             for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
@@ -3481,7 +3486,12 @@ public class TroopsMod {
                                 if (outcome == CampaignBattleSession.Outcome.ALIVE
                                         || outcome == CampaignBattleSession.Outcome.WOUNDED
                                         || outcome == CampaignBattleSession.Outcome.RETREATED) {
-                                    if (participant.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
+                                    TroopEntity body = current.get(participant.entityId());
+                                    long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                            Muster.SCALE, body == null ? 75 : body.moralePct(),
+                                            body == null ? 75 : (int) Math.round(body.supplyCombatMultiplier() * 100));
+                                    if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                                    else physicalPowerB = Math.addExact(physicalPowerB, power);
                                 }
                             }
                             session.applyVirtualOutcomes(CampaignVirtualBattle.simulate(
