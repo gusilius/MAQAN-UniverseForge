@@ -3554,12 +3554,16 @@ public class TroopsMod {
         for (CampaignBattleSession.ArmyState army : session.armies())
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
-                if (outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED)
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
                     survivingByRealm.merge(army.realm(), 1, Integer::sum);
             }
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
             CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
-            if (outcome == CampaignBattleSession.Outcome.ALIVE || outcome == CampaignBattleSession.Outcome.RETREATED)
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
                 survivingByRealm.merge(participant.realm(), 1, Integer::sum);
         }
         return survivingByRealm.entrySet().stream()
