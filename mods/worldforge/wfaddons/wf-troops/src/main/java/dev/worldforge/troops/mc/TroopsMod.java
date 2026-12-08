@@ -3322,6 +3322,19 @@ public class TroopsMod {
                 runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory());
     }
 
+    private static boolean campaignParticipantChunkUnloaded(CampaignBattleSession session,
+                                                               CampaignBattleField.Position position) {
+        if (server == null || session == null || position == null) return false;
+        ResourceLocation dimension = ResourceLocation.tryParse(session.deploymentDimension());
+        if (dimension == null) return false;
+        ServerLevel level = server.getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, dimension));
+        if (level == null) return false;
+        BlockPos block = BlockPos.containing(position.x(), 64, position.z());
+        return level.getChunk(block.getX() >> 4, block.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null;
+    }
+
     /** Advances physical encounters; missing/unloaded UUIDs remain unresolved and never become casualties. */
     private static void processCampaignBattles() {
         if (server == null || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")) return;
@@ -3368,6 +3381,23 @@ public class TroopsMod {
                         current.put(participant.entityId(), troop);
                     }
                     resumeCampaignDeployment(session, current);
+                    // Virtualize only when the saved deployment chunk is actually unloaded.
+                    // A missing entity in a loaded chunk may still be in a death/spawn transition.
+                    for (CampaignBattleSession.ArmyState army : session.armies()) {
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            String id = participant.entityId();
+                            if (current.containsKey(id) || session.observations().containsKey(id)
+                                    || DEATHS.hasCompletedEntity(id) || TRANSITIONS.hasCompletedEntity(id)
+                                    || participant.characterId().isBlank()) continue;
+                            CampaignBattleField.Position position = session.deploymentPositions().get(id);
+                            if (position == null || !campaignParticipantChunkUnloaded(session, position)) continue;
+                            session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
+                                    participant.troopUnitId(), 75, 75);
+                        }
+                    }
+                    Set<String> virtualIds = session.virtualParticipants().stream()
+                            .map(CampaignVirtualBattle.Participant::entityId)
+                            .collect(java.util.stream.Collectors.toSet());
                     // Re-assert the battle command from the durable session every tick. Entity NBT
                     // is not the command journal; this also restores pursuit after a server restart.
                     double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
@@ -3429,6 +3459,7 @@ public class TroopsMod {
                     for (CampaignBattleSession.ArmyState army : session.armies()) {
                         for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                             String id = participant.entityId();
+                            if (virtualIds.contains(id)) continue;
                             if (DEATHS.hasCompletedEntity(id)) {
                                 session.observe(id, CampaignBattleSession.Outcome.DEAD);
                                 continue;
@@ -3466,7 +3497,7 @@ public class TroopsMod {
                     if (virtualPending) {
                         Set<String> physicalIds = new HashSet<>();
                         session.armies().forEach(a -> a.projection().participants()
-                                .forEach(p -> physicalIds.add(p.entityId())));
+                                .forEach(p -> { if (!virtualIds.contains(p.entityId())) physicalIds.add(p.entityId()); }));
                         session.fortParticipants().forEach(p -> physicalIds.add(p.entityId()));
                         if (session.observations().keySet().containsAll(physicalIds)) {
                             long physicalPowerA = 0, physicalPowerB = 0;
