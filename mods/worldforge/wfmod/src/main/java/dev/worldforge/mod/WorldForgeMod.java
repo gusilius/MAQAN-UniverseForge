@@ -467,7 +467,11 @@ public class WorldForgeMod {
         MAPS.clear();
         try {
             Path worldRoot = e.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
-            planetActivationFile = worldRoot.resolve("worldforge").resolve("planet-activation.json");
+            Path worldForgeRoot = worldRoot.resolve("worldforge");
+            // Recover an interrupted cross-domain campaign transaction before any political
+            // overlays, strategic armies, forts or military ledgers are loaded by their addons.
+            AtomicFileBatch.recover(worldForgeRoot);
+            planetActivationFile = worldForgeRoot.resolve("planet-activation.json");
             planetActivation = PlanetActivationState.load(planetActivationFile);
             LOGGER.info("WorldForge: restored visited planetary surfaces={} (unvisited surfaces remain dormant)",
                     planetActivation.activeMapsByDimension().size());
