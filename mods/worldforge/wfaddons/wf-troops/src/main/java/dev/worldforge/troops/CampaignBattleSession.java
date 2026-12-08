@@ -147,8 +147,9 @@ public final class CampaignBattleSession {
             Map<String,Integer> represented = new TreeMap<>();
             additions.values().stream().filter(p -> p.armyId() == army.armyId())
                     .forEach(p -> represented.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact));
-            if (!represented.equals(army.projection().strategicReserve()))
-                throw new IllegalArgumentException("virtual roster does not exactly represent reserve for army " + army.armyId());
+            for (Map.Entry<String, Integer> reserve : army.projection().strategicReserve().entrySet())
+                if (represented.getOrDefault(reserve.getKey(), 0) < reserve.getValue())
+                    throw new IllegalArgumentException("virtual roster does not cover strategic reserve for army " + army.armyId());
         }
         virtualParticipants.putAll(additions);
     }
