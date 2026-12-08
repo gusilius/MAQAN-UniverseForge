@@ -49,10 +49,12 @@ class CampaignFortOutcomeTest {
         Forts.Fort fort = forts.create("Assault Keep", "defender", "realm-defender",
                 "minecraft:overworld", 0, 0, 20, 3);
         double initialWall = fort.wall;
+        fort.garrison = 37; // saved roster includes defenders whose chunks are not currently loaded
         Forts.Tick first = forts.tickCampaignSiege(fort, 25, 0, true, 1.0);
         assertTrue(first.wallFell() == (fort.wall <= 0));
         assertTrue(fort.wall < initialWall);
         assertTrue(first.towerDps() > 0);
+        assertEquals(37, fort.garrison, "campaign wall/tower tick must not erase unloaded garrison members");
         for (int i = 0; i < 40; i++)
             forts.tickCampaignSiege(fort, 25, 0, true, 1.0);
         assertEquals("realm-defender", fort.realm);
