@@ -3400,6 +3400,10 @@ public class TroopsMod {
                                                 CampaignBattleSession session) {
         ArmyEngine.TacticalEncounter encounter = session.encounter();
         String winnerRealm = resultWinnerRealm(session);
+        // A defeated fort garrison has no field retreat route: its surviving defenders
+        // are captured. Field-army survivors remain alive/retreated and are not swept
+        // into captivity merely because their side lost.
+        session.captureDefeatedFortDefenders(winnerRealm);
         // Commit prisoner status before calculating campaign survivors: captives leave
         // the defeated army roster, while retreats remain field survivors.
         captureCampaignPrisoners(session, winnerRealm);
