@@ -20,7 +20,8 @@ public final class CampaignVirtualBattle {
 
     public record Participant(String entityId, String characterId, int armyId, String realm,
                               boolean sideA, String strategicUnitId, String troopUnitId,
-                              int strategicCount, int attack, int defense, int morale, int supply) {
+                              int strategicCount, boolean reserveBacked,
+                              int attack, int defense, int morale, int supply) {
         public Participant {
             requireUuid(entityId, "participant UUID");
             requireUuid(characterId, "Character UUID");
@@ -61,7 +62,7 @@ public final class CampaignVirtualBattle {
                     String entityId = stableUuid("maqan:campaign:participant:" + key);
                     String characterId = stableUuid("maqan:campaign:character:" + key);
                     result.add(new Participant(entityId, characterId, army.armyId(), army.realm(),
-                            army.sideA(), entry.getKey(), troop, represented,
+                            army.sideA(), entry.getKey(), troop, represented, true,
                             attackForUnit(troop), defenseForUnit(troop), 75, 75));
                     remaining -= represented;
                     if (result.size() > MAX_CANONICAL_PARTICIPANTS)
