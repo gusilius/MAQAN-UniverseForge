@@ -357,6 +357,8 @@ public class TroopsMod {
             // fort/garrison state, captive/death ledgers and campaign receipts.
             if (ModList.get().isLoaded("wf_army"))
                 snapshots.putAll(ArmyMod.campaignSnapshotFiles(server));
+            if (ModList.get().isLoaded("wf_war"))
+                snapshots.putAll(dev.worldforge.war.mc.WarMod.campaignSnapshotFiles(server));
             snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson().getBytes(StandardCharsets.UTF_8));
@@ -381,7 +383,8 @@ public class TroopsMod {
             EditorManager.blockDirtySnapshot(political);
             actionPersistenceBlocked = true;
             if (ModList.get().isLoaded("wf_army")) ArmyMod.blockCampaignPersistence();
-            LOGGER.error("wf_troops: atomic political+military+strategic-army campaign snapshot failed: {}", ex.toString(), ex);
+            if (ModList.get().isLoaded("wf_war")) dev.worldforge.war.mc.WarMod.blockCampaignPersistence();
+            LOGGER.error("wf_troops: atomic political+military+strategic-army+war campaign snapshot failed: {}", ex.toString(), ex);
             return false;
         }
     }
