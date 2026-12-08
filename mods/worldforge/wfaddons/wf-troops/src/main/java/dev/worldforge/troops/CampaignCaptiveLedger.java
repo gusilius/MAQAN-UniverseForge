@@ -91,7 +91,8 @@ public final class CampaignCaptiveLedger {
         Objects.requireNonNull(next, "next");
         if (expected == next || (next == Status.HELD && expected != Status.RELEASE_PENDING)
                 || (next == Status.RELEASE_PENDING && expected != Status.HELD)
-                || (next == Status.RELEASED && expected != Status.RELEASE_PENDING))
+                || (next == Status.RELEASED && expected != Status.RELEASE_PENDING && expected != Status.HELD)
+                || (next == Status.RECRUITED && expected != Status.HELD))
             throw new IllegalArgumentException("invalid captive status transition: " + expected + " -> " + next);
         Captive current = captives.get(entityId);
         if (current == null || current.status() != expected
