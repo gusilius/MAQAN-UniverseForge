@@ -903,6 +903,11 @@ public class TroopsMod {
         markCharacterCaptive(captive);
     }
 
+    private static void observeCampaignSurvivor(CampaignBattleSession session, String entityId, TroopEntity body) {
+        if (campaignWoundSeverity(body) > 0) session.observeWounded(entityId);
+        else session.observe(entityId, CampaignBattleSession.Outcome.ALIVE);
+    }
+
     private static void captureCampaignPrisoners(CampaignBattleSession session, String winnerRealm) {
         List<TroopEntity> bodies = new ArrayList<>();
         for (CampaignBattleSession.ArmyState army : session.armies()) {
@@ -3344,14 +3349,14 @@ public class TroopsMod {
                             if (session.observations().containsKey(id)) continue;
                             TroopEntity troop = current.get(id);
                             if (troop != null && troop.isAlive())
-                                session.observe(id, CampaignBattleSession.Outcome.ALIVE);
+                                observeCampaignSurvivor(session, id, troop);
                         }
                         for (CampaignBattleSession.ArmyState army : session.armies())
                             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                                 String id = participant.entityId();
                                 if (session.observations().containsKey(id)) continue;
                                 TroopEntity troop = current.get(id);
-                                if (troop != null && troop.isAlive()) session.observe(id, CampaignBattleSession.Outcome.ALIVE);
+                                if (troop != null && troop.isAlive()) observeCampaignSurvivor(session, id, troop);
                             }
                     }
                     if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить ход физического боя");
@@ -3402,6 +3407,7 @@ public class TroopsMod {
                 for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                     CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                     if (outcome == CampaignBattleSession.Outcome.ALIVE
+                            || outcome == CampaignBattleSession.Outcome.WOUNDED
                             || outcome == CampaignBattleSession.Outcome.RETREATED)
                         survivingByRealm.merge(army.realm(), 1, Integer::sum);
                 }
@@ -3409,6 +3415,7 @@ public class TroopsMod {
             for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                 if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
                         || outcome == CampaignBattleSession.Outcome.RETREATED)
                     survivingByRealm.merge(participant.realm(), 1, Integer::sum);
             }
@@ -3420,6 +3427,7 @@ public class TroopsMod {
             boolean winnerHasFortGarrison = session.fortParticipants().stream().anyMatch(participant ->
                     participant.realm().equals(result.winnerRealm())
                             && (session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.ALIVE
+                            || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.WOUNDED
                             || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED));
             engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
                     result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison);
@@ -3438,7 +3446,8 @@ public class TroopsMod {
                 throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + entry.getKey());
             int survivors = (int) participants.stream().filter(p -> {
                 CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
-                return winnerRealm.equals(p.realm()) && outcome == CampaignBattleSession.Outcome.ALIVE;
+                return winnerRealm.equals(p.realm()) && (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED);
             }).count();
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !winnerRealm.equals(originalRealm))
@@ -3454,6 +3463,7 @@ public class TroopsMod {
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                 if (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
                         && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
                 TroopEntity body = LIVE.get(participant.entityId());
                 if (body == null || !body.isAlive())
@@ -3472,6 +3482,7 @@ public class TroopsMod {
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
             CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
             if (outcome != CampaignBattleSession.Outcome.ALIVE
+                    && outcome != CampaignBattleSession.Outcome.WOUNDED
                     && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
             if (CAPTIVES.hasEntity(participant.entityId())) continue;
             TroopEntity body = LIVE.get(participant.entityId());
