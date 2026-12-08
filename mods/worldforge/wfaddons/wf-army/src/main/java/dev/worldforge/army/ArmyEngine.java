@@ -1168,8 +1168,9 @@ public final class ArmyEngine {
                 int deployedCount = deployedRoster.getOrDefault(unit.getKey(), 0);
                 if (preserveUndeployedReserve && surviving < unit.getValue())
                     throw new IllegalArgumentException("Tactical battle cannot remove un-deployed strategic reserve for army #" + id);
-                long maximum = preserveUndeployedReserve
-                        ? (long) unit.getValue() + deployedCount : unit.getValue();
+                // Deployed physical bodies are additional to the strategic roster snapshot
+                // in both modes. The flag controls only whether the untouched reserve has a floor.
+                long maximum = (long) unit.getValue() + deployedCount;
                 if (surviving > maximum)
                     throw new IllegalArgumentException("Tactical survivors exceed the original campaign roster for army #" + id);
             }
