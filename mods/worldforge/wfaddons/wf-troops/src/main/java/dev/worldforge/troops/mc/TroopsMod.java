@@ -18,6 +18,7 @@ import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.mod.economy.TreasuryLedger;
 import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.EditorManager;
+import dev.worldforge.mod.AtomicFileBatch;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
 import dev.worldforge.mod.WorldForgeMod;
@@ -338,64 +339,44 @@ public class TroopsMod {
     }
 
     /** Writes all three military snapshots as one staged transaction and restores prior files on failure. */
+    /**
+     * Commits military state and every dirty political overlay as one crash-recoverable batch.
+     * The political province, fort ownership, garrison roster, squad allegiance, captives and
+     * battle receipts therefore become durable together or are all rolled back on recovery.
+     */
     static boolean saveDurably() {
         if (server == null || militaryLoadFailed) return false;
-        Map<Path, String> snapshots = new LinkedHashMap<>();
         Path root = dir(server);
-        snapshots.put(root.resolve("wf_squads.json"), SQUADS.toJson());
-        snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson());
-        snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson());
-        snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson());
-        snapshots.put(root.resolve("wf_campaign_captives.json"), CAPTIVES.toJson());
-        snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson());
-        snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson());
-        snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson());
-        snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson());
-        for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
-            snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"), entry.getValue().toJson());
-        for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet())
-            for (Map.Entry<String, CampaignBattleSession> sessionEntry : mapEntry.getValue().entrySet())
-                snapshots.put(root.resolve("wf_campaign_session_" + safeMapFile(mapEntry.getKey())
-                        + "_" + safeSessionFile(sessionEntry.getKey()) + ".json"), sessionEntry.getValue().toJson());
-        Map<Path, Path> staged = new LinkedHashMap<>(), backups = new LinkedHashMap<>();
-        Set<Path> replaced = new LinkedHashSet<>();
+        EditorManager.DirtySnapshot political = null;
         try {
-            Files.createDirectories(root);
-            for (Map.Entry<Path, String> entry : snapshots.entrySet()) {
-                Path target = entry.getKey();
-                Path temp = target.resolveSibling(target.getFileName() + ".action.tmp");
-                Path backup = target.resolveSibling(target.getFileName() + ".action.bak");
-                Files.deleteIfExists(temp);
-                Files.deleteIfExists(backup);
-                Files.writeString(temp, entry.getValue(), StandardCharsets.UTF_8);
-                staged.put(target, temp);
-                if (Files.isRegularFile(target)) {
-                    Files.copy(target, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    backups.put(target, backup);
-                }
-            }
-            for (Map.Entry<Path, Path> entry : staged.entrySet()) {
-                Files.move(entry.getValue(), entry.getKey(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                replaced.add(entry.getKey());
-            }
+            Map<Path, byte[]> snapshots = new LinkedHashMap<>();
+            political = EditorManager.snapshotDirty(server);
+            snapshots.putAll(political.files());
+            snapshots.put(root.resolve("wf_squads.json"), SQUADS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_campaign_captives.json"), CAPTIVES.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson().getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
+                snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"),
+                        entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet())
+                for (Map.Entry<String, CampaignBattleSession> sessionEntry : mapEntry.getValue().entrySet())
+                    snapshots.put(root.resolve("wf_campaign_session_" + safeMapFile(mapEntry.getKey())
+                                    + "_" + safeSessionFile(sessionEntry.getKey()) + ".json"),
+                            sessionEntry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+
+            AtomicFileBatch.commit(root, snapshots);
+            EditorManager.acknowledgeDirtySnapshot(political);
             return true;
         } catch (Exception ex) {
-            LOGGER.error("wf_troops: atomic military snapshot failed: {}", ex.toString());
-            for (Path target : replaced) {
-                try {
-                    Path backup = backups.get(target);
-                    if (backup != null && Files.exists(backup))
-                        Files.copy(backup, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    else Files.deleteIfExists(target);
-                } catch (Exception rollback) {
-                    LOGGER.error("wf_troops: military snapshot rollback failed for {}: {}", target, rollback.toString());
-                }
-            }
+            EditorManager.blockDirtySnapshot(political);
+            LOGGER.error("wf_troops: atomic political+military campaign snapshot failed: {}", ex.toString(), ex);
             return false;
-        } finally {
-            for (Path temp : staged.values()) try { Files.deleteIfExists(temp); } catch (Exception ignored) {}
-            for (Path backup : backups.values()) try { Files.deleteIfExists(backup); } catch (Exception ignored) {}
         }
     }
 
@@ -3396,8 +3377,6 @@ public class TroopsMod {
         TitleEditor editor = EditorManager.editorFor(map);
         if (editor == null) throw new IllegalStateException("Редактор политической карты недоступен");
         editor.give(winnerRealm, province.id);
-        if (server == null || !EditorManager.saveDirtyChecked(server))
-            throw new IllegalStateException("Не удалось сохранить передачу провинции крепости государству-победителю");
     }
 
     private static void finalizeCampaignBattle(MapData map, ArmyEngine engine,
