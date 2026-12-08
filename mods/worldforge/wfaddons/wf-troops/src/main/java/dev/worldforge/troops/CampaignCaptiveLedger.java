@@ -9,7 +9,7 @@ import java.util.*;
  * Prisoners are deliberately not members of a fort garrison or an active squad.
  */
 public final class CampaignCaptiveLedger {
-    public enum Status { HELD, RELEASED, RECRUITED }
+    public enum Status { HELD, RELEASE_PENDING, RELEASED, RECRUITED }
 
     public record Captive(String entityId, String characterId, String unitId,
                           String sourceRealm, String captorRealm, String encounterId,
@@ -74,16 +74,27 @@ public final class CampaignCaptiveLedger {
 
     public synchronized List<Captive> heldBy(String captorRealm) {
         return captives.values().stream()
-                .filter(c -> c.status() == Status.HELD && c.captorRealm().equals(captorRealm))
+                .filter(c -> (c.status() == Status.HELD || c.status() == Status.RELEASE_PENDING) && c.captorRealm().equals(captorRealm))
                 .toList();
     }
 
     public synchronized List<Captive> all() { return List.copyOf(captives.values()); }
 
     public synchronized Captive transition(String entityId, String captorRealm, Status next) {
-        if (next == Status.HELD) throw new IllegalArgumentException("held is not a terminal transition");
+        return transitionFrom(entityId, captorRealm, Status.HELD, next);
+    }
+
+    /** Compare-and-set transition used by the durable release saga, including safe rollback. */
+    public synchronized Captive transitionFrom(String entityId, String captorRealm,
+                                                 Status expected, Status next) {
+        Objects.requireNonNull(expected, "expected");
+        Objects.requireNonNull(next, "next");
+        if (expected == next || (next == Status.HELD && expected != Status.RELEASE_PENDING)
+                || (next == Status.RELEASE_PENDING && expected != Status.HELD)
+                || (next == Status.RELEASED && expected != Status.RELEASE_PENDING))
+            throw new IllegalArgumentException("invalid captive status transition: " + expected + " -> " + next);
         Captive current = captives.get(entityId);
-        if (current == null || current.status() != Status.HELD
+        if (current == null || current.status() != expected
                 || !current.captorRealm().equals(captorRealm)) return null;
         Captive changed = current.withStatus(next);
         captives.put(entityId, changed);
