@@ -293,7 +293,7 @@ class CampaignBattleSessionTest {
         assertEquals(0, result.deployedLossesA());
         assertEquals(10_000, result.deployedLossesB());
         assertEquals(Map.of("levy", 100_000), result.survivorsA().get(101));
-        assertEquals(Map.of("archer", 0), result.survivorsB().get(202));
+        assertEquals(Map.of(), result.survivorsB().get(202));
     }
 
 }
