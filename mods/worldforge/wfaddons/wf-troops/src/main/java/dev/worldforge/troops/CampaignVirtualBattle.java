@@ -35,8 +35,7 @@ public final class CampaignVirtualBattle {
         }
 
         public long power() {
-            long base = (long) (attack * 2 + defense) * strategicCount;
-            return Math.max(1L, base * Math.max(10, morale) * Math.max(10, supply) / 10_000L);
+            return powerForStats(attack, defense, strategicCount, morale, supply);
         }
     }
 
@@ -144,6 +143,19 @@ public final class CampaignVirtualBattle {
             hash *= 0x100000001b3L;
         }
         return hash & Long.MAX_VALUE;
+    }
+
+    /** Shared strength formula for loaded and virtual soldiers; both represent the same manpower scale. */
+    public static long powerForUnit(String troopUnitId, int strategicCount, int morale, int supply) {
+        return powerForStats(attackForUnit(troopUnitId), defenseForUnit(troopUnitId),
+                strategicCount, morale, supply);
+    }
+
+    private static long powerForStats(int attack, int defense, int strategicCount, int morale, int supply) {
+        if (strategicCount <= 0 || morale < 0 || supply < 0)
+            throw new IllegalArgumentException("invalid campaign combat power inputs");
+        long base = (long) (attack * 2 + defense) * strategicCount;
+        return Math.max(1L, base * Math.max(10, morale) * Math.max(10, supply) / 10_000L);
     }
 
     public static int attackForUnit(String unit) {
