@@ -114,6 +114,10 @@ public final class CommandMode {
             CampaignManagementScreen.acceptPayload(result.action(), result.target(), result.message());
             return;
         }
+        if (result.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
+            GarrisonRecruitmentScreen.acceptActionResult(result.accepted(), result.message());
+            return;
+        }
         if (result.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE || result.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
             CampaignManagementScreen.acceptActionResult(result.accepted(), result.message());
             if (currentCommandView() == null)
