@@ -66,6 +66,9 @@ dependencies {
     // Campaign battle session tests load the same ArmyEngine API at test runtime.
     testRuntimeOnly fileTree(dir: 'libs', include: ['wf_army-*.jar'])
     testRuntimeOnly fileTree(dir: '../wf-army/build/libs', include: ['wf_army-*.jar'])
+    // End-to-end campaign acceptance tests instantiate ArmyEngine and require its WarEngine dependency.
+    testRuntimeOnly fileTree(dir: 'libs', include: ['wf_war-*.jar'])
+    testRuntimeOnly fileTree(dir: '../wf-war/build/libs', include: ['wf_war-*.jar'])
 }
 
 tasks.named('processResources', ProcessResources).configure {
