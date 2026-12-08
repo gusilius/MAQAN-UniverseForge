@@ -1,0 +1,154 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.army.ArmyEngine;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/**
+ * Canonical identities and deterministic aggregate combat for campaign participants
+ * that are not currently materialized as Minecraft entities.
+ *
+ * A virtual participant is still an individual with stable entity and Character UUIDs.
+ * strategicCount is normally one; an unloaded previously-mustered TroopEntity keeps its
+ * original UUID and represents Muster.SCALE people until it is materialized again.
+ */
+public final class CampaignVirtualBattle {
+    private CampaignVirtualBattle() {}
+
+    public static final int MAX_CANONICAL_PARTICIPANTS = 100_000;
+
+    public record Participant(String entityId, String characterId, int armyId, String realm,
+                              boolean sideA, String strategicUnitId, String troopUnitId,
+                              int strategicCount, int attack, int defense, int morale, int supply) {
+        public Participant {
+            requireUuid(entityId, "participant UUID");
+            requireUuid(characterId, "Character UUID");
+            if (armyId <= 0 || realm == null || realm.isBlank()
+                    || strategicUnitId == null || !strategicUnitId.matches("[a-z0-9_.:-]{1,64}")
+                    || troopUnitId == null || !troopUnitId.matches("[a-z0-9_.:-]{1,64}")
+                    || strategicCount <= 0 || strategicCount > Muster.SCALE
+                    || attack < 1 || attack > 1000 || defense < 1 || defense > 1000
+                    || morale < 0 || morale > 100 || supply < 0 || supply > 100)
+                throw new IllegalArgumentException("invalid virtual campaign participant");
+        }
+
+        public int power() {
+            return Math.max(1, (attack * 2 + defense) * Math.max(10, morale) * Math.max(10, supply) / 10_000);
+        }
+    }
+
+    /** Creates stable individual UUIDs for strategic reserve manpower. */
+    public static List<Participant> fromReserves(ArmyEngine.TacticalEncounter encounter,
+                                                  Collection<CampaignBattleSession.ArmyState> armies,
+                                                  Map<String, String> armyTypeMap) {
+        Objects.requireNonNull(encounter, "encounter");
+        Objects.requireNonNull(armies, "armies");
+        Objects.requireNonNull(armyTypeMap, "army type map");
+        List<Participant> result = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState army : armies) {
+            for (Map.Entry<String, Integer> entry : army.projection().strategicReserve().entrySet()) {
+                String troop = armyTypeMap.get(entry.getKey());
+                if (troop == null)
+                    throw new IllegalStateException("No physical troop mapping for virtual strategic type " + entry.getKey());
+                for (int i = 0; i < entry.getValue(); i++) {
+                    String key = encounter.id() + ":" + army.armyId() + ":" + entry.getKey() + ":" + i;
+                    String entityId = stableUuid("maqan:campaign:participant:" + key);
+                    String characterId = stableUuid("maqan:campaign:character:" + key);
+                    result.add(new Participant(entityId, characterId, army.armyId(), army.realm(),
+                            army.sideA(), entry.getKey(), troop, 1,
+                            attackFor(troop), defenseFor(troop), 75, 75));
+                    if (result.size() > MAX_CANONICAL_PARTICIPANTS)
+                        throw new IllegalStateException("Campaign encounter exceeds canonical participant limit "
+                                + MAX_CANONICAL_PARTICIPANTS);
+                }
+            }
+        }
+        result.sort(Comparator.comparing(Participant::entityId));
+        return List.copyOf(result);
+    }
+
+    /**
+     * Deterministic aggregate battle for unmaterialized participants. Each UUID receives
+     * exactly one durable terminal outcome; physical participants continue fighting in-world.
+     * The seeded roll makes retries/restarts idempotent and independent of iteration order.
+     */
+    public static Map<String, CampaignBattleSession.Outcome> simulate(
+            String encounterId, Collection<Participant> participants) {
+        if (encounterId == null || encounterId.isBlank() || participants == null)
+            throw new IllegalArgumentException("encounter and virtual participants are required");
+        long powerA = 0, powerB = 0;
+        for (Participant participant : participants) {
+            if (participant == null) throw new IllegalArgumentException("null virtual participant");
+            if (participant.sideA()) powerA += participant.power();
+            else powerB += participant.power();
+        }
+        if (powerA == 0 || powerB == 0)
+            throw new IllegalStateException("virtual simulation requires participants on both sides");
+        double total = (double) powerA + powerB;
+        double lossA = clamp(0.16 + (powerB - powerA) / total * 0.34, 0.04, 0.62);
+        double lossB = clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
+        Map<String, CampaignBattleSession.Outcome> result = new TreeMap<>();
+        Set<String> seen = new HashSet<>();
+        for (Participant participant : participants) {
+            if (!seen.add(participant.entityId()))
+                throw new IllegalArgumentException("duplicate virtual participant UUID " + participant.entityId());
+            long hash = stableHash(encounterId + "|" + participant.entityId());
+            int roll = (int) Math.floorMod(hash, 10_000);
+            double loss = participant.sideA() ? lossA : lossB;
+            double wound = participant.sideA() ? 0.11 : 0.11;
+            double retreat = participant.sideA() ? 0.08 : 0.08;
+            double capture = participant.sideA() == (powerA < powerB) ? 0.035 : 0.012;
+            double casualtyEdge = loss * 10_000.0;
+            CampaignBattleSession.Outcome outcome;
+            if (roll < casualtyEdge) outcome = CampaignBattleSession.Outcome.DEAD;
+            else if (roll < casualtyEdge + capture * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.CAPTURED;
+            else if (roll < casualtyEdge + (capture + wound) * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.WOUNDED;
+            else if (roll < casualtyEdge + (capture + wound + retreat) * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.RETREATED;
+            else outcome = CampaignBattleSession.Outcome.ALIVE;
+            result.put(participant.entityId(), outcome);
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    public static String stableUuid(String key) {
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private static long stableHash(String value) {
+        // FNV-1a 64-bit: stable across JVMs and Java versions.
+        long hash = 0xcbf29ce484222325L;
+        for (byte b : value.getBytes(StandardCharsets.UTF_8)) {
+            hash ^= b & 0xffL;
+            hash *= 0x100000001b3L;
+        }
+        return hash & Long.MAX_VALUE;
+    }
+
+    private static int attackFor(String unit) {
+        String id = unit.toLowerCase(Locale.ROOT);
+        if (id.contains("knight") || id.contains("cavalry")) return 125;
+        if (id.contains("archer")) return 95;
+        if (id.contains("ram") || id.contains("siege")) return 80;
+        return 100;
+    }
+
+    private static int defenseFor(String unit) {
+        String id = unit.toLowerCase(Locale.ROOT);
+        if (id.contains("knight") || id.contains("pikeman")) return 125;
+        if (id.contains("archer")) return 80;
+        return 100;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static void requireUuid(String value, String field) {
+        try { UUID.fromString(Objects.requireNonNull(value, field)); }
+        catch (RuntimeException invalid) { throw new IllegalArgumentException("invalid " + field, invalid); }
+    }
+}
