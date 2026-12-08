@@ -79,6 +79,24 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void defeatedFortGarrisonIsCapturedButFieldArmySurvivorsRemainFree() {
+        CampaignBattleSession original = new CampaignBattleSession(encounter(), session().armies(),
+                List.of(new CampaignBattleSession.FortParticipant("fort-guard", 9, "realm-b",
+                        "archer", false, "minecraft:overworld", 2, 3)));
+        original.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        original.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        original.observe("b1", CampaignBattleSession.Outcome.RETREATED);
+        original.observeWounded("fort-guard");
+        assertEquals(1, original.captureDefeatedFortDefenders("realm-a"));
+        assertEquals(CampaignBattleSession.Outcome.RETREATED, original.observations().get("b1"));
+        assertEquals(CampaignBattleSession.Outcome.CAPTURED, original.observations().get("fort-guard"));
+        CampaignBattleSession.Result result = original.resolve("realm-a");
+        assertEquals(java.util.Set.of("fort-guard"), result.capturedEntityIds());
+        assertTrue(result.woundedEntityIds().isEmpty());
+        assertEquals(java.util.Set.of("b1"), result.retreatedEntityIds());
+    }
+
+    @Test
     void rejectsFortParticipantDuplicatingArmyIdentity() {
         assertThrows(IllegalArgumentException.class, () -> new CampaignBattleSession(encounter(),
                 session().armies(), List.of(new CampaignBattleSession.FortParticipant(
