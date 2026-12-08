@@ -457,7 +457,9 @@ public class TroopsTest {
         check(patrol.queue.peekFirst()!=null&&patrol.queue.peekFirst().kind()==Squads.Kind.PATROL
                         &&patrol.queue.peekFirst().x()==10&&patrol.queue.peekFirst().z()==20
                         &&patrol.patrolReturning,
-                "после достижения конца патруль возвращается к сохранённому началу");
+                "после достижения конца патруль возвращается к сохранённому началу"
+                        + " (returning=" + patrol.patrolReturning + ", origin=" + patrol.patrolOriginX + "," + patrol.patrolOriginZ
+                        + ", queue=" + patrol.queue + ")");
         Squads patrolRestore=new Squads();patrolRestore.fromJson(patrols.toJson());
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
         check(restoredPatrol!=null&&restoredPatrol.patrolReturning
