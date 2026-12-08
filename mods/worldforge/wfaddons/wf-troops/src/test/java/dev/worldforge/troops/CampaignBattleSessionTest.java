@@ -337,8 +337,10 @@ class CampaignBattleSessionTest {
 
     @Test
     void unloadedPhysicalParticipantKeepsUuidAndIsNotDoubleCountedWhenVirtualized() {
-        String entity = CampaignVirtualBattle.stableUuid("test:unloaded:body");
-        String character = CampaignVirtualBattle.stableUuid("test:unloaded:character");
+        String entityA = CampaignVirtualBattle.stableUuid("test:unloaded:body-a");
+        String characterA = CampaignVirtualBattle.stableUuid("test:unloaded:character-a");
+        String entityB = CampaignVirtualBattle.stableUuid("test:unloaded:body-b");
+        String characterB = CampaignVirtualBattle.stableUuid("test:unloaded:character-b");
         ArmyEngine.TacticalEncounter encounter = new ArmyEngine.TacticalEncounter(
                 "campaign:unloaded:physical-to-virtual", 13, 100, "war-large",
                 List.of(101), List.of(202), Map.of(101, Map.of()), Map.of(202, Map.of()),
@@ -346,17 +348,26 @@ class CampaignBattleSessionTest {
         CampaignBattleSession session = new CampaignBattleSession(encounter, List.of(
                 new CampaignBattleSession.ArmyState(101, "realm-a", true,
                         CampaignArmyProjection.project(Map.of(), List.of(
-                                new CampaignArmyProjection.Participant(entity, "levy_spear", "levy", character)),
+                                new CampaignArmyProjection.Participant(entityA, "levy_spear", "levy", characterA)),
                                 Map.of("levy", "levy_spear"))),
                 new CampaignBattleSession.ArmyState(202, "realm-b", false,
-                        CampaignArmyProjection.project(Map.of(), List.of(), Map.of("archer", "archer")))));
-        assertTrue(session.virtualizeUnloadedPhysicalParticipant(entity, character, "levy_spear", 75, 75));
-        CampaignVirtualBattle.Participant virtual = session.virtualParticipants().iterator().next();
-        assertEquals(entity, virtual.entityId());
-        assertEquals(character, virtual.characterId());
-        assertFalse(virtual.reserveBacked());
-        session.applyVirtualOutcomes(Map.of(entity, CampaignBattleSession.Outcome.ALIVE));
-        session.observe("unused-physical-placeholder", CampaignBattleSession.Outcome.ALIVE);
+                        CampaignArmyProjection.project(Map.of(), List.of(
+                                new CampaignArmyProjection.Participant(entityB, "archer", "archer", characterB)),
+                                Map.of("archer", "archer")))));
+        assertTrue(session.virtualizeUnloadedPhysicalParticipant(entityA, characterA, "levy_spear", 75, 75));
+        assertTrue(session.virtualizeUnloadedPhysicalParticipant(entityB, characterB, "archer", 75, 75));
+        CampaignVirtualBattle.Participant virtualA = session.virtualParticipants().stream()
+                .filter(p -> p.entityId().equals(entityA)).findFirst().orElseThrow();
+        assertEquals(characterA, virtualA.characterId());
+        assertFalse(virtualA.reserveBacked());
+        session.applyVirtualOutcomes(Map.of(entityA, CampaignBattleSession.Outcome.ALIVE,
+                entityB, CampaignBattleSession.Outcome.DEAD));
+        CampaignBattleSession.Result result = CampaignBattleSession.fromJson(encounter, session.toJson())
+                .resolve("realm-a");
+        assertEquals(Map.of("levy", Muster.SCALE), result.survivorsA().get(101));
+        assertEquals(Map.of(), result.survivorsB().get(202));
+        assertEquals(Map.of("levy", Muster.SCALE), result.deployedA().get(101));
+        assertEquals(Map.of("archer", Muster.SCALE), result.deployedB().get(202));
     }
 
     @Test
