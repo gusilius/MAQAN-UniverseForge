@@ -76,6 +76,8 @@ public final class CampaignBattleSession {
     /** Immutable placement journal, persisted before the first entity is moved. */
     private String deploymentDimension = "";
     private Map<String, CampaignBattleField.Position> deploymentPositions = Map.of();
+    /** Last persisted position of each materialized participant, updated while its entity is loaded. */
+    private final Map<String, CampaignBattleField.Position> lastKnownPositions = new TreeMap<>();
     private boolean deploymentApplied;
 
     public CampaignBattleSession(ArmyEngine.TacticalEncounter encounter,
@@ -203,6 +205,17 @@ public final class CampaignBattleSession {
     }
     public synchronized String deploymentDimension() { return deploymentDimension; }
     public synchronized Map<String, CampaignBattleField.Position> deploymentPositions() { return deploymentPositions; }
+    public synchronized Map<String, CampaignBattleField.Position> lastKnownPositions() {
+        return Collections.unmodifiableMap(new TreeMap<>(lastKnownPositions));
+    }
+    public synchronized CampaignBattleField.Position lastKnownPosition(String entityId) {
+        return lastKnownPositions.getOrDefault(entityId, deploymentPositions.get(entityId));
+    }
+    public synchronized void recordParticipantPosition(String entityId, double x, double z) {
+        if (!participantArmy.containsKey(entityId) || !Double.isFinite(x) || !Double.isFinite(z))
+            throw new IllegalArgumentException("invalid physical participant position update");
+        lastKnownPositions.put(entityId, new CampaignBattleField.Position(x, z));
+    }
     public synchronized boolean deploymentApplied() { return deploymentApplied; }
 
     public synchronized void setDeploymentPlan(String dimension, Map<String, CampaignBattleField.Position> positions) {
@@ -363,6 +376,9 @@ public final class CampaignBattleSession {
         Map<String, Object> positions = new TreeMap<>();
         deploymentPositions.forEach((id, point) -> positions.put(id, Map.of("x", point.x(), "z", point.z())));
         root.put("deploymentPositions", positions);
+        Map<String, Object> lastKnown = new TreeMap<>();
+        lastKnownPositions.forEach((id, point) -> lastKnown.put(id, Map.of("x", point.x(), "z", point.z())));
+        root.put("lastKnownPositions", lastKnown);
         root.put("deploymentApplied", deploymentApplied);
         return dev.worldforge.mod.Json.write(root);
     }
@@ -463,6 +479,14 @@ public final class CampaignBattleSession {
         } else {
             session.markLegacyDeploymentApplied();
         }
+        if (root.get("lastKnownPositions") instanceof Map<?, ?> savedLastKnown)
+            for (Map.Entry<?, ?> entry : savedLastKnown.entrySet()) {
+                if (!(entry.getValue() instanceof Map<?, ?> point)
+                        || !(point.get("x") instanceof Number x) || !(point.get("z") instanceof Number z))
+                    throw new IllegalArgumentException("invalid last-known campaign participant position");
+                session.recordParticipantPosition(string(entry.getKey(), "last-known participant UUID"),
+                        x.doubleValue(), z.doubleValue());
+            }
         return session;
     }
 
