@@ -232,7 +232,7 @@ public class ArmyTest {
         ArmyEngine back = new ArmyEngine(ai.war);
         back.fromJson(js);
         ok(back.armies.size() == ai.armies.size() && back.toJson().equals(js), "сохранение и загрузка совпадают");
-        ok(!js.contains("\"gold\"") && js.contains("wf-army/4"),
+        ok(!js.contains("\"gold\"") && js.contains("wf-army/5"),
                 "new army snapshots persist canonical commander UUIDs without duplicate local gold");
         ArmyEngine commanderReload = fresh(a[0], ids);
         commanderReload.ai = false;
@@ -260,7 +260,7 @@ public class ArmyTest {
         ok(Math.abs(legacyReload.gold("legacy-army-realm") - 17.0) < 1e-8,
                 "wf-army/1 legacy gold migrates into the shared treasury on first access");
         String upgradedLegacySave = legacyReload.toJson();
-        ok(upgradedLegacySave.contains("wf-army/4") && !upgradedLegacySave.contains("\"gold\"")
+        ok(upgradedLegacySave.contains("wf-army/5") && !upgradedLegacySave.contains("\"gold\"")
                         && Math.abs(legacyReload.gold("legacy-army-realm") - 17.0) < 1e-8,
                 "legacy army save upgrades without persisting or importing its gold balance twice");
 
