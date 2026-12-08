@@ -81,9 +81,9 @@ class CampaignEndToEndAcceptanceTest {
 
         CampaignBattleSession session = session(encounter, f.attacker.id, f.defender.id);
         session.observe("a-survivor", CampaignBattleSession.Outcome.ALIVE);
-        session.observe("a-captive", CampaignBattleSession.Outcome.CAPTURED);
+        session.observe("a-dead", CampaignBattleSession.Outcome.DEAD);
         session.observe("b-survivor", CampaignBattleSession.Outcome.ALIVE);
-        session.observe("b-dead", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b-captive", CampaignBattleSession.Outcome.CAPTURED);
         assertTrue(session.readyToResolve());
 
         CampaignBattleSession.Result result = session.resolve(A);
@@ -91,13 +91,13 @@ class CampaignEndToEndAcceptanceTest {
         assertEquals(1, result.deployedSurvivorsB());
         assertEquals(1, result.deployedLossesA());
         assertEquals(1, result.deployedLossesB());
-        assertEquals(Set.of("a-captive"), result.capturedEntityIds());
+        assertEquals(Set.of("b-captive"), result.capturedEntityIds());
         assertEquals(Map.of(f.attacker.id, Map.of("levy", 90)), result.survivorsA());
         assertEquals(Map.of(f.defender.id, Map.of("levy", 90)), result.survivorsB());
 
         CampaignCaptiveLedger captives = new CampaignCaptiveLedger();
         assertTrue(captives.capture(new CampaignCaptiveLedger.Captive(
-                "a-captive", "character-a-captive", "levy_spear", A, B, encounter.id(),
+                "b-captive", "character-b-captive", "levy_spear", B, A, encounter.id(),
                 0, "minecraft:overworld", 3, 0, false, 0, 0,
                 CampaignCaptiveLedger.Status.HELD)));
 
@@ -106,9 +106,9 @@ class CampaignEndToEndAcceptanceTest {
         coordinator.complete(encounter.id());
         assertEquals(90, f.attacker.men(), "surviving deployed bodies return to their original army");
         assertEquals(90, f.defender.men(), "the defeated army keeps only its survivors");
-        assertEquals(1, f.armies.latestBattle().sideACasualties());
-        assertEquals(1, f.armies.latestBattle().sideBCasualties());
-        assertEquals(B, captives.get("a-captive").captorRealm());
+        assertEquals(10, f.armies.latestBattle().sideACasualties());
+        assertEquals(10, f.armies.latestBattle().sideBCasualties());
+        assertEquals(A, captives.get("b-captive").captorRealm());
         assertFalse(f.armies.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
                 result.deployedA(), result.deployedB(), result.winnerRealm()),
                 "replaying the same campaign result must not apply casualties twice");
@@ -137,8 +137,8 @@ class CampaignEndToEndAcceptanceTest {
         assertEquals(encounter.id(), restoredArmies.latestBattle().id());
         assertTrue(restoredCoordinator.decision(encounter.id()).completed());
         assertTrue(restoredSession.readyToResolve());
-        assertEquals(Set.of("a-captive"), restoredSession.resolve(A).capturedEntityIds());
-        assertEquals(1, restoredCaptives.heldBy(B).size());
+        assertEquals(Set.of("b-captive"), restoredSession.resolve(A).capturedEntityIds());
+        assertEquals(1, restoredCaptives.heldBy(A).size());
         assertEquals(restoredWar.day, f.war.day);
     }
 
@@ -194,8 +194,8 @@ class CampaignEndToEndAcceptanceTest {
 
     private static CampaignBattleSession session(ArmyEngine.TacticalEncounter encounter,
                                                    int armyA, int armyB) {
-        CampaignArmyProjection.Snapshot projectionA = projection("a-survivor", "a-captive");
-        CampaignArmyProjection.Snapshot projectionB = projection("b-survivor", "b-dead");
+        CampaignArmyProjection.Snapshot projectionA = projection("a-survivor", "a-dead");
+        CampaignArmyProjection.Snapshot projectionB = projection("b-survivor", "b-captive");
         return new CampaignBattleSession(encounter, List.of(
                 new CampaignBattleSession.ArmyState(armyA, A, true, projectionA),
                 new CampaignBattleSession.ArmyState(armyB, B, false, projectionB)));
