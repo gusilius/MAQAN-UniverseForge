@@ -164,7 +164,7 @@ public final class CampaignBattleSession {
 
     public synchronized void setDeploymentPlan(String dimension, Map<String, CampaignBattleField.Position> positions) {
         if (deploymentApplied) throw new IllegalStateException("campaign deployment is already applied");
-        if (dimension == null || dimension.isBlank() || positions == null || positions.isEmpty())
+        if (dimension == null || dimension.isBlank() || positions == null)
             throw new IllegalArgumentException("campaign deployment dimension and positions are required");
         Set<String> expected = new HashSet<>(participantArmy.keySet());
         expected.addAll(fortParticipants.keySet());
@@ -393,13 +393,12 @@ public final class CampaignBattleSession {
             session.observe(id, outcome);
         }
         if (root.get("deploymentPositions") instanceof Map<?, ?> savedPositions) {
-            if (savedPositions.isEmpty()) {
-                Object savedDimension = root.get("deploymentDimension");
-                if (!(savedDimension instanceof String dimension) || !dimension.isEmpty()
-                        || Boolean.TRUE.equals(root.get("deploymentApplied")))
+            String dimension = root.get("deploymentDimension") instanceof String value ? value : "";
+            if (savedPositions.isEmpty() && dimension.isEmpty()) {
+                if (Boolean.TRUE.equals(root.get("deploymentApplied")))
                     throw new IllegalArgumentException("invalid empty campaign deployment journal");
             } else {
-                String dimension = string(root.get("deploymentDimension"), "deployment dimension");
+                if (dimension.isBlank()) throw new IllegalArgumentException("missing deployment dimension");
                 Map<String, CampaignBattleField.Position> positions = new TreeMap<>();
                 for (Map.Entry<?, ?> entry : savedPositions.entrySet()) {
                     if (!(entry.getValue() instanceof Map<?, ?> point)
