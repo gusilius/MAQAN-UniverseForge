@@ -180,12 +180,11 @@ public final class CampaignBattleSession {
         if (participant == null || participant.reserveBacked() || observations.containsKey(entityId)) return false;
         CampaignArmyProjection.Participant physical = physicalParticipantsById.get(entityId);
         if (physical == null) throw new IllegalStateException("virtualized physical UUID has no original projection");
-        Integer previousOwner = armies.values().stream()
-                .filter(army -> army.projection().participants().contains(physical))
-                .map(ArmyState::armyId).findFirst().orElse(null);
-        if (previousOwner == null) throw new IllegalStateException("virtualized physical UUID has no army owner");
+        ArmyState owner = armies.get(participant.armyId());
+        if (owner == null || !owner.projection().participants().contains(physical))
+            throw new IllegalStateException("virtualized physical UUID has no army owner");
         virtualParticipants.remove(entityId);
-        participantArmy.put(entityId, previousOwner);
+        participantArmy.put(entityId, participant.armyId());
         return true;
     }
 
