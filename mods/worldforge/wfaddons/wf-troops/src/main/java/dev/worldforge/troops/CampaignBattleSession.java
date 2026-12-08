@@ -70,6 +70,7 @@ public final class CampaignBattleSession {
     private final Map<Integer, ArmyState> armies;
     private final Map<String, Integer> participantArmy;
     private final Map<String, FortParticipant> fortParticipants;
+    private final Map<String, CampaignVirtualBattle.Participant> virtualParticipants = new TreeMap<>();
     private final Map<String, Outcome> observations = new LinkedHashMap<>();
     /** Immutable placement journal, persisted before the first entity is moved. */
     private String deploymentDimension = "";
@@ -125,7 +126,38 @@ public final class CampaignBattleSession {
     public ArmyEngine.TacticalEncounter encounter() { return encounter; }
     public Collection<ArmyState> armies() { return armies.values(); }
     public Collection<FortParticipant> fortParticipants() { return fortParticipants.values(); }
-    public Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
+    public synchronized Collection<CampaignVirtualBattle.Participant> virtualParticipants() { return List.copyOf(virtualParticipants.values()); }
+    public synchronized Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
+
+    public synchronized void registerVirtualParticipants(Collection<CampaignVirtualBattle.Participant> participants) {
+        if (participants == null || !virtualParticipants.isEmpty() || !observations.isEmpty())
+            throw new IllegalStateException("virtual roster must be registered once before observations");
+        Map<String, CampaignVirtualBattle.Participant> additions = new TreeMap<>();
+        for (CampaignVirtualBattle.Participant p : participants) {
+            if (p == null || !armies.containsKey(p.armyId()) || participantArmy.containsKey(p.entityId())
+                    || fortParticipants.containsKey(p.entityId()) || additions.putIfAbsent(p.entityId(), p) != null)
+                throw new IllegalArgumentException("unknown army or duplicate virtual UUID");
+            ArmyState owner = armies.get(p.armyId());
+            if (owner.sideA() != p.sideA() || !owner.realm().equals(p.realm()))
+                throw new IllegalArgumentException("virtual participant ownership mismatch");
+        }
+        if (additions.size() > CampaignVirtualBattle.MAX_CANONICAL_PARTICIPANTS)
+            throw new IllegalArgumentException("virtual participant limit exceeded");
+        for (ArmyState army : armies.values()) {
+            Map<String,Integer> represented = new TreeMap<>();
+            additions.values().stream().filter(p -> p.armyId() == army.armyId())
+                    .forEach(p -> represented.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact));
+            if (!represented.equals(army.projection().strategicReserve()))
+                throw new IllegalArgumentException("virtual roster does not exactly represent reserve for army " + army.armyId());
+        }
+        virtualParticipants.putAll(additions);
+    }
+
+    public synchronized void applyVirtualOutcomes(Map<String, Outcome> outcomes) {
+        if (outcomes == null || !outcomes.keySet().equals(virtualParticipants.keySet()))
+            throw new IllegalArgumentException("virtual outcomes must cover the complete virtual roster");
+        outcomes.forEach(this::observe);
+    }
     public synchronized String deploymentDimension() { return deploymentDimension; }
     public synchronized Map<String, CampaignBattleField.Position> deploymentPositions() { return deploymentPositions; }
     public synchronized boolean deploymentApplied() { return deploymentApplied; }
@@ -162,7 +194,8 @@ public final class CampaignBattleSession {
      * idempotent; contradictory states are rejected. An unloaded/missing UUID is not passed here.
      */
     public synchronized boolean observe(String entityId, Outcome outcome) {
-        if (entityId == null || !participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId) || outcome == null)
+        if (entityId == null || !participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId)
+                && !virtualParticipants.containsKey(entityId) || outcome == null)
             throw new IllegalArgumentException("unknown campaign battle participant or outcome");
         Outcome previous = observations.putIfAbsent(entityId, outcome);
         if (previous != null && previous != outcome)
@@ -196,7 +229,7 @@ public final class CampaignBattleSession {
     }
 
     public synchronized boolean readyToResolve() {
-        return observations.size() == participantArmy.size() + fortParticipants.size();
+        return observations.size() == participantArmy.size() + fortParticipants.size() + virtualParticipants.size();
     }
 
     /**
@@ -264,6 +297,16 @@ public final class CampaignBattleSession {
             fortRows.add(row);
         }
         root.put("fortParticipants", fortRows);
+        List<Object> virtualRows = new ArrayList<>();
+        for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) {
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("entity",p.entityId()); row.put("character",p.characterId()); row.put("armyId",p.armyId());
+            row.put("realm",p.realm()); row.put("sideA",p.sideA()); row.put("strategicUnit",p.strategicUnitId());
+            row.put("troopUnit",p.troopUnitId()); row.put("strategicCount",p.strategicCount());
+            row.put("attack",p.attack()); row.put("defense",p.defense()); row.put("morale",p.morale()); row.put("supply",p.supply());
+            virtualRows.add(row);
+        }
+        root.put("virtualParticipants",virtualRows);
         Map<String, String> outcomes = new TreeMap<>();
         observations.forEach((id, outcome) -> outcomes.put(id, outcome.name()));
         root.put("observations", outcomes);
@@ -326,6 +369,20 @@ public final class CampaignBattleSession {
                         row.get("z") instanceof Number z ? z.doubleValue() : 0));
             }
         CampaignBattleSession session = new CampaignBattleSession(encounter, states, fortParticipants);
+        if (root.get("virtualParticipants") instanceof List<?> virtualRows) {
+            List<CampaignVirtualBattle.Participant> restored = new ArrayList<>();
+            for (Object value : virtualRows) {
+                if (!(value instanceof Map<?, ?> row)) throw new IllegalArgumentException("invalid virtual participant row");
+                restored.add(new CampaignVirtualBattle.Participant(
+                        string(row.get("entity"),"virtual UUID"), string(row.get("character"),"virtual Character UUID"),
+                        integer(row.get("armyId"),"virtual army"), string(row.get("realm"),"virtual realm"),
+                        Boolean.TRUE.equals(row.get("sideA")), string(row.get("strategicUnit"),"strategic unit"),
+                        string(row.get("troopUnit"),"troop unit"), integer(row.get("strategicCount"),"strategic count"),
+                        integer(row.get("attack"),"attack"), integer(row.get("defense"),"defense"),
+                        integer(row.get("morale"),"morale"), integer(row.get("supply"),"supply")));
+            }
+            session.registerVirtualParticipants(restored);
+        }
         if (!(root.get("observations") instanceof Map<?, ?> outcomes))
             throw new IllegalArgumentException("campaign battle observations are missing");
         for (Map.Entry<?, ?> entry : outcomes.entrySet()) {
@@ -406,8 +463,26 @@ public final class CampaignBattleSession {
                      .filter(id -> observations.get(id) == Outcome.ALIVE
                             || observations.get(id) == Outcome.WOUNDED
                             || observations.get(id) == Outcome.RETREATED).toList();
-            Map<String, Integer> roster = CampaignArmyProjection.survivors(state.projection(), survivingIds);
-            (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), roster);
+            Map<String,Integer> roster = new TreeMap<>(state.projection().strategicReserve());
+            Map<String,Integer> represented = new TreeMap<>(), survivingVirtual = new TreeMap<>();
+            for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId() == state.armyId()) {
+                represented.merge(p.strategicUnitId(),p.strategicCount(),Math::addExact);
+                Outcome outcome = observations.get(p.entityId());
+                if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
+                    survivingVirtual.merge(p.strategicUnitId(),p.strategicCount(),Math::addExact);
+            }
+            represented.forEach((type,count) -> roster.compute(type,(k,current)->{
+                int left=(current==null?0:current)-count;
+                if(left<0)throw new IllegalStateException("virtual roster exceeds reserve");
+                return left==0?null:left;
+            }));
+            survivingVirtual.forEach((type,count)->roster.merge(type,count,Math::addExact));
+            Map<String,Integer> physical = CampaignArmyProjection.survivors(state.projection(),survivingIds);
+            physical.forEach((type,count)->{
+                int reserve=state.projection().strategicReserve().getOrDefault(type,0);
+                if(count>reserve)roster.merge(type,count-reserve,Math::addExact);
+            });
+            (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), Collections.unmodifiableMap(roster));
             (state.sideA() ? deployedA : deployedB).put(state.armyId(),
                     state.projection().deployedByStrategicType());
             for (String id : survivingIds) {
@@ -419,8 +494,14 @@ public final class CampaignBattleSession {
             int survivors = survivingIds.size();
             if (survivors > 0 && state.realm().equals(winnerRealm)) winnerHasSurvivors = true;
             int losses = (int) state.projection().participants().stream()
-                    .filter(p -> observations.get(p.entityId()) == Outcome.DEAD
-                            || observations.get(p.entityId()) == Outcome.CAPTURED).count();
+                    .filter(p -> observations.get(p.entityId()) == Outcome.DEAD || observations.get(p.entityId()) == Outcome.CAPTURED).count();
+            int virtualSurvivors=0, virtualLosses=0;
+            for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId()==state.armyId()) {
+                Outcome outcome=observations.get(p.entityId());
+                if(outcome==Outcome.ALIVE||outcome==Outcome.WOUNDED||outcome==Outcome.RETREATED)virtualSurvivors+=p.strategicCount();
+                else if(outcome==Outcome.DEAD||outcome==Outcome.CAPTURED)virtualLosses+=p.strategicCount();
+            }
+            survivors+=virtualSurvivors; losses+=virtualLosses;
             if (state.sideA()) { liveA += survivors; deadA += losses; }
             else { liveB += survivors; deadB += losses; }
         }
@@ -436,6 +517,12 @@ public final class CampaignBattleSession {
             Outcome outcome = observations.get(participant.entityId());
             if (outcome == Outcome.WOUNDED) wounded.add(participant.entityId());
             if (outcome == Outcome.CAPTURED) captured.add(participant.entityId());
+        }
+        for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) {
+            Outcome outcome=observations.get(p.entityId());
+            if(outcome==Outcome.WOUNDED)wounded.add(p.entityId());
+            if(outcome==Outcome.CAPTURED)captured.add(p.entityId());
+            if(outcome==Outcome.RETREATED)retreated.add(p.entityId());
         }
         return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
                 winnerRealm, liveA, liveB, deadA, deadB, retreated, wounded, captured);
