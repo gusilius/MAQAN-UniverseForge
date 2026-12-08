@@ -360,10 +360,16 @@ class CampaignBattleSessionTest {
                 .filter(p -> p.entityId().equals(entityA)).findFirst().orElseThrow();
         assertEquals(characterA, virtualA.characterId());
         assertFalse(virtualA.reserveBacked());
+        session.setDeploymentPlan("minecraft:overworld", Map.of(
+                entityA, new CampaignBattleField.Position(10, 10),
+                entityB, new CampaignBattleField.Position(20, 20)));
+        session.markDeploymentApplied();
         session.applyVirtualOutcomes(Map.of(entityA, CampaignBattleSession.Outcome.ALIVE,
                 entityB, CampaignBattleSession.Outcome.DEAD));
-        CampaignBattleSession.Result result = CampaignBattleSession.fromJson(encounter, session.toJson())
-                .resolve("realm-a");
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter, session.toJson());
+        assertTrue(restored.deploymentApplied());
+        assertEquals(2, restored.deploymentPositions().size());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
         assertEquals(Map.of("levy", Muster.SCALE), result.survivorsA().get(101));
         assertEquals(Map.of(), result.survivorsB().get(202));
         assertEquals(Map.of("levy", Muster.SCALE), result.deployedA().get(101));
