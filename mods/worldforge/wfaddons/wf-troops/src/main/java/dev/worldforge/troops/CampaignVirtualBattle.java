@@ -81,16 +81,24 @@ public final class CampaignVirtualBattle {
      */
     public static Map<String, CampaignBattleSession.Outcome> simulate(
             String encounterId, Collection<Participant> participants) {
-        if (encounterId == null || encounterId.isBlank() || participants == null)
-            throw new IllegalArgumentException("encounter and virtual participants are required");
-        long powerA = 0, powerB = 0;
+        return simulate(encounterId, participants, 0, 0);
+    }
+
+    /** physicalPowerA/B lets reserve participants resolve against already materialized forces. */
+    public static Map<String, CampaignBattleSession.Outcome> simulate(
+            String encounterId, Collection<Participant> participants,
+            long physicalPowerA, long physicalPowerB) {
+        if (encounterId == null || encounterId.isBlank() || participants == null
+                || physicalPowerA < 0 || physicalPowerB < 0)
+            throw new IllegalArgumentException("encounter, virtual participants and physical powers are required");
+        long powerA = physicalPowerA, powerB = physicalPowerB;
         for (Participant participant : participants) {
             if (participant == null) throw new IllegalArgumentException("null virtual participant");
-            if (participant.sideA()) powerA += participant.power();
-            else powerB += participant.power();
+            if (participant.sideA()) powerA = Math.addExact(powerA, participant.power());
+            else powerB = Math.addExact(powerB, participant.power());
         }
         if (powerA == 0 || powerB == 0)
-            throw new IllegalStateException("virtual simulation requires participants on both sides");
+            throw new IllegalStateException("campaign simulation requires a force on both sides");
         double total = (double) powerA + powerB;
         double lossA = clamp(0.16 + (powerB - powerA) / total * 0.34, 0.04, 0.62);
         double lossB = clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
