@@ -3392,6 +3392,7 @@ public class TroopsMod {
                                     || troop.armyId != army.armyId()
                                     || !army.realm().equals(troop.realm)) continue;
                             current.put(participant.entityId(), troop);
+                            session.materializeVirtualizedParticipant(participant.entityId());
                             session.recordParticipantPosition(participant.entityId(), troop.getX(), troop.getZ());
                         }
                     }
