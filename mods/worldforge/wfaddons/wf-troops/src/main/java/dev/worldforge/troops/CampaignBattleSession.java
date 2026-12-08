@@ -199,6 +199,29 @@ public final class CampaignBattleSession {
         return observations.size() == participantArmy.size() + fortParticipants.size();
     }
 
+    /**
+     * A defeated fort garrison cannot retreat as a field army. Living defenders still
+     * present when the opposing realm wins the fort encounter are taken captive;
+     * their injury state is retained by the captive ledger. Field-army survivors are
+     * deliberately untouched and remain eligible to retreat.
+     */
+    public synchronized int captureDefeatedFortDefenders(String winnerRealm) {
+        if (winnerRealm == null || winnerRealm.isBlank())
+            throw new IllegalArgumentException("campaign winner realm is required");
+        if (!readyToResolve())
+            throw new IllegalStateException("all physical participants must be observed before fort surrender resolution");
+        int captured = 0;
+        for (FortParticipant participant : fortParticipants.values()) {
+            if (winnerRealm.equals(participant.realm())) continue;
+            Outcome outcome = observations.get(participant.entityId());
+            if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED) {
+                observations.put(participant.entityId(), Outcome.CAPTURED);
+                captured++;
+            }
+        }
+        return captured;
+    }
+
 
     /** Durable snapshot of physical ownership and terminal observations for restart recovery. */
     public synchronized String toJson() {
