@@ -221,7 +221,8 @@ public final class CampaignManagementScreen extends Screen {
                 g.drawString(font, wound, left + 18, y + 16, 0xFFB8C4D4, false);
             } else {
                 String label = "#" + string(row, "id") + " · " + string(row, "name")
-                        + " · " + string(row, "realm") + " · гарнизон " + string(row, "garrison");
+                        + " · " + string(row, "locationName") + " · " + string(row, "realm")
+                        + " · гарнизон " + string(row, "garrison");
                 String walls = "Стена " + string(row, "wall") + "/" + string(row, "wallMax")
                         + " · башни " + string(row, "towers")
                         + " · " + (Boolean.TRUE.equals(row.get("breached")) ? "ПРОБИТА" : "стена цела")
