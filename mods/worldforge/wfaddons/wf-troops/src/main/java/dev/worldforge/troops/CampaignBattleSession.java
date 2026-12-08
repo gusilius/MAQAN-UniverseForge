@@ -210,6 +210,7 @@ public final class CampaignBattleSession {
             throw new IllegalArgumentException("campaign deployment dimension and positions are required");
         Set<String> expected = new HashSet<>(participantArmy.keySet());
         expected.addAll(fortParticipants.keySet());
+        expected.addAll(virtualParticipants.keySet());
         if (!positions.keySet().equals(expected))
             throw new IllegalArgumentException("deployment plan must position every physical participant exactly once");
         Map<String, CampaignBattleField.Position> copy = new TreeMap<>();
