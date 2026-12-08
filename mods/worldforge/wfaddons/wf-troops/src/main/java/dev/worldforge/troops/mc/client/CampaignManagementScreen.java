@@ -16,7 +16,7 @@ import java.util.Map;
  * authoritative server; this screen is only a view/controller and never simulates outcomes.
  */
 public final class CampaignManagementScreen extends Screen {
-    private enum Tab { BATTLES, PRISONERS }
+    private enum Tab { BATTLES, PRISONERS, FORTS }
     private static CampaignManagementScreen current;
     private Tab tab = Tab.BATTLES;
     private List<Map<?, ?>> rows = List.of();
@@ -48,6 +48,9 @@ public final class CampaignManagementScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Пленные"), b -> {
             tab = Tab.PRISONERS; scroll = 0; rebuild(); refresh();
         }).bounds(left + 160, top + 36, 110, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("Крепости и осады"), b -> {
+            tab = Tab.FORTS; scroll = 0; rebuild(); refresh();
+        }).bounds(left + 274, top + 36, 144, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left + panelWidth - 112, top + 36, 100, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
@@ -71,9 +74,13 @@ public final class CampaignManagementScreen extends Screen {
                         .bounds(x + 76, y + 2, 92, 22).build()).active = canChoose;
                 addRenderableWidget(Button.builder(Component.literal("Отступить"), b -> choose(id, 2))
                         .bounds(x + 172, y + 2, 72, 22).build()).active = canChoose;
-            } else if (Boolean.TRUE.equals(row.get("canRelease"))) {
+            } else if (tab == Tab.PRISONERS && Boolean.TRUE.equals(row.get("canRelease"))) {
                 String entity = string(row, "entity");
                 addRenderableWidget(Button.builder(Component.literal("Освободить"), b -> release(entity))
+                        .bounds(left + panelWidth - 112, y + 2, 100, 22).build());
+            } else if (tab == Tab.FORTS && Boolean.TRUE.equals(row.get("canRecruit"))) {
+                String id = string(row, "id");
+                addRenderableWidget(Button.builder(Component.literal("Пополнить"), b -> openRecruitment(id))
                         .bounds(left + panelWidth - 112, y + 2, 100, 22).build());
             }
         }
@@ -89,10 +96,19 @@ public final class CampaignManagementScreen extends Screen {
         if (minecraft == null || minecraft.player == null) return;
         rows = List.of();
         status = "Запрос к серверу…";
-        int action = tab == Tab.BATTLES ? OrderPacket.CAMPAIGN_BATTLE_LIST : OrderPacket.CAMPAIGN_PRISONER_LIST;
+        int action = switch (tab) {
+            case BATTLES -> OrderPacket.CAMPAIGN_BATTLE_LIST;
+            case PRISONERS -> OrderPacket.CAMPAIGN_PRISONER_LIST;
+            case FORTS -> OrderPacket.CAMPAIGN_FORT_LIST;
+        };
         CommandMode.send(new OrderPacket(action, List.of(), 0, 0, 0, "", false, 0,
                 java.util.UUID.randomUUID().toString()));
         requestSequence++;
+    }
+
+    private void openRecruitment(String fortId) {
+        if (minecraft == null) return;
+        minecraft.setScreen(new GarrisonRecruitmentScreen(this, fortId));
     }
 
     private void choose(String encounter, int choice) {
@@ -110,8 +126,11 @@ public final class CampaignManagementScreen extends Screen {
     public static void acceptPayload(int action, String payload, String message) {
         CampaignManagementScreen screen = current;
         if (screen == null) return;
-        int expected = screen.tab == Tab.BATTLES
-                ? OrderPacket.CAMPAIGN_BATTLE_LIST : OrderPacket.CAMPAIGN_PRISONER_LIST;
+        int expected = switch (screen.tab) {
+            case BATTLES -> OrderPacket.CAMPAIGN_BATTLE_LIST;
+            case PRISONERS -> OrderPacket.CAMPAIGN_PRISONER_LIST;
+            case FORTS -> OrderPacket.CAMPAIGN_FORT_LIST;
+        };
         if (action != expected) return;
         try {
             Object parsed = Json.parse(payload);
@@ -152,7 +171,9 @@ public final class CampaignManagementScreen extends Screen {
         g.drawString(font, "ВОЕННАЯ КАМПАНИЯ", left + 14, top + 12, 0xFFF1D89A, false);
         g.drawString(font, tab == Tab.BATTLES
                 ? "Решения по столкновениям — бой запускается только по выбору игрока"
-                : "Пленные захваченных армий · состояние ранений и освобождение",
+                : tab == Tab.PRISONERS
+                ? "Пленные захваченных армий · состояние ранений и освобождение"
+                : "Крепости, стены, башни и численность гарнизонов",
                 left + 14, top + 25, 0xFFB9C5D7, false);
         int rowTop = top + 72;
         int visible = Math.max(1, Math.min(7, (height - rowTop - 52) / 34));
@@ -167,13 +188,21 @@ public final class CampaignManagementScreen extends Screen {
                 g.drawString(font, trim(label, panelWidth - 270), left + 18, y + 4, 0xFFE7EAF0, false);
                 g.drawString(font, state.isBlank() ? "Ожидает решения" : "Решение: " + state,
                         left + 18, y + 16, 0xFFB8C4D4, false);
-            } else {
+            } else if (tab == Tab.PRISONERS) {
                 String label = string(row, "unit") + " · " + string(row, "sourceRealm")
                         + " → " + string(row, "captorRealm");
                 String wound = Boolean.TRUE.equals(row.get("wounded"))
                         ? "Ранен · тяжесть " + string(row, "severity") : "Без ранений";
                 g.drawString(font, trim(label, panelWidth - 150), left + 18, y + 4, 0xFFE7EAF0, false);
                 g.drawString(font, wound, left + 18, y + 16, 0xFFB8C4D4, false);
+            } else {
+                String label = "#" + string(row, "id") + " · " + string(row, "name")
+                        + " · " + string(row, "realm") + " · гарнизон " + string(row, "garrison");
+                String walls = "Стена " + string(row, "wall") + "/" + string(row, "wallMax")
+                        + " · башни " + string(row, "towers")
+                        + " · " + (Boolean.TRUE.equals(row.get("breached")) ? "ПРОБИТА" : "стена цела");
+                g.drawString(font, trim(label, panelWidth - 140), left + 18, y + 4, 0xFFE7EAF0, false);
+                g.drawString(font, walls, left + 18, y + 16, 0xFFB8C4D4, false);
             }
         }
         if (rows.isEmpty())
