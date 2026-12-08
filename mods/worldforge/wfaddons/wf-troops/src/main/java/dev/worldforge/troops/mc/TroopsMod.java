@@ -956,6 +956,7 @@ public class TroopsMod {
                     dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
             CAPTIVES.capture(captive);
             if (!characterId.isBlank()) markCharacterCaptive(captive);
+            discardVirtualizedBody(participant.entityId());
         }
         // A virtualized previously-mustered body is still a real Character. Its death
         // must use the same durable outbox/tombstone as a loaded TroopEntity death.
@@ -971,6 +972,7 @@ public class TroopsMod {
                 throw new IllegalStateException("Не удалось сохранить смерть виртуализированного участника " + participant.entityId());
             if (!completePendingDeath(pending, false))
                 throw new IllegalStateException("Не удалось завершить смерть Character " + participant.characterId());
+            discardVirtualizedBody(participant.entityId());
         }
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
@@ -988,6 +990,16 @@ public class TroopsMod {
         }
     }
 
+
+    /** Removes a reloaded Minecraft body after its canonical UUID has terminal virtual state. */
+    private static void discardVirtualizedBody(String entityId) {
+        TroopEntity body = LIVE.get(entityId);
+        if (body == null) return;
+        body.setInvulnerable(true);
+        SQUADS.remove(entityId);
+        removeLive(entityId);
+        body.discard();
+    }
 
     private static void markCharacterCaptive(dev.worldforge.troops.CampaignCaptiveLedger.Captive captive) {
         if (!ModList.get().isLoaded("wf_people") || captive.characterId().isBlank()) return;
