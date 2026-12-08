@@ -50,9 +50,12 @@ public final class CampaignManagementScreen extends Screen {
         }).bounds(left + 160, top + 36, 110, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Крепости и осады"), b -> {
             tab = Tab.FORTS; scroll = 0; rebuild(); refresh();
-        }).bounds(left + 274, top + 36, 144, 22).build());
+        }).bounds(left + 274, top + 36, 132, 22).build());
+        if (minecraft != null && minecraft.player != null && minecraft.player.hasPermissions(2))
+            addRenderableWidget(Button.builder(Component.literal("Создать"), b -> openFortCreation())
+                    .bounds(left + panelWidth - 210, top + 36, 96, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
-                .bounds(left + panelWidth - 112, top + 36, 100, 22).build());
+                .bounds(left + panelWidth - 102, top + 36, 90, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + panelWidth - 92, top + 314, 80, 20).build());
         buildRows(left, top, panelWidth);
@@ -106,6 +109,11 @@ public final class CampaignManagementScreen extends Screen {
         CommandMode.send(new OrderPacket(action, List.of(), 0, 0, 0, "", false, 0,
                 java.util.UUID.randomUUID().toString()));
         requestSequence++;
+    }
+
+    private void openFortCreation() {
+        if (minecraft == null || minecraft.player == null || !minecraft.player.hasPermissions(2)) return;
+        minecraft.setScreen(new FortCreationScreen(this));
     }
 
     private void openRecruitment(String fortId) {

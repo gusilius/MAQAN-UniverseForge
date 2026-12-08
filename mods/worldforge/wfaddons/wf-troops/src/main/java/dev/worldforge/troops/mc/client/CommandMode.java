@@ -114,6 +114,10 @@ public final class CommandMode {
             CampaignManagementScreen.acceptPayload(result.action(), result.target(), result.message());
             return;
         }
+        if (result.action() == OrderPacket.CAMPAIGN_FORT_CREATE) {
+            FortCreationScreen.acceptActionResult(result.accepted(), result.message());
+            return;
+        }
         if (result.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
             GarrisonRecruitmentScreen.acceptActionResult(result.accepted(), result.message());
             return;

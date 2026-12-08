@@ -215,7 +215,7 @@ final class FortService {
                 radius + "|" + towers + "|" + realm, () -> createDirect(src, name, radius, towers, realm));
     }
 
-    private static int createDirect(CommandSourceStack src, String name, double radius, int towers, String realm) {
+    static int createDirect(CommandSourceStack src, String name, double radius, int towers, String realm) {
         ServerPlayer p;
         try {
             p = src.getPlayerOrException();

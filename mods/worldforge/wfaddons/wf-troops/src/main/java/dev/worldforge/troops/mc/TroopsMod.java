@@ -2109,6 +2109,30 @@ public class TroopsMod {
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_FORT_LIST) { sendCampaignFortList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_CREATE) {
+            if (!p.hasPermissions(2)) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Создавать крепости через интерфейс может только оператор",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (realm.isBlank() || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Нельзя создать крепость вне территории государства или при заблокированном сохранении",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int created = executeMilitaryCommand(p.createCommandSourceStack(), "military.fort_create",
+                    o.target(), o.arg() + "|" + o.kind(),
+                    "military:campaign-fort-create:" + o.requestId().replace("-", ""),
+                    () -> FortService.createDirect(p.createCommandSourceStack(), o.target(), o.arg(), o.kind(), realm));
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), created > 0,
+                    created > 0 ? "Крепость создана и сохранена" : "Создание крепости отклонено или не сохранено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
         if (o.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
             String[] fields = o.target().split(":", 2);
             int fortId = Integer.parseInt(fields[0]);
