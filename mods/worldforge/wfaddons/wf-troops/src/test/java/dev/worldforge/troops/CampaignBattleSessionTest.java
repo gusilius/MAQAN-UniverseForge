@@ -294,6 +294,44 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void mixedReserveAndUnloadedMusteredVirtualParticipantsDoNotDoubleCount() {
+        ArmyEngine.TacticalEncounter mixed = new ArmyEngine.TacticalEncounter(
+                "campaign:mixed:virtual-physical", 12, 100, "war-large",
+                List.of(101), List.of(202),
+                Map.of(101, Map.of("levy", 20)),
+                Map.of(202, Map.of("archer", 20)),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"), true, 0, 0);
+        CampaignBattleSession session = new CampaignBattleSession(mixed, List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of("levy", 20), List.of(), Map.of("levy", "levy_spear"))),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false,
+                        CampaignArmyProjection.project(Map.of("archer", 20), List.of(), Map.of("archer", "archer")))));
+        List<CampaignVirtualBattle.Participant> reserve = CampaignVirtualBattle.fromReserves(
+                mixed, session.armies(), Map.of("levy", "levy_spear", "archer", "archer"));
+        CampaignVirtualBattle.Participant unloaded = new CampaignVirtualBattle.Participant(
+                CampaignVirtualBattle.stableUuid("existing-mustered-body"),
+                CampaignVirtualBattle.stableUuid("existing-character"),
+                101, "realm-a", true, "levy", "levy_spear", Muster.SCALE, false,
+                100, 100, 75, 75);
+        List<CampaignVirtualBattle.Participant> all = new java.util.ArrayList<>(reserve);
+        all.add(unloaded);
+        session.registerVirtualParticipants(all);
+        Map<String, CampaignBattleSession.Outcome> outcomes = new java.util.TreeMap<>();
+        outcomes.put(reserve.get(0).entityId(), CampaignBattleSession.Outcome.ALIVE);
+        outcomes.put(reserve.get(1).entityId(), CampaignBattleSession.Outcome.DEAD);
+        outcomes.put(reserve.get(2).entityId(), CampaignBattleSession.Outcome.ALIVE);
+        outcomes.put(reserve.get(3).entityId(), CampaignBattleSession.Outcome.DEAD);
+        outcomes.put(unloaded.entityId(), CampaignBattleSession.Outcome.ALIVE);
+        session.applyVirtualOutcomes(outcomes);
+
+        CampaignBattleSession.Result result = CampaignBattleSession.fromJson(mixed, session.toJson()).resolve("realm-a");
+        assertEquals(Map.of("levy", 20), result.survivorsA().get(101));
+        assertEquals(Map.of("archer", 10), result.survivorsB().get(202));
+        assertEquals(Map.of("levy", 10), result.deployedA().get(101));
+        assertEquals(Map.of("archer", 0), result.deployedB().get(202));
+    }
+
+    @Test
     void campaignLedgerResolvesAndRestoresTwentyThousandPhysicalIdentities() {
         List<CampaignArmyProjection.Participant> sideA = new java.util.ArrayList<>(10_000);
         List<CampaignArmyProjection.Participant> sideB = new java.util.ArrayList<>(10_000);
