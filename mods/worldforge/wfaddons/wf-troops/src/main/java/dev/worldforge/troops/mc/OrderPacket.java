@@ -56,7 +56,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
                     && arg>=6 && arg<=64 && target.matches("[\\p{L}\\p{N} _.-]{1,48}");
         }
         if(action==CAMPAIGN_FORT_GARRISON){
-            if(!ids.isEmpty()||arg<1||arg>Squads.MAX_SIZE)return false;
+            if(!ids.isEmpty()||arg<1||arg>dev.worldforge.troops.Squads.MAX_SIZE)return false;
             return target.matches("[1-9][0-9]{0,8}:[a-z0-9_.-]{1,64}");
         }
         if(action==CAMPAIGN_PRISONER_RELEASE){
