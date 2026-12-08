@@ -146,7 +146,10 @@ public final class CampaignBattleRosterSnapshot {
                     Map<String, String> mapping = armyTypeMap;
                     if (!Objects.equals(mapping.get(spawn.strategicUnitId()), spawn.unitId()))
                         throw new IllegalStateException("unloaded participant has no exact strategic source mapping: " + id);
-                    virtual.add(new CampaignVirtualBattle.Participant(id, spawn.characterGlobalId(),
+                    String characterId = spawn.characterGlobalId() == null || spawn.characterGlobalId().isBlank()
+                            ? CampaignVirtualBattle.stableUuid("maqan:legacy-character:" + worldId + ":" + mapId + ":" + id)
+                            : spawn.characterGlobalId();
+                    virtual.add(new CampaignVirtualBattle.Participant(id, characterId,
                             armyId, realm, false, spawn.strategicUnitId(), spawn.unitId(), Muster.SCALE, false,
                             CampaignVirtualBattle.attackForUnit(spawn.unitId()),
                             CampaignVirtualBattle.defenseForUnit(spawn.unitId()), 75, 75));
