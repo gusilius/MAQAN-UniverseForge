@@ -244,7 +244,7 @@ final class FortService {
                 type + "|" + n, () -> garrisonDirect(src, id, type, n));
     }
 
-    private static int garrisonDirect(CommandSourceStack src, int id, String type, int n) {
+    static int garrisonDirect(CommandSourceStack src, int id, String type, int n) {
         Forts.Fort f = TroopsMod.FORTS.get(id);
         TroopDefs.Unit u = TroopsMod.DEFS.units.get(type);
         if (f == null) { src.sendFailure(Component.literal("Нет крепости " + id)); return 0; }
