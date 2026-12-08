@@ -201,6 +201,10 @@ final class FortService {
                     int id = IntegerArgumentType.getInteger(c, "id");
                     return TroopsMod.executeMilitaryCommand(c.getSource(), "military.fort_remove",
                             Integer.toString(id), "remove", () -> {
+                                if (TroopsMod.campaignFortEngaged(id)) {
+                                    c.getSource().sendFailure(Component.literal("Нельзя удалить крепость, пока её гарнизон участвует в кампанийном сражении"));
+                                    return 0;
+                                }
                                 boolean ok = TroopsMod.FORTS.remove(id);
                                 c.getSource().sendSuccess(() -> Component.literal(ok ? "Крепость удалена" : "Нет такой крепости"), false);
                                 return ok ? 1 : 0;
@@ -245,6 +249,10 @@ final class FortService {
     }
 
     static int garrisonDirect(CommandSourceStack src, int id, String type, int n) {
+        if (TroopsMod.campaignFortEngaged(id)) {
+            src.sendFailure(Component.literal("Нельзя менять состав гарнизона, пока крепость участвует в кампанийном сражении"));
+            return 0;
+        }
         Forts.Fort f = TroopsMod.FORTS.get(id);
         TroopDefs.Unit u = TroopsMod.DEFS.units.get(type);
         if (f == null) { src.sendFailure(Component.literal("Нет крепости " + id)); return 0; }
