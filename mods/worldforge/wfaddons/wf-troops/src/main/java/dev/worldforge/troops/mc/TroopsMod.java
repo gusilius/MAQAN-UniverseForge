@@ -3367,6 +3367,7 @@ public class TroopsMod {
                                     || troop.armyId != army.armyId()
                                     || !army.realm().equals(troop.realm)) continue;
                             current.put(participant.entityId(), troop);
+                            session.recordParticipantPosition(participant.entityId(), troop.getX(), troop.getZ());
                         }
                     }
                     for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
@@ -3389,7 +3390,7 @@ public class TroopsMod {
                             if (current.containsKey(id) || session.observations().containsKey(id)
                                     || DEATHS.hasCompletedEntity(id) || TRANSITIONS.hasCompletedEntity(id)
                                     || participant.characterId().isBlank()) continue;
-                            CampaignBattleField.Position position = session.deploymentPositions().get(id);
+                            CampaignBattleField.Position position = session.lastKnownPosition(id);
                             if (position == null || !campaignParticipantChunkUnloaded(session, position)) continue;
                             session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
                                     participant.troopUnitId(), 75, 75);
