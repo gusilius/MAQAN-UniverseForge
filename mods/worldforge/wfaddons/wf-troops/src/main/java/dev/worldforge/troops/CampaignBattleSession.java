@@ -161,7 +161,11 @@ public final class CampaignBattleSession {
             Map<String,Integer> reserveRepresented = new TreeMap<>();
             additions.values().stream().filter(p -> p.armyId() == army.armyId() && p.reserveBacked())
                     .forEach(p -> reserveRepresented.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact));
-            if (!reserveRepresented.equals(army.projection().strategicReserve()))
+            boolean hasReserveBackedParticipants = additions.values().stream()
+                    .anyMatch(p -> p.armyId() == army.armyId() && p.reserveBacked());
+            // An empty/physical-only virtual roster leaves strategic reserve untouched.
+            // Exact coverage is required only when this session virtualizes reserve manpower.
+            if (hasReserveBackedParticipants && !reserveRepresented.equals(army.projection().strategicReserve()))
                 throw new IllegalArgumentException("reserve-backed virtual roster does not exactly represent reserve for army " + army.armyId());
         }
         for (CampaignVirtualBattle.Participant participant : additions.values())
