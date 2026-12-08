@@ -464,15 +464,27 @@ public class TroopsTest {
         check(returnLeg != null && returnLeg.kind() == Squads.Kind.PATROL
                         && returnLeg.x() == 10 && returnLeg.z() == 20 && patrol.patrolReturning,
                 "PATROL_RETURN_LEG must target saved origin (ASCII diagnostics above)");
-        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrols.toJson());
+        String patrolJson=patrols.toJson();
+        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrolJson);
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
+        System.out.println("PATROL_RESTORE_DEBUG exists="+(restoredPatrol!=null)
+                +" jsonHasReturning="+patrolJson.contains("\\"patrolReturning\\":true")
+                +" returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" originX="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginX))
+                +" originZ="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginZ))
+                +" queueSize="+(restoredPatrol==null?-1:restoredPatrol.queue.size()));
         check(restoredPatrol!=null&&restoredPatrol.patrolReturning
                         &&restoredPatrol.patrolOriginX==10&&restoredPatrol.patrolOriginZ==20,
-                "состояние патруля сохраняется между загрузками");
+                "PATROL_RESTORE_STATE must preserve returning and origin");
         patrolRestore.completeCurrent(patrol.id);
-        check(restoredPatrol.queue.peekFirst()!=null&&restoredPatrol.queue.peekFirst().x()==30
-                        &&restoredPatrol.queue.peekFirst().z()==40&&!restoredPatrol.patrolReturning,
-                "патруль после возврата снова идёт к конечной точке");
+        Squads.Order nextLeg=restoredPatrol==null?null:restoredPatrol.queue.peekFirst();
+        System.out.println("PATROL_NEXT_DEBUG returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" kind="+(nextLeg==null?"null":nextLeg.kind().name())
+                +" x="+(nextLeg==null?"null":Double.toString(nextLeg.x()))
+                +" z="+(nextLeg==null?"null":Double.toString(nextLeg.z())));
+        check(nextLeg!=null&&nextLeg.kind()==Squads.Kind.PATROL&&nextLeg.x()==30
+                        &&nextLeg.z()==40&&!restoredPatrol.patrolReturning,
+                "PATROL_NEXT_LEG must return to destination after origin");
 
         // укрепления
         Forts fs = new Forts();
