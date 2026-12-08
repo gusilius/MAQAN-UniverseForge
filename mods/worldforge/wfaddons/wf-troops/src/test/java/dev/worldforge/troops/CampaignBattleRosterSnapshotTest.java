@@ -19,7 +19,8 @@ class CampaignBattleRosterSnapshotTest {
                 List.of(new MilitaryMusterLedger.SquadPlan(squadId, "Infantry", "owner-a",
                         REALM, 0, 0, List.of(entityId))),
                 List.of(new MilitaryMusterLedger.Spawn(entityId, "levy_spear", "levy",
-                        squadId, DIM, 10, 64, 10, 0, "")), phase);
+                        squadId, DIM, 10, 64, 10, 0, UUID.nameUUIDFromBytes(
+                        ("character:" + entityId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString())), phase);
     }
 
     private static CampaignBattleRosterSnapshot.PhysicalBody deployed() {
@@ -61,18 +62,25 @@ class CampaignBattleRosterSnapshotTest {
     }
 
     @Test
-    void rejectsPendingMusterAndUnresolvedOrUnloadedBody() {
-        var op = operation("00000000-0000-0000-0000-000000000012",
+    void rejectsPendingMusterButKeepsExplicitlyUnloadedCommittedBodyAsVirtualParticipant() {
+        var pending = operation("00000000-0000-0000-0000-000000000012",
                 "00000000-0000-0000-0000-000000000022", MilitaryMusterLedger.Phase.ENTITIES_SPAWNED);
-        assertThrows(IllegalStateException.class, () -> build(List.of(op),
+        assertThrows(IllegalStateException.class, () -> build(List.of(pending),
                 Map.of("00000000-0000-0000-0000-000000000022", deployed())));
         var committed = operation("00000000-0000-0000-0000-000000000013",
                 "00000000-0000-0000-0000-000000000023", MilitaryMusterLedger.Phase.COMMITTED);
         assertThrows(IllegalStateException.class, () -> build(List.of(committed), Map.of()));
         var unresolved = new CampaignBattleRosterSnapshot.PhysicalBody(
                 CampaignBattleRosterSnapshot.BodyState.UNRESOLVED, "", 0, 0, "", REALM, 7);
-        assertThrows(IllegalStateException.class, () -> build(List.of(committed),
-                Map.of("00000000-0000-0000-0000-000000000023", unresolved)));
+        var result = build(List.of(committed),
+                Map.of("00000000-0000-0000-0000-000000000023", unresolved));
+        assertTrue(result.projection().participants().isEmpty());
+        assertTrue(result.participants().isEmpty());
+        assertEquals(1, result.virtualParticipants().size());
+        var virtual = result.virtualParticipants().get(0);
+        assertEquals("00000000-0000-0000-0000-000000000023", virtual.entityId());
+        assertEquals(Muster.SCALE, virtual.strategicCount());
+        assertFalse(virtual.reserveBacked());
     }
 
     @Test
