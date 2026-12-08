@@ -53,7 +53,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             return ids.isEmpty()&&target.matches("[A-Za-z0-9_.:-]{1,128}")&&kind>=0&&kind<=2;
         if(action==CAMPAIGN_FORT_GARRISON){
             if(!ids.isEmpty()||arg<1||arg>Squads.MAX_SIZE)return false;
-            return target.matches("[1-9][0-9]{0,8}\\\\|[a-z0-9_.:-]{1,64}");
+            return target.matches("[1-9][0-9]{0,8}:[a-z0-9_.-]{1,64}");
         }
         if(action==CAMPAIGN_PRISONER_RELEASE){
             if(!ids.isEmpty())return false;
