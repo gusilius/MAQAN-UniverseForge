@@ -418,7 +418,10 @@ class SquadRosterTest {
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "guard-a")));
 
         assertEquals(java.util.List.of("field-soldier"), field.members);
-        assertEquals(java.util.List.of(worker), squads.rosterOf(field.id));
+        assertEquals(java.util.Set.of(worker,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "field-soldier")),
+                new java.util.HashSet<>(squads.rosterOf(field.id)),
+                "the remaining field soldier and worker must stay in the original mixed squad");
         assertEquals(fieldSlot, squads.ensureFormationSlot(field.id,
                 new Squads.MemberRef(Squads.MemberKind.TROOP, "field-soldier")));
 
