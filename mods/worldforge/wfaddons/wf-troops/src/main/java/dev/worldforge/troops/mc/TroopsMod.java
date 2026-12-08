@@ -353,6 +353,10 @@ public class TroopsMod {
             political = EditorManager.snapshotDirty(server);
             snapshots.putAll(political.files());
             snapshots.put(root.resolve("wf_squads.json"), SQUADS.toJson().getBytes(StandardCharsets.UTF_8));
+            // Strategic army rosters share the exact transaction manifest with title ownership,
+            // fort/garrison state, captive/death ledgers and campaign receipts.
+            if (ModList.get().isLoaded("wf_army"))
+                snapshots.putAll(ArmyMod.campaignSnapshotFiles(server));
             snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson().getBytes(StandardCharsets.UTF_8));
@@ -375,7 +379,9 @@ public class TroopsMod {
             return true;
         } catch (Exception ex) {
             EditorManager.blockDirtySnapshot(political);
-            LOGGER.error("wf_troops: atomic political+military campaign snapshot failed: {}", ex.toString(), ex);
+            actionPersistenceBlocked = true;
+            if (ModList.get().isLoaded("wf_army")) ArmyMod.blockCampaignPersistence();
+            LOGGER.error("wf_troops: atomic political+military+strategic-army campaign snapshot failed: {}", ex.toString(), ex);
             return false;
         }
     }
@@ -3414,8 +3420,8 @@ public class TroopsMod {
                             || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED));
             engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
                     result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison);
-            if (!ArmyMod.persistActionMutation())
-                throw new IllegalStateException("Не удалось сохранить стратегические потери и победителя кампании");
+            // ArmyEngine changes are committed with the fort, political-title and campaign
+            // receipt snapshots below; never publish the strategic roster in a separate write.
         }
 
         // Only surviving defenders on the winning side remain assigned to the old garrison.
