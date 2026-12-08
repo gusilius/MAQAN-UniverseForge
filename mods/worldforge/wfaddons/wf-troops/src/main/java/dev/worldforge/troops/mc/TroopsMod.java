@@ -948,12 +948,29 @@ public class TroopsMod {
                     != CampaignBattleSession.Outcome.CAPTURED
                     || CAPTIVES.hasEntity(participant.entityId())) continue;
             String characterId = participant.reserveBacked() ? "" : participant.characterId();
-            CAPTIVES.capture(new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+            var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
                     participant.entityId(), characterId, participant.troopUnitId(),
                     participant.realm(), winnerRealm, session.encounterId(), 0,
                     session.deploymentDimension().isBlank() ? "minecraft:overworld" : session.deploymentDimension(),
                     0, 0, false, 0, 0,
-                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD));
+                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+            CAPTIVES.capture(captive);
+            if (!characterId.isBlank()) markCharacterCaptive(captive);
+        }
+        // A virtualized previously-mustered body is still a real Character. Its death
+        // must use the same durable outbox/tombstone as a loaded TroopEntity death.
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            if (participant.reserveBacked()
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD
+                    || DEATHS.hasCompletedEntity(participant.entityId())) continue;
+            MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
+                    participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
+                    "campaign battle " + session.encounterId());
+            DEATHS.stage(pending);
+            if (!saveDurably())
+                throw new IllegalStateException("Не удалось сохранить смерть виртуализированного участника " + participant.entityId());
+            if (!completePendingDeath(pending, false))
+                throw new IllegalStateException("Не удалось завершить смерть Character " + participant.characterId());
         }
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
