@@ -63,7 +63,10 @@ final class FortService {
             if (!dimension.equals(fort.dim)) continue;
             boolean onA = realmsA.contains(fort.realm), onB = realmsB.contains(fort.realm);
             if (onA == onB) continue;
-            if (Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ()) > field.radius() + fort.radius)
+            // Only defenders whose fort is physically inside this battlefield radius may join.
+            // Including forts just outside the radius would later fail deployment validation and
+            // incorrectly block the entire encounter instead of leaving that garrison uninvolved.
+            if (Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ()) > field.radius())
                 continue;
             ServerLevel level = level(server, fort.dim);
             if (level == null || !belongsToMap.test(level))
