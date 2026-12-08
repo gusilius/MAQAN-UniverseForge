@@ -150,8 +150,8 @@ public final class CampaignBattleDeployment {
             positions.put(participant.entityId(), position);
             forts.add(participant);
         }
-        if (dimension == null || positions.isEmpty())
-            throw new IllegalStateException("no physical participants are available for the campaign battle");
+        if (dimension == null)
+            throw new IllegalStateException("campaign battle dimension is unavailable");
         CampaignBattleSession session = new CampaignBattleSession(encounter,
                 byArmy.values().stream().map(ArmyDeployment::army).toList(), forts);
         session.setDeploymentPlan(dimension, positions);
