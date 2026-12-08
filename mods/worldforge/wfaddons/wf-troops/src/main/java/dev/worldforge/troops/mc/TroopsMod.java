@@ -3475,6 +3475,13 @@ public class TroopsMod {
                         || outcome == CampaignBattleSession.Outcome.RETREATED)
                     survivingByRealm.merge(participant.realm(), 1, Integer::sum);
             }
+            for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
+            }
             String winner = survivingByRealm.entrySet().stream()
                     .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
                     .map(Map.Entry::getKey)
@@ -3486,7 +3493,8 @@ public class TroopsMod {
                             || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.WOUNDED
                             || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED));
             engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
-                    result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison);
+                    result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison,
+                    session.virtualParticipants().isEmpty());
             // ArmyEngine changes are committed with the fort, political-title and campaign
             // receipt snapshots below; never publish the strategic roster in a separate write.
         }
@@ -3615,6 +3623,13 @@ public class TroopsMod {
                     || outcome == CampaignBattleSession.Outcome.WOUNDED
                     || outcome == CampaignBattleSession.Outcome.RETREATED)
                 survivingByRealm.merge(participant.realm(), 1, Integer::sum);
+        }
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
         }
         return survivingByRealm.entrySet().stream()
                 .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
