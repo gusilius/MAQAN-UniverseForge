@@ -468,7 +468,7 @@ public class TroopsTest {
         Squads patrolRestore=new Squads();patrolRestore.fromJson(patrolJson);
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
         System.out.println("PATROL_RESTORE_DEBUG exists="+(restoredPatrol!=null)
-                +" jsonHasReturning="+patrolJson.contains("\\"patrolReturning\\":true")
+                +" jsonHasReturning="+patrolJson.contains("\"patrolReturning\":true")
                 +" returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
                 +" originX="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginX))
                 +" originZ="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginZ))
