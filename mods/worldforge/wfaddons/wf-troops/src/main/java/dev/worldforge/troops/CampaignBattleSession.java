@@ -182,7 +182,8 @@ public final class CampaignBattleSession {
     }
 
     public synchronized void markDeploymentApplied() {
-        if (deploymentDimension.isBlank() || deploymentPositions.isEmpty())
+        if (deploymentDimension.isBlank() || deploymentPositions.isEmpty()
+                && participantArmy.isEmpty() && fortParticipants.isEmpty() && virtualParticipants.isEmpty())
             throw new IllegalStateException("campaign deployment plan has not been persisted");
         deploymentApplied = true;
     }
