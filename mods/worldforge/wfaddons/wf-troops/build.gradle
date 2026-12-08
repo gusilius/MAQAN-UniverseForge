@@ -60,6 +60,9 @@ dependencies {
     compileOnly fileTree(dir: '../wf-settlements/build/libs', include: ['wf_settle-*.jar'])
     compileOnly fileTree(dir: 'libs', include: ['wf_army-*.jar'])
     compileOnly fileTree(dir: '../wf-army/build/libs', include: ['wf_army-*.jar'])
+    // Campaign outcome persistence includes the canonical political war ledger.
+    compileOnly fileTree(dir: 'libs', include: ['wf_war-*.jar'])
+    compileOnly fileTree(dir: '../wf-war/build/libs', include: ['wf_war-*.jar'])
     // Campaign battle session tests load the same ArmyEngine API at test runtime.
     testRuntimeOnly fileTree(dir: 'libs', include: ['wf_army-*.jar'])
     testRuntimeOnly fileTree(dir: '../wf-army/build/libs', include: ['wf_army-*.jar'])
