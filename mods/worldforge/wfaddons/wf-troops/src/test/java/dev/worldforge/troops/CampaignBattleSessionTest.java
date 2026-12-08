@@ -276,6 +276,10 @@ class CampaignBattleSessionTest {
                 large, original.armies(), Map.of("levy", "levy_spear", "archer", "archer"));
         assertEquals(20_000, virtual.size());
         assertEquals(20_000, virtual.stream().map(CampaignVirtualBattle.Participant::entityId).distinct().count());
+        assertEquals(10, virtual.get(0).strategicCount());
+        assertEquals(CampaignVirtualBattle.powerForUnit("levy_spear", Muster.SCALE, 75, 75),
+                virtual.stream().filter(p -> p.sideA()).findFirst().orElseThrow().power(),
+                "one materialized soldier and one unloaded canonical soldier use the same combat scale");
         assertTrue(virtual.stream().allMatch(p -> java.util.UUID.fromString(p.entityId()) != null
                 && java.util.UUID.fromString(p.characterId()) != null));
         original.registerVirtualParticipants(virtual);
