@@ -502,8 +502,12 @@ public final class Squads {
     public boolean merge(String aId, String bId) {
         Squad a = squads.get(aId), b = squads.get(bId);
         if (a == null || b == null || a == b || a.transientSelection || b.transientSelection
-                || !a.owner.equals(b.owner) || a.roster.size() + b.roster.size() > MAX_SIZE) return false;
+                || !a.owner.equals(b.owner)) return false;
         for (MemberRef member : b.roster) if (a.roster.contains(member)) return false;
+        int available = MAX_SIZE - a.roster.size();
+        if (available <= 0) return false;
+        List<MemberRef> movingMembers = b.roster.stream().limit(available).toList();
+        if (movingMembers.isEmpty()) return false;
 
         // Merging is transactional: never silently discard one squad's active plan,
         // incompatible stance, commander, or independently anchored formation.
@@ -525,19 +529,19 @@ public final class Squads {
             a.formation = b.formation; a.formationLocked = true;
             a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
         } else if (a.formationLocked && b.formationLocked) {
-            double total = Math.max(1, oldASize + oldBSize);
-            a.cx = (a.cx * oldASize + b.cx * oldBSize) / total;
-            a.cz = (a.cz * oldASize + b.cz * oldBSize) / total;
+            double total = Math.max(1, oldASize + movingMembers.size());
+            a.cx = (a.cx * oldASize + b.cx * movingMembers.size()) / total;
+            a.cz = (a.cz * oldASize + b.cz * movingMembers.size()) / total;
             double ax = Math.cos(Math.toRadians(a.yaw)) * oldASize
-                    + Math.cos(Math.toRadians(b.yaw)) * oldBSize;
+                    + Math.cos(Math.toRadians(b.yaw)) * movingMembers.size();
             double ay = Math.sin(Math.toRadians(a.yaw)) * oldASize
-                    + Math.sin(Math.toRadians(b.yaw)) * oldBSize;
+                    + Math.sin(Math.toRadians(b.yaw)) * movingMembers.size();
             if (Math.hypot(ax, ay) > 1.0e-6) a.yaw = Math.toDegrees(Math.atan2(ay, ax));
         }
         if (a.leaderCharacterId.isBlank() && !b.leaderCharacterId.isBlank()) {
             a.leaderCharacterId = b.leaderCharacterId; a.leaderHero = b.leaderHero; a.leadershipRank = b.leadershipRank;
         }
-        for (MemberRef member : new ArrayList<>(b.roster)) {
+        for (MemberRef member : movingMembers) {
             b.roster.remove(member);
             a.roster.add(member);
             if (member.kind() == MemberKind.TROOP && b.members.remove(member.id()))
