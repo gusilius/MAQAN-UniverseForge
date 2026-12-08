@@ -280,7 +280,7 @@ public final class CampaignBattleSession {
                         string(row.get("realm"), "fort realm"),
                         string(row.get("unit"), "fort troop unit"),
                         Boolean.TRUE.equals(row.get("sideA")),
-                        row.get("dimension") instanceof String value ? value : "minecraft:overworld",
+                        row.get("dimension") instanceof String dimensionValue ? dimensionValue : "minecraft:overworld",
                         row.get("x") instanceof Number x ? x.doubleValue() : 0,
                         row.get("z") instanceof Number z ? z.doubleValue() : 0));
             }
