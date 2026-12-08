@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
                           boolean queue, int arg, String requestId) {
     public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4;
-    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25;
+    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26;
 
     /** Source-compatible constructor for existing UI and internal call sites. */
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
@@ -46,7 +46,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
-        if(action<ORDER||action>CAMPAIGN_FORT_CREATE)return false;
+        if(action<ORDER||action>CAMPAIGN_FORT_NEARBY_SUPPORT)return false;
         if(action==CAMPAIGN_BATTLE_LIST||action==CAMPAIGN_PRISONER_LIST||action==CAMPAIGN_FORT_LIST)
             return ids.isEmpty()&&target.isEmpty();
         if(action==CAMPAIGN_BATTLE_CHOOSE)
@@ -55,6 +55,8 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             return ids.isEmpty() && kind>=0 && kind<=dev.worldforge.troops.Forts.MAX_TOWERS
                     && arg>=6 && arg<=64 && target.matches("[\\p{L}\\p{N} _.-]{1,48}");
         }
+        if(action==CAMPAIGN_FORT_NEARBY_SUPPORT)
+            return ids.isEmpty() && kind>=0 && kind<=1 && target.matches("[1-9][0-9]{0,8}");
         if(action==CAMPAIGN_FORT_GARRISON){
             if(!ids.isEmpty()||arg<1||arg>dev.worldforge.troops.Squads.MAX_SIZE)return false;
             return target.matches("[1-9][0-9]{0,8}:[a-z0-9_.-]{1,64}");
