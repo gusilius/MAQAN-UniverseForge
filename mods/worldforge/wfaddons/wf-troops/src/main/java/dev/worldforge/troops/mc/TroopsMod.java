@@ -3028,11 +3028,19 @@ public class TroopsMod {
                             continue;
                         }
                         TroopEntity troop = LIVE.get(id);
-                        if (troop == null || !troop.isAlive()) {
+                        if (troop == null) {
+                            ServerLevel musterLevel = FortService.level(server, spawn.dimension());
+                            if (musterLevel == null)
+                                throw new IllegalStateException("Измерение мобилизованного бойца недоступно: " + spawn.dimension());
+                            BlockPos musterBlock = BlockPos.containing(spawn.x(), spawn.y(), spawn.z());
+                            if (isChunkLoaded(musterLevel, musterBlock))
+                                throw new IllegalStateException("Мобилизованный UUID отсутствует в загруженном чанке; требуется сверка: " + id);
                             bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
                                     CampaignBattleRosterSnapshot.BodyState.UNRESOLVED, "", 0, 0, "", realm, armyId));
                             continue;
                         }
+                        if (!troop.isAlive())
+                            throw new IllegalStateException("Мобилизованный боец уже мёртв, но квитанция смерти ещё не завершена: " + id);
                         if (!(troop.level() instanceof ServerLevel level)
                                 || EditorManager.dataFor(level) != map
                                 || troop.armyId != armyId || !realm.equals(troop.realm))
