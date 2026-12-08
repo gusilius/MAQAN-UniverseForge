@@ -260,6 +260,40 @@ class CampaignBattleSessionTest {
                         CampaignArmyProjection.project(Map.of("levy", 40), List.of(), Map.of())))));
     }
     @Test
+    void twentyThousandCanonicalVirtualParticipantsSurviveSaveRestoreAndResolveDeterministically() {
+        ArmyEngine.TacticalEncounter large = new ArmyEngine.TacticalEncounter(
+                "campaign:virtual:10k-vs-10k", 10, 100, "war-large",
+                List.of(101), List.of(202),
+                Map.of(101, Map.of("levy", 100_000)),
+                Map.of(202, Map.of("archer", 100_000)),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"), true, 0, 0);
+        CampaignBattleSession original = new CampaignBattleSession(large, List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of("levy", 100_000), List.of(), Map.of("levy", "levy_spear"))),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false,
+                        CampaignArmyProjection.project(Map.of("archer", 100_000), List.of(), Map.of("archer", "archer")))));
+        List<CampaignVirtualBattle.Participant> virtual = CampaignVirtualBattle.fromReserves(
+                large, original.armies(), Map.of("levy", "levy_spear", "archer", "archer"));
+        assertEquals(20_000, virtual.size());
+        assertEquals(20_000, virtual.stream().map(CampaignVirtualBattle.Participant::entityId).distinct().count());
+        assertTrue(virtual.stream().allMatch(p -> java.util.UUID.fromString(p.entityId()) != null
+                && java.util.UUID.fromString(p.characterId()) != null));
+        original.registerVirtualParticipants(virtual);
+        Map<String, CampaignBattleSession.Outcome> outcomes = CampaignVirtualBattle.simulate(large.id(), virtual);
+        original.applyVirtualOutcomes(outcomes);
+        assertTrue(original.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(large, original.toJson());
+        assertEquals(20_000, restored.virtualParticipants().size());
+        assertEquals(outcomes, restored.observations());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(100_000, result.survivorsA().get(101).get("levy")
+                + result.deployedLossesA() * Muster.SCALE);
+        assertEquals(100_000, result.survivorsB().get(202).get("archer")
+                + result.deployedLossesB() * Muster.SCALE);
+    }
+
+    @Test
     void campaignLedgerResolvesAndRestoresTwentyThousandPhysicalIdentities() {
         List<CampaignArmyProjection.Participant> sideA = new java.util.ArrayList<>(10_000);
         List<CampaignArmyProjection.Participant> sideB = new java.util.ArrayList<>(10_000);
