@@ -1046,8 +1046,25 @@ public final class ArmyEngine {
                                                         Map<Integer, Map<String, Integer>> deployedB,
                                                         String winnerRealm,
                                                         boolean survivingFortGarrison) {
+        return completeTacticalBattle(encounter, survivorsA, survivorsB, deployedA, deployedB,
+                winnerRealm, survivingFortGarrison, true);
+    }
+
+    /**
+     * Completes a campaign battle where the entire strategic reserve was represented
+     * by canonical virtual participants. In that case reserve casualties are legitimate
+     * and must not be protected by the legacy undeployed-reserve floor.
+     */
+    public synchronized boolean completeTacticalBattle(TacticalEncounter encounter,
+                                                        Map<Integer, Map<String, Integer>> survivorsA,
+                                                        Map<Integer, Map<String, Integer>> survivorsB,
+                                                        Map<Integer, Map<String, Integer>> deployedA,
+                                                        Map<Integer, Map<String, Integer>> deployedB,
+                                                        String winnerRealm,
+                                                        boolean survivingFortGarrison,
+                                                        boolean preserveUndeployedReserve) {
         return completeTacticalBattleInternal(encounter, survivorsA, survivorsB, deployedA, deployedB,
-                winnerRealm, true, survivingFortGarrison);
+                winnerRealm, preserveUndeployedReserve, survivingFortGarrison);
     }
 
     private synchronized boolean completeTacticalBattleInternal(TacticalEncounter encounter,
