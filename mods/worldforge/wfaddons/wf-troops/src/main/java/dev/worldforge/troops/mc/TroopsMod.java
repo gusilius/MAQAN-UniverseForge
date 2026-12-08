@@ -892,7 +892,7 @@ public class TroopsMod {
                 || troop.characterId == null || troop.characterId.isBlank()) return 0;
         try (PersonBinding binding = acquirePersonGlobal(troop.characterId)) {
             if (binding == null || !binding.character().alive) return 0;
-            return Math.max(0, Math.min(3, CharacterDevelopment.injurySeverity(binding.character())));
+            return Math.max(0, Math.min(5, CharacterDevelopment.injurySeverity(binding.character())));
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Cannot inspect captive injuries for " + troop.characterId, failure);
         }

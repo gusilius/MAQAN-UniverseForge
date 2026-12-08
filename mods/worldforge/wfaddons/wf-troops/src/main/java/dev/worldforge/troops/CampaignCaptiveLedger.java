@@ -23,7 +23,7 @@ public final class CampaignCaptiveLedger {
                     || encounterId == null || encounterId.isBlank()
                     || fortId < 0 || dimension == null || dimension.isBlank()
                     || !Double.isFinite(x) || !Double.isFinite(z) || woundSeverity < 0
-                    || woundSeverity > 3 || healingTicks < 0 || status == null)
+                    || woundSeverity > 5 || healingTicks < 0 || status == null)
                 throw new IllegalArgumentException("invalid campaign captive");
             characterId = characterId == null ? "" : characterId;
         }
