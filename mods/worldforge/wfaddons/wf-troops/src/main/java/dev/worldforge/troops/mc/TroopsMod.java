@@ -3294,13 +3294,14 @@ public class TroopsMod {
         long now = System.nanoTime();
         if (now < nextCampaignMetricsNanos) return;
         nextCampaignMetricsNanos = now + 10_000_000_000L;
-        int sessions = 0, canonical = 0, observed = 0, forts = 0, loaded = 0;
+        int sessions = 0, canonical = 0, virtual = 0, observed = 0, forts = 0, loaded = 0;
         for (Map<String, CampaignBattleSession> byEncounter : CAMPAIGN_SESSIONS.values()) {
             for (CampaignBattleSession session : byEncounter.values()) {
                 sessions++;
                 canonical += session.armies().stream()
                         .mapToInt(army -> army.projection().participants().size()).sum();
                 forts += session.fortParticipants().size();
+                virtual += session.virtualParticipants().size();
                 observed += session.observations().size();
                 for (CampaignBattleSession.ArmyState army : session.armies())
                     for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
@@ -3314,9 +3315,11 @@ public class TroopsMod {
             }
         }
         Runtime runtime = Runtime.getRuntime();
-        LOGGER.info("MAQAN_CAMPAIGN_BATTLE_PERF sessions={} canonical_participants={} fort_participants={} observed={} unresolved={} loaded_physical={} heap_used_bytes={} heap_max_bytes={}",
-                sessions, canonical + forts, forts, observed, Math.max(0, canonical + forts - observed),
-                loaded, runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory());
+        int allCanonical = canonical + virtual + forts;
+        LOGGER.info("MAQAN_CAMPAIGN_BATTLE_PERF sessions={} canonical_physical={} canonical_virtual={} fort_participants={} canonical_total={} observed={} unresolved={} loaded_physical={} heap_used_bytes={} heap_max_bytes={}",
+                sessions, canonical, virtual, forts, allCanonical, observed,
+                Math.max(0, allCanonical - observed), loaded,
+                runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory());
     }
 
     /** Advances physical encounters; missing/unloaded UUIDs remain unresolved and never become casualties. */
