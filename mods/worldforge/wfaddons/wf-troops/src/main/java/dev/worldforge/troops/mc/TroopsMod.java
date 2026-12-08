@@ -3275,6 +3275,14 @@ public class TroopsMod {
         return false;
     }
 
+    /** A strategic blockade owns the fort until an explicit assault/auto/retreat decision is resolved. */
+    static boolean campaignFortSiegePending(MapData map, Forts.Fort fort) {
+        if (map == null || fort == null || fort.locationId <= 0 || !ModList.get().isLoaded("wf_army"))
+            return false;
+        ArmyEngine engine = ArmyMod.armies(map);
+        return engine != null && engine.sieges.containsKey(fort.locationId);
+    }
+
     /** Emits bounded battle telemetry alongside the whole-server TPS/CPU sampler. */
     private static void logCampaignBattleMetrics() {
         long now = System.nanoTime();
