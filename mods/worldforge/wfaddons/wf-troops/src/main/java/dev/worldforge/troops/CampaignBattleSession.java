@@ -134,7 +134,12 @@ public final class CampaignBattleSession {
             throw new IllegalStateException("virtual roster must be registered once before observations");
         Map<String, CampaignVirtualBattle.Participant> additions = new TreeMap<>();
         for (CampaignVirtualBattle.Participant p : participants) {
-            if (p == null || !armies.containsKey(p.armyId()) || participantArmy.containsKey(p.entityId())
+            boolean samePreviouslyDeployedIdentity = p != null && !p.reserveBacked()
+                    && participantArmy.containsKey(p.entityId())
+                    && physicalParticipant(p.entityId()) != null
+                    && participantArmy.get(p.entityId()) == p.armyId();
+            if (p == null || !armies.containsKey(p.armyId())
+                    || participantArmy.containsKey(p.entityId()) && !samePreviouslyDeployedIdentity
                     || fortParticipants.containsKey(p.entityId()) || additions.putIfAbsent(p.entityId(), p) != null)
                 throw new IllegalArgumentException("unknown army or duplicate virtual UUID");
             ArmyState owner = armies.get(p.armyId());
@@ -153,6 +158,8 @@ public final class CampaignBattleSession {
             if (!reserveRepresented.equals(army.projection().strategicReserve()))
                 throw new IllegalArgumentException("reserve-backed virtual roster does not exactly represent reserve for army " + army.armyId());
         }
+        for (CampaignVirtualBattle.Participant participant : additions.values())
+            if (!participant.reserveBacked()) participantArmy.remove(participant.entityId());
         virtualParticipants.putAll(additions);
     }
 
