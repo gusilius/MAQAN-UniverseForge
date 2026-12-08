@@ -42,6 +42,11 @@ public final class CampaignCaptiveLedger {
         }
     }
 
+    /** Immutable healing proposal; applying it is a separate step after canonical Character persistence. */
+    public record HealingStep(String entityId, String characterId, int expectedSeverity,
+                              int expectedHealingTicks, int nextSeverity, int nextHealingTicks,
+                              int healedPoints) { }
+
     private final Map<String, Captive> captives = new TreeMap<>();
     private final Map<String, String> receipts = new TreeMap<>();
 
@@ -85,20 +90,43 @@ public final class CampaignCaptiveLedger {
         return changed;
     }
 
-    /** Advances held prisoners and returns the number of canonical injury points to heal per Character. */
-    public synchronized Map<String, Integer> advanceHealing(int ticks) {
-        if (ticks <= 0) return Map.of();
-        Map<String, Integer> healed = new TreeMap<>();
-        for (Captive current : new ArrayList<>(captives.values())) {
+    /**
+     * Plans gradual healing without mutating the ledger. The caller first persists the
+     * canonical Character injury change, then commits this exact step.
+     */
+    public synchronized List<HealingStep> planHealing(int ticks) {
+        if (ticks <= 0) return List.of();
+        List<HealingStep> plan = new ArrayList<>();
+        for (Captive current : captives.values()) {
             if (current.status() != Status.HELD || current.healingTicks() <= 0
                     || current.woundSeverity() <= 0) continue;
             int remaining = Math.max(0, current.healingTicks() - ticks);
             int points = Math.max(0, (current.healingTicks() + 1199) / 1200
                     - (remaining + 1199) / 1200);
             int severity = Math.max(0, current.woundSeverity() - points);
-            captives.put(current.entityId(), current.withHealing(remaining, severity));
-            if (points > 0 && !current.characterId().isBlank())
-                healed.put(current.characterId(), points);
+            plan.add(new HealingStep(current.entityId(), current.characterId(),
+                    current.woundSeverity(), current.healingTicks(), severity, remaining, points));
+        }
+        return List.copyOf(plan);
+    }
+
+    /** Commits a previously planned step only if the captive has not changed since planning. */
+    public synchronized boolean applyHealing(HealingStep step) {
+        Objects.requireNonNull(step, "step");
+        Captive current = captives.get(step.entityId());
+        if (current == null || current.status() != Status.HELD
+                || current.woundSeverity() != step.expectedSeverity()
+                || current.healingTicks() != step.expectedHealingTicks()) return false;
+        captives.put(current.entityId(), current.withHealing(step.nextHealingTicks(), step.nextSeverity()));
+        return true;
+    }
+
+    /** Compatibility helper for domain-only callers; production uses planHealing/applyHealing. */
+    public synchronized Map<String, Integer> advanceHealing(int ticks) {
+        Map<String, Integer> healed = new TreeMap<>();
+        for (HealingStep step : planHealing(ticks)) {
+            if (!applyHealing(step) || step.healedPoints() <= 0 || step.characterId().isBlank()) continue;
+            healed.merge(step.characterId(), step.healedPoints(), Integer::sum);
         }
         return Map.copyOf(healed);
     }

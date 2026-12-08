@@ -18,6 +18,7 @@ final class GarrisonRecruitmentScreen extends Screen {
     private final List<String> units;
     private int selected;
     private int count = 10;
+    private boolean pending;
     private String status = "Пополнение доступно только владельцу крепости";
 
     GarrisonRecruitmentScreen(Screen parent, String fortId) {
@@ -39,8 +40,8 @@ final class GarrisonRecruitmentScreen extends Screen {
                 .bounds(cx - 100, top + 66, 34, 22).build());
         addRenderableWidget(Button.builder(Component.literal("+"), b -> { count = Math.min(40, count + 1); rebuildWidgets(); })
                 .bounds(cx + 66, top + 66, 34, 22).build());
-        addRenderableWidget(Button.builder(Component.literal("НАНЯТЬ И РАЗМЕСТИТЬ"), b -> recruit())
-                .bounds(cx - 120, top + 100, 240, 24).build()).active = !units.isEmpty();
+        addRenderableWidget(Button.builder(Component.literal(pending ? "ОЖИДАНИЕ СЕРВЕРА…" : "НАНЯТЬ И РАЗМЕСТИТЬ"), b -> recruit())
+                .bounds(cx - 120, top + 100, 240, 24).build()).active = !units.isEmpty() && !pending;
         addRenderableWidget(Button.builder(Component.literal("Назад"), b -> minecraft.setScreen(parent))
                 .bounds(cx - 45, top + 132, 90, 20).build());
     }
@@ -48,8 +49,10 @@ final class GarrisonRecruitmentScreen extends Screen {
     static void acceptActionResult(boolean accepted, String message) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof GarrisonRecruitmentScreen screen) {
+            screen.pending = false;
             screen.status = message == null || message.isBlank()
                     ? (accepted ? "Гарнизон пополнен" : "Пополнение отклонено") : message;
+            screen.rebuildWidgets();
             if (accepted && screen.parent instanceof CampaignManagementScreen campaign)
                 campaign.refresh();
         } else if (mc.player != null && message != null && !message.isBlank()) {
@@ -58,11 +61,13 @@ final class GarrisonRecruitmentScreen extends Screen {
     }
 
     private void recruit() {
-        if (units.isEmpty()) return;
+        if (units.isEmpty() || pending) return;
         String type = units.get(Math.floorMod(selected, units.size()));
+        pending = true;
+        status = "Приказ на пополнение отправлен серверу…";
+        rebuildWidgets();
         CommandMode.send(new OrderPacket(OrderPacket.CAMPAIGN_FORT_GARRISON, List.of(), 0,
                 0, 0, fortId + ":" + type, false, count, UUID.randomUUID().toString()));
-        status = "Приказ на пополнение отправлен серверу…";
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {

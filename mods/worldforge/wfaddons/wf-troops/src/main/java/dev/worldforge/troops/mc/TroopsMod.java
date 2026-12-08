@@ -892,7 +892,7 @@ public class TroopsMod {
                 || troop.characterId == null || troop.characterId.isBlank()) return 0;
         try (PersonBinding binding = acquirePersonGlobal(troop.characterId)) {
             if (binding == null || !binding.character().alive) return 0;
-            return Math.max(0, Math.min(3, CharacterDevelopment.injuryCount(binding.character())));
+            return Math.max(0, Math.min(3, CharacterDevelopment.injurySeverity(binding.character())));
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Cannot inspect captive injuries for " + troop.characterId, failure);
         }
@@ -1768,23 +1768,35 @@ public class TroopsMod {
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
         if (ticks % 100 == 0) {
-            Map<String, Integer> healedPrisoners = CAPTIVES.advanceHealing(100);
-            if (!healedPrisoners.isEmpty() && ModList.get().isLoaded("wf_people")) {
-                for (Map.Entry<String, Integer> healed : healedPrisoners.entrySet()) {
-                    try (PersonBinding binding = acquirePersonGlobal(healed.getKey())) {
-                        if (binding == null) continue;
-                        CharacterDevelopment.healInjury(binding.character(), healed.getValue());
-                        binding.registry().access().mutateGlobal(binding.character().globalId, ignored -> { });
+            boolean captiveLedgerChanged = false;
+            for (var healing : CAPTIVES.planHealing(100)) {
+                if (healing.healedPoints() > 0 && !healing.characterId().isBlank()
+                        && ModList.get().isLoaded("wf_people")) {
+                    try (PersonBinding binding = acquirePersonGlobal(healing.characterId())) {
+                        // Keep the ledger timer unchanged until the canonical Character is available
+                        // and its injury mutation has been persisted successfully.
+                        if (binding == null) {
+                            LOGGER.warn("wf_troops: captive healing paused; canonical Character {} is unavailable",
+                                    healing.characterId());
+                            continue;
+                        }
+                        Character person = binding.character();
+                        CharacterDevelopment.healInjury(person, healing.healedPoints());
+                        binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+                        if (server == null || !PeopleMod.persistCharacter(person, server))
+                            throw new IllegalStateException("Could not persist healed captive Character " + person.globalId);
                     } catch (RuntimeException failure) {
                         actionPersistenceBlocked = true;
                         LOGGER.error("wf_troops: captive injury recovery failed for {}: {}",
-                                healed.getKey(), failure.toString(), failure);
+                                healing.characterId(), failure.toString(), failure);
+                        continue;
                     }
                 }
-                if (!saveDurably()) {
-                    actionPersistenceBlocked = true;
-                    LOGGER.error("wf_troops: captive recovery journal could not be persisted");
-                }
+                captiveLedgerChanged |= CAPTIVES.applyHealing(healing);
+            }
+            if (captiveLedgerChanged && !saveDurably()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: captive recovery journal could not be persisted");
             }
             syncArmyHierarchy();
             processPendingDeaths();
@@ -2111,7 +2123,8 @@ public class TroopsMod {
             }
             int[] made = {0};
             int accepted = executeMilitaryCommand(p.createCommandSourceStack(), "military.campaign_fort_garrison",
-                    Integer.toString(fortId), fields[1] + "|" + o.arg(), () -> {
+                    Integer.toString(fortId), fields[1] + "|" + o.arg(),
+                    "military:campaign-garrison:" + o.requestId().replace("-", ""), () -> {
                         made[0] = FortService.garrisonDirect(p.createCommandSourceStack(), fortId, fields[1], o.arg());
                         return made[0] > 0 ? 1 : 0;
                     });
@@ -2142,6 +2155,7 @@ public class TroopsMod {
             }
             int released = executeMilitaryCommand(p.createCommandSourceStack(), "military.prisoner_release",
                     o.target(), captive.captorRealm(),
+                    "military:prisoner-release:" + o.requestId().replace("-", ""),
                     () -> releaseCampaignCaptive(o.target(), captive.captorRealm()) ? 1 : 0);
             NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), released > 0,
                     released > 0 ? "Пленник освобождён" : "Освобождение не выполнено",
@@ -3603,6 +3617,8 @@ public class TroopsMod {
             row.put("state", decision.state().name());
             row.put("choice", decision.choice() == null ? "" : decision.choice().name());
             row.put("canChoose", decision.pending());
+            row.put("canResumeAttack", decision.choice() == CampaignBattleDecision.Choice.ATTACK
+                    && CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).containsKey(decision.encounterId()));
             rows.add(row);
         }
         String payload = dev.worldforge.mod.Json.write(Map.of("kind", "battles", "rows", rows));
@@ -3697,10 +3713,18 @@ public class TroopsMod {
                                        java.util.function.IntSupplier action) {
         String actor = source.getEntity() instanceof ServerPlayer player
                 ? player.getUUID().toString() : source.getTextName();
-        long minute = WorldForgeApi.clock().worldMinute();
         String requestId = "military:" + java.util.UUID.nameUUIDFromBytes(
                 (actor + ":" + source.getServer().getTickCount() + ":" + actionId + ":" + target + ":" + payload)
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
+        return executeMilitaryCommand(source, actionId, target, payload, requestId, action);
+    }
+
+    /** Uses a caller-stable intent ID when a packet/UI action can be retried after a lost receipt. */
+    static int executeMilitaryCommand(CommandSourceStack source, String actionId, String target, String payload,
+                                       String requestId, java.util.function.IntSupplier action) {
+        String actor = source.getEntity() instanceof ServerPlayer player
+                ? player.getUUID().toString() : source.getTextName();
+        long minute = WorldForgeApi.clock().worldMinute();
         var request = new dev.worldforge.mod.api.ActionExecutionService.Request(
                 requestId, actionId, actor, target, List.of(payload == null ? "" : payload), minute);
         try {

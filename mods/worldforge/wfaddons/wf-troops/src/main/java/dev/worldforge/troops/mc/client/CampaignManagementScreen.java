@@ -67,9 +67,11 @@ public final class CampaignManagementScreen extends Screen {
             if (tab == Tab.BATTLES) {
                 String id = string(row, "id");
                 boolean canChoose = Boolean.TRUE.equals(row.get("canChoose"));
+                boolean canResumeAttack = Boolean.TRUE.equals(row.get("canResumeAttack"));
                 int x = left + panelWidth - 244;
-                addRenderableWidget(Button.builder(Component.literal("Атака"), b -> choose(id, 0))
-                        .bounds(x, y + 2, 72, 22).build()).active = canChoose;
+                addRenderableWidget(Button.builder(Component.literal(canResumeAttack ? "Продолжить" : "Атака"),
+                                b -> choose(id, 0))
+                        .bounds(x, y + 2, 72, 22).build()).active = canChoose || canResumeAttack;
                 addRenderableWidget(Button.builder(Component.literal("Авторасчёт"), b -> choose(id, 1))
                         .bounds(x + 76, y + 2, 92, 22).build()).active = canChoose;
                 addRenderableWidget(Button.builder(Component.literal("Отступить"), b -> choose(id, 2))
