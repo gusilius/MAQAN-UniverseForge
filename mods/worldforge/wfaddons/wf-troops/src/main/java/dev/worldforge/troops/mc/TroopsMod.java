@@ -3105,19 +3105,7 @@ public class TroopsMod {
         // resolved by the deterministic campaign simulator while physical entities fight.
         List<CampaignVirtualBattle.Participant> virtual = CampaignVirtualBattle.fromReserves(
                 encounter, ready.session().armies(), DEFS.armyTypes());
-        if (!virtual.isEmpty()) {
-            long physicalPowerA = 0, physicalPowerB = 0;
-            for (CampaignBattleSession.ArmyState army : ready.session().armies()) {
-                long power = (long) army.projection().participants().size() * 100L;
-                if (army.sideA()) physicalPowerA += power; else physicalPowerB += power;
-            }
-            for (CampaignBattleSession.FortParticipant fort : ready.session().fortParticipants()) {
-                if (fort.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
-            }
-            ready.session().registerVirtualParticipants(virtual);
-            ready.session().applyVirtualOutcomes(CampaignVirtualBattle.simulate(
-                    encounter.id(), virtual, physicalPowerA, physicalPowerB));
-        }
+        if (!virtual.isEmpty()) ready.session().registerVirtualParticipants(virtual);
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
 
@@ -3416,6 +3404,39 @@ public class TroopsMod {
                                 TroopEntity troop = current.get(id);
                                 if (troop != null && troop.isAlive()) observeCampaignSurvivor(session, id, troop);
                             }
+                    }
+                    // Virtual reserve combat is resolved only after the real battlefield has
+                    // produced terminal observations. Its strength therefore reflects actual
+                    // physical survivors instead of a pre-battle estimate.
+                    if (!session.virtualParticipants().isEmpty()
+                            && session.observations().keySet().stream().noneMatch(id ->
+                            session.virtualParticipants().stream().anyMatch(v -> v.entityId().equals(id)))) {
+                        Set<String> physicalIds = new HashSet<>();
+                        session.armies().forEach(a -> a.projection().participants()
+                                .forEach(p -> physicalIds.add(p.entityId())));
+                        session.fortParticipants().forEach(p -> physicalIds.add(p.entityId()));
+                        if (session.observations().keySet().containsAll(physicalIds)) {
+                            long physicalPowerA = 0, physicalPowerB = 0;
+                            for (CampaignBattleSession.ArmyState army : session.armies())
+                                for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                                    if (outcome == CampaignBattleSession.Outcome.ALIVE
+                                            || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                            || outcome == CampaignBattleSession.Outcome.RETREATED) {
+                                        if (army.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
+                                    }
+                                }
+                            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                        || outcome == CampaignBattleSession.Outcome.RETREATED) {
+                                    if (participant.sideA()) physicalPowerA += 100L; else physicalPowerB += 100L;
+                                }
+                            }
+                            session.applyVirtualOutcomes(CampaignVirtualBattle.simulate(
+                                    encounter.id(), session.virtualParticipants(), physicalPowerA, physicalPowerB));
+                        }
                     }
                     if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить ход физического боя");
                     if (session.readyToResolve()) finalizeCampaignBattle(map, engine, coordinator, session);
