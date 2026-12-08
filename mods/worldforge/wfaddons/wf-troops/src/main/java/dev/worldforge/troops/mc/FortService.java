@@ -145,6 +145,7 @@ final class FortService {
             }
             if (tk.wallFell()) tell(lv, f, "Стены «" + f.name + "» пали! Путь в крепость открыт.");
             if (tk.captured() && captor != null) {
+                TroopsMod.transferFortProvinceToRealm(EditorManager.dataFor(lv), f, captor.realm);
                 String newOwner = "fort:" + f.id;
                 TroopsMod.FORTS.capture(f, newOwner, captor.realm);
                 List<String> survivingGuards = troops.stream()
@@ -235,7 +236,11 @@ final class FortService {
         boolean neutral = realm.equals("!");
         dev.worldforge.mod.MapData map = EditorManager.dataFor(p.serverLevel());
         dev.worldforge.mod.TitleData.Title province = map == null ? null : map.provinceAt(p.getBlockX(), p.getBlockZ());
-        int locationId = province == null ? 0 : province.id;
+        if (province == null || province.tier != 0) {
+            src.sendFailure(Component.literal("Крепость должна находиться внутри существующей политической провинции"));
+            return 0;
+        }
+        int locationId = province.id;
         Forts.Fort f = TroopsMod.FORTS.create(name, neutral ? "" : p.getUUID().toString(),
                 neutral ? "" : realm, p.level().dimension().location().toString(),
                 p.getX(), p.getZ(), radius, towers, locationId);
