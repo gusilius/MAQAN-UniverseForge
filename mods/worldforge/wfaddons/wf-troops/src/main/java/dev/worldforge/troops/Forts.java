@@ -17,6 +17,8 @@ public final class Forts {
         public String name = "", owner = "", realm = "", dim = "minecraft:overworld";
         public double x, z, radius = 16, wall, wallMax = 400, capture, sinceHit = 999;
         public int towers = 2, garrison;
+        /** Strategic province defended by this fort; 0 means a legacy/unassigned fort. */
+        public int locationId;
         /** Nearby campaign battles are opt-in; a battle at this fort's own location always includes it. */
         public boolean supportsNearbyCampaignBattles;
 
@@ -43,12 +45,18 @@ public final class Forts {
          * A fort always defends a battle taking place at its own location.
          * Participation in a nearby field battle is explicitly opt-in per fort.
          */
-        public boolean participatesInCampaignBattle(double battleX, double battleZ, double battleRadius) {
+        public boolean participatesInCampaignBattle(int battleLocationId,
+                                                    double battleX, double battleZ, double battleRadius) {
             if (!Double.isFinite(battleX) || !Double.isFinite(battleZ)
                     || !Double.isFinite(battleRadius) || battleRadius < 0) return false;
-            if (inside(battleX, battleZ)) return true;
+            if (battleLocationId > 0 && locationId > 0 && battleLocationId == locationId) return true;
+            if ((battleLocationId <= 0 || locationId <= 0) && inside(battleX, battleZ)) return true;
             return supportsNearbyCampaignBattles
                     && Math.hypot(battleX - x, battleZ - z) <= battleRadius;
+        }
+
+        public boolean participatesInCampaignBattle(double battleX, double battleZ, double battleRadius) {
+            return participatesInCampaignBattle(0, battleX, battleZ, battleRadius);
         }
     }
 
@@ -63,7 +71,14 @@ public final class Forts {
     public Fort get(int id) { return forts.get(id); }
 
     public Fort create(String name, String owner, String realm, String dim, double x, double z, double radius, int towers) {
+        return create(name, owner, realm, dim, x, z, radius, towers, 0);
+    }
+
+    public Fort create(String name, String owner, String realm, String dim, double x, double z,
+                       double radius, int towers, int locationId) {
+        if (locationId < 0) throw new IllegalArgumentException("fort location ID cannot be negative");
         Fort f = new Fort();
+        f.locationId = locationId;
         f.id = next++; f.name = name == null || name.isBlank() ? "Крепость " + f.id : name; f.owner = owner == null ? "" : owner; f.realm = realm == null ? "" : realm;
         f.dim = dim; f.x = x; f.z = z; f.radius = Math.max(6, Math.min(64, radius)); f.towers = Math.max(0, Math.min(MAX_TOWERS, towers));
         f.wallMax = 200 + f.radius * 10 + f.towers * 50;
@@ -154,10 +169,11 @@ public final class Forts {
             m.put("id", f.id); m.put("name", f.name); m.put("owner", f.owner); m.put("realm", f.realm); m.put("dim", f.dim); m.put("x", f.x); m.put("z", f.z);
             m.put("radius", f.radius); m.put("wall", f.wall); m.put("wallMax", f.wallMax); m.put("towers", f.towers); m.put("capture", f.capture); m.put("sinceHit", f.sinceHit); m.put("garrison", f.garrison);
             m.put("supportsNearbyCampaignBattles", f.supportsNearbyCampaignBattles);
+            m.put("locationId", f.locationId);
             l.add(m);
         }
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("v", "wf-forts/2"); root.put("next", next); root.put("forts", l);
+        root.put("v", "wf-forts/3"); root.put("next", next); root.put("forts", l);
         root.put("campaignOutcomes", new TreeMap<>(campaignOutcomeReceipts));
         return Json.write(root);
     }
@@ -185,6 +201,7 @@ public final class Forts {
             f.sinceHit = m.get("sinceHit") instanceof Number sinceHit ? Math.max(0, sinceHit.doubleValue()) : 999;
             f.garrison = m.get("garrison") instanceof Number garrison ? Math.max(0, garrison.intValue()) : 0;
             f.supportsNearbyCampaignBattles = Boolean.TRUE.equals(m.get("supportsNearbyCampaignBattles"));
+            f.locationId = m.get("locationId") instanceof Number locationId ? Math.max(0, locationId.intValue()) : 0;
             forts.put(f.id, f);
             next = Math.max(next, f.id + 1);
         }
