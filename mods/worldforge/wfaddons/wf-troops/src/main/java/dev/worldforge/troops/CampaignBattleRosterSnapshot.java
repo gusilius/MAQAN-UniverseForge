@@ -38,12 +38,17 @@ public final class CampaignBattleRosterSnapshot {
     }
 
     public record Snapshot(CampaignArmyProjection.Snapshot projection,
-                           List<PhysicalPosition> participants) {
+                           List<PhysicalPosition> participants,
+                           List<CampaignVirtualBattle.Participant> virtualParticipants) {
         public Snapshot {
             Objects.requireNonNull(projection, "army projection");
             participants = List.copyOf(participants);
+            virtualParticipants = List.copyOf(virtualParticipants);
             if (projection.participants().size() != participants.size())
                 throw new IllegalArgumentException("projection and physical participant counts differ");
+        }
+        public Snapshot(CampaignArmyProjection.Snapshot projection, List<PhysicalPosition> participants) {
+            this(projection, participants, List.of());
         }
     }
 
@@ -113,6 +118,7 @@ public final class CampaignBattleRosterSnapshot {
         Set<String> seen = new HashSet<>();
         List<CampaignArmyProjection.Participant> projected = new ArrayList<>();
         List<PhysicalPosition> positions = new ArrayList<>();
+        List<CampaignVirtualBattle.Participant> virtual = new ArrayList<>();
         for (MilitaryMusterLedger.Operation operation : matching) {
             if (!realm.equals(operation.realm()))
                 throw new IllegalStateException("muster receipt realm differs from the current campaign army");
@@ -132,8 +138,20 @@ public final class CampaignBattleRosterSnapshot {
                         throw new IllegalStateException("terminally dead participant is still present as a living body: " + id);
                     continue;
                 }
-                if (body == null || body.state() == BodyState.UNRESOLVED)
-                    throw new IllegalStateException("physical participant state is unresolved (unloaded or missing): " + id);
+                if (body == null)
+                    throw new IllegalStateException("physical participant state is missing from the reconciliation snapshot: " + id);
+                if (body.state() == BodyState.UNRESOLVED) {
+                    // A committed muster UUID remains a real campaign participant even
+                    // while its Minecraft entity/chunk is unloaded. Preserve both UUIDs.
+                    Map<String, String> mapping = armyTypeMap;
+                    if (!Objects.equals(mapping.get(spawn.strategicUnitId()), spawn.unitId()))
+                        throw new IllegalStateException("unloaded participant has no exact strategic source mapping: " + id);
+                    virtual.add(new CampaignVirtualBattle.Participant(id, spawn.characterGlobalId(),
+                            armyId, realm, false, spawn.strategicUnitId(), spawn.unitId(), Muster.SCALE,
+                            CampaignVirtualBattle.attackForUnit(spawn.unitId()),
+                            CampaignVirtualBattle.defenseForUnit(spawn.unitId()), 75, 75));
+                    continue;
+                }
                 if (body.state() == BodyState.DEAD)
                     throw new IllegalStateException("dead body is missing its durable death receipt: " + id);
                 if (body.state() == BodyState.RETURNED) {
@@ -158,6 +176,6 @@ public final class CampaignBattleRosterSnapshot {
         // A campaign army may consist entirely of strategic reserve. Its allied armies
         // can still deploy; the encounter as a whole enforces that both sides have bodies.
         positions.sort(Comparator.comparing(PhysicalPosition::entityId));
-        return new Snapshot(projection, positions);
+        return new Snapshot(projection, positions, virtual);
     }
 }
