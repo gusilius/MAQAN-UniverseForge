@@ -81,6 +81,11 @@ public final class CampaignCaptiveLedger {
     public synchronized List<Captive> all() { return List.copyOf(captives.values()); }
 
     public synchronized Captive transition(String entityId, String captorRealm, Status next) {
+        if (next == Status.RELEASED) {
+            Captive pending = transitionFrom(entityId, captorRealm, Status.HELD, Status.RELEASE_PENDING);
+            if (pending == null) return null;
+            return transitionFrom(entityId, captorRealm, Status.RELEASE_PENDING, Status.RELEASED);
+        }
         return transitionFrom(entityId, captorRealm, Status.HELD, next);
     }
 
@@ -91,7 +96,7 @@ public final class CampaignCaptiveLedger {
         Objects.requireNonNull(next, "next");
         if (expected == next || (next == Status.HELD && expected != Status.RELEASE_PENDING)
                 || (next == Status.RELEASE_PENDING && expected != Status.HELD)
-                || (next == Status.RELEASED && expected != Status.RELEASE_PENDING && expected != Status.HELD)
+                || (next == Status.RELEASED && expected != Status.RELEASE_PENDING)
                 || (next == Status.RECRUITED && expected != Status.HELD))
             throw new IllegalArgumentException("invalid captive status transition: " + expected + " -> " + next);
         Captive current = captives.get(entityId);
