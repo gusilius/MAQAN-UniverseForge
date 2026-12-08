@@ -188,6 +188,11 @@ public class ArmyMod {
             Path target = EditorManager.overlayDir(server, entry.getKey()).resolve("wf_army.json");
             snapshots.put(target, entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
         }
+        // ArmyEngine.toJson migrates any remaining wf_army/1 gold balances into the canonical
+        // append-only treasury journal. Make that idempotent migration durable before the batch
+        // can remove the legacy balances from the army snapshots.
+        if (!WorldForgeMod.saveTreasuryNow(server))
+            throw new IllegalStateException("Legacy army treasury migration could not be journaled");
         return snapshots;
     }
 
