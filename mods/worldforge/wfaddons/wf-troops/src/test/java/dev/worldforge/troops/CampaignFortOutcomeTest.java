@@ -131,4 +131,34 @@ class CampaignFortOutcomeTest {
         assertEquals(3, captured.garrison);
     }
 
+
+    @Test
+    void fortProvinceBindingSurvivesReloadAndOnlyOwnLocationForcesDefense() {
+        Forts forts = new Forts();
+        Forts.Fort fort = forts.create("Province Keep", "owner", "realm-a",
+                "minecraft:overworld", 40, 80, 18, 2, 731);
+        assertTrue(fort.participatesInCampaignBattle(731, 900, 900, 48));
+        assertFalse(fort.participatesInCampaignBattle(732, 40, 80, 48));
+        assertFalse(fort.participatesInCampaignBattle(732, 60, 80, 48));
+        fort.supportsNearbyCampaignBattles = true;
+        assertTrue(fort.participatesInCampaignBattle(732, 60, 80, 48));
+
+        Forts restored = new Forts();
+        restored.fromJson(forts.toJson());
+        Forts.Fort loaded = restored.get(fort.id);
+        assertEquals(731, loaded.locationId);
+        assertTrue(loaded.participatesInCampaignBattle(731, 900, 900, 48));
+        assertTrue(loaded.supportsNearbyCampaignBattles);
+    }
+
+    @Test
+    void legacyFortWithoutProvinceKeepsCoordinateBasedHomeDefenseCompatibility() {
+        Forts forts = new Forts();
+        Forts.Fort legacy = forts.create("Legacy Keep", "owner", "realm-a",
+                "minecraft:overworld", 10, 10, 16, 1);
+        assertEquals(0, legacy.locationId);
+        assertTrue(legacy.participatesInCampaignBattle(0, 10, 10, 8));
+        assertFalse(legacy.participatesInCampaignBattle(12, 100, 100, 8));
+    }
+
 }
