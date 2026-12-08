@@ -938,6 +938,22 @@ public class TroopsMod {
             session.observeCaptured(participant.entityId());
             bodies.add(body);
         }
+        // Virtual prisoners keep their canonical UUID and durable captivity status without
+        // creating a fake loaded entity. Already-mustered virtual soldiers retain their
+        // real Character UUID; reserve-only identities are not materialized Characters.
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId())
+                    != CampaignBattleSession.Outcome.CAPTURED
+                    || CAPTIVES.hasEntity(participant.entityId())) continue;
+            String characterId = participant.reserveBacked() ? "" : participant.characterId();
+            CAPTIVES.capture(new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                    participant.entityId(), characterId, participant.troopUnitId(),
+                    participant.realm(), winnerRealm, session.encounterId(), 0,
+                    session.deploymentDimension().isBlank() ? "minecraft:overworld" : session.deploymentDimension(),
+                    0, 0, false, 0, 0,
+                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD));
+        }
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
             throw new IllegalStateException("Captive receipts and battle outcomes could not be persisted");
