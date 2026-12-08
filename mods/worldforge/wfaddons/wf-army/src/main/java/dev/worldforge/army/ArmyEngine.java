@@ -1583,7 +1583,7 @@ public final class ArmyEngine {
             return false;
         int judgement = WorldAiDifficulty.effectiveSkill(50);
         double acceptedRatio = 0.75 + judgement * 0.005;
-        return enemyPower < ownPower * acceptedRatio;
+        return enemyPower <= ownPower * acceptedRatio;
     }
 
     private void aiRealm(War w, String r) {
@@ -1837,14 +1837,25 @@ public final class ArmyEngine {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", battle.id()); row.put("day", battle.day()); row.put("location", battle.location());
             row.put("warId", battle.warId()); row.put("sideAArmyIds", battle.sideAArmyIds());
-            row.put("sideBArmyIds", battle.sideBArmyIds()); row.put("sideARosters", battle.sideARosters());
-            row.put("sideBRosters", battle.sideBRosters()); row.put("sideACasualties", battle.sideACasualties());
+            row.put("sideBArmyIds", battle.sideBArmyIds()); row.put("sideARosters", encodeRosters(battle.sideARosters()));
+            row.put("sideBRosters", encodeRosters(battle.sideBRosters())); row.put("sideACasualties", battle.sideACasualties());
             row.put("sideBCasualties", battle.sideBCasualties()); row.put("winnerRealm", battle.winnerRealm());
             row.put("engagement", battle.engagement()); row.put("centerX", battle.centerX()); row.put("centerZ", battle.centerZ());
             battleRows.add(row);
         }
         root.put("battleHistory", battleRows);
         return Json.write(root);
+    }
+
+    /** JSON object keys are strings; campaign army IDs remain numeric in the domain model. */
+    private static Map<String, Object> encodeRosters(Map<Integer, Map<String, Integer>> rosters) {
+        Map<String, Object> encoded = new TreeMap<>();
+        if (rosters != null) rosters.forEach((armyId, units) -> {
+            if (armyId == null || armyId <= 0 || units == null)
+                throw new IllegalArgumentException("Invalid campaign roster snapshot");
+            encoded.put(Integer.toString(armyId), new TreeMap<>(units));
+        });
+        return encoded;
     }
 
     @SuppressWarnings("unchecked")
