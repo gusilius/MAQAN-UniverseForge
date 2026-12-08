@@ -174,6 +174,12 @@ public class ArmyMod {
      * Supplies strategic army snapshots to a caller-owned multi-domain world transaction.
      * This deliberately performs no disk writes and does not acknowledge the mutation.
      */
+    /** Blocks strategic orders until a failed cross-domain campaign commit is reconciled. */
+    public static void blockCampaignPersistence() {
+        actionPersistenceBlocked = true;
+        LOGGER.error("wf_army: strategic orders blocked after a failed cross-domain campaign transaction");
+    }
+
     public static Map<Path, byte[]> campaignSnapshotFiles(MinecraftServer server) {
         if (server == null || actionsBlocked())
             throw new IllegalStateException("Strategic army state is blocked or the server is unavailable");
