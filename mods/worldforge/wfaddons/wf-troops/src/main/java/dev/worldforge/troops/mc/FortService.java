@@ -63,11 +63,15 @@ final class FortService {
             if (!dimension.equals(fort.dim)) continue;
             boolean onA = realmsA.contains(fort.realm), onB = realmsB.contains(fort.realm);
             if (onA == onB) continue;
-            // Only defenders whose fort is physically inside this battlefield radius may join.
-            // Including forts just outside the radius would later fail deployment validation and
-            // incorrectly block the entire encounter instead of leaving that garrison uninvolved.
-            if (Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ()) > field.radius())
-                continue;
+            // A garrison at the attacked location is a mandatory defender. A nearby fort
+            // joins only when its owner/bot explicitly enabled campaign support for that fort.
+            // Both cases remain bounded by the battlefield footprint so distant garrisons never
+            // get pulled into a fight or block it because their chunks are unloaded.
+            double distanceToBattle = Math.hypot(fort.x - field.centerX(), fort.z - field.centerZ());
+            boolean defendingItsOwnLocation = fort.inside(field.centerX(), field.centerZ());
+            boolean optedIntoNearbyBattle = fort.supportsNearbyCampaignBattles
+                    && distanceToBattle <= field.radius();
+            if (!defendingItsOwnLocation && !optedIntoNearbyBattle) continue;
             ServerLevel level = level(server, fort.dim);
             if (level == null || !belongsToMap.test(level))
                 throw new IllegalStateException("Крепость участника находится вне загруженной карты: " + fort.id);
