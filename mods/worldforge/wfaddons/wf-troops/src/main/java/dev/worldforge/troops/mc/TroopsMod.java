@@ -2134,6 +2134,37 @@ public class TroopsMod {
                     o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
             return;
         }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_NEARBY_SUPPORT) {
+            int fortId = Integer.parseInt(o.target());
+            Forts.Fort fort = FORTS.get(fortId);
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            boolean authorized = fort != null && (p.hasPermissions(2)
+                    || realm.equals(fort.realm) || p.getUUID().toString().equals(fort.owner));
+            if (!authorized || actionPersistenceBlocked || campaignFortEngaged(fortId)) {
+                String reason = !authorized ? "Нет полномочий менять участие этого гарнизона"
+                        : campaignFortEngaged(fortId) ? "Нельзя менять готовность гарнизона во время боя"
+                        : "Сохранение военных данных заблокировано";
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        reason, o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            boolean requested = o.kind() == 1;
+            boolean previous = fort.supportsNearbyCampaignBattles;
+            int accepted = executeMilitaryCommand(p.createCommandSourceStack(), "military.fort_nearby_battle_support",
+                    Integer.toString(fortId), Boolean.toString(requested),
+                    "military:fort-nearby-support:" + o.requestId().replace("-", ""), () -> {
+                        fort.supportsNearbyCampaignBattles = requested;
+                        return 1;
+                    });
+            if (accepted <= 0) fort.supportsNearbyCampaignBattles = previous;
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), accepted > 0,
+                    accepted > 0 ? (requested ? "Участие гарнизона в соседних сражениях разрешено"
+                            : "Участие гарнизона в соседних сражениях отключено")
+                            : "Настройка участия гарнизона не сохранена",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
         if (o.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
             String[] fields = o.target().split(":", 2);
             int fortId = Integer.parseInt(fields[0]);
@@ -3787,6 +3818,9 @@ public class TroopsMod {
             row.put("wall", fort.wall); row.put("wallMax", fort.wallMax);
             row.put("towers", fort.towers); row.put("garrison", fort.garrison);
             row.put("capture", fort.capture); row.put("breached", fort.breached());
+            row.put("nearbyBattleSupport", fort.supportsNearbyCampaignBattles);
+            row.put("canManageNearbyBattleSupport", player.hasPermissions(2)
+                    || realm.equals(fort.realm) || player.getUUID().toString().equals(fort.owner));
             row.put("canRecruit", realm.equals(fort.realm) && !fort.realm.isBlank());
             rows.add(row);
         }
