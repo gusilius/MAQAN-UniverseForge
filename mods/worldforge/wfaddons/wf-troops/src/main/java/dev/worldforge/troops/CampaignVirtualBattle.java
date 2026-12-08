@@ -71,7 +71,11 @@ public final class CampaignVirtualBattle {
                 }
             }
         }
-        result.sort(Comparator.comparing(Participant::entityId));
+        // Keep army roster order stable before UUID tie-breaking so callers can process
+        // each army as a contiguous canonical range without relying on random UUID order.
+        result.sort(Comparator.comparingInt(Participant::armyId)
+                .thenComparing(Participant::strategicUnitId)
+                .thenComparing(Participant::entityId));
         return List.copyOf(result);
     }
 
