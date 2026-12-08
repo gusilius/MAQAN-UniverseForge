@@ -115,9 +115,9 @@ final class FortService {
 
     static void step(MinecraftServer server, int ticks) {
         for (Forts.Fort f : new ArrayList<>(TroopsMod.FORTS.all())) {
-            // Campaign battle owns this garrison until its durable result is committed.
-            // Do not let the local siege tick zero its headcount or capture it mid-battle.
-            if (TroopsMod.campaignFortEngaged(f.id)) continue;
+            // Campaign battle owns final control and garrison accounting, but local
+            // fort simulation must continue applying wall damage and tower fire.
+            boolean campaignOwned = TroopsMod.campaignFortEngaged(f.id);
             ServerLevel lv = level(server, f.dim);
             if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
             double r = f.radius + 40;
@@ -138,7 +138,9 @@ final class FortService {
                     if (d <= f.radius + reach) siege += t.def().siege();
                 }
             }
-            Forts.Tick tk = TroopsMod.FORTS.tick(f, siege, attackers, defenders, !hostile.isEmpty(), 1.0);
+            Forts.Tick tk = campaignOwned
+                    ? TroopsMod.FORTS.tickCampaignSiege(f, siege, defenders, !hostile.isEmpty(), 1.0)
+                    : TroopsMod.FORTS.tick(f, siege, attackers, defenders, !hostile.isEmpty(), 1.0);
             if (tk.towerDps() > 0 && f.towers > 0) {
                 hostile.sort(Comparator.comparingDouble(t -> Math.hypot(t.getX() - f.x, t.getZ() - f.z)));
                 float each = (float) (tk.towerDps() / f.towers);
