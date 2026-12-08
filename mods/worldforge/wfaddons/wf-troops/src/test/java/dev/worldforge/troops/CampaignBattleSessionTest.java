@@ -140,6 +140,31 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void woundedLoserCanBeExplicitlyCapturedAfterBattle() {
+        CampaignBattleSession session = session();
+        session.observeWounded("a1");
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(session.observeCaptured("a1"));
+        assertFalse(session.observeCaptured("a1"));
+        CampaignBattleSession.Result result = session.resolve("realm-b");
+        assertEquals(0, result.deployedSurvivorsA());
+        assertEquals(2, result.deployedLossesA());
+        assertTrue(result.woundedEntityIds().isEmpty());
+        assertEquals(java.util.Set.of("a1"), result.capturedEntityIds());
+    }
+
+    @Test
+    void captureCannotOverwriteDeathOrRetreat() {
+        CampaignBattleSession session = session();
+        session.observeRetreat("a1");
+        assertThrows(IllegalStateException.class, () -> session.observeCaptured("a1"));
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertThrows(IllegalStateException.class, () -> session.observeCaptured("a2"));
+    }
+
+    @Test
     void identicalObservationsAreIdempotentAndContradictionsFail() {
         CampaignBattleSession session = session();
         assertTrue(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
