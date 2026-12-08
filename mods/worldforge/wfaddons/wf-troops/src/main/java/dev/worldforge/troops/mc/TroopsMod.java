@@ -3503,6 +3503,7 @@ public class TroopsMod {
                             long physicalPowerA = 0, physicalPowerB = 0;
                             for (CampaignBattleSession.ArmyState army : session.armies())
                                 for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                    if (virtualIds.contains(participant.entityId())) continue;
                                     CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                                     if (outcome == CampaignBattleSession.Outcome.ALIVE
                                             || outcome == CampaignBattleSession.Outcome.WOUNDED
