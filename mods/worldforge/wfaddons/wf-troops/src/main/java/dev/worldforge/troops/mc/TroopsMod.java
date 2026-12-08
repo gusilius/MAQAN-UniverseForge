@@ -2096,6 +2096,7 @@ public class TroopsMod {
         // Campaign management is a server-authoritative, read-only/action RPC surface for the in-game workspace.
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_LIST) { sendCampaignFortList(p, o); return; }
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
             String choice = switch (o.kind()) { case 0 -> "attack"; case 1 -> "auto"; case 2 -> "retreat"; default -> ""; };
             int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice);
@@ -3582,6 +3583,28 @@ public class TroopsMod {
         String payload = dev.worldforge.mod.Json.write(Map.of("kind", "battles", "rows", rows));
         NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
                 request.requestId(), true, "Столкновения: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
+    }
+
+    private static void sendCampaignFortList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        for (Forts.Fort fort : FORTS.all()) {
+            if (!player.hasPermissions(2) && !realm.equals(fort.realm)
+                    && !player.getUUID().toString().equals(fort.owner)) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", fort.id); row.put("name", fort.name); row.put("realm", fort.realm);
+            row.put("owner", fort.owner); row.put("dimension", fort.dim);
+            row.put("x", fort.x); row.put("z", fort.z); row.put("radius", fort.radius);
+            row.put("wall", fort.wall); row.put("wallMax", fort.wallMax);
+            row.put("towers", fort.towers); row.put("garrison", fort.garrison);
+            row.put("capture", fort.capture); row.put("breached", fort.breached());
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "forts", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Крепости и осады: " + rows.size(), request.action(),
                 request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
     }
 
