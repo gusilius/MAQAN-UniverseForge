@@ -36,7 +36,7 @@ final class GarrisonRecruitmentScreen extends Screen {
                 .bounds(cx + 118, top + 32, 30, 22).build());
         addRenderableWidget(Button.builder(Component.literal("−"), b -> { count = Math.max(1, count - 1); rebuildWidgets(); })
                 .bounds(cx - 100, top + 66, 34, 22).build());
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> { count = Math.min(200, count + 1); rebuildWidgets(); })
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> { count = Math.min(40, count + 1); rebuildWidgets(); })
                 .bounds(cx + 66, top + 66, 34, 22).build());
         addRenderableWidget(Button.builder(Component.literal("НАНЯТЬ И РАЗМЕСТИТЬ"), b -> recruit())
                 .bounds(cx - 120, top + 100, 240, 24).build()).active = !units.isEmpty();
@@ -60,7 +60,7 @@ final class GarrisonRecruitmentScreen extends Screen {
         g.drawCenteredString(font, "ПОПОЛНЕНИЕ ГАРНИЗОНА #" + fortId, cx, top + 12, 0xFFF1D89A);
         g.drawCenteredString(font, units.isEmpty() ? "Нет доступных типов войск"
                 : units.get(Math.floorMod(selected, units.size())), cx, top + 40, 0xFFFFFFFF);
-        g.drawCenteredString(font, "Количество: " + count + " · максимум " + 200, cx, top + 74, 0xFFB9C5D7);
+        g.drawCenteredString(font, "Количество: " + count + " · максимум " + 40, cx, top + 74, 0xFFB9C5D7);
         g.drawCenteredString(font, status, cx, top + 154, 0xFFB9C5D7);
         super.render(g, mouseX, mouseY, partialTick);
     }
