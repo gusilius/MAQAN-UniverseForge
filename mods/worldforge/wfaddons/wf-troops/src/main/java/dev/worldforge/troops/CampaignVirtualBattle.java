@@ -51,13 +51,19 @@ public final class CampaignVirtualBattle {
                 String troop = armyTypeMap.get(entry.getKey());
                 if (troop == null)
                     throw new IllegalStateException("No physical troop mapping for virtual strategic type " + entry.getKey());
-                for (int i = 0; i < entry.getValue(); i++) {
-                    String key = encounter.id() + ":" + army.armyId() + ":" + entry.getKey() + ":" + i;
+                int remaining = entry.getValue();
+                int index = 0;
+                while (remaining > 0) {
+                    // One canonical campaign participant represents one muster-sized
+                    // soldier group (normally ten people), not ten duplicate entities.
+                    int represented = Math.min(Muster.SCALE, remaining);
+                    String key = encounter.id() + ":" + army.armyId() + ":" + entry.getKey() + ":" + index++;
                     String entityId = stableUuid("maqan:campaign:participant:" + key);
                     String characterId = stableUuid("maqan:campaign:character:" + key);
                     result.add(new Participant(entityId, characterId, army.armyId(), army.realm(),
-                            army.sideA(), entry.getKey(), troop, 1,
+                            army.sideA(), entry.getKey(), troop, represented,
                             attackFor(troop), defenseFor(troop), 75, 75));
+                    remaining -= represented;
                     if (result.size() > MAX_CANONICAL_PARTICIPANTS)
                         throw new IllegalStateException("Campaign encounter exceeds canonical participant limit "
                                 + MAX_CANONICAL_PARTICIPANTS);
