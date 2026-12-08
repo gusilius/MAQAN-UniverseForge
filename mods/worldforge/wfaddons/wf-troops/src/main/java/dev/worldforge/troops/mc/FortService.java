@@ -8,6 +8,7 @@ import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.Forts;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.TroopDefs;
+import dev.worldforge.mod.EditorManager;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
