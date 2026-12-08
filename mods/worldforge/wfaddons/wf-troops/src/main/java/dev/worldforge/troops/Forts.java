@@ -147,9 +147,7 @@ public final class Forts {
      * @param enemiesNearWalls есть ли враги рядом с укреплением (башни стреляют и пока стена цела)
      */
     public Tick tick(Fort f, double siegeDmg, int attackers, int defenders, boolean enemiesNearWalls, double dt) {
-        // The campaign session owns the immutable garrison roster until its result
-        // transaction commits. A local scan only sees loaded entities and must never
-        // overwrite the durable headcount with a partial/zero loaded subset.
+        f.garrison = defenders;
         boolean fell = damageWall(f, siegeDmg * dt);
         f.sinceHit = siegeDmg > 0 ? 0 : f.sinceHit + dt;
         if (f.sinceHit >= REPAIR_IDLE_SECONDS && f.wall < f.wallMax && defenders > 0) f.wall = Math.min(f.wallMax, f.wall + REPAIR_PER_SEC * defenders * dt);
@@ -170,7 +168,9 @@ public final class Forts {
         if (f == null || !Double.isFinite(siegeDmg) || siegeDmg < 0
                 || defenders < 0 || !Double.isFinite(dt) || dt <= 0)
             throw new IllegalArgumentException("invalid campaign siege tick");
-        f.garrison = defenders;
+        // The campaign session owns the immutable garrison roster until its result
+        // transaction commits. A local scan only sees loaded entities and must never
+        // overwrite the durable headcount with a partial/zero loaded subset.
         boolean fell = damageWall(f, siegeDmg * dt);
         f.sinceHit = siegeDmg > 0 ? 0 : f.sinceHit + dt;
         if (f.sinceHit >= REPAIR_IDLE_SECONDS && f.wall < f.wallMax && defenders > 0)
