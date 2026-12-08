@@ -147,9 +147,11 @@ public final class CampaignBattleSession {
             Map<String,Integer> represented = new TreeMap<>();
             additions.values().stream().filter(p -> p.armyId() == army.armyId())
                     .forEach(p -> represented.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact));
-            for (Map.Entry<String, Integer> reserve : army.projection().strategicReserve().entrySet())
-                if (represented.getOrDefault(reserve.getKey(), 0) < reserve.getValue())
-                    throw new IllegalArgumentException("virtual roster does not cover strategic reserve for army " + army.armyId());
+            Map<String,Integer> reserveRepresented = new TreeMap<>();
+            additions.values().stream().filter(p -> p.armyId() == army.armyId() && p.reserveBacked())
+                    .forEach(p -> reserveRepresented.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact));
+            if (!reserveRepresented.equals(army.projection().strategicReserve()))
+                throw new IllegalArgumentException("reserve-backed virtual roster does not exactly represent reserve for army " + army.armyId());
         }
         virtualParticipants.putAll(additions);
     }
@@ -305,7 +307,7 @@ public final class CampaignBattleSession {
             row.put("entity",p.entityId()); row.put("character",p.characterId()); row.put("armyId",p.armyId());
             row.put("realm",p.realm()); row.put("sideA",p.sideA()); row.put("strategicUnit",p.strategicUnitId());
             row.put("troopUnit",p.troopUnitId()); row.put("strategicCount",p.strategicCount());
-            row.put("attack",p.attack()); row.put("defense",p.defense()); row.put("morale",p.morale()); row.put("supply",p.supply());
+            row.put("reserveBacked",p.reserveBacked()); row.put("attack",p.attack()); row.put("defense",p.defense()); row.put("morale",p.morale()); row.put("supply",p.supply());
             virtualRows.add(row);
         }
         root.put("virtualParticipants",virtualRows);
@@ -380,6 +382,7 @@ public final class CampaignBattleSession {
                         integer(row.get("armyId"),"virtual army"), string(row.get("realm"),"virtual realm"),
                         Boolean.TRUE.equals(row.get("sideA")), string(row.get("strategicUnit"),"strategic unit"),
                         string(row.get("troopUnit"),"troop unit"), integer(row.get("strategicCount"),"strategic count"),
+                        Boolean.TRUE.equals(row.get("reserveBacked")),
                         integer(row.get("attack"),"attack"), integer(row.get("defense"),"defense"),
                         integer(row.get("morale"),"morale"), integer(row.get("supply"),"supply")));
             }
@@ -465,27 +468,36 @@ public final class CampaignBattleSession {
                             || observations.get(id) == Outcome.WOUNDED
                             || observations.get(id) == Outcome.RETREATED).toList();
             Map<String,Integer> roster = new TreeMap<>(state.projection().strategicReserve());
-            Map<String,Integer> represented = new TreeMap<>(), survivingVirtual = new TreeMap<>();
+            Map<String,Integer> reserveVirtual = new TreeMap<>(), reserveSurvivors = new TreeMap<>();
+            Map<String,Integer> unloadedDeployed = new TreeMap<>(), unloadedSurvivors = new TreeMap<>();
             for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId() == state.armyId()) {
-                represented.merge(p.strategicUnitId(),p.strategicCount(),Math::addExact);
                 Outcome outcome = observations.get(p.entityId());
-                if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
-                    survivingVirtual.merge(p.strategicUnitId(),p.strategicCount(),Math::addExact);
+                if (p.reserveBacked()) {
+                    reserveVirtual.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                    if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
+                        reserveSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                } else {
+                    unloadedDeployed.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                    if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
+                        unloadedSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                }
             }
-            represented.forEach((type,count) -> roster.compute(type,(k,current)->{
+            reserveVirtual.forEach((type,count) -> roster.compute(type,(k,current)->{
                 int left=(current==null?0:current)-count;
-                if(left<0)throw new IllegalStateException("virtual roster exceeds reserve");
+                if(left<0)throw new IllegalStateException("reserve-backed virtual roster exceeds reserve");
                 return left==0?null:left;
             }));
-            survivingVirtual.forEach((type,count)->roster.merge(type,count,Math::addExact));
+            reserveSurvivors.forEach((type,count)->roster.merge(type,count,Math::addExact));
             Map<String,Integer> physical = CampaignArmyProjection.survivors(state.projection(),survivingIds);
             physical.forEach((type,count)->{
                 int reserve=state.projection().strategicReserve().getOrDefault(type,0);
                 if(count>reserve)roster.merge(type,count-reserve,Math::addExact);
             });
+            unloadedSurvivors.forEach((type,count)->roster.merge(type,count,Math::addExact));
             (state.sideA() ? survivorsA : survivorsB).put(state.armyId(), Collections.unmodifiableMap(roster));
-            (state.sideA() ? deployedA : deployedB).put(state.armyId(),
-                    state.projection().deployedByStrategicType());
+            Map<String,Integer> deployedRoster = new TreeMap<>(state.projection().deployedByStrategicType());
+            unloadedDeployed.forEach((type,count)->deployedRoster.merge(type,count,Math::addExact));
+            (state.sideA() ? deployedA : deployedB).put(state.armyId(), Collections.unmodifiableMap(deployedRoster));
             for (String id : survivingIds) {
                 if (observations.get(id) == Outcome.RETREATED) retreated.add(id);
                 if (observations.get(id) == Outcome.WOUNDED) wounded.add(id);
