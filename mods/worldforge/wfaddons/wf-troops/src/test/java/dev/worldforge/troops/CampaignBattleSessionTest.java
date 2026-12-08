@@ -114,6 +114,32 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void woundedParticipantsReturnToTheirOriginalArmyAndAreReportedSeparately() {
+        CampaignBattleSession session = session();
+        session.observeWounded("a1");
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        CampaignBattleSession.Result result = session.resolve("realm-b");
+        assertEquals(1, result.deployedSurvivorsA());
+        assertEquals(1, result.deployedLossesA());
+        assertEquals(java.util.Set.of("a1"), result.woundedEntityIds());
+        assertTrue(result.capturedEntityIds().isEmpty());
+        assertEquals(Map.of("levy", 50), result.survivorsA().get(1));
+    }
+
+    @Test
+    void capturedParticipantsAreNotCountedAsLivingSurvivors() {
+        CampaignBattleSession session = session();
+        session.observeCaptured("a1");
+        session.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        CampaignBattleSession.Result result = session.resolve("realm-b");
+        assertEquals(0, result.deployedSurvivorsA());
+        assertEquals(2, result.deployedLossesA());
+        assertEquals(java.util.Set.of("a1"), result.capturedEntityIds());
+    }
+
+    @Test
     void identicalObservationsAreIdempotentAndContradictionsFail() {
         CampaignBattleSession session = session();
         assertTrue(session.observe("a1", CampaignBattleSession.Outcome.ALIVE));
