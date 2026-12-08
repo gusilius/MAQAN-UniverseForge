@@ -97,11 +97,13 @@ public final class CampaignVirtualBattle {
             if (participant.sideA()) powerA = Math.addExact(powerA, participant.power());
             else powerB = Math.addExact(powerB, participant.power());
         }
-        if (powerA == 0 || powerB == 0)
-            throw new IllegalStateException("campaign simulation requires a force on both sides");
+        if (powerA == 0 && powerB == 0)
+            throw new IllegalStateException("campaign simulation has no physical or virtual combat strength");
         double total = (double) powerA + powerB;
-        double lossA = clamp(0.16 + (powerB - powerA) / total * 0.34, 0.04, 0.62);
-        double lossB = clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
+        double lossA = powerA == 0 ? 1.0
+                : powerB == 0 ? 0.04 : clamp(0.16 + (powerB - powerA) / total * 0.34, 0.04, 0.62);
+        double lossB = powerB == 0 ? 1.0
+                : powerA == 0 ? 0.04 : clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
         Map<String, CampaignBattleSession.Outcome> result = new TreeMap<>();
         Set<String> seen = new HashSet<>();
         for (Participant participant : participants) {
