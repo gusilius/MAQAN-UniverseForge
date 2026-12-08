@@ -295,17 +295,24 @@ public final class CampaignBattleSession {
             session.observe(id, outcome);
         }
         if (root.get("deploymentPositions") instanceof Map<?, ?> savedPositions) {
-            String dimension = string(root.get("deploymentDimension"), "deployment dimension");
-            Map<String, CampaignBattleField.Position> positions = new TreeMap<>();
-            for (Map.Entry<?, ?> entry : savedPositions.entrySet()) {
-                if (!(entry.getValue() instanceof Map<?, ?> point)
-                        || !(point.get("x") instanceof Number x) || !(point.get("z") instanceof Number z))
-                    throw new IllegalArgumentException("invalid saved campaign deployment position");
-                positions.put(string(entry.getKey(), "deployment entity UUID"),
-                        new CampaignBattleField.Position(x.doubleValue(), z.doubleValue()));
+            if (savedPositions.isEmpty()) {
+                Object savedDimension = root.get("deploymentDimension");
+                if (!(savedDimension instanceof String dimension) || !dimension.isEmpty()
+                        || Boolean.TRUE.equals(root.get("deploymentApplied")))
+                    throw new IllegalArgumentException("invalid empty campaign deployment journal");
+            } else {
+                String dimension = string(root.get("deploymentDimension"), "deployment dimension");
+                Map<String, CampaignBattleField.Position> positions = new TreeMap<>();
+                for (Map.Entry<?, ?> entry : savedPositions.entrySet()) {
+                    if (!(entry.getValue() instanceof Map<?, ?> point)
+                            || !(point.get("x") instanceof Number x) || !(point.get("z") instanceof Number z))
+                        throw new IllegalArgumentException("invalid saved campaign deployment position");
+                    positions.put(string(entry.getKey(), "deployment entity UUID"),
+                            new CampaignBattleField.Position(x.doubleValue(), z.doubleValue()));
+                }
+                session.setDeploymentPlan(dimension, positions);
+                if (Boolean.TRUE.equals(root.get("deploymentApplied"))) session.markDeploymentApplied();
             }
-            session.setDeploymentPlan(dimension, positions);
-            if (Boolean.TRUE.equals(root.get("deploymentApplied"))) session.markDeploymentApplied();
         } else {
             session.markLegacyDeploymentApplied();
         }
