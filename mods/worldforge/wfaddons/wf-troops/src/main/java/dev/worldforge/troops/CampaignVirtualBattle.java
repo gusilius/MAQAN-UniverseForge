@@ -62,7 +62,7 @@ public final class CampaignVirtualBattle {
                     String characterId = stableUuid("maqan:campaign:character:" + key);
                     result.add(new Participant(entityId, characterId, army.armyId(), army.realm(),
                             army.sideA(), entry.getKey(), troop, represented,
-                            attackFor(troop), defenseFor(troop), 75, 75));
+                            attackForUnit(troop), defenseForUnit(troop), 75, 75));
                     remaining -= represented;
                     if (result.size() > MAX_CANONICAL_PARTICIPANTS)
                         throw new IllegalStateException("Campaign encounter exceeds canonical participant limit "
@@ -144,7 +144,7 @@ public final class CampaignVirtualBattle {
         return hash & Long.MAX_VALUE;
     }
 
-    private static int attackFor(String unit) {
+    public static int attackForUnit(String unit) {
         String id = unit.toLowerCase(Locale.ROOT);
         if (id.contains("knight") || id.contains("cavalry")) return 125;
         if (id.contains("archer")) return 95;
@@ -152,7 +152,7 @@ public final class CampaignVirtualBattle {
         return 100;
     }
 
-    private static int defenseFor(String unit) {
+    public static int defenseForUnit(String unit) {
         String id = unit.toLowerCase(Locale.ROOT);
         if (id.contains("knight") || id.contains("pikeman")) return 125;
         if (id.contains("archer")) return 80;
