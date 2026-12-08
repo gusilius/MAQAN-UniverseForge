@@ -454,12 +454,16 @@ public class TroopsTest {
         check(patrol.patrolOriginX==10&&patrol.patrolOriginZ==20,
                 "патруль фиксирует исходную позицию отряда");
         patrols.completeCurrent(patrol.id);
-        check(patrol.queue.peekFirst()!=null&&patrol.queue.peekFirst().kind()==Squads.Kind.PATROL
-                        &&patrol.queue.peekFirst().x()==10&&patrol.queue.peekFirst().z()==20
-                        &&patrol.patrolReturning,
-                "после достижения конца патруль возвращается к сохранённому началу"
-                        + " (returning=" + patrol.patrolReturning + ", origin=" + patrol.patrolOriginX + "," + patrol.patrolOriginZ
-                        + ", queue=" + patrol.queue + ")");
+        Squads.Order returnLeg = patrol.queue.peekFirst();
+        System.out.println("PATROL_DEBUG returning=" + patrol.patrolReturning
+                + " queueSize=" + patrol.queue.size()
+                + " firstKind=" + (returnLeg == null ? "null" : returnLeg.kind().name())
+                + " firstX=" + (returnLeg == null ? "null" : Double.toString(returnLeg.x()))
+                + " firstZ=" + (returnLeg == null ? "null" : Double.toString(returnLeg.z()))
+                + " originX=" + patrol.patrolOriginX + " originZ=" + patrol.patrolOriginZ);
+        check(returnLeg != null && returnLeg.kind() == Squads.Kind.PATROL
+                        && returnLeg.x() == 10 && returnLeg.z() == 20 && patrol.patrolReturning,
+                "PATROL_RETURN_LEG must target saved origin (ASCII diagnostics above)");
         Squads patrolRestore=new Squads();patrolRestore.fromJson(patrols.toJson());
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
         check(restoredPatrol!=null&&restoredPatrol.patrolReturning
