@@ -3099,6 +3099,12 @@ public class TroopsMod {
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(encounter, field, positioned,
                 garrisons.deployments(),
                 position -> isChunkLoaded(battleLevel, BlockPos.containing(position.x(), 64, position.z())));
+        // Strategic reserve manpower receives stable UUID/Character identities and is
+        // resolved by the deterministic campaign simulator while physical entities fight.
+        List<CampaignVirtualBattle.Participant> virtual = CampaignVirtualBattle.fromReserves(
+                encounter, ready.session().armies(), DEFS.armyTypes());
+        ready.session().registerVirtualParticipants(virtual);
+        ready.session().applyVirtualOutcomes(CampaignVirtualBattle.simulate(encounter.id(), virtual));
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
 
