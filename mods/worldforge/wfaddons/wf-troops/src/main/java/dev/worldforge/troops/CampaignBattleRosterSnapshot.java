@@ -147,7 +147,7 @@ public final class CampaignBattleRosterSnapshot {
                     if (!Objects.equals(mapping.get(spawn.strategicUnitId()), spawn.unitId()))
                         throw new IllegalStateException("unloaded participant has no exact strategic source mapping: " + id);
                     virtual.add(new CampaignVirtualBattle.Participant(id, spawn.characterGlobalId(),
-                            armyId, realm, false, spawn.strategicUnitId(), spawn.unitId(), Muster.SCALE,
+                            armyId, realm, false, spawn.strategicUnitId(), spawn.unitId(), Muster.SCALE, false,
                             CampaignVirtualBattle.attackForUnit(spawn.unitId()),
                             CampaignVirtualBattle.defenseForUnit(spawn.unitId()), 75, 75));
                     continue;
