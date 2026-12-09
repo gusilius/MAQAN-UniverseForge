@@ -68,12 +68,17 @@ public final class Forts {
     private final Map<Integer, Fort> forts = new LinkedHashMap<>();
     /** Canonical garrison roster keyed by fort and stable Minecraft entity UUID. */
     private final Map<Integer, LinkedHashMap<String, GarrisonMember>> garrisonRosters = new TreeMap<>();
-    public record GarrisonMember(String entityId, String characterId, String troopUnitId, int morale, int supply) {
+    public record GarrisonMember(String entityId, String characterId, String troopUnitId,
+                                 int morale, int supply, double x, double z) {
         public GarrisonMember {
             if (entityId == null || entityId.isBlank() || troopUnitId == null || troopUnitId.isBlank()
-                    || morale < 0 || morale > 100 || supply < 0 || supply > 100)
+                    || morale < 0 || morale > 100 || supply < 0 || supply > 100
+                    || !Double.isFinite(x) || !Double.isFinite(z))
                 throw new IllegalArgumentException("invalid canonical garrison member");
             characterId = characterId == null ? "" : characterId;
+        }
+        public GarrisonMember(String entityId, String characterId, String troopUnitId, int morale, int supply) {
+            this(entityId, characterId, troopUnitId, morale, supply, 0, 0);
         }
     }
     /** Durable per-encounter receipts prevent casualty/capture replay after restart. */
@@ -308,6 +313,7 @@ public final class Forts {
                 row.put("fortId", entry.getKey()); row.put("entityId", member.entityId());
                 row.put("characterId", member.characterId()); row.put("troopUnitId", member.troopUnitId());
                 row.put("morale", member.morale()); row.put("supply", member.supply());
+                row.put("x", member.x()); row.put("z", member.z());
                 rosterRows.add(row);
             }
         Map<String, Object> root = new LinkedHashMap<>();
@@ -355,7 +361,9 @@ public final class Forts {
             int morale = row.get("morale") instanceof Number number ? number.intValue() : 100;
             int supply = row.get("supply") instanceof Number number ? number.intValue() : 100;
             GarrisonMember member = new GarrisonMember(entityId, characterId, troopUnitId,
-                    Math.max(0, Math.min(100, morale)), Math.max(0, Math.min(100, supply)));
+                    Math.max(0, Math.min(100, morale)), Math.max(0, Math.min(100, supply)),
+                    row.get("x") instanceof Number x ? x.doubleValue() : forts.get(id).x,
+                    row.get("z") instanceof Number z ? z.doubleValue() : forts.get(id).z);
             LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.computeIfAbsent(id, ignored -> new LinkedHashMap<>());
             if (roster.putIfAbsent(entityId, member) != null)
                 throw new IllegalArgumentException("duplicate persisted garrison UUID: " + entityId);
