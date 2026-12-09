@@ -377,6 +377,75 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void mixedPhysicalUnloadedAndReserveParticipantsReconcileExactlyOnceAfterRestart() {
+        String loadedA = CampaignVirtualBattle.stableUuid("mixed:loaded:a");
+        String unloadedA = CampaignVirtualBattle.stableUuid("mixed:unloaded:a");
+        String loadedB = CampaignVirtualBattle.stableUuid("mixed:loaded:b");
+        String unloadedB = CampaignVirtualBattle.stableUuid("mixed:unloaded:b");
+        String characterUnloadedA = CampaignVirtualBattle.stableUuid("mixed:character:unloaded:a");
+        String characterUnloadedB = CampaignVirtualBattle.stableUuid("mixed:character:unloaded:b");
+        ArmyEngine.TacticalEncounter mixed = new ArmyEngine.TacticalEncounter(
+                "campaign:mixed:physical-unloaded-reserve-restart", 14, 100, "war-mixed",
+                List.of(101), List.of(202),
+                Map.of(101, Map.of("levy", 20)),
+                Map.of(202, Map.of("archer", 20)),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"), true, 0, 0);
+        CampaignBattleSession original = new CampaignBattleSession(mixed, List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true,
+                        CampaignArmyProjection.project(Map.of("levy", 20), List.of(
+                                new CampaignArmyProjection.Participant(loadedA, "levy_spear", "levy", "character-loaded-a"),
+                                new CampaignArmyProjection.Participant(unloadedA, "levy_spear", "levy", characterUnloadedA)),
+                                Map.of("levy", "levy_spear"))),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false,
+                        CampaignArmyProjection.project(Map.of("archer", 20), List.of(
+                                new CampaignArmyProjection.Participant(loadedB, "archer", "archer", "character-loaded-b"),
+                                new CampaignArmyProjection.Participant(unloadedB, "archer", "archer", characterUnloadedB)),
+                                Map.of("archer", "archer")))));
+
+        List<CampaignVirtualBattle.Participant> reserves = CampaignVirtualBattle.fromReserves(
+                mixed, original.armies(), Map.of("levy", "levy_spear", "archer", "archer"));
+        original.registerVirtualParticipants(reserves);
+        assertTrue(original.virtualizeUnloadedPhysicalParticipant(
+                unloadedA, characterUnloadedA, "levy_spear", 75, 75));
+        assertTrue(original.virtualizeUnloadedPhysicalParticipant(
+                unloadedB, characterUnloadedB, "archer", 75, 75));
+
+        original.observe(loadedA, CampaignBattleSession.Outcome.ALIVE);
+        original.observe(loadedB, CampaignBattleSession.Outcome.DEAD);
+        Map<String, CampaignBattleSession.Outcome> virtualOutcomes = new java.util.TreeMap<>();
+        for (CampaignVirtualBattle.Participant participant : original.virtualParticipants()) {
+            CampaignBattleSession.Outcome outcome;
+            if (participant.entityId().equals(unloadedA)) outcome = CampaignBattleSession.Outcome.WOUNDED;
+            else if (participant.entityId().equals(unloadedB)) outcome = CampaignBattleSession.Outcome.CAPTURED;
+            else outcome = participant.sideA()
+                    ? (virtualOutcomes.keySet().stream().filter(id -> original.virtualParticipants().stream()
+                            .anyMatch(p -> p.entityId().equals(id) && p.sideA() && p.reserveBacked())).count() == 0
+                            ? CampaignBattleSession.Outcome.ALIVE : CampaignBattleSession.Outcome.DEAD)
+                    : (virtualOutcomes.keySet().stream().filter(id -> original.virtualParticipants().stream()
+                            .anyMatch(p -> p.entityId().equals(id) && !p.sideA() && p.reserveBacked())).count() == 0
+                            ? CampaignBattleSession.Outcome.ALIVE : CampaignBattleSession.Outcome.DEAD);
+            virtualOutcomes.put(participant.entityId(), outcome);
+        }
+        original.applyVirtualOutcomes(virtualOutcomes);
+        assertTrue(original.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(mixed, original.toJson());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(Map.of("levy", 30), result.survivorsA().get(101),
+                "one loaded, one unloaded and one reserve-backed participant survive for side A");
+        assertEquals(Map.of("archer", 10), result.survivorsB().get(202),
+                "only the reserve-backed survivor returns for side B");
+        assertEquals(Map.of(101, Map.of("levy", 20)), result.deployedA());
+        assertEquals(Map.of(202, Map.of("archer", 20)), result.deployedB());
+        assertEquals(java.util.Set.of(unloadedB), result.capturedEntityIds());
+        assertEquals(java.util.Set.of(unloadedA), result.woundedEntityIds());
+        assertEquals(3, result.deployedSurvivorsA());
+        assertEquals(1, result.deployedSurvivorsB());
+        assertEquals(1, result.deployedLossesA());
+        assertEquals(3, result.deployedLossesB());
+    }
+
+    @Test
     void campaignLedgerResolvesAndRestoresTwentyThousandPhysicalIdentities() {
         List<CampaignArmyProjection.Participant> sideA = new java.util.ArrayList<>(10_000);
         List<CampaignArmyProjection.Participant> sideB = new java.util.ArrayList<>(10_000);
