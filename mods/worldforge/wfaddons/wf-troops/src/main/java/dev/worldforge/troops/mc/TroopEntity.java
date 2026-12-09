@@ -119,6 +119,8 @@ public class TroopEntity extends PathfinderMob {
         if(!level().isClientSide&&entityData.get(COMBAT_XP)!=combatXp)entityData.set(COMBAT_XP,combatXp);
     }
     public double dmgMult = 1;
+    private static final UUID CAMPAIGN_SUPPORT_DAMAGE_MOD =
+            UUID.fromString("c0a4f7b2-6d9e-4e31-9c21-7b6f2d8a1045");
     private double supplyCombatMultiplier = 1.0;
     private double supplyMovementMultiplier = 1.0;
     /** Cached from the canonical Character; combat ticks must not resolve or lease NPCs repeatedly. */
@@ -182,6 +184,23 @@ public class TroopEntity extends PathfinderMob {
                 speed.addTransientModifier(new AttributeModifier(INJURY_SPEED_MOD,"wf_injury_mobility",speedFactor-1,AttributeModifier.Operation.MULTIPLY_TOTAL));
         }
         dmgMult = effective;
+    }
+
+    /**
+     * Applies the contribution of unmaterialized campaign reinforcements without
+     * overwriting morale, injury or supply modifiers. Reasserted by the campaign
+     * runtime while this troop belongs to an active mixed battle.
+     */
+    public void setCampaignSupportDamageMultiplier(double multiplier) {
+        if (!Double.isFinite(multiplier) || multiplier < 1.0 || multiplier > 1.35)
+            throw new IllegalArgumentException("campaign support multiplier must be in [1.0, 1.35]");
+        var attack = getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attack == null) return;
+        attack.removeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD);
+        if (multiplier > 1.001)
+            attack.addTransientModifier(new AttributeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD,
+                    "wf_campaign_virtual_support", multiplier - 1.0,
+                    AttributeModifier.Operation.MULTIPLY_TOTAL));
     }
 
     /** Враги вокруг точки: {сколько, x центра, z центра}. */
