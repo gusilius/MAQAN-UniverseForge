@@ -147,13 +147,19 @@ public final class CampaignVirtualBattle {
     public static Map<String, CampaignBattleSession.Outcome> simulateRound(
             String encounterId, Collection<Participant> participants,
             long physicalPowerA, long physicalPowerB, int round) {
-        if (encounterId == null || encounterId.isBlank() || participants == null
-                || physicalPowerA < 0 || physicalPowerB < 0
+        return simulateRound(encounterId, participants, Set.of(), physicalPowerA, physicalPowerB, round);
+    }
+
+    public static Map<String, CampaignBattleSession.Outcome> simulateRound(
+            String encounterId, Collection<Participant> activeParticipants, Set<String> resolvedIds,
+            long physicalPowerA, long physicalPowerB, int round) {
+        if (encounterId == null || encounterId.isBlank() || activeParticipants == null
+                || resolvedIds == null || physicalPowerA < 0 || physicalPowerB < 0
                 || round < 1 || round > VIRTUAL_COMBAT_ROUNDS)
             throw new IllegalArgumentException("invalid virtual campaign combat round");
         long powerA = physicalPowerA, powerB = physicalPowerB;
         Set<String> seen = new HashSet<>();
-        for (Participant participant : participants) {
+        for (Participant participant : activeParticipants) {
             if (participant == null || !seen.add(participant.entityId()))
                 throw new IllegalArgumentException("null or duplicate virtual participant");
             if (participant.sideA()) powerA = Math.addExact(powerA, participant.power());
@@ -167,7 +173,8 @@ public final class CampaignVirtualBattle {
         double lossB = powerB == 0 ? 1.0
                 : powerA == 0 ? 0.04 : clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
         Map<String, CampaignBattleSession.Outcome> result = new TreeMap<>();
-        for (Participant participant : participants) {
+        for (Participant participant : activeParticipants) {
+            if (resolvedIds.contains(participant.entityId())) continue;
             int bucket = (int) Math.floorMod(
                     stableHash(encounterId + "|virtual-round|" + participant.entityId()),
                     VIRTUAL_COMBAT_ROUNDS);
