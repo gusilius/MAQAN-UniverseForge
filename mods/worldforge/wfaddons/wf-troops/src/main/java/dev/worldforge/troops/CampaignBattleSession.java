@@ -557,15 +557,20 @@ public final class CampaignBattleSession {
                             || observations.get(id) == Outcome.RETREATED)).toList();
             Map<String,Integer> roster = new TreeMap<>(state.projection().strategicReserve());
             Map<String,Integer> reserveVirtual = new TreeMap<>(), reserveSurvivors = new TreeMap<>();
-            Map<String,Integer> unloadedSurvivors = new TreeMap<>();
+            Map<String,Integer> unloadedDeployed = new TreeMap<>(), unloadedSurvivors = new TreeMap<>();
             for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) if (p.armyId() == state.armyId()) {
                 Outcome outcome = observations.get(p.entityId());
                 if (p.reserveBacked()) {
                     reserveVirtual.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
                     if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
                         reserveSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
-                } else if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED) {
-                    unloadedSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                } else {
+                    // A virtualized physical UUID is already represented in the immutable
+                    // army projection. A separately mustered virtual UUID is not.
+                    if (physicalParticipant(p.entityId()) == null)
+                        unloadedDeployed.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
+                    if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED || outcome == Outcome.RETREATED)
+                        unloadedSurvivors.merge(p.strategicUnitId(), p.strategicCount(), Math::addExact);
                 }
             }
             reserveVirtual.forEach((type,count) -> roster.compute(type,(k,current)->{
@@ -584,6 +589,7 @@ public final class CampaignBattleSession {
             // The immutable projection already counts every deployed UUID, including
             // those temporarily virtualized while their Minecraft chunks are unloaded.
             Map<String,Integer> deployedRoster = new TreeMap<>(state.projection().deployedByStrategicType());
+            unloadedDeployed.forEach((type,count)->deployedRoster.merge(type,count,Math::addExact));
             (state.sideA() ? deployedA : deployedB).put(state.armyId(), Collections.unmodifiableMap(deployedRoster));
             for (String id : survivingIds) {
                 if (observations.get(id) == Outcome.RETREATED) retreated.add(id);
