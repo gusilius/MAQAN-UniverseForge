@@ -133,6 +133,41 @@ class CampaignVirtualBattleTest {
     }
 
 
+
+    @Test
+    void twentyThousandVirtualParticipantsResolveAcrossEightPersistedRounds() {
+        ArmyEngine.TacticalEncounter encounter = encounter();
+        List<CampaignVirtualBattle.Participant> participants =
+                CampaignVirtualBattle.fromReserves(encounter, armies(), Map.of("levy", "levy_spear"));
+        CampaignBattleSession session = new CampaignBattleSession(encounter, armies());
+        session.registerVirtualParticipants(participants);
+
+        Set<String> assigned = new HashSet<>();
+        for (int round = 1; round <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS; round++) {
+            List<CampaignVirtualBattle.Participant> active = session.virtualParticipants().stream()
+                    .filter(p -> {
+                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        return outcome == null || outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED;
+                    }).toList();
+            Set<String> resolved = new HashSet<>(session.observations().keySet());
+            Map<String, CampaignBattleSession.Outcome> outcomes =
+                    CampaignVirtualBattle.simulateRound(encounter.id(), active, resolved, 0, 0, round);
+            assertTrue(assigned.stream().noneMatch(outcomes::containsKey),
+                    "a canonical UUID must be assigned to only one virtual combat round");
+            assigned.addAll(outcomes.keySet());
+            session.applyVirtualRoundOutcomes(round, outcomes);
+            assertEquals(round, session.virtualCombatRound());
+            String snapshot = session.toJson();
+            session = CampaignBattleSession.fromJson(encounter, snapshot);
+            assertEquals(round, session.virtualCombatRound(),
+                    "virtual combat progress must survive a server restart");
+        }
+        assertEquals(20_000, assigned.size(), "all canonical UUIDs must be assigned to one of eight rounds");
+        assertTrue(session.readyToResolve(), "all virtual UUIDs must have one terminal outcome after round eight");
+        assertEquals(20_000, session.observations().size());
+    }
+
     @Test
     void virtualReinforcementSupportIsBoundedAndRequiresMaterializedLine() {
         assertEquals(1.0, CampaignVirtualBattle.physicalSupportMultiplier(0, 1000), 0.0001);
