@@ -220,6 +220,7 @@ public final class Forts {
             fort.capture = 0;
             fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
         }
+        // Prepare and persist the exact UUID receipt together with the roster in the same snapshot.
         if (replacement.isEmpty()) garrisonRosters.remove(fortId);
         else garrisonRosters.put(fortId, replacement);
         fort.garrison = replacement.size();
