@@ -41,8 +41,15 @@ public final class MilitaryDeathLedger {
             return false;
         }
         Pending terminal = completedByEntity.get(value.troopEntityId());
-        if (terminal != null)
+        if (terminal != null) {
+            if (terminal.equals(value)) return false;
             throw new IllegalStateException("troop entity already has a completed death receipt: " + value.troopEntityId());
+        }
+        for (Pending completed : completedByEntity.values()) {
+            if (completed.characterGlobalId().equals(value.characterGlobalId()))
+                throw new IllegalStateException("Character already has a completed military death receipt: "
+                        + value.characterGlobalId());
+        }
         for (Pending entry : pending.values()) {
             if (entry.troopEntityId().equals(value.troopEntityId()))
                 throw new IllegalStateException("troop entity already has a pending Character death");
