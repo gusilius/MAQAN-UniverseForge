@@ -177,6 +177,18 @@ public final class CampaignVirtualBattle {
         return 100;
     }
 
+    /**
+     * Converts virtual campaign strength into a bounded support modifier for the
+     * materialized line. Virtual troops therefore contribute during the live fight,
+     * not only when the final casualty ledger is calculated.
+     */
+    public static double physicalSupportMultiplier(long virtualPower, long physicalPower) {
+        if (virtualPower < 0 || physicalPower < 0)
+            throw new IllegalArgumentException("campaign support power cannot be negative");
+        if (virtualPower == 0 || physicalPower == 0) return 1.0;
+        return clamp(1.0 + (double) virtualPower / physicalPower, 1.0, 1.35);
+    }
+
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }
