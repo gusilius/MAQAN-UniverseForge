@@ -958,6 +958,33 @@ public class TroopsMod {
             if (!characterId.isBlank()) markCharacterCaptive(captive);
             discardVirtualizedBody(participant.entityId());
         }
+        // Virtual fort prisoners retain the exact garrison UUID and real Character identity.
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.CAPTURED
+                    || CAPTIVES.hasEntity(participant.entityId())) continue;
+            var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                    participant.entityId(), participant.characterId(), participant.troopUnitId(),
+                    participant.realm(), winnerRealm, session.encounterId(), participant.fortId(),
+                    participant.dimension(), participant.x(), participant.z(), false, 0, 0,
+                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+            CAPTIVES.capture(captive);
+            markCharacterCaptive(captive);
+        }
+        // Death of an unloaded fort defender is a Character death, not an entity-unload event.
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD
+                    || DEATHS.hasCompletedEntity(participant.entityId())) continue;
+            MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
+                    participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
+                    "fort siege " + session.encounterId());
+            DEATHS.stage(pending);
+            if (!saveDurably())
+                throw new IllegalStateException("Не удалось сохранить смерть виртуального защитника " + participant.entityId());
+            if (!completePendingDeath(pending, false))
+                throw new IllegalStateException("Не удалось завершить смерть защитника Character " + participant.characterId());
+            discardVirtualizedBody(participant.entityId());
+        }
         // A virtualized previously-mustered body is still a real Character. Its death
         // must use the same durable outbox/tombstone as a loaded TroopEntity death.
         for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
@@ -3758,6 +3785,13 @@ public class TroopsMod {
                         || outcome == CampaignBattleSession.Outcome.RETREATED)
                     survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
             }
+            for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
+            }
             String winner = survivingByRealm.entrySet().stream()
                     .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
                     .map(Map.Entry::getKey)
@@ -3920,6 +3954,13 @@ public class TroopsMod {
                     || outcome == CampaignBattleSession.Outcome.WOUNDED
                     || outcome == CampaignBattleSession.Outcome.RETREATED)
                 survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
+        }
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
         }
         return survivingByRealm.entrySet().stream()
                 .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
