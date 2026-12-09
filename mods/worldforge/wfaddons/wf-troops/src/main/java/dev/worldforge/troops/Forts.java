@@ -314,8 +314,16 @@ public final class Forts {
     }
 
     /** Смена владельца: новая власть, стена наполовину разрушена, гарнизона нет. */
-    public void capture(Fort f, String newOwner, String newRealm) {
-        f.owner = newOwner; f.realm = newRealm; f.capture = 0; f.garrison = 0;
+    public synchronized void capture(Fort f, String newOwner, String newRealm) {
+        if (f == null || forts.get(f.id) != f)
+            throw new IllegalArgumentException("fort is not owned by this registry");
+        f.owner = newOwner == null ? "" : newOwner;
+        f.realm = newRealm == null ? "" : newRealm;
+        f.capture = 0;
+        // This legacy direct-capture operation explicitly creates an empty garrison.
+        // Keep the canonical UUID roster and the displayed count in the same mutation.
+        garrisonRosters.remove(f.id);
+        f.garrison = 0;
         f.wall = Math.max(f.wall, f.wallMax * 0.25);
     }
 
