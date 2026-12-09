@@ -3476,7 +3476,11 @@ public class TroopsMod {
                     // materialized line throughout the live battle, rather than being
                     // counted only after every loaded fighter has finished.
                     long virtualPowerA = 0, virtualPowerB = 0;
+                    Map<String, CampaignBattleSession.Outcome> virtualObservations = session.observations();
                     for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+                        CampaignBattleSession.Outcome outcome = virtualObservations.get(participant.entityId());
+                        if (outcome != null && outcome != CampaignBattleSession.Outcome.ALIVE
+                                && outcome != CampaignBattleSession.Outcome.WOUNDED) continue;
                         if (participant.sideA()) virtualPowerA = Math.addExact(virtualPowerA, participant.power());
                         else virtualPowerB = Math.addExact(virtualPowerB, participant.power());
                     }
