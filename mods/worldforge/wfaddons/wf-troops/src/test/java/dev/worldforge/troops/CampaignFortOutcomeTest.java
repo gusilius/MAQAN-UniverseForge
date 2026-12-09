@@ -152,6 +152,62 @@ class CampaignFortOutcomeTest {
     }
 
 
+
+    @Test
+    void canonicalGarrisonUuidRosterSurvivesRestartAndExactBattleOutcome() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("UUID Keep", "owner", "realm-defender",
+                "minecraft:overworld", 64, 96, 18, 2);
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("guard-a", "character-a", "infantry", 91, 88));
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("guard-b", "character-b", "archer", 72, 64));
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("guard-c", "character-c", "infantry", 55, 40));
+        assertEquals(3, keep.garrison);
+        assertThrows(IllegalStateException.class, () -> forts.registerGarrisonMember(
+                keep.id, new Forts.GarrisonMember("guard-a", "other-character", "infantry", 100, 100)));
+
+        assertTrue(forts.updateGarrisonMember(keep.id,
+                new Forts.GarrisonMember("guard-b", "character-b", "archer", 61, 58)));
+        Forts restored = new Forts();
+        restored.fromJson(forts.toJson());
+        assertEquals(List.of("guard-a", "guard-b", "guard-c"),
+                restored.garrisonRoster(keep.id).stream().map(Forts.GarrisonMember::entityId).toList());
+        assertEquals("character-b", restored.garrisonRoster(keep.id).get(1).characterId());
+        assertEquals(61, restored.garrisonRoster(keep.id).get(1).morale());
+        assertEquals(58, restored.garrisonRoster(keep.id).get(1).supply());
+
+        List<Forts.GarrisonMember> survivors = List.of(
+                restored.garrisonRoster(keep.id).get(0),
+                restored.garrisonRoster(keep.id).get(2));
+        assertTrue(restored.applyCampaignBattleOutcome("battle:uuid:1", keep.id,
+                "realm-defender", "realm-attacker", survivors));
+        assertEquals(List.of("guard-a", "guard-c"),
+                restored.garrisonRoster(keep.id).stream().map(Forts.GarrisonMember::entityId).toList());
+        assertEquals(2, restored.get(keep.id).garrison);
+
+        Forts reloaded = new Forts();
+        reloaded.fromJson(restored.toJson());
+        assertFalse(reloaded.applyCampaignBattleOutcome("battle:uuid:1", keep.id,
+                "realm-defender", "realm-attacker", survivors));
+        assertEquals(List.of("guard-a", "guard-c"),
+                reloaded.garrisonRoster(keep.id).stream().map(Forts.GarrisonMember::entityId).toList());
+        assertThrows(IllegalStateException.class, () -> reloaded.applyCampaignBattleOutcome(
+                "battle:uuid:1", keep.id, "realm-defender", "realm-attacker", List.of(survivors.get(0))));
+    }
+
+    @Test
+    void countOnlyOutcomeCannotSilentlyDiscardCanonicalGarrisonUuids() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Count Guard", "owner", "realm-a",
+                "minecraft:overworld", 0, 0, 16, 1);
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("guard-1", "", "infantry", 100, 100));
+        assertThrows(IllegalStateException.class, () -> forts.applyCampaignBattleOutcome(
+                "battle:count-only", keep.id, "realm-a", "realm-b", 0));
+        assertEquals("realm-a", keep.realm);
+        assertEquals(List.of("guard-1"), forts.garrisonRoster(keep.id).stream()
+                .map(Forts.GarrisonMember::entityId).toList());
+        assertFalse(forts.hasCampaignOutcome("battle:count-only", keep.id));
+    }
+
     @Test
     void fortProvinceBindingSurvivesReloadAndOnlyOwnLocationForcesDefense() {
         Forts forts = new Forts();
