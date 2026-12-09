@@ -162,7 +162,8 @@ public final class CampaignVirtualBattle {
         for (Participant participant : activeParticipants) {
             if (participant == null || !seen.add(participant.entityId()))
                 throw new IllegalArgumentException("null or duplicate virtual participant");
-            if (resolvedIds.contains(participant.entityId())) continue;
+            // Already-resolved living/wounded participants still fight in later rounds;
+            // resolvedIds suppresses only a second terminal outcome, not their combat power.
             if (participant.sideA()) powerA = Math.addExact(powerA, participant.power());
             else powerB = Math.addExact(powerB, participant.power());
         }
