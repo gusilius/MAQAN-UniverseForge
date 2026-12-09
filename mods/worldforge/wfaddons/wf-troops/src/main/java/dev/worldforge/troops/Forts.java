@@ -209,8 +209,7 @@ public final class Forts {
         Fort fort = forts.get(fortId);
         if (fort == null) throw new IllegalStateException("campaign fort no longer exists: " + fortId);
         String receiptId = encounterId + "|" + fortId;
-        String payload = expectedRealm + "|" + winnerRealm + "|" + replacement.size() + "|"
-                + String.join(",", replacement.keySet());
+        String payload = expectedRealm + "|" + winnerRealm + "|" + garrisonRosterFingerprint(replacement.values());
         String previous = campaignOutcomeReceipts.get(receiptId);
         if (previous != null) {
             if (!previous.equals(payload))
@@ -231,6 +230,31 @@ public final class Forts {
         fort.garrison = replacement.size();
         campaignOutcomeReceipts.put(receiptId, payload);
         return true;
+    }
+
+    /**
+     * Fingerprints the complete canonical survivor records, not only entity UUIDs.
+     * A replay with the same IDs but altered Character identity, unit, readiness or
+     * last-known position is a conflicting outcome and must not be accepted.
+     */
+    private static String garrisonRosterFingerprint(Collection<GarrisonMember> members) {
+        List<String> rows = new ArrayList<>();
+        for (GarrisonMember member : members) {
+            rows.add(String.join("|",
+                    receiptField(member.entityId()),
+                    receiptField(member.characterId()),
+                    receiptField(member.troopUnitId()),
+                    Integer.toString(member.morale()),
+                    Integer.toString(member.supply()),
+                    Double.toHexString(member.x()),
+                    Double.toHexString(member.z())));
+        }
+        return String.join(";", rows);
+    }
+
+    private static String receiptField(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     public synchronized boolean hasCampaignOutcome(String encounterId, int fortId) {
