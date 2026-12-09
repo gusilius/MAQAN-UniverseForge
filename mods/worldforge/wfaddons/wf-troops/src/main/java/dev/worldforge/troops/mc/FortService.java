@@ -266,10 +266,14 @@ final class FortService {
                             guard.getX(), guard.getZ()));
                 }
                 for (Forts.GarrisonMember member : TroopsMod.FORTS.garrisonRoster(f.id)) {
+                    String characterId = member.characterId();
                     if (materializedGuardIds.contains(member.entityId())
                             || TroopsMod.CAPTIVES.hasEntity(member.entityId())
                             || TroopsMod.DEATHS.hasCompletedEntity(member.entityId())
-                            || TroopsMod.TRANSITIONS.hasCompletedEntity(member.entityId())) continue;
+                            || TroopsMod.TRANSITIONS.hasCompletedEntity(member.entityId())
+                            || (characterId != null && !characterId.isBlank()
+                            && (TroopsMod.DEATHS.get(characterId) != null
+                            || TroopsMod.TRANSITIONS.get(characterId) != null))) continue;
                     capturedRoster.add(member);
                 }
                 TroopsMod.FORTS.replaceGarrisonRoster(f.id, capturedRoster);
