@@ -15,6 +15,32 @@ class CampaignCaptiveLedgerTest {
     }
 
     @Test
+    void replayReceiptRejectsChangedCharacterUnitAndLocationAfterReload() {
+        CampaignCaptiveLedger ledger = new CampaignCaptiveLedger();
+        CampaignCaptiveLedger.Captive original = captive("entity-replay", "character-a", 2, 2400);
+        assertTrue(ledger.capture(original));
+
+        CampaignCaptiveLedger restored = new CampaignCaptiveLedger();
+        restored.fromJson(ledger.toJson());
+        assertFalse(restored.capture(original), "exact replay must be idempotent");
+        assertThrows(IllegalStateException.class, () -> restored.capture(
+                new CampaignCaptiveLedger.Captive("entity-replay", "character-b", "infantry",
+                        "realm-loser", "realm-winner", "campaign:42:war:7", 0,
+                        "minecraft:overworld", 10, 20, true, 2, 2400,
+                        CampaignCaptiveLedger.Status.HELD)));
+        assertThrows(IllegalStateException.class, () -> restored.capture(
+                new CampaignCaptiveLedger.Captive("entity-replay", "character-a", "archer",
+                        "realm-loser", "realm-winner", "campaign:42:war:7", 0,
+                        "minecraft:overworld", 10, 20, true, 2, 2400,
+                        CampaignCaptiveLedger.Status.HELD)));
+        assertThrows(IllegalStateException.class, () -> restored.capture(
+                new CampaignCaptiveLedger.Captive("entity-replay", "character-a", "infantry",
+                        "realm-loser", "realm-winner", "campaign:42:war:7", 0,
+                        "minecraft:overworld", 11, 20, true, 2, 2400,
+                        CampaignCaptiveLedger.Status.HELD)));
+    }
+
+    @Test
     void healingPlanDoesNotMutateLedgerUntilCanonicalCharacterWasPersisted() {
         CampaignCaptiveLedger ledger = new CampaignCaptiveLedger();
         ledger.capture(captive("entity-1", "character-1", 2, 2400));
