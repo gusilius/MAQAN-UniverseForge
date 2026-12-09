@@ -1,0 +1,88 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.army.ArmyEngine;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CampaignVirtualBattleTest {
+    private static final int MANPOWER_PER_SIDE = 100_000;
+
+    private static ArmyEngine.TacticalEncounter encounter() {
+        return new ArmyEngine.TacticalEncounter("campaign:scale:10k-v-10k", 42, 7, "war-scale",
+                List.of(101), List.of(202),
+                Map.of(101, Map.of("levy", MANPOWER_PER_SIDE)),
+                Map.of(202, Map.of("levy", MANPOWER_PER_SIDE)),
+                Map.of(101, "realm-a"), Map.of(202, "realm-b"),
+                true, 0, 0);
+    }
+
+    private static List<CampaignBattleSession.ArmyState> armies() {
+        CampaignArmyProjection.Snapshot a = CampaignArmyProjection.project(
+                Map.of("levy", MANPOWER_PER_SIDE), List.of(), Map.of("levy", "levy_spear"));
+        CampaignArmyProjection.Snapshot b = CampaignArmyProjection.project(
+                Map.of("levy", MANPOWER_PER_SIDE), List.of(), Map.of("levy", "levy_spear"));
+        return List.of(
+                new CampaignBattleSession.ArmyState(101, "realm-a", true, a),
+                new CampaignBattleSession.ArmyState(202, "realm-b", false, b));
+    }
+
+    @Test
+    void tenThousandAgainstTenThousandCreatesTwentyThousandStableCanonicalParticipants() {
+        ArmyEngine.TacticalEncounter encounter = encounter();
+        List<CampaignVirtualBattle.Participant> first =
+                CampaignVirtualBattle.fromReserves(encounter, armies(), Map.of("levy", "levy_spear"));
+        List<CampaignVirtualBattle.Participant> retry =
+                CampaignVirtualBattle.fromReserves(encounter, armies(), Map.of("levy", "levy_spear"));
+
+        assertEquals(20_000, first.size());
+        assertEquals(first, retry, "rebuilding the same encounter must reproduce the exact canonical UUID roster");
+        assertEquals(10_000, first.stream().filter(CampaignVirtualBattle.Participant::sideA).count());
+        assertEquals(10_000, first.stream().filter(p -> !p.sideA()).count());
+        assertEquals(MANPOWER_PER_SIDE, first.stream().filter(CampaignVirtualBattle.Participant::sideA)
+                .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum());
+        assertEquals(MANPOWER_PER_SIDE, first.stream().filter(p -> !p.sideA())
+                .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum());
+
+        Set<String> entityIds = first.stream().map(CampaignVirtualBattle.Participant::entityId)
+                .collect(Collectors.toSet());
+        Set<String> characterIds = first.stream().map(CampaignVirtualBattle.Participant::characterId)
+                .collect(Collectors.toSet());
+        assertEquals(20_000, entityIds.size(), "each canonical participant must have one unique entity UUID");
+        assertEquals(20_000, characterIds.size(), "each canonical participant must have one unique Character UUID");
+        assertTrue(first.stream().allMatch(CampaignVirtualBattle.Participant::reserveBacked));
+        assertTrue(first.stream().allMatch(p -> p.strategicCount() == Muster.SCALE));
+    }
+
+    @Test
+    void twentyThousandParticipantBattleIsDeterministicAndProducesOneOutcomePerUuid() {
+        String encounterId = encounter().id();
+        List<CampaignVirtualBattle.Participant> participants =
+                CampaignVirtualBattle.fromReserves(encounter(), armies(), Map.of("levy", "levy_spear"));
+
+        Map<String, CampaignBattleSession.Outcome> result =
+                CampaignVirtualBattle.simulate(encounterId, participants);
+        Map<String, CampaignBattleSession.Outcome> retry =
+                CampaignVirtualBattle.simulate(encounterId, participants);
+
+        assertEquals(20_000, result.size());
+        assertEquals(result, retry, "replaying after restart must not change per-UUID outcomes");
+        assertEquals(participants.stream().map(CampaignVirtualBattle.Participant::entityId)
+                .collect(Collectors.toSet()), result.keySet());
+        assertTrue(result.values().stream().allMatch(outcome -> outcome != null));
+    }
+
+    @Test
+    void duplicateCanonicalUuidIsRejectedInsteadOfBeingCountedTwice() {
+        List<CampaignVirtualBattle.Participant> participants =
+                CampaignVirtualBattle.fromReserves(encounter(), armies(), Map.of("levy", "levy_spear"));
+        assertThrows(IllegalArgumentException.class, () -> CampaignVirtualBattle.simulate(
+                encounter().id(), List.of(participants.get(0), participants.get(0))));
+    }
+}
