@@ -266,6 +266,26 @@ class CampaignFortOutcomeTest {
     }
 
     @Test
+    void explicitDirectCaptureClearsCanonicalRosterAndHeadcountTogether() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Direct Capture", "old-owner", "realm-old",
+                "minecraft:overworld", 0, 0, 16, 1);
+        forts.registerGarrisonMember(keep.id,
+                new Forts.GarrisonMember("guard-direct", "character-direct", "infantry", 90, 80));
+        assertEquals(1, keep.garrison);
+        forts.capture(keep, "new-owner", "realm-new");
+        assertEquals("new-owner", keep.owner);
+        assertEquals("realm-new", keep.realm);
+        assertEquals(0, keep.garrison);
+        assertTrue(forts.garrisonRoster(keep.id).isEmpty());
+
+        Forts restored = new Forts();
+        restored.fromJson(forts.toJson());
+        assertEquals(0, restored.get(keep.id).garrison);
+        assertTrue(restored.garrisonRoster(keep.id).isEmpty());
+    }
+
+    @Test
     void fortProvinceBindingSurvivesReloadAndOnlyOwnLocationForcesDefense() {
         Forts forts = new Forts();
         Forts.Fort fort = forts.create("Province Keep", "owner", "realm-a",
