@@ -230,6 +230,10 @@ public class ArmyTest {
                 .map(x -> x.realm + ":" + x.men() + "@" + x.location + (x.moving() ? "->" + x.path : ""))
                 .toList() + " pools=" + aw.sides.keySet().stream().map(r -> r + ":" + ai.pool(r)).toList()
                 + " capitals=" + aw.sides.keySet().stream().map(r -> r + ":" + ai.capital(r)).toList()
+                + " armyState=" + ai.armies.values().stream().map(x -> x.realm + "#" + x.id + ":loc=" + x.location
+                + ":path=" + x.path + ":event=" + x.lastEvent + ":power=" + x.power(ai.types)).toList()
+                + " score=" + aw.sides.keySet().stream().map(r -> r + ":" + aw.scoreFor(aw.sides.get(r))).toList()
+                + " goals=" + aw.goals + " recentEvents=" + ai.events.stream().skip(Math.max(0, ai.events.size()-12)).toList()
                 + " events=" + ai.events.size());
         ok(ai.events.size() > 5, "ИИ воевал: событий " + ai.events.size());
         ok(!aw.active || Math.abs(aw.score) > 0 || ai.events.stream().anyMatch(x -> x.contains("осаждает") || x.contains("взято") || x.contains("сражается")), "война не застыла: есть мирное соглашение, счёт или подтверждённые осады/захваты (день " + day + ", активна=" + aw.active + ", счёт " + Math.round(aw.score) + ")");
