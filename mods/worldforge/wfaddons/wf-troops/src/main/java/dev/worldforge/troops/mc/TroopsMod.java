@@ -3456,8 +3456,11 @@ public class TroopsMod {
         troop.setInvulnerable(false);
     }
 
-    /** True when a Character is already queued for death or a non-lethal military transition. */
-    static boolean hasPendingTerminalCharacterRecord(String characterId) {
+    /** Terminal military records must never be restored as living garrison members. */
+    static boolean isTerminalGarrisonMember(String entityId, String characterId) {
+        if (entityId != null && (!entityId.isBlank()
+                && (DEATHS.hasCompletedEntity(entityId) || TRANSITIONS.hasCompletedEntity(entityId))))
+            return true;
         if (characterId == null || characterId.isBlank()) return false;
         return DEATHS.get(characterId) != null || TRANSITIONS.get(characterId) != null;
     }
