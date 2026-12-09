@@ -167,6 +167,7 @@ final class FortService {
     }
 
     static void step(MinecraftServer server, int ticks) {
+        int materializationBudget = 8;
         for (Forts.Fort f : new ArrayList<>(TroopsMod.FORTS.all())) {
             // Campaign battle owns final control and garrison accounting, but local
             // fort simulation must continue applying wall damage and tower fire.
@@ -174,6 +175,13 @@ final class FortService {
             boolean strategicSiegePending = false;
             ServerLevel lv = level(server, f.dim);
             if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
+            if (!campaignOwned && materializationBudget > 0) {
+                for (Forts.GarrisonMember member : TroopsMod.FORTS.garrisonRoster(f.id)) {
+                    if (materializationBudget <= 0) break;
+                    if (TroopsMod.materializeGarrisonMember(lv, f, member))
+                        materializationBudget--;
+                }
+            }
             strategicSiegePending = TroopsMod.campaignFortSiegePending(EditorManager.dataFor(lv), f);
             double r = f.radius + 40;
             List<TroopEntity> troops = lv.getEntitiesOfClass(TroopEntity.class, new AABB(f.x - r, lv.getMinBuildHeight(), f.z - r, f.x + r, lv.getMaxBuildHeight(), f.z + r));
@@ -374,7 +382,8 @@ final class FortService {
         for (TroopEntity troop : made) {
             TroopsMod.FORTS.registerGarrisonMember(f.id, new Forts.GarrisonMember(
                     troop.getUUID().toString(), troop.characterId, troop.unitId(),
-                    troop.moralePct(), (int) Math.round(troop.supplyCombatMultiplier() * 100)));
+                    troop.moralePct(), (int) Math.round(troop.supplyCombatMultiplier() * 100),
+                    troop.getX(), troop.getZ()));
         }
         if (!TroopsMod.saveDurably()) {
             for (TroopEntity troop : made) {
