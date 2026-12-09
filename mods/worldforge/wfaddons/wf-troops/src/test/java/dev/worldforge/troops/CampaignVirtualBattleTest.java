@@ -96,7 +96,12 @@ class CampaignVirtualBattleTest {
         CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter, persisted);
         assertTrue(restored.readyToResolve(), "restart must restore all UUID ownership and outcomes");
         assertEquals(session.observations(), restored.observations());
-        assertEquals(participants, restored.virtualParticipants());
+        Map<String, CampaignVirtualBattle.Participant> expectedParticipants = participants.stream()
+                .collect(Collectors.toMap(CampaignVirtualBattle.Participant::entityId, p -> p));
+        Map<String, CampaignVirtualBattle.Participant> restoredParticipants = restored.virtualParticipants().stream()
+                .collect(Collectors.toMap(CampaignVirtualBattle.Participant::entityId, p -> p));
+        assertEquals(expectedParticipants, restoredParticipants,
+                "restart must preserve each participant's UUID, owner, side and strategic count independent of iteration order");
 
         CampaignBattleSession.Result result = restored.resolve("realm-a");
         assertEquals(20_000, result.deployedSurvivorsA() + result.deployedLossesA()
