@@ -53,8 +53,18 @@ public final class CampaignCaptiveLedger {
     public synchronized boolean capture(Captive captive) {
         Objects.requireNonNull(captive, "captive");
         String receiptId = captive.encounterId() + "|" + captive.entityId();
-        String payload = captive.sourceRealm() + "|" + captive.captorRealm() + "|"
-                + captive.fortId() + "|" + captive.wounded() + "|" + captive.woundSeverity();
+        String payload = String.join("|",
+                receiptField(captive.characterId()),
+                receiptField(captive.unitId()),
+                receiptField(captive.sourceRealm()),
+                receiptField(captive.captorRealm()),
+                Integer.toString(captive.fortId()),
+                receiptField(captive.dimension()),
+                Double.toHexString(captive.x()),
+                Double.toHexString(captive.z()),
+                Boolean.toString(captive.wounded()),
+                Integer.toString(captive.woundSeverity()),
+                Integer.toString(captive.healingTicks()));
         String previous = receipts.get(receiptId);
         if (previous != null) {
             if (!previous.equals(payload))
@@ -67,6 +77,11 @@ public final class CampaignCaptiveLedger {
         captives.put(captive.entityId(), captive);
         receipts.put(receiptId, payload);
         return true;
+    }
+
+    private static String receiptField(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     public synchronized Captive get(String entityId) { return captives.get(entityId); }
