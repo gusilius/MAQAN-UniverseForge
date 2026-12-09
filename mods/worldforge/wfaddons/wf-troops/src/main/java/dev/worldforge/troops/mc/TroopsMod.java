@@ -3935,7 +3935,7 @@ public class TroopsMod {
                                 || outcome == CampaignBattleSession.Outcome.WOUNDED
                                 || outcome == CampaignBattleSession.Outcome.RETREATED);
                     }).map(CampaignBattleSession.FortVirtualParticipant::entityId).forEach(survivingIds::add);
-            Forts.Fort fort = FORTS.get(entry.getKey());
+            Forts.Fort fort = FORTS.get(fortId);
             if (fort != null && !survivingIds.isEmpty()) {
                 SQUADS.transferTroopSquads(survivingIds, "fort:" + fort.id, fort.realm);
                 for (String id : survivingIds) {
