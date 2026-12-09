@@ -173,6 +173,9 @@ public final class Forts {
         }
         if (!expectedRealm.equals(fort.realm) && !winnerRealm.equals(fort.realm))
             throw new IllegalStateException("fort ownership changed outside this campaign outcome: " + fortId);
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
+        if (roster != null && roster.size() != survivingDefenders)
+            throw new IllegalStateException("count-only campaign outcome cannot alter a canonical garrison UUID roster");
         if (!expectedRealm.equals(winnerRealm)) {
             // Campaign control belongs to the winning realm. A player-owner UUID is not transferable
             // to another realm, so the new realm controls the fort without retaining the old owner.
@@ -180,15 +183,6 @@ public final class Forts {
             fort.realm = winnerRealm;
             fort.capture = 0;
             fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
-        }
-        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
-        if (roster != null && roster.size() < survivingDefenders)
-            throw new IllegalStateException("surviving garrison count exceeds canonical UUID roster");
-        if (roster != null && roster.size() > survivingDefenders) {
-            Iterator<String> ids = roster.keySet().iterator();
-            while (roster.size() > survivingDefenders && ids.hasNext()) {
-                ids.next(); ids.remove();
-            }
         }
         fort.garrison = roster == null ? survivingDefenders : roster.size();
         campaignOutcomeReceipts.put(receiptId, payload);
@@ -204,15 +198,33 @@ public final class Forts {
         for (GarrisonMember member : survivors)
             if (member == null || replacement.putIfAbsent(member.entityId(), member) != null)
                 throw new IllegalArgumentException("null or duplicate surviving garrison UUID");
-        boolean applied = applyCampaignBattleOutcome(encounterId, fortId, expectedRealm, winnerRealm, replacement.size());
-        if (applied) replaceGarrisonRoster(fortId, replacement.values());
-        else {
-            List<GarrisonMember> existing = garrisonRoster(fortId);
-            if (!new TreeSet<>(existing.stream().map(GarrisonMember::entityId).toList())
-                    .equals(new TreeSet<>(replacement.keySet())))
-                throw new IllegalStateException("replayed fort outcome has a different surviving UUID roster");
+        if (encounterId == null || encounterId.isBlank() || expectedRealm == null || expectedRealm.isBlank()
+                || winnerRealm == null || winnerRealm.isBlank())
+            throw new IllegalArgumentException("invalid campaign fort outcome");
+        Fort fort = forts.get(fortId);
+        if (fort == null) throw new IllegalStateException("campaign fort no longer exists: " + fortId);
+        String receiptId = encounterId + "|" + fortId;
+        String payload = expectedRealm + "|" + winnerRealm + "|" + replacement.size() + "|"
+                + String.join(",", replacement.keySet());
+        String previous = campaignOutcomeReceipts.get(receiptId);
+        if (previous != null) {
+            if (!previous.equals(payload))
+                throw new IllegalStateException("campaign fort outcome conflicts with its durable UUID receipt: " + receiptId);
+            return false;
         }
-        return applied;
+        if (!expectedRealm.equals(fort.realm) && !winnerRealm.equals(fort.realm))
+            throw new IllegalStateException("fort ownership changed outside this campaign outcome: " + fortId);
+        if (!expectedRealm.equals(winnerRealm)) {
+            fort.owner = "fort:" + fort.id;
+            fort.realm = winnerRealm;
+            fort.capture = 0;
+            fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
+        }
+        if (replacement.isEmpty()) garrisonRosters.remove(fortId);
+        else garrisonRosters.put(fortId, replacement);
+        fort.garrison = replacement.size();
+        campaignOutcomeReceipts.put(receiptId, payload);
+        return true;
     }
 
     public synchronized boolean hasCampaignOutcome(String encounterId, int fortId) {
