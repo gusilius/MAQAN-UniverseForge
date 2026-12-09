@@ -144,13 +144,14 @@ class CampaignVirtualBattleTest {
 
         Set<String> assigned = new HashSet<>();
         for (int round = 1; round <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS; round++) {
-            List<CampaignVirtualBattle.Participant> active = session.virtualParticipants().stream()
+            CampaignBattleSession currentSession = session;
+            List<CampaignVirtualBattle.Participant> active = currentSession.virtualParticipants().stream()
                     .filter(p -> {
-                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        CampaignBattleSession.Outcome outcome = currentSession.observations().get(p.entityId());
                         return outcome == null || outcome == CampaignBattleSession.Outcome.ALIVE
                                 || outcome == CampaignBattleSession.Outcome.WOUNDED;
                     }).toList();
-            Set<String> resolved = new HashSet<>(session.observations().keySet());
+            Set<String> resolved = new HashSet<>(currentSession.observations().keySet());
             Map<String, CampaignBattleSession.Outcome> outcomes =
                     CampaignVirtualBattle.simulateRound(encounter.id(), active, resolved, 0, 0, round);
             assertTrue(assigned.stream().noneMatch(outcomes::containsKey),
