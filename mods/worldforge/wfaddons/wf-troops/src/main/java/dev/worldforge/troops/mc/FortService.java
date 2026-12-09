@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import dev.worldforge.troops.CampaignBattleField;
 import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.Forts;
 import dev.worldforge.troops.Squads;
