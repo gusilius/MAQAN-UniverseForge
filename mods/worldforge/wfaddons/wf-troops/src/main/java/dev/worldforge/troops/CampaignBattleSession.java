@@ -36,6 +36,30 @@ public final class CampaignBattleSession {
         }
     }
 
+    /** A canonical fort defender whose body is unloaded; it is never counted as field-army manpower. */
+    public record FortVirtualParticipant(String entityId, String characterId, int fortId,
+                                         String realm, String troopUnitId, boolean sideA,
+                                         String dimension, double x, double z, int morale, int supply) {
+        public FortVirtualParticipant {
+            if (entityId == null || entityId.isBlank() || fortId <= 0 || realm == null || realm.isBlank()
+                    || troopUnitId == null || !troopUnitId.matches("[a-z0-9_.:-]{1,64}")
+                    || dimension == null || dimension.isBlank() || !Double.isFinite(x) || !Double.isFinite(z)
+                    || morale < 0 || morale > 100 || supply < 0 || supply > 100)
+                throw new IllegalArgumentException("invalid virtual fort participant");
+            characterId = characterId == null ? "" : characterId;
+        }
+
+        /** Combat-only adapter. Its synthetic Character key is never persisted as a real Character. */
+        public CampaignVirtualBattle.Participant combatParticipant(int armyId) {
+            String combatCharacter = characterId.isBlank()
+                    ? CampaignVirtualBattle.stableUuid("maqan:fort-combat-character:" + entityId) : characterId;
+            return new CampaignVirtualBattle.Participant(entityId, combatCharacter, armyId, realm, sideA,
+                    "fort_guard", troopUnitId, Muster.SCALE, false,
+                    CampaignVirtualBattle.attackForUnit(troopUnitId),
+                    CampaignVirtualBattle.defenseForUnit(troopUnitId), morale, supply);
+        }
+    }
+
     public record Result(String encounterId,
                          Map<Integer, Map<String, Integer>> survivorsA,
                          Map<Integer, Map<String, Integer>> survivorsB,
@@ -71,6 +95,7 @@ public final class CampaignBattleSession {
     private final Map<String, Integer> participantArmy;
     private final Map<String, CampaignArmyProjection.Participant> physicalParticipantsById;
     private final Map<String, FortParticipant> fortParticipants;
+    private final Map<String, FortVirtualParticipant> virtualFortParticipants = new TreeMap<>();
     private final Map<String, CampaignVirtualBattle.Participant> virtualParticipants = new TreeMap<>();
     private final Map<String, Outcome> observations = new LinkedHashMap<>();
     /** Immutable placement journal, persisted before the first entity is moved. */
@@ -135,6 +160,7 @@ public final class CampaignBattleSession {
     public Collection<ArmyState> armies() { return armies.values(); }
     public Collection<FortParticipant> fortParticipants() { return fortParticipants.values(); }
     public synchronized Collection<CampaignVirtualBattle.Participant> virtualParticipants() { return List.copyOf(virtualParticipants.values()); }
+    public synchronized Collection<FortVirtualParticipant> virtualFortParticipants() { return List.copyOf(virtualFortParticipants.values()); }
     public synchronized Map<String, Outcome> observations() { return Collections.unmodifiableMap(observations); }
 
     public synchronized void registerVirtualParticipants(Collection<CampaignVirtualBattle.Participant> participants) {
@@ -173,6 +199,37 @@ public final class CampaignBattleSession {
         for (CampaignVirtualBattle.Participant participant : additions.values())
             if (!participant.reserveBacked()) participantArmy.remove(participant.entityId());
         virtualParticipants.putAll(additions);
+    }
+
+    public synchronized void registerVirtualFortParticipants(Collection<FortVirtualParticipant> participants) {
+        if (participants == null || !virtualFortParticipants.isEmpty() || !observations.isEmpty())
+            throw new IllegalStateException("virtual fort roster must be registered once before observations");
+        Map<String, FortVirtualParticipant> additions = new TreeMap<>();
+        for (FortVirtualParticipant participant : participants) {
+            boolean sideA = participant != null && encounter.sideARealms().containsValue(participant.realm());
+            boolean sideB = participant != null && encounter.sideBRealms().containsValue(participant.realm());
+            if (participant == null || sideA == sideB || participant.sideA() != sideA
+                    || participantArmy.containsKey(participant.entityId())
+                    || fortParticipants.containsKey(participant.entityId())
+                    || virtualParticipants.containsKey(participant.entityId())
+                    || additions.putIfAbsent(participant.entityId(), participant) != null)
+                throw new IllegalArgumentException("duplicate virtual fort UUID or invalid realm ownership");
+        }
+        if (virtualFortParticipants.size() + additions.size() > CampaignVirtualBattle.MAX_CANONICAL_PARTICIPANTS)
+            throw new IllegalArgumentException("campaign virtual fort participant limit exceeded");
+        virtualFortParticipants.putAll(additions);
+    }
+
+    public synchronized List<CampaignVirtualBattle.Participant> virtualFortCombatParticipants() {
+        List<CampaignVirtualBattle.Participant> result = new ArrayList<>();
+        for (FortVirtualParticipant participant : virtualFortParticipants.values()) {
+            int armyId = armies.values().stream()
+                    .filter(army -> army.sideA() == participant.sideA())
+                    .mapToInt(ArmyState::armyId).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("virtual fort has no campaign army on its side"));
+            result.add(participant.combatParticipant(armyId));
+        }
+        return List.copyOf(result);
     }
 
     private CampaignArmyProjection.Participant physicalParticipant(String entityId) {
@@ -224,8 +281,8 @@ public final class CampaignBattleSession {
                 || round > CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS || outcomes == null)
             throw new IllegalArgumentException("virtual combat round is out of sequence");
         for (Map.Entry<String, Outcome> entry : outcomes.entrySet()) {
-            if (!virtualParticipants.containsKey(entry.getKey()) || entry.getValue() == null
-                    || observations.containsKey(entry.getKey()))
+            if (!virtualParticipants.containsKey(entry.getKey()) && !virtualFortParticipants.containsKey(entry.getKey())
+                    || entry.getValue() == null || observations.containsKey(entry.getKey()))
                 throw new IllegalArgumentException("virtual round contains an unknown or already resolved UUID");
         }
         outcomes.forEach(this::observe);
@@ -295,7 +352,7 @@ public final class CampaignBattleSession {
      */
     public synchronized boolean observe(String entityId, Outcome outcome) {
         if (entityId == null || !participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId)
-                && !virtualParticipants.containsKey(entityId) || outcome == null)
+                && !virtualParticipants.containsKey(entityId) && !virtualFortParticipants.containsKey(entityId) || outcome == null)
             throw new IllegalArgumentException("unknown campaign battle participant or outcome");
         Outcome previous = observations.putIfAbsent(entityId, outcome);
         if (previous != null && previous != outcome)
@@ -318,7 +375,8 @@ public final class CampaignBattleSession {
      * be captured during post-battle control resolution. Death and retreat are immutable.
      */
     public synchronized boolean observeCaptured(String entityId) {
-        if (!participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId))
+        if (!participantArmy.containsKey(entityId) && !fortParticipants.containsKey(entityId)
+                && !virtualParticipants.containsKey(entityId) && !virtualFortParticipants.containsKey(entityId))
             throw new IllegalArgumentException("unknown campaign battle participant: " + entityId);
         Outcome previous = observations.get(entityId);
         if (previous == Outcome.CAPTURED) return false;
@@ -329,7 +387,8 @@ public final class CampaignBattleSession {
     }
 
     public synchronized boolean readyToResolve() {
-        return observations.size() == participantArmy.size() + fortParticipants.size() + virtualParticipants.size();
+        return observations.size() == participantArmy.size() + fortParticipants.size()
+                + virtualParticipants.size() + virtualFortParticipants.size();
     }
 
     /**
@@ -345,6 +404,14 @@ public final class CampaignBattleSession {
             throw new IllegalStateException("all physical participants must be observed before fort surrender resolution");
         int captured = 0;
         for (FortParticipant participant : fortParticipants.values()) {
+            if (winnerRealm.equals(participant.realm())) continue;
+            Outcome outcome = observations.get(participant.entityId());
+            if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED) {
+                observations.put(participant.entityId(), Outcome.CAPTURED);
+                captured++;
+            }
+        }
+        for (FortVirtualParticipant participant : virtualFortParticipants.values()) {
             if (winnerRealm.equals(participant.realm())) continue;
             Outcome outcome = observations.get(participant.entityId());
             if (outcome == Outcome.ALIVE || outcome == Outcome.WOUNDED) {
