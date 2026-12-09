@@ -3203,6 +3203,8 @@ public class TroopsMod {
             canonicalVirtual.putIfAbsent(participant.entityId(), participant);
         List<CampaignVirtualBattle.Participant> virtual = List.copyOf(canonicalVirtual.values());
         if (!virtual.isEmpty()) ready.session().registerVirtualParticipants(virtual);
+        if (!garrisons.virtualParticipants().isEmpty())
+            ready.session().registerVirtualFortParticipants(garrisons.virtualParticipants());
         return new CampaignRuntime(ready, field, Map.copyOf(troops));
     }
 
@@ -3495,7 +3497,9 @@ public class TroopsMod {
                     // counted only after every loaded fighter has finished.
                     long virtualPowerA = 0, virtualPowerB = 0;
                     Map<String, CampaignBattleSession.Outcome> virtualObservations = session.observations();
-                    for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+                    List<CampaignVirtualBattle.Participant> allVirtualCombatants = new ArrayList<>(session.virtualParticipants());
+                    allVirtualCombatants.addAll(session.virtualFortCombatParticipants());
+                    for (CampaignVirtualBattle.Participant participant : allVirtualCombatants) {
                         CampaignBattleSession.Outcome outcome = virtualObservations.get(participant.entityId());
                         if (outcome != null && outcome != CampaignBattleSession.Outcome.ALIVE
                                 && outcome != CampaignBattleSession.Outcome.WOUNDED) continue;
@@ -3633,7 +3637,7 @@ public class TroopsMod {
                     // dead, captured and retreated UUIDs no longer contribute.
                     int nextVirtualRound = session.virtualCombatRound() + 1;
                     if (nextVirtualRound <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS
-                            && session.virtualParticipants().stream()
+                            && allVirtualCombatants.stream()
                             .anyMatch(participant -> !session.observations().containsKey(participant.entityId()))) {
                         long roundPhysicalPowerA = 0, roundPhysicalPowerB = 0;
                         for (CampaignBattleSession.ArmyState army : session.armies())
@@ -3656,14 +3660,17 @@ public class TroopsMod {
                             if (participant.sideA()) roundPhysicalPowerA = Math.addExact(roundPhysicalPowerA, power);
                             else roundPhysicalPowerB = Math.addExact(roundPhysicalPowerB, power);
                         }
-                        List<CampaignVirtualBattle.Participant> activeVirtual = session.virtualParticipants().stream()
+                        List<CampaignVirtualBattle.Participant> activeVirtual = allVirtualCombatants.stream()
                                 .filter(participant -> {
                                     CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                                     return outcome == null || outcome == CampaignBattleSession.Outcome.ALIVE
                                             || outcome == CampaignBattleSession.Outcome.WOUNDED;
                                 }).toList();
+                        Set<String> allVirtualIds = allVirtualCombatants.stream()
+                                .map(CampaignVirtualBattle.Participant::entityId)
+                                .collect(java.util.stream.Collectors.toSet());
                         Set<String> resolvedVirtual = session.observations().keySet().stream()
-                                .filter(virtualIds::contains)
+                                .filter(allVirtualIds::contains)
                                 .collect(java.util.stream.Collectors.toSet());
                         Map<String, CampaignBattleSession.Outcome> roundOutcomes =
                                 CampaignVirtualBattle.simulateRound(encounter.id(), activeVirtual,
