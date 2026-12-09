@@ -99,11 +99,28 @@ public final class CampaignBattleDeployment {
                                 Collection<FortDeployment> fortDeployments,
                                 Collection<UnloadedPhysicalParticipant> unloadedParticipants,
                                 Predicate<CampaignBattleField.Position> chunkLoaded) {
+        return prepare(encounter, field, deployments, fortDeployments, unloadedParticipants,
+                List.of(), chunkLoaded);
+    }
+
+    /**
+     * Integrates participants already virtualized by CampaignBattleRosterSnapshot.
+     * These UUIDs have no loaded body or deployment coordinate, but remain first-class
+     * participants in the same battle session and its durable outcome ledger.
+     */
+    public static Ready prepare(dev.worldforge.army.ArmyEngine.TacticalEncounter encounter,
+                                CampaignBattleField.Plan field,
+                                Collection<ArmyDeployment> deployments,
+                                Collection<FortDeployment> fortDeployments,
+                                Collection<UnloadedPhysicalParticipant> unloadedParticipants,
+                                Collection<CampaignVirtualBattle.Participant> rosterVirtualParticipants,
+                                Predicate<CampaignBattleField.Position> chunkLoaded) {
         Objects.requireNonNull(encounter, "encounter");
         Objects.requireNonNull(field, "field");
         Objects.requireNonNull(chunkLoaded, "chunkLoaded");
-        if (deployments == null || fortDeployments == null || unloadedParticipants == null)
-            throw new IllegalArgumentException("army, fort and unloaded participant deployments are required");
+        if (deployments == null || fortDeployments == null || unloadedParticipants == null
+                || rosterVirtualParticipants == null)
+            throw new IllegalArgumentException("army, fort and virtual participant deployments are required");
         if (field.location() != encounter.location())
             throw new IllegalArgumentException("battlefield does not match strategic encounter location");
 
@@ -212,6 +229,8 @@ public final class CampaignBattleDeployment {
         CampaignBattleSession session = new CampaignBattleSession(encounter,
                 byArmy.values().stream().map(ArmyDeployment::army).toList(), forts);
         session.setDeploymentPlan(dimension, positions);
+        if (!rosterVirtualParticipants.isEmpty())
+            session.registerVirtualParticipants(rosterVirtualParticipants);
         for (UnloadedPhysicalParticipant unloaded : unloadedParticipants) {
             if (!session.virtualizeUnloadedPhysicalParticipant(unloaded.entityId(), unloaded.characterId(),
                     unloaded.troopUnitId(), unloaded.morale(), unloaded.supply()))
