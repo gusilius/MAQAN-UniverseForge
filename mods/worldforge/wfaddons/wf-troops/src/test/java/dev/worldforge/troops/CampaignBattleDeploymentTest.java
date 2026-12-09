@@ -45,7 +45,7 @@ class CampaignBattleDeploymentTest {
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(
                 encounter(), field(), deployments(), position -> { checks.incrementAndGet(); return true; });
         assertEquals("minecraft:overworld", ready.dimension());
-        assertEquals(2, ready.participantPositions().size());
+        assertEquals(3, ready.participantPositions().size());
         assertEquals(2, checks.get());
         assertFalse(ready.session().readyToResolve());
         assertEquals(ready.participantPositions(), ready.session().deploymentPositions());
