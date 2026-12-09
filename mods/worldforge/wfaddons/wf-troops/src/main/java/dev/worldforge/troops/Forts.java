@@ -66,6 +66,16 @@ public final class Forts {
     public record Tick(boolean captured, double towerDps, boolean wallFell) {}
 
     private final Map<Integer, Fort> forts = new LinkedHashMap<>();
+    /** Canonical garrison roster keyed by fort and stable Minecraft entity UUID. */
+    private final Map<Integer, LinkedHashMap<String, GarrisonMember>> garrisonRosters = new TreeMap<>();
+    public record GarrisonMember(String entityId, String characterId, String troopUnitId, int morale, int supply) {
+        public GarrisonMember {
+            if (entityId == null || entityId.isBlank() || troopUnitId == null || troopUnitId.isBlank()
+                    || morale < 0 || morale > 100 || supply < 0 || supply > 100)
+                throw new IllegalArgumentException("invalid canonical garrison member");
+            characterId = characterId == null ? "" : characterId;
+        }
+    }
     /** Durable per-encounter receipts prevent casualty/capture replay after restart. */
     private final Map<String, String> campaignOutcomeReceipts = new TreeMap<>();
     private int next = 1;
@@ -90,7 +100,56 @@ public final class Forts {
         return f;
     }
 
-    public boolean remove(int id) { return forts.remove(id) != null; }
+    public boolean remove(int id) {
+        garrisonRosters.remove(id);
+        return forts.remove(id) != null;
+    }
+
+    /** Adds one successfully materialized recruit to the durable fort roster. */
+    public synchronized void registerGarrisonMember(int fortId, GarrisonMember member) {
+        Fort fort = forts.get(fortId);
+        if (fort == null || member == null) throw new IllegalArgumentException("unknown fort or null garrison member");
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.computeIfAbsent(fortId, ignored -> new LinkedHashMap<>());
+        if (roster.putIfAbsent(member.entityId(), member) != null)
+            throw new IllegalStateException("duplicate garrison entity UUID: " + member.entityId());
+        fort.garrison = roster.size();
+    }
+
+    /** Updates canonical Character identity and readiness without changing the troop UUID. */
+    public synchronized boolean updateGarrisonMember(int fortId, GarrisonMember member) {
+        if (member == null) throw new IllegalArgumentException("garrison member is required");
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
+        if (roster == null || !roster.containsKey(member.entityId())) return false;
+        roster.put(member.entityId(), member);
+        return true;
+    }
+
+    public synchronized boolean removeGarrisonMember(int fortId, String entityId) {
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
+        if (roster == null || entityId == null || roster.remove(entityId) == null) return false;
+        Fort fort = forts.get(fortId);
+        if (fort != null) fort.garrison = roster.size();
+        if (roster.isEmpty()) garrisonRosters.remove(fortId);
+        return true;
+    }
+
+    public synchronized List<GarrisonMember> garrisonRoster(int fortId) {
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
+        return roster == null ? List.of() : List.copyOf(roster.values());
+    }
+
+    /** Replaces a roster only after the caller has reconciled every canonical UUID. */
+    public synchronized void replaceGarrisonRoster(int fortId, Collection<GarrisonMember> members) {
+        if (!forts.containsKey(fortId) || members == null)
+            throw new IllegalArgumentException("unknown fort or null garrison roster");
+        LinkedHashMap<String, GarrisonMember> replacement = new LinkedHashMap<>();
+        for (GarrisonMember member : members)
+            if (member == null || replacement.putIfAbsent(member.entityId(), member) != null)
+                throw new IllegalArgumentException("null or duplicate garrison member UUID");
+        if (replacement.isEmpty()) garrisonRosters.remove(fortId);
+        else garrisonRosters.put(fortId, replacement);
+        forts.get(fortId).garrison = replacement.size();
+    }
 
     /**
      * Applies the final garrison state of a campaign battle exactly once.
@@ -122,9 +181,38 @@ public final class Forts {
             fort.capture = 0;
             fort.wall = Math.max(fort.wall, fort.wallMax * 0.25);
         }
-        fort.garrison = survivingDefenders;
+        LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.get(fortId);
+        if (roster != null && roster.size() < survivingDefenders)
+            throw new IllegalStateException("surviving garrison count exceeds canonical UUID roster");
+        if (roster != null && roster.size() > survivingDefenders) {
+            Iterator<String> ids = roster.keySet().iterator();
+            while (roster.size() > survivingDefenders && ids.hasNext()) {
+                ids.next(); ids.remove();
+            }
+        }
+        fort.garrison = roster == null ? survivingDefenders : roster.size();
         campaignOutcomeReceipts.put(receiptId, payload);
         return true;
+    }
+
+    /** Commits exact survivor UUIDs; no count-only reconstruction or UUID substitution. */
+    public synchronized boolean applyCampaignBattleOutcome(String encounterId, int fortId,
+                                                             String expectedRealm, String winnerRealm,
+                                                             Collection<GarrisonMember> survivors) {
+        if (survivors == null) throw new IllegalArgumentException("surviving garrison UUID roster is required");
+        LinkedHashMap<String, GarrisonMember> replacement = new LinkedHashMap<>();
+        for (GarrisonMember member : survivors)
+            if (member == null || replacement.putIfAbsent(member.entityId(), member) != null)
+                throw new IllegalArgumentException("null or duplicate surviving garrison UUID");
+        boolean applied = applyCampaignBattleOutcome(encounterId, fortId, expectedRealm, winnerRealm, replacement.size());
+        if (applied) replaceGarrisonRoster(fortId, replacement.values());
+        else {
+            List<GarrisonMember> existing = garrisonRoster(fortId);
+            if (!new TreeSet<>(existing.stream().map(GarrisonMember::entityId).toList())
+                    .equals(new TreeSet<>(replacement.keySet())))
+                throw new IllegalStateException("replayed fort outcome has a different surviving UUID roster");
+        }
+        return applied;
     }
 
     public synchronized boolean hasCampaignOutcome(String encounterId, int fortId) {
@@ -197,8 +285,18 @@ public final class Forts {
             m.put("locationId", f.locationId);
             l.add(m);
         }
+        List<Object> rosterRows = new ArrayList<>();
+        for (Map.Entry<Integer, LinkedHashMap<String, GarrisonMember>> entry : garrisonRosters.entrySet())
+            for (GarrisonMember member : entry.getValue().values()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("fortId", entry.getKey()); row.put("entityId", member.entityId());
+                row.put("characterId", member.characterId()); row.put("troopUnitId", member.troopUnitId());
+                row.put("morale", member.morale()); row.put("supply", member.supply());
+                rosterRows.add(row);
+            }
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("v", "wf-forts/3"); root.put("next", next); root.put("forts", l);
+        root.put("v", "wf-forts/4"); root.put("next", next); root.put("forts", l);
+        root.put("garrisonRoster", rosterRows);
         root.put("campaignOutcomes", new TreeMap<>(campaignOutcomeReceipts));
         return Json.write(root);
     }
@@ -206,6 +304,7 @@ public final class Forts {
     @SuppressWarnings("unchecked")
     public void fromJson(String json) {
         forts.clear();
+        garrisonRosters.clear();
         campaignOutcomeReceipts.clear();
         Object o = Json.parse(json);
         if (!(o instanceof Map)) return;
@@ -230,5 +329,22 @@ public final class Forts {
             forts.put(f.id, f);
             next = Math.max(next, f.id + 1);
         }
+        if (root.get("garrisonRoster") instanceof List<?> rows) for (Object value : rows) {
+            if (!(value instanceof Map<?, ?> row) || !(row.get("fortId") instanceof Number fortId)
+                    || !(row.get("entityId") instanceof String entityId)
+                    || !(row.get("troopUnitId") instanceof String troopUnitId)) continue;
+            int id = fortId.intValue();
+            if (!forts.containsKey(id)) continue;
+            String characterId = row.get("characterId") instanceof String character ? character : "";
+            int morale = row.get("morale") instanceof Number number ? number.intValue() : 100;
+            int supply = row.get("supply") instanceof Number number ? number.intValue() : 100;
+            GarrisonMember member = new GarrisonMember(entityId, characterId, troopUnitId,
+                    Math.max(0, Math.min(100, morale)), Math.max(0, Math.min(100, supply)));
+            LinkedHashMap<String, GarrisonMember> roster = garrisonRosters.computeIfAbsent(id, ignored -> new LinkedHashMap<>());
+            if (roster.putIfAbsent(entityId, member) != null)
+                throw new IllegalArgumentException("duplicate persisted garrison UUID: " + entityId);
+        }
+        for (Map.Entry<Integer, LinkedHashMap<String, GarrisonMember>> entry : garrisonRosters.entrySet())
+            forts.get(entry.getKey()).garrison = entry.getValue().size();
     }
 }
