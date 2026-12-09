@@ -172,8 +172,9 @@ final class FortService {
                 TroopsMod.transferFortProvinceToRealm(EditorManager.dataFor(lv), f, captor.realm);
                 String newOwner = "fort:" + f.id;
                 TroopsMod.FORTS.capture(f, newOwner, captor.realm);
-                List<String> survivingGuards = troops.stream()
-                        .filter(t -> t.isAlive() && t.fortId == f.id)
+                List<TroopEntity> survivingGuardBodies = troops.stream()
+                        .filter(t -> t.isAlive() && t.fortId == f.id).toList();
+                List<String> survivingGuards = survivingGuardBodies.stream()
                         .map(t -> t.getUUID().toString()).toList();
                 for (TroopEntity guard : troops) {
                     if (!guard.isAlive() || guard.fortId != f.id) continue;
@@ -191,7 +192,10 @@ final class FortService {
                         squad.queue.addLast(new Squads.Order(Squads.Kind.HOLD, f.x, f.z, ""));
                     }
                 }
-                f.garrison = survivingGuards.size();
+                TroopsMod.FORTS.replaceGarrisonRoster(f.id, survivingGuardBodies.stream()
+                        .map(guard -> new Forts.GarrisonMember(guard.getUUID().toString(), guard.characterId,
+                                guard.unitId(), guard.moralePct(),
+                                (int) Math.round(guard.supplyCombatMultiplier() * 100))).toList());
                 if (!TroopsMod.saveDurably())
                     throw new IllegalStateException("Не удалось сохранить передачу захваченного гарнизона");
                 tell(lv, f, "«" + f.name + "» захвачена!");
