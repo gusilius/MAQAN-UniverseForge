@@ -45,7 +45,7 @@ class CampaignBattleDeploymentTest {
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(
                 encounter(), field(), deployments(), position -> { checks.incrementAndGet(); return true; });
         assertEquals("minecraft:overworld", ready.dimension());
-        assertEquals(3, ready.participantPositions().size());
+        assertEquals(2, ready.participantPositions().size());
         assertEquals(2, checks.get());
         assertFalse(ready.session().readyToResolve());
         assertEquals(ready.participantPositions(), ready.session().deploymentPositions());
@@ -74,7 +74,7 @@ class CampaignBattleDeploymentTest {
         var ready = CampaignBattleDeployment.prepare(encounter(), field(), List.of(a, b), List.of(),
                 List.of(unloaded), position -> true);
         CampaignBattleSession original = ready.session();
-        assertEquals(2, ready.participantPositions().size());
+        assertEquals(3, ready.participantPositions().size());
         assertEquals(1, original.virtualParticipants().size());
         var virtual = original.virtualParticipants().iterator().next();
         assertEquals(unloadedId, virtual.entityId());
@@ -97,6 +97,37 @@ class CampaignBattleDeploymentTest {
         assertEquals(Map.of("levy", 60), result.survivorsA().get(11));
         assertEquals(Map.of("levy", 20), result.deployedA().get(11));
         assertEquals(java.util.Set.of(unloadedId), result.woundedEntityIds());
+    }
+
+
+    @Test
+    void rosterSnapshotVirtualParticipantsJoinTheSamePreparedBattleSession() {
+        String entityId = "00000000-0000-0000-0000-000000000211";
+        String characterId = "00000000-0000-0000-0000-000000000212";
+        CampaignArmyProjection.Snapshot reserveOnly = CampaignArmyProjection.project(
+                Map.of("levy", 40), List.of(), Map.of("levy", "levy_spear"));
+        var a = new CampaignBattleDeployment.ArmyDeployment(
+                new CampaignBattleSession.ArmyState(11, "realm-a", true, reserveOnly),
+                "minecraft:overworld", List.of());
+        var b = deployments().get(1);
+        var virtual = new CampaignVirtualBattle.Participant(entityId, characterId, 11,
+                "realm-a", true, "levy", "levy_spear", Muster.SCALE, false,
+                100, 100, 75, 75);
+
+        var ready = CampaignBattleDeployment.prepare(encounter(), field(), List.of(a, b),
+                List.of(), List.of(), List.of(virtual), position -> true);
+        CampaignBattleSession session = ready.session();
+        assertEquals(1, session.virtualParticipants().size());
+        assertEquals(1, ready.participantPositions().size());
+        session.observe(entityId, CampaignBattleSession.Outcome.ALIVE);
+        session.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(session.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), session.toJson());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(1, result.deployedSurvivorsA());
+        assertEquals(Map.of("levy", 50), result.survivorsA().get(11));
+        assertEquals(Map.of("levy", 10), result.deployedA().get(11));
     }
 
     @Test
