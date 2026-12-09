@@ -4,9 +4,10 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Fail-closed readiness gate between a strategic encounter and existing physical troops.
- * It does not create, clone, load or teleport entities. Every physical UUID must already
- * be present in the correct dimension, inside the planned battlefield and in loaded chunks.
+ * Fail-closed readiness gate between a strategic encounter and its canonical participants.
+ * It never creates, clones, loads or teleports entities. Each projected physical UUID must
+ * be represented either by a loaded body in a fully loaded chunk or by an explicit unloaded
+ * record carrying its stable Character UUID and last known battlefield position.
  */
 public final class CampaignBattleDeployment {
     private CampaignBattleDeployment() {}
@@ -69,8 +70,8 @@ public final class CampaignBattleDeployment {
     }
 
     /**
-     * The caller supplies a chunk-loaded predicate backed by getChunk(..., FULL, false).
-     * A missing/unloaded entity or chunk rejects the entire deployment; it is never a casualty.
+     * Compatibility overload for deployments in which every projected physical participant
+     * is currently loaded. Use the mixed overload to explicitly represent unloaded UUIDs.
      */
     public static Ready prepare(dev.worldforge.army.ArmyEngine.TacticalEncounter encounter,
                                 CampaignBattleField.Plan field,
