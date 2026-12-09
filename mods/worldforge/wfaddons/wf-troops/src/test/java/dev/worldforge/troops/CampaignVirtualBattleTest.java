@@ -132,6 +132,19 @@ class CampaignVirtualBattleTest {
         assertEquals(MANPOWER_PER_SIDE, survivingB + lostB);
     }
 
+
+    @Test
+    void virtualReinforcementSupportIsBoundedAndRequiresMaterializedLine() {
+        assertEquals(1.0, CampaignVirtualBattle.physicalSupportMultiplier(0, 1000), 0.0001);
+        assertEquals(1.0, CampaignVirtualBattle.physicalSupportMultiplier(500, 0), 0.0001);
+        assertEquals(1.25, CampaignVirtualBattle.physicalSupportMultiplier(250, 1000), 0.0001);
+        assertEquals(1.35, CampaignVirtualBattle.physicalSupportMultiplier(10_000, 1000), 0.0001);
+        assertThrows(IllegalArgumentException.class,
+                () -> CampaignVirtualBattle.physicalSupportMultiplier(-1, 1000));
+        assertThrows(IllegalArgumentException.class,
+                () -> CampaignVirtualBattle.physicalSupportMultiplier(1000, -1));
+    }
+
     @Test
     void duplicateCanonicalUuidIsRejectedInsteadOfBeingCountedTwice() {
         List<CampaignVirtualBattle.Participant> participants =
