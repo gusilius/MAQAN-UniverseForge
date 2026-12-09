@@ -103,8 +103,8 @@ class CampaignVirtualBattleTest {
                 + result.deployedSurvivorsB() + result.deployedLossesB());
         assertEquals(10_000, result.deployedSurvivorsA() + result.deployedLossesA());
         assertEquals(10_000, result.deployedSurvivorsB() + result.deployedLossesB());
-        assertEquals(20_000, result.deployedA().get(101).get("levy"));
-        assertEquals(20_000, result.deployedB().get(202).get("levy"));
+        assertTrue(result.deployedA().isEmpty() && result.deployedB().isEmpty(),
+                "reserve-backed virtual participants must not be misreported as physically deployed bodies");
 
         int survivingA = result.survivorsA().get(101).getOrDefault("levy", 0);
         int survivingB = result.survivorsB().get(202).getOrDefault("levy", 0);
