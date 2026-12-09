@@ -166,22 +166,41 @@ final class FortService {
         return server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.tryParse(dim)));
     }
 
+    /** Round-robin cursors keep recovery work bounded even with very large virtual garrisons. */
+    private static int materializationFortCursor;
+    private static final Map<Integer, Integer> MATERIALIZATION_ROSTER_CURSORS = new HashMap<>();
+
     static void step(MinecraftServer server, int ticks) {
-        int materializationBudget = 8;
-        for (Forts.Fort f : new ArrayList<>(TroopsMod.FORTS.all())) {
+        List<Forts.Fort> forts = new ArrayList<>(TroopsMod.FORTS.all());
+        if (!forts.isEmpty()) {
+            int budget = Math.min(8, forts.size() * 8);
+            Map<Integer, List<Forts.GarrisonMember>> rosterCache = new HashMap<>();
+            Map<Integer, ServerLevel> levelCache = new HashMap<>();
+            for (int i = 0; i < budget; i++) {
+                Forts.Fort candidateFort = forts.get(Math.floorMod(materializationFortCursor++, forts.size()));
+                if (TroopsMod.campaignFortEngaged(candidateFort.id)) continue;
+                ServerLevel candidateLevel = levelCache.computeIfAbsent(candidateFort.id,
+                        ignored -> level(server, candidateFort.dim));
+                if (candidateLevel == null
+                        || !isChunkLoaded(candidateLevel, BlockPos.containing(candidateFort.x, 64, candidateFort.z)))
+                    continue;
+                List<Forts.GarrisonMember> roster = rosterCache.computeIfAbsent(candidateFort.id,
+                        ignored -> TroopsMod.FORTS.garrisonRoster(candidateFort.id));
+                if (roster.isEmpty()) continue;
+                int cursor = Math.floorMod(MATERIALIZATION_ROSTER_CURSORS.getOrDefault(candidateFort.id, 0),
+                        roster.size());
+                Forts.GarrisonMember member = roster.get(cursor);
+                MATERIALIZATION_ROSTER_CURSORS.put(candidateFort.id, (cursor + 1) % roster.size());
+                TroopsMod.materializeGarrisonMember(candidateLevel, candidateFort, member);
+            }
+        }
+        for (Forts.Fort f : forts) {
             // Campaign battle owns final control and garrison accounting, but local
             // fort simulation must continue applying wall damage and tower fire.
             boolean campaignOwned = TroopsMod.campaignFortEngaged(f.id);
             boolean strategicSiegePending = false;
             ServerLevel lv = level(server, f.dim);
             if (lv == null || !isChunkLoaded(lv, BlockPos.containing(f.x, 64, f.z))) continue;
-            if (!campaignOwned && materializationBudget > 0) {
-                for (Forts.GarrisonMember member : TroopsMod.FORTS.garrisonRoster(f.id)) {
-                    if (materializationBudget <= 0) break;
-                    if (TroopsMod.materializeGarrisonMember(lv, f, member))
-                        materializationBudget--;
-                }
-            }
             strategicSiegePending = TroopsMod.campaignFortSiegePending(EditorManager.dataFor(lv), f);
             double r = f.radius + 40;
             List<TroopEntity> troops = lv.getEntitiesOfClass(TroopEntity.class, new AABB(f.x - r, lv.getMinBuildHeight(), f.z - r, f.x + r, lv.getMaxBuildHeight(), f.z + r));
