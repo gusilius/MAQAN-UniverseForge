@@ -195,6 +195,30 @@ class CampaignFortOutcomeTest {
     }
 
     @Test
+    void replayWithSameEntityIdsButChangedCanonicalIdentityIsRejected() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Receipt Keep", "owner", "realm-a",
+                "minecraft:overworld", 0, 0, 16, 1);
+        Forts.GarrisonMember survivor = new Forts.GarrisonMember(
+                "guard-uuid", "character-original", "infantry", 87, 73, 12.5, 18.25);
+        assertTrue(forts.applyCampaignBattleOutcome("battle:receipt", keep.id,
+                "realm-a", "realm-b", List.of(survivor)));
+
+        Forts restored = new Forts();
+        restored.fromJson(forts.toJson());
+        assertFalse(restored.applyCampaignBattleOutcome("battle:receipt", keep.id,
+                "realm-a", "realm-b", List.of(survivor)));
+        assertThrows(IllegalStateException.class, () -> restored.applyCampaignBattleOutcome(
+                "battle:receipt", keep.id, "realm-a", "realm-b", List.of(
+                        new Forts.GarrisonMember("guard-uuid", "different-character",
+                                "infantry", 87, 73, 12.5, 18.25))));
+        assertThrows(IllegalStateException.class, () -> restored.applyCampaignBattleOutcome(
+                "battle:receipt", keep.id, "realm-a", "realm-b", List.of(
+                        new Forts.GarrisonMember("guard-uuid", "character-original",
+                                "archer", 87, 73, 12.5, 18.25))));
+    }
+
+    @Test
     void countOnlyOutcomeCannotSilentlyDiscardCanonicalGarrisonUuids() {
         Forts forts = new Forts();
         Forts.Fort keep = forts.create("Count Guard", "owner", "realm-a",
