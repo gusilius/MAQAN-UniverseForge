@@ -3606,49 +3606,47 @@ public class TroopsMod {
                                 if (troop != null && troop.isAlive()) observeCampaignSurvivor(session, id, troop);
                             }
                     }
-                    // Virtual reserve combat is resolved only after the real battlefield has
-                    // produced terminal observations. Its strength therefore reflects actual
-                    // physical survivors instead of a pre-battle estimate.
-                    boolean virtualPending = session.virtualParticipants().stream()
-                            .anyMatch(participant -> !session.observations().containsKey(participant.entityId()));
-                    if (virtualPending) {
-                        Set<String> physicalIds = new HashSet<>();
-                        session.armies().forEach(a -> a.projection().participants()
-                                .forEach(p -> { if (!virtualIds.contains(p.entityId())) physicalIds.add(p.entityId()); }));
-                        session.fortParticipants().forEach(p -> physicalIds.add(p.entityId()));
-                        if (session.observations().keySet().containsAll(physicalIds)) {
-                            long physicalPowerA = 0, physicalPowerB = 0;
-                            for (CampaignBattleSession.ArmyState army : session.armies())
-                                for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                                    if (virtualIds.contains(participant.entityId())) continue;
-                                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
-                                    if (outcome == CampaignBattleSession.Outcome.ALIVE
-                                            || outcome == CampaignBattleSession.Outcome.WOUNDED
-                                            || outcome == CampaignBattleSession.Outcome.RETREATED) {
-                                        TroopEntity body = current.get(participant.entityId());
-                                        long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
-                                                Muster.SCALE, body == null ? 75 : body.moralePct(),
-                                                body == null ? 75 : (int) Math.round(body.supplyCombatMultiplier() * 100));
-                                        if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
-                                        else physicalPowerB = Math.addExact(physicalPowerB, power);
-                                    }
-                                }
-                            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
-                                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
-                                if (outcome == CampaignBattleSession.Outcome.ALIVE
-                                        || outcome == CampaignBattleSession.Outcome.WOUNDED
-                                        || outcome == CampaignBattleSession.Outcome.RETREATED) {
-                                    TroopEntity body = current.get(participant.entityId());
-                                    long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
-                                            Muster.SCALE, body == null ? 75 : body.moralePct(),
-                                            body == null ? 75 : (int) Math.round(body.supplyCombatMultiplier() * 100));
-                                    if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
-                                    else physicalPowerB = Math.addExact(physicalPowerB, power);
-                                }
+                    // Resolve one durable virtual-combat slice every campaign tick cycle.
+                    // Virtual survivors remain part of their side's strength in later rounds;
+                    // dead, captured and retreated UUIDs no longer contribute.
+                    int nextVirtualRound = session.virtualCombatRound() + 1;
+                    if (nextVirtualRound <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS
+                            && session.virtualParticipants().stream()
+                            .anyMatch(participant -> !session.observations().containsKey(participant.entityId()))) {
+                        long physicalPowerA = 0, physicalPowerB = 0;
+                        for (CampaignBattleSession.ArmyState army : session.armies())
+                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                if (virtualIds.contains(participant.entityId())) continue;
+                                TroopEntity body = current.get(participant.entityId());
+                                if (body == null || !body.isAlive()) continue;
+                                long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                        Muster.SCALE, body.moralePct(),
+                                        (int) Math.round(body.supplyCombatMultiplier() * 100));
+                                if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                                else physicalPowerB = Math.addExact(physicalPowerB, power);
                             }
-                            session.applyVirtualOutcomes(CampaignVirtualBattle.simulate(
-                                    encounter.id(), session.virtualParticipants(), physicalPowerA, physicalPowerB));
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            TroopEntity body = current.get(participant.entityId());
+                            if (body == null || !body.isAlive()) continue;
+                            long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                    Muster.SCALE, body.moralePct(),
+                                    (int) Math.round(body.supplyCombatMultiplier() * 100));
+                            if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                            else physicalPowerB = Math.addExact(physicalPowerB, power);
                         }
+                        List<CampaignVirtualBattle.Participant> activeVirtual = session.virtualParticipants().stream()
+                                .filter(participant -> {
+                                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                                    return outcome == null || outcome == CampaignBattleSession.Outcome.ALIVE
+                                            || outcome == CampaignBattleSession.Outcome.WOUNDED;
+                                }).toList();
+                        Set<String> resolvedVirtual = session.observations().keySet().stream()
+                                .filter(virtualIds::contains)
+                                .collect(java.util.stream.Collectors.toSet());
+                        Map<String, CampaignBattleSession.Outcome> roundOutcomes =
+                                CampaignVirtualBattle.simulateRound(encounter.id(), activeVirtual,
+                                        resolvedVirtual, physicalPowerA, physicalPowerB, nextVirtualRound);
+                        session.applyVirtualRoundOutcomes(nextVirtualRound, roundOutcomes);
                     }
                     if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить ход физического боя");
                     if (session.readyToResolve()) finalizeCampaignBattle(map, engine, coordinator, session);
