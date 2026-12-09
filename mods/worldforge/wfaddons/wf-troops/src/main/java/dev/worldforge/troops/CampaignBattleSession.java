@@ -79,6 +79,8 @@ public final class CampaignBattleSession {
     /** Last persisted position of each materialized participant, updated while its entity is loaded. */
     private final Map<String, CampaignBattleField.Position> lastKnownPositions = new TreeMap<>();
     private boolean deploymentApplied;
+    /** Last durably applied virtual combat round; 0 means not started. */
+    private int virtualCombatRound;
 
     public CampaignBattleSession(ArmyEngine.TacticalEncounter encounter,
                                  Collection<ArmyState> armyStates) {
@@ -216,11 +218,29 @@ public final class CampaignBattleSession {
         return true;
     }
 
+    /** Applies one sequential, idempotently persisted slice of the virtual battle. */
+    public synchronized void applyVirtualRoundOutcomes(int round, Map<String, Outcome> outcomes) {
+        if (round != virtualCombatRound + 1 || round < 1
+                || round > CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS || outcomes == null)
+            throw new IllegalArgumentException("virtual combat round is out of sequence");
+        for (Map.Entry<String, Outcome> entry : outcomes.entrySet()) {
+            if (!virtualParticipants.containsKey(entry.getKey()) || entry.getValue() == null
+                    || observations.containsKey(entry.getKey()))
+                throw new IllegalArgumentException("virtual round contains an unknown or already resolved UUID");
+        }
+        outcomes.forEach(this::observe);
+        virtualCombatRound = round;
+    }
+
+    /** Legacy all-at-once result application is retained for old save/test callers. */
     public synchronized void applyVirtualOutcomes(Map<String, Outcome> outcomes) {
         if (outcomes == null || !outcomes.keySet().equals(virtualParticipants.keySet()))
             throw new IllegalArgumentException("virtual outcomes must cover the complete virtual roster");
         outcomes.forEach(this::observe);
+        virtualCombatRound = CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS;
     }
+
+    public synchronized int virtualCombatRound() { return virtualCombatRound; }
     public synchronized String deploymentDimension() { return deploymentDimension; }
     public synchronized Map<String, CampaignBattleField.Position> deploymentPositions() { return deploymentPositions; }
     public synchronized Map<String, CampaignBattleField.Position> lastKnownPositions() {
@@ -390,6 +410,7 @@ public final class CampaignBattleSession {
         Map<String, String> outcomes = new TreeMap<>();
         observations.forEach((id, outcome) -> outcomes.put(id, outcome.name()));
         root.put("observations", outcomes);
+        root.put("virtualCombatRound", virtualCombatRound);
         root.put("deploymentDimension", deploymentDimension);
         Map<String, Object> positions = new TreeMap<>();
         deploymentPositions.forEach((id, point) -> positions.put(id, Map.of("x", point.x(), "z", point.z())));
@@ -466,6 +487,12 @@ public final class CampaignBattleSession {
                         integer(row.get("morale"),"morale"), integer(row.get("supply"),"supply")));
             }
             session.registerVirtualParticipants(restored);
+        }
+        if (root.get("virtualCombatRound") instanceof Number roundValue) {
+            int round = integer(roundValue, "virtual combat round");
+            if (round < 0 || round > CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS)
+                throw new IllegalArgumentException("invalid virtual combat round");
+            session.virtualCombatRound = round;
         }
         if (!(root.get("observations") instanceof Map<?, ?> outcomes))
             throw new IllegalArgumentException("campaign battle observations are missing");
