@@ -253,10 +253,26 @@ final class FortService {
                         squad.queue.addLast(new Squads.Order(Squads.Kind.HOLD, f.x, f.z, ""));
                     }
                 }
-                TroopsMod.FORTS.replaceGarrisonRoster(f.id, survivingGuardBodies.stream()
-                        .map(guard -> new Forts.GarrisonMember(guard.getUUID().toString(), guard.characterId,
-                                guard.unitId(), guard.moralePct(),
-                                (int) Math.round(guard.supplyCombatMultiplier() * 100))).toList());
+                // Keep unloaded canonical defenders. Absence from LIVE is a chunk lifecycle
+                // fact, not a casualty; only durable death/captive/transition receipts may remove them.
+                List<Forts.GarrisonMember> capturedRoster = new ArrayList<>();
+                Set<String> materializedGuardIds = new HashSet<>();
+                for (TroopEntity guard : survivingGuardBodies) {
+                    String id = guard.getUUID().toString();
+                    materializedGuardIds.add(id);
+                    capturedRoster.add(new Forts.GarrisonMember(id, guard.characterId,
+                            guard.unitId(), guard.moralePct(),
+                            (int) Math.round(guard.supplyCombatMultiplier() * 100),
+                            guard.getX(), guard.getZ()));
+                }
+                for (Forts.GarrisonMember member : TroopsMod.FORTS.garrisonRoster(f.id)) {
+                    if (materializedGuardIds.contains(member.entityId())
+                            || TroopsMod.CAPTIVES.hasEntity(member.entityId())
+                            || TroopsMod.DEATHS.hasCompletedEntity(member.entityId())
+                            || TroopsMod.TRANSITIONS.hasCompletedEntity(member.entityId())) continue;
+                    capturedRoster.add(member);
+                }
+                TroopsMod.FORTS.replaceGarrisonRoster(f.id, capturedRoster);
                 if (!TroopsMod.saveDurably())
                     throw new IllegalStateException("Не удалось сохранить передачу захваченного гарнизона");
                 tell(lv, f, "«" + f.name + "» захвачена!");
