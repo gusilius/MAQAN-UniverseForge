@@ -3782,7 +3782,8 @@ public class TroopsMod {
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                 if (!winnerRealm.equals(participant.realm())
                         || (outcome != CampaignBattleSession.Outcome.ALIVE
-                        && outcome != CampaignBattleSession.Outcome.WOUNDED)) continue;
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
+                        && outcome != CampaignBattleSession.Outcome.RETREATED)) continue;
                 TroopEntity body = LIVE.get(participant.entityId());
                 if (body == null || !body.isAlive())
                     throw new IllegalStateException("Выживший защитник не загружен при фиксации UUID-реестра: "
@@ -3861,7 +3862,8 @@ public class TroopsMod {
                         CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
                         return winnerRealm.equals(p.realm())
                                 && (outcome == CampaignBattleSession.Outcome.ALIVE
-                                || outcome == CampaignBattleSession.Outcome.WOUNDED);
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                || outcome == CampaignBattleSession.Outcome.RETREATED);
                     }).map(CampaignBattleSession.FortParticipant::entityId).toList();
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !survivingIds.isEmpty()) {
