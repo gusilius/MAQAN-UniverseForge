@@ -110,20 +110,20 @@ class CampaignVirtualBattleTest {
         int survivingB = result.survivorsB().get(202).getOrDefault("levy", 0);
         assertTrue(survivingA >= 0 && survivingA <= MANPOWER_PER_SIDE);
         assertTrue(survivingB >= 0 && survivingB <= MANPOWER_PER_SIDE);
-        assertEquals(MANPOWER_PER_SIDE, survivingA
-                + outcomes.entrySet().stream().filter(e -> participants.stream()
-                        .anyMatch(p -> p.entityId().equals(e.getKey()) && p.sideA())
-                        && (e.getValue() == CampaignBattleSession.Outcome.DEAD
-                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED))
-                .mapToInt(e -> participants.stream().filter(p -> p.entityId().equals(e.getKey()))
-                        .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum()).sum());
-        assertEquals(MANPOWER_PER_SIDE, survivingB
-                + outcomes.entrySet().stream().filter(e -> participants.stream()
-                        .anyMatch(p -> p.entityId().equals(e.getKey()) && !p.sideA())
-                        && (e.getValue() == CampaignBattleSession.Outcome.DEAD
-                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED))
-                .mapToInt(e -> participants.stream().filter(p -> p.entityId().equals(e.getKey()))
-                        .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum()).sum());
+        Map<String, CampaignVirtualBattle.Participant> byId = participants.stream()
+                .collect(Collectors.toMap(CampaignVirtualBattle.Participant::entityId, p -> p));
+        int lostA = outcomes.entrySet().stream()
+                .filter(e -> byId.get(e.getKey()).sideA())
+                .filter(e -> e.getValue() == CampaignBattleSession.Outcome.DEAD
+                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED)
+                .mapToInt(e -> byId.get(e.getKey()).strategicCount()).sum();
+        int lostB = outcomes.entrySet().stream()
+                .filter(e -> !byId.get(e.getKey()).sideA())
+                .filter(e -> e.getValue() == CampaignBattleSession.Outcome.DEAD
+                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED)
+                .mapToInt(e -> byId.get(e.getKey()).strategicCount()).sum();
+        assertEquals(MANPOWER_PER_SIDE, survivingA + lostA);
+        assertEquals(MANPOWER_PER_SIDE, survivingB + lostB);
     }
 
     @Test
