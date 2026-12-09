@@ -3809,17 +3809,25 @@ public class TroopsMod {
             // receipt snapshots below; never publish the strategic roster in a separate write.
         }
 
-        // Only surviving defenders on the winning side remain assigned to the old garrison.
-        Map<Integer, List<CampaignBattleSession.FortParticipant>> byFort = new TreeMap<>();
-        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
-            byFort.computeIfAbsent(participant.fortId(), ignored -> new ArrayList<>()).add(participant);
-        for (Map.Entry<Integer, List<CampaignBattleSession.FortParticipant>> entry : byFort.entrySet()) {
-            List<CampaignBattleSession.FortParticipant> participants = entry.getValue();
-            String originalRealm = participants.get(0).realm();
-            if (participants.stream().anyMatch(p -> !p.realm().equals(originalRealm)))
-                throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + entry.getKey());
+        // Commit physical and unloaded defenders together. A fort containing only virtual
+        // defenders must still receive a durable UUID roster outcome.
+        Map<Integer, String> fortRealms = new TreeMap<>();
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            String previous = fortRealms.putIfAbsent(participant.fortId(), participant.realm());
+            if (previous != null && !previous.equals(participant.realm()))
+                throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + participant.fortId());
+        }
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            String previous = fortRealms.putIfAbsent(participant.fortId(), participant.realm());
+            if (previous != null && !previous.equals(participant.realm()))
+                throw new IllegalStateException("Одна крепость содержит физических и виртуальных защитников разных государств: " + participant.fortId());
+        }
+        for (Map.Entry<Integer, String> entry : fortRealms.entrySet()) {
+            int fortId = entry.getKey();
+            String originalRealm = entry.getValue();
             List<Forts.GarrisonMember> survivingRoster = new ArrayList<>();
-            for (CampaignBattleSession.FortParticipant participant : participants) {
+            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                if (participant.fortId() != fortId) continue;
                 CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
                 if (!winnerRealm.equals(participant.realm())
                         || (outcome != CampaignBattleSession.Outcome.ALIVE
@@ -3827,17 +3835,28 @@ public class TroopsMod {
                         && outcome != CampaignBattleSession.Outcome.RETREATED)) continue;
                 TroopEntity body = LIVE.get(participant.entityId());
                 if (body == null || !body.isAlive())
-                    throw new IllegalStateException("Выживший защитник не загружен при фиксации UUID-реестра: "
+                    throw new IllegalStateException("Выживший физический защитник не загружен при фиксации UUID-реестра: "
                             + participant.entityId());
                 survivingRoster.add(new Forts.GarrisonMember(participant.entityId(), body.characterId,
                         body.unitId(), body.moralePct(),
-                        (int) Math.round(body.supplyCombatMultiplier() * 100)));
+                        (int) Math.round(body.supplyCombatMultiplier() * 100), body.getX(), body.getZ()));
             }
-            Forts.Fort fort = FORTS.get(entry.getKey());
-            if (fort != null && !winnerRealm.equals(originalRealm))
+            for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+                if (participant.fortId() != fortId) continue;
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (!winnerRealm.equals(participant.realm())
+                        || (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
+                        && outcome != CampaignBattleSession.Outcome.RETREATED)) continue;
+                survivingRoster.add(new Forts.GarrisonMember(participant.entityId(), participant.characterId(),
+                        participant.troopUnitId(), participant.morale(), participant.supply(),
+                        participant.x(), participant.z()));
+            }
+            Forts.Fort fort = FORTS.get(fortId);
+            if (fort == null) throw new IllegalStateException("Крепость гарнизона отсутствует при фиксации результата: " + fortId);
+            if (!winnerRealm.equals(originalRealm))
                 transferFortProvinceToRealm(map, fort, winnerRealm);
-            FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm,
-                    survivingRoster);
+            FORTS.applyCampaignBattleOutcome(encounter.id(), fortId, originalRealm, winnerRealm, survivingRoster);
         }
         if (!saveDurably())
             throw new IllegalStateException("Не удалось сохранить потери и контроль гарнизонов");
