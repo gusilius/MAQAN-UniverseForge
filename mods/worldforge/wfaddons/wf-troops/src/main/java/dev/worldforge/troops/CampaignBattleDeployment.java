@@ -30,6 +30,21 @@ public final class CampaignBattleDeployment {
         }
     }
 
+    /** Canonical physical soldier whose entity/chunk is currently unavailable. */
+    public record UnloadedPhysicalParticipant(int armyId, String entityId, String characterId,
+                                              String troopUnitId, String dimension,
+                                              double x, double z, int morale, int supply) {
+        public UnloadedPhysicalParticipant {
+            if (armyId <= 0 || entityId == null || entityId.isBlank()
+                    || characterId == null || characterId.isBlank()
+                    || troopUnitId == null || !troopUnitId.matches("[a-z0-9_.:-]{1,64}")
+                    || dimension == null || dimension.isBlank()
+                    || !Double.isFinite(x) || !Double.isFinite(z)
+                    || morale < 0 || morale > 100 || supply < 0 || supply > 100)
+                throw new IllegalArgumentException("invalid unloaded physical campaign participant");
+        }
+    }
+
     public record FortDeployment(CampaignBattleSession.FortParticipant participant) {
         public FortDeployment { Objects.requireNonNull(participant, "fort participant"); }
     }
@@ -61,7 +76,7 @@ public final class CampaignBattleDeployment {
                                 CampaignBattleField.Plan field,
                                 Collection<ArmyDeployment> deployments,
                                 Predicate<CampaignBattleField.Position> chunkLoaded) {
-        return prepare(encounter, field, deployments, List.of(), chunkLoaded);
+        return prepare(encounter, field, deployments, List.of(), List.of(), chunkLoaded);
     }
 
     public static Ready prepare(dev.worldforge.army.ArmyEngine.TacticalEncounter encounter,
@@ -69,11 +84,25 @@ public final class CampaignBattleDeployment {
                                 Collection<ArmyDeployment> deployments,
                                 Collection<FortDeployment> fortDeployments,
                                 Predicate<CampaignBattleField.Position> chunkLoaded) {
+        return prepare(encounter, field, deployments, fortDeployments, List.of(), chunkLoaded);
+    }
+
+    /**
+     * Prepares a mixed physical/virtual deployment. Unloaded entries are still canonical
+     * deployed soldiers: their UUID, Character UUID and last known battlefield position
+     * are retained, while no Minecraft entity is loaded or spawned by this gate.
+     */
+    public static Ready prepare(dev.worldforge.army.ArmyEngine.TacticalEncounter encounter,
+                                CampaignBattleField.Plan field,
+                                Collection<ArmyDeployment> deployments,
+                                Collection<FortDeployment> fortDeployments,
+                                Collection<UnloadedPhysicalParticipant> unloadedParticipants,
+                                Predicate<CampaignBattleField.Position> chunkLoaded) {
         Objects.requireNonNull(encounter, "encounter");
         Objects.requireNonNull(field, "field");
         Objects.requireNonNull(chunkLoaded, "chunkLoaded");
-        if (deployments == null || fortDeployments == null)
-            throw new IllegalArgumentException("army and fort deployments are required");
+        if (deployments == null || fortDeployments == null || unloadedParticipants == null)
+            throw new IllegalArgumentException("army, fort and unloaded participant deployments are required");
         if (field.location() != encounter.location())
             throw new IllegalArgumentException("battlefield does not match strategic encounter location");
 
@@ -106,10 +135,9 @@ public final class CampaignBattleDeployment {
             for (CampaignArmyProjection.Participant participant : army.projection().participants())
                 if (projected.putIfAbsent(participant.entityId(), participant) != null)
                     throw new IllegalArgumentException("duplicate participant in army projection");
-            if (deployment.participants().size() != projected.size())
-                throw new IllegalStateException("every deployed soldier must be loaded before tactical ownership can transfer");
-
+            Set<String> suppliedForArmy = new HashSet<>();
             for (PhysicalPosition physical : deployment.participants()) {
+                suppliedForArmy.add(physical.entityId());
                 CampaignArmyProjection.Participant identity = projected.get(physical.entityId());
                 if (identity == null || !expectedParticipants.add(physical.entityId()))
                     throw new IllegalArgumentException("physical participant identity differs from campaign projection");
@@ -123,6 +151,34 @@ public final class CampaignBattleDeployment {
                     throw new IllegalStateException("battlefield participant chunk is not fully loaded");
                 positions.put(physical.entityId(), position);
             }
+            for (UnloadedPhysicalParticipant unloaded : unloadedParticipants) {
+                if (unloaded.armyId() != army.armyId()) continue;
+                CampaignArmyProjection.Participant identity = projected.get(unloaded.entityId());
+                if (identity == null || !suppliedForArmy.add(unloaded.entityId())
+                        || !expectedParticipants.add(unloaded.entityId()))
+                    throw new IllegalArgumentException("unloaded participant identity differs from campaign projection");
+                if (!identity.troopUnitId().equals(unloaded.troopUnitId())
+                        || !identity.characterId().equals(unloaded.characterId()))
+                    throw new IllegalArgumentException("unloaded participant Character UUID or troop type differs from campaign projection");
+                if (!deployment.dimension().equals(unloaded.dimension()))
+                    throw new IllegalStateException("unloaded participant belongs to a different Minecraft dimension");
+                CampaignBattleField.Position position = new CampaignBattleField.Position(unloaded.x(), unloaded.z());
+                double dx = unloaded.x() - field.centerX(), dz = unloaded.z() - field.centerZ();
+                if (dx * dx + dz * dz > field.radius() * field.radius())
+                    throw new IllegalStateException("unloaded campaign participant was not last known inside the battlefield");
+                positions.put(unloaded.entityId(), position);
+            }
+            if (suppliedForArmy.size() != projected.size())
+                throw new IllegalStateException("every projected soldier must be represented as loaded or explicitly unloaded");
+        }
+        Set<String> deployedIds = new HashSet<>();
+        for (ArmyDeployment deployment : deployments)
+            deployment.army().projection().participants().forEach(p -> deployedIds.add(p.entityId()));
+        Set<String> unloadedIds = new HashSet<>();
+        for (UnloadedPhysicalParticipant unloaded : unloadedParticipants) {
+            if (!byArmy.containsKey(unloaded.armyId()) || !unloadedIds.add(unloaded.entityId())
+                    || !deployedIds.contains(unloaded.entityId()))
+                throw new IllegalArgumentException("unloaded participant references an unknown army or duplicate/unknown UUID");
         }
 
         if (!byArmy.keySet().equals(expectedArmies))
@@ -155,6 +211,11 @@ public final class CampaignBattleDeployment {
         CampaignBattleSession session = new CampaignBattleSession(encounter,
                 byArmy.values().stream().map(ArmyDeployment::army).toList(), forts);
         session.setDeploymentPlan(dimension, positions);
+        for (UnloadedPhysicalParticipant unloaded : unloadedParticipants) {
+            if (!session.virtualizeUnloadedPhysicalParticipant(unloaded.entityId(), unloaded.characterId(),
+                    unloaded.troopUnitId(), unloaded.morale(), unloaded.supply()))
+                throw new IllegalStateException("could not virtualize unloaded deployed participant " + unloaded.entityId());
+        }
         return new Ready(session, dimension, positions);
     }
 }
