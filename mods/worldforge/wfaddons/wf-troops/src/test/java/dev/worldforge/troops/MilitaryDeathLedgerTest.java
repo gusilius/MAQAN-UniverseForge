@@ -30,6 +30,22 @@ class MilitaryDeathLedgerTest {
     }
 
     @Test
+    void exactCompletedDeathReplayIsIdempotentButDifferentDeathIsRejected() {
+        MilitaryDeathLedger ledger = new MilitaryDeathLedger();
+        assertTrue(ledger.stage(pending()));
+        assertTrue(ledger.complete(CHARACTER));
+        assertFalse(ledger.stage(pending()), "same terminal receipt must be an idempotent replay");
+        var conflictingCause = new MilitaryDeathLedger.Pending(CHARACTER, ENTITY, 43, "fall");
+        assertThrows(IllegalStateException.class, () -> ledger.stage(conflictingCause));
+
+        var anotherEntitySameCharacter = new MilitaryDeathLedger.Pending(
+                CHARACTER, "00000000-0000-0000-0000-000000000003", 43, "fall");
+        assertThrows(IllegalStateException.class, () -> ledger.stage(anotherEntitySameCharacter));
+        assertEquals(1, ledger.completedSize());
+        assertEquals(0, ledger.size());
+    }
+
+    @Test
     void pendingDeathStillRetriesAndLegacySnapshotsRemainReadable() {
         MilitaryDeathLedger ledger = new MilitaryDeathLedger();
         ledger.fromJson("{\"format\":\"wf-military-death-outbox/1\",\"pending\":["
