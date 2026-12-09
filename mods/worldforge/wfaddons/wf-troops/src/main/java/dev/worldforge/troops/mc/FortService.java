@@ -311,10 +311,20 @@ final class FortService {
                 return 0;
             }
         }
-        // Persist the expected count immediately; do not wait for the periodic siege tick.
-        // Campaign battle preparation uses it to fail closed if the garrison's chunks unload.
-        f.garrison += made.size();
-        TroopsMod.save();
+        // Entity-join synchronously binds the canonical Character UUID when wf-people is present.
+        // Store the stable body UUID and its current readiness as the fort's durable roster.
+        for (TroopEntity troop : made) {
+            TroopsMod.FORTS.registerGarrisonMember(f.id, new Forts.GarrisonMember(
+                    troop.getUUID().toString(), troop.characterId, troop.unitId(),
+                    troop.moralePct(), (int) Math.round(troop.supplyCombatMultiplier() * 100)));
+        }
+        if (!TroopsMod.saveDurably()) {
+            for (TroopEntity troop : made) troop.discard();
+            TroopsMod.SQUADS.disband(s.id);
+            for (TroopEntity troop : made)
+                TroopsMod.FORTS.removeGarrisonMember(f.id, troop.getUUID().toString());
+            throw new IllegalStateException("Не удалось сохранить UUID-состав гарнизона крепости " + f.id);
+        }
         String quantity = made.size() == n ? "+" + made.size() : "+" + made.size() + " из " + n;
         src.sendSuccess(() -> Component.literal("Гарнизон «" + f.name + "»: " + quantity + " × " + u.name()), false);
         return made.size();
