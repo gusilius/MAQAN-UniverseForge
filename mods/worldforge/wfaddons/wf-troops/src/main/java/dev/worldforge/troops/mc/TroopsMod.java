@@ -3471,6 +3471,50 @@ public class TroopsMod {
                     Set<String> virtualIds = session.virtualParticipants().stream()
                             .map(CampaignVirtualBattle.Participant::entityId)
                             .collect(java.util.stream.Collectors.toSet());
+
+                    // Virtual reinforcements and unloaded physical UUIDs support the
+                    // materialized line throughout the live battle, rather than being
+                    // counted only after every loaded fighter has finished.
+                    long virtualPowerA = 0, virtualPowerB = 0;
+                    for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+                        if (participant.sideA()) virtualPowerA = Math.addExact(virtualPowerA, participant.power());
+                        else virtualPowerB = Math.addExact(virtualPowerB, participant.power());
+                    }
+                    long physicalPowerA = 0, physicalPowerB = 0;
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            if (virtualIds.contains(participant.entityId())) continue;
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                    Muster.SCALE, troop.moralePct(),
+                                    (int) Math.round(troop.supplyCombatMultiplier() * 100));
+                            if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                            else physicalPowerB = Math.addExact(physicalPowerB, power);
+                        }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                Muster.SCALE, troop.moralePct(),
+                                (int) Math.round(troop.supplyCombatMultiplier() * 100));
+                        if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                        else physicalPowerB = Math.addExact(physicalPowerB, power);
+                    }
+                    double supportA = CampaignVirtualBattle.physicalSupportMultiplier(virtualPowerA, physicalPowerA);
+                    double supportB = CampaignVirtualBattle.physicalSupportMultiplier(virtualPowerB, physicalPowerB);
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop != null && troop.isAlive())
+                                troop.setCampaignSupportDamageMultiplier(army.sideA() ? supportA : supportB);
+                        }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop != null && troop.isAlive())
+                            troop.setCampaignSupportDamageMultiplier(participant.sideA() ? supportA : supportB);
+                    }
+
                     // Re-assert the battle command from the durable session every tick. Entity NBT
                     // is not the command journal; this also restores pursuit after a server restart.
                     double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
@@ -3643,6 +3687,16 @@ public class TroopsMod {
     private static void finalizeCampaignBattle(MapData map, ArmyEngine engine,
                                                 CampaignBattleCoordinator coordinator,
                                                 CampaignBattleSession session) {
+        // Remove the temporary virtual-support modifier before troops return to normal orders.
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body != null) body.setCampaignSupportDamageMultiplier(1.0);
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body != null) body.setCampaignSupportDamageMultiplier(1.0);
+        }
         ArmyEngine.TacticalEncounter encounter = session.encounter();
         String winnerRealm = resultWinnerRealm(session);
         // A defeated fort garrison has no field retreat route: its surviving defenders
