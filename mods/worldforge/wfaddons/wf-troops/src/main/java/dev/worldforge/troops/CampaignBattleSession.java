@@ -464,6 +464,17 @@ public final class CampaignBattleSession {
             fortRows.add(row);
         }
         root.put("fortParticipants", fortRows);
+        List<Object> virtualFortRows = new ArrayList<>();
+        for (FortVirtualParticipant participant : virtualFortParticipants.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("entity", participant.entityId()); row.put("character", participant.characterId());
+            row.put("fortId", participant.fortId()); row.put("realm", participant.realm());
+            row.put("unit", participant.troopUnitId()); row.put("sideA", participant.sideA());
+            row.put("dimension", participant.dimension()); row.put("x", participant.x()); row.put("z", participant.z());
+            row.put("morale", participant.morale()); row.put("supply", participant.supply());
+            virtualFortRows.add(row);
+        }
+        root.put("virtualFortParticipants", virtualFortRows);
         List<Object> virtualRows = new ArrayList<>();
         for (CampaignVirtualBattle.Participant p : virtualParticipants.values()) {
             Map<String,Object> row = new LinkedHashMap<>();
@@ -540,6 +551,26 @@ public final class CampaignBattleSession {
                         row.get("z") instanceof Number z ? z.doubleValue() : 0));
             }
         CampaignBattleSession session = new CampaignBattleSession(encounter, states, fortParticipants);
+        if (root.get("virtualFortParticipants") instanceof List<?> virtualFortRows) {
+            List<FortVirtualParticipant> restoredForts = new ArrayList<>();
+            for (Object value : virtualFortRows) {
+                if (!(value instanceof Map<?, ?> row))
+                    throw new IllegalArgumentException("invalid virtual fort participant row");
+                restoredForts.add(new FortVirtualParticipant(
+                        string(row.get("entity"), "virtual fort UUID"),
+                        row.get("character") instanceof String character ? character : "",
+                        integer(row.get("fortId"), "virtual fort ID"),
+                        string(row.get("realm"), "virtual fort realm"),
+                        string(row.get("unit"), "virtual fort troop unit"),
+                        Boolean.TRUE.equals(row.get("sideA")),
+                        string(row.get("dimension"), "virtual fort dimension"),
+                        row.get("x") instanceof Number x ? x.doubleValue() : 0,
+                        row.get("z") instanceof Number z ? z.doubleValue() : 0,
+                        integer(row.get("morale"), "virtual fort morale"),
+                        integer(row.get("supply"), "virtual fort supply")));
+            }
+            session.registerVirtualFortParticipants(restoredForts);
+        }
         if (root.get("virtualParticipants") instanceof List<?> virtualRows) {
             List<CampaignVirtualBattle.Participant> restored = new ArrayList<>();
             for (Object value : virtualRows) {
@@ -723,6 +754,12 @@ public final class CampaignBattleSession {
                             || observations.get(participant.entityId()) == Outcome.WOUNDED
                             || observations.get(participant.entityId()) == Outcome.RETREATED));
         if (!winnerHasSurvivors)
+            winnerHasSurvivors = virtualFortParticipants.values().stream().anyMatch(participant ->
+                    participant.realm().equals(winnerRealm)
+                            && (observations.get(participant.entityId()) == Outcome.ALIVE
+                            || observations.get(participant.entityId()) == Outcome.WOUNDED
+                            || observations.get(participant.entityId()) == Outcome.RETREATED));
+        if (!winnerHasSurvivors)
             throw new IllegalArgumentException("winner realm has no surviving physical participants");
         for (FortParticipant participant : fortParticipants.values()) {
             Outcome outcome = observations.get(participant.entityId());
@@ -734,6 +771,12 @@ public final class CampaignBattleSession {
             if(outcome==Outcome.WOUNDED)wounded.add(p.entityId());
             if(outcome==Outcome.CAPTURED)captured.add(p.entityId());
             if(outcome==Outcome.RETREATED)retreated.add(p.entityId());
+        }
+        for (FortVirtualParticipant participant : virtualFortParticipants.values()) {
+            Outcome outcome = observations.get(participant.entityId());
+            if (outcome == Outcome.WOUNDED) wounded.add(participant.entityId());
+            if (outcome == Outcome.CAPTURED) captured.add(participant.entityId());
+            if (outcome == Outcome.RETREATED) retreated.add(participant.entityId());
         }
         return new Result(encounter.id(), survivorsA, survivorsB, deployedA, deployedB,
                 winnerRealm, liveA, liveB, deadA, deadB, retreated, wounded, captured);
