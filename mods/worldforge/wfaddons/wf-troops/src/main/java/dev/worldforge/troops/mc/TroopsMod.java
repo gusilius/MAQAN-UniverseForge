@@ -3916,15 +3916,25 @@ public class TroopsMod {
         }
         // Transfer the permanent squad records as well as the physical entities. A captured
         // garrison must no longer remain command-owned by the defeated realm/player.
-        for (Map.Entry<Integer, List<CampaignBattleSession.FortParticipant>> entry : byFort.entrySet()) {
-            List<String> survivingIds = entry.getValue().stream()
+        for (int fortId : fortRealms.keySet()) {
+            List<String> survivingIds = session.fortParticipants().stream()
+                    .filter(p -> p.fortId() == fortId)
                     .filter(p -> {
                         CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
                         return winnerRealm.equals(p.realm())
                                 && (outcome == CampaignBattleSession.Outcome.ALIVE
                                 || outcome == CampaignBattleSession.Outcome.WOUNDED
                                 || outcome == CampaignBattleSession.Outcome.RETREATED);
-                    }).map(CampaignBattleSession.FortParticipant::entityId).toList();
+                    }).map(CampaignBattleSession.FortParticipant::entityId).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            session.virtualFortParticipants().stream()
+                    .filter(p -> p.fortId() == fortId)
+                    .filter(p -> {
+                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        return winnerRealm.equals(p.realm())
+                                && (outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                || outcome == CampaignBattleSession.Outcome.RETREATED);
+                    }).map(CampaignBattleSession.FortVirtualParticipant::entityId).forEach(survivingIds::add);
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !survivingIds.isEmpty()) {
                 SQUADS.transferTroopSquads(survivingIds, "fort:" + fort.id, fort.realm);
