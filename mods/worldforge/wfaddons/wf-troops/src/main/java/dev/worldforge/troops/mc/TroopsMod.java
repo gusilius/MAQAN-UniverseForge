@@ -3456,6 +3456,12 @@ public class TroopsMod {
         troop.setInvulnerable(false);
     }
 
+    /** True when a Character is already queued for death or a non-lethal military transition. */
+    static boolean hasPendingTerminalCharacterRecord(String characterId) {
+        if (characterId == null || characterId.isBlank()) return false;
+        return DEATHS.get(characterId) != null || TRANSITIONS.get(characterId) != null;
+    }
+
     /** A fort's garrison/ownership is frozen while its defenders are deployed in a campaign battle. */
     static boolean campaignFortEngaged(int fortId) {
         if (fortId <= 0) return false;
