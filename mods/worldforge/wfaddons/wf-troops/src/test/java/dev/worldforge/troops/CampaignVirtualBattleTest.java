@@ -79,6 +79,54 @@ class CampaignVirtualBattleTest {
     }
 
     @Test
+    void twentyThousandParticipantsResolveThroughPersistedCampaignSessionExactlyOnce() {
+        ArmyEngine.TacticalEncounter encounter = encounter();
+        List<CampaignBattleSession.ArmyState> armyStates = armies();
+        List<CampaignVirtualBattle.Participant> participants =
+                CampaignVirtualBattle.fromReserves(encounter, armyStates, Map.of("levy", "levy_spear"));
+
+        CampaignBattleSession session = new CampaignBattleSession(encounter, armyStates);
+        session.registerVirtualParticipants(participants);
+        Map<String, CampaignBattleSession.Outcome> outcomes =
+                CampaignVirtualBattle.simulate(encounter.id(), participants);
+        session.applyVirtualOutcomes(outcomes);
+
+        assertTrue(session.readyToResolve(), "all 20,000 canonical participants must have terminal outcomes");
+        String persisted = session.toJson();
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter, persisted);
+        assertTrue(restored.readyToResolve(), "restart must restore all UUID ownership and outcomes");
+        assertEquals(session.observations(), restored.observations());
+        assertEquals(participants, restored.virtualParticipants());
+
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(20_000, result.deployedSurvivorsA() + result.deployedLossesA()
+                + result.deployedSurvivorsB() + result.deployedLossesB());
+        assertEquals(10_000, result.deployedSurvivorsA() + result.deployedLossesA());
+        assertEquals(10_000, result.deployedSurvivorsB() + result.deployedLossesB());
+        assertEquals(20_000, result.deployedA().get(101).get("levy"));
+        assertEquals(20_000, result.deployedB().get(202).get("levy"));
+
+        int survivingA = result.survivorsA().get(101).getOrDefault("levy", 0);
+        int survivingB = result.survivorsB().get(202).getOrDefault("levy", 0);
+        assertTrue(survivingA >= 0 && survivingA <= MANPOWER_PER_SIDE);
+        assertTrue(survivingB >= 0 && survivingB <= MANPOWER_PER_SIDE);
+        assertEquals(MANPOWER_PER_SIDE, survivingA
+                + outcomes.entrySet().stream().filter(e -> participants.stream()
+                        .anyMatch(p -> p.entityId().equals(e.getKey()) && p.sideA())
+                        && (e.getValue() == CampaignBattleSession.Outcome.DEAD
+                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED))
+                .mapToInt(e -> participants.stream().filter(p -> p.entityId().equals(e.getKey()))
+                        .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum()).sum());
+        assertEquals(MANPOWER_PER_SIDE, survivingB
+                + outcomes.entrySet().stream().filter(e -> participants.stream()
+                        .anyMatch(p -> p.entityId().equals(e.getKey()) && !p.sideA())
+                        && (e.getValue() == CampaignBattleSession.Outcome.DEAD
+                        || e.getValue() == CampaignBattleSession.Outcome.CAPTURED))
+                .mapToInt(e -> participants.stream().filter(p -> p.entityId().equals(e.getKey()))
+                        .mapToInt(CampaignVirtualBattle.Participant::strategicCount).sum()).sum());
+    }
+
+    @Test
     void duplicateCanonicalUuidIsRejectedInsteadOfBeingCountedTwice() {
         List<CampaignVirtualBattle.Participant> participants =
                 CampaignVirtualBattle.fromReserves(encounter(), armies(), Map.of("levy", "levy_spear"));
