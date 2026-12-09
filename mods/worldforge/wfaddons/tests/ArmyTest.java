@@ -236,7 +236,12 @@ public class ArmyTest {
                 + " goals=" + aw.goals + " recentEvents=" + ai.events.stream().skip(Math.max(0, ai.events.size()-12)).toList()
                 + " events=" + ai.events.size());
         ok(ai.events.size() > 5, "ИИ воевал: событий " + ai.events.size());
-        ok(!aw.active || Math.abs(aw.score) > 0 || ai.events.stream().anyMatch(x -> x.contains("осаждает") || x.contains("взято") || x.contains("сражается")), "война не застыла: есть мирное соглашение, счёт или подтверждённые осады/захваты (день " + day + ", активна=" + aw.active + ", счёт " + Math.round(aw.score) + ")");
+        boolean siegeReadyForTacticalAssault = ai.armies.values().stream().anyMatch(army ->
+                army.siegeTitle != 0 && army.lastEvent.contains("требуется тактический штурм"));
+        ok(!aw.active || Math.abs(aw.score) > 0 || siegeReadyForTacticalAssault,
+                "война не застыла: есть мирное соглашение, военный счёт или осада, переданная на тактический штурм "
+                        + "(день " + day + ", активна=" + aw.active + ", счёт " + Math.round(aw.score)
+                        + ", tacticalSiegeReady=" + siegeReadyForTacticalAssault + ")");
         ai.events.stream().limit(8).forEach(System.out::println);
 
         // сохранение
