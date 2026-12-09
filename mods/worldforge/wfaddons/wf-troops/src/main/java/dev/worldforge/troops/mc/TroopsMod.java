@@ -3759,15 +3759,25 @@ public class TroopsMod {
             String originalRealm = participants.get(0).realm();
             if (participants.stream().anyMatch(p -> !p.realm().equals(originalRealm)))
                 throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + entry.getKey());
-            int survivors = (int) participants.stream().filter(p -> {
-                CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
-                return winnerRealm.equals(p.realm()) && (outcome == CampaignBattleSession.Outcome.ALIVE
-                        || outcome == CampaignBattleSession.Outcome.WOUNDED);
-            }).count();
+            List<Forts.GarrisonMember> survivingRoster = new ArrayList<>();
+            for (CampaignBattleSession.FortParticipant participant : participants) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (!winnerRealm.equals(participant.realm())
+                        || (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED)) continue;
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Выживший защитник не загружен при фиксации UUID-реестра: "
+                            + participant.entityId());
+                survivingRoster.add(new Forts.GarrisonMember(participant.entityId(), body.characterId,
+                        body.unitId(), body.moralePct(),
+                        (int) Math.round(body.supplyCombatMultiplier() * 100)));
+            }
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !winnerRealm.equals(originalRealm))
                 transferFortProvinceToRealm(map, fort, winnerRealm);
-            FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm, survivors);
+            FORTS.applyCampaignBattleOutcome(encounter.id(), entry.getKey(), originalRealm, winnerRealm,
+                    survivingRoster);
         }
         if (!saveDurably())
             throw new IllegalStateException("Не удалось сохранить потери и контроль гарнизонов");
