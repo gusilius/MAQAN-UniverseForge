@@ -3252,14 +3252,34 @@ public class TroopsMod {
         }
         if (positions.isEmpty() || !positions.keySet().equals(expected))
             throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
-        if (!current.keySet().containsAll(expected))
-            throw new IllegalStateException("Ожидание загрузки всех участников перед восстановлением развёртывания");
-        TroopEntity first = current.get(expected.iterator().next());
+
+        // A physical UUID may now be virtualized because its saved deployment chunk is
+        // unloaded. Keep its planned slot in the formation centroid, but do not require
+        // a Minecraft body or load that chunk to replay the remaining physical deployment.
+        Set<String> virtualized = session.virtualParticipants().stream()
+                .map(CampaignVirtualBattle.Participant::entityId)
+                .filter(expected::contains)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<String> materializedExpected = new HashSet<>(expected);
+        materializedExpected.removeAll(virtualized);
+        if (!current.keySet().containsAll(materializedExpected))
+            throw new IllegalStateException("Ожидание загрузки материализованных участников перед восстановлением развёртывания");
+        if (materializedExpected.isEmpty()) {
+            session.markDeploymentApplied();
+            if (!saveDurably()) {
+                actionPersistenceBlocked = true;
+                throw new IllegalStateException("Не удалось сохранить подтверждение виртуального восстановления развёртывания");
+            }
+            return;
+        }
+        TroopEntity first = current.get(materializedExpected.iterator().next());
         if (!(first.level() instanceof ServerLevel level)
                 || !level.dimension().location().toString().equals(session.deploymentDimension()))
             throw new IllegalStateException("Измерение сохранённого развёртывания недоступно");
         double ax = 0, az = 0, bx = 0, bz = 0;
         int ac = 0, bc = 0;
+        // Use all canonical planned slots, including virtualized participants, so the
+        // formation does not collapse toward whichever chunks happened to reload.
         for (CampaignBattleSession.ArmyState army : session.armies())
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                 CampaignBattleField.Position p = positions.get(participant.entityId());
@@ -3271,15 +3291,16 @@ public class TroopsMod {
         }
         if (ac == 0 || bc == 0) throw new IllegalStateException("В плане развёртывания отсутствует одна из сторон");
         ax /= ac; az /= ac; bx /= bc; bz /= bc;
-        for (String id : expected) {
+        for (String id : materializedExpected) {
             CampaignBattleField.Position p = positions.get(id);
             if (!isChunkLoaded(level, BlockPos.containing(p.x(), 64, p.z())))
-                throw new IllegalStateException("Ожидание загрузки чанков поля боя");
+                throw new IllegalStateException("Ожидание загрузки чанков материализованных участников");
         }
         for (CampaignBattleSession.ArmyState army : session.armies())
             for (CampaignArmyProjection.Participant participant : army.projection().participants())
-                restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
-                        army.sideA(), ax, az, bx, bz, level);
+                if (!virtualized.contains(participant.entityId()))
+                    restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
+                            army.sideA(), ax, az, bx, bz, level);
         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
             restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
                     participant.sideA(), ax, az, bx, bz, level);
@@ -3429,7 +3450,9 @@ public class TroopsMod {
                             continue;
                         current.put(participant.entityId(), troop);
                     }
-                    resumeCampaignDeployment(session, current);
+                    // Virtualize missing canonical bodies before replaying deployment.
+                    // Otherwise a single unloaded chunk would block restoration of every other
+                    // participant even though the session already owns their stable UUIDs.
                     // Virtualize only when the saved deployment chunk is actually unloaded.
                     // A missing entity in a loaded chunk may still be in a death/spawn transition.
                     for (CampaignBattleSession.ArmyState army : session.armies()) {
@@ -3444,6 +3467,7 @@ public class TroopsMod {
                                     participant.troopUnitId(), 75, 75);
                         }
                     }
+                    resumeCampaignDeployment(session, current);
                     Set<String> virtualIds = session.virtualParticipants().stream()
                             .map(CampaignVirtualBattle.Participant::entityId)
                             .collect(java.util.stream.Collectors.toSet());
