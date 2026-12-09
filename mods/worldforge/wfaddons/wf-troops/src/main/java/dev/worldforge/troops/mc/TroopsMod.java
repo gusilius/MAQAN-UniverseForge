@@ -3859,7 +3859,9 @@ public class TroopsMod {
             List<String> survivingIds = entry.getValue().stream()
                     .filter(p -> {
                         CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
-                        return winnerRealm.equals(p.realm()) && outcome == CampaignBattleSession.Outcome.ALIVE;
+                        return winnerRealm.equals(p.realm())
+                                && (outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED);
                     }).map(CampaignBattleSession.FortParticipant::entityId).toList();
             Forts.Fort fort = FORTS.get(entry.getKey());
             if (fort != null && !survivingIds.isEmpty()) {
