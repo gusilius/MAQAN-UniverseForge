@@ -1148,6 +1148,22 @@ public class TroopsMod {
         removeLive(t.getUUID().toString());
     }
 
+    /** Removes a dead fort defender from the durable roster without treating chunk unload as death. */
+    private static void removeDeadFortGarrisonMember(TroopEntity troop) {
+        if (troop == null || troop.fortId <= 0 || campaignFortEngaged(troop.fortId)) return;
+        Forts.GarrisonMember previous = FORTS.garrisonRoster(troop.fortId).stream()
+                .filter(member -> member.entityId().equals(troop.getUUID().toString()))
+                .findFirst().orElse(null);
+        if (previous == null) return;
+        if (!FORTS.removeGarrisonMember(troop.fortId, previous.entityId())) return;
+        if (!saveDurably()) {
+            FORTS.registerGarrisonMember(troop.fortId, previous);
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось сохранить исключение погибшего защитника из UUID-реестра крепости "
+                    + troop.fortId + ": " + previous.entityId());
+        }
+    }
+
     /**
      * Write the death intent before mutating Character state. On any storage/identity error
      * the physical body remains present and invulnerable; it cannot silently disappear.
@@ -1156,6 +1172,7 @@ public class TroopsMod {
         if (troop == null) return false;
         String entityId = troop.getUUID().toString();
         if (!ModList.get().isLoaded("wf_people")) {
+            removeDeadFortGarrisonMember(troop);
             removeLive(entityId);
             SQUADS.remove(entityId);
             return true;
@@ -1236,6 +1253,7 @@ public class TroopsMod {
         }
         boolean completed = completePendingDeath(pending, false);
         if (!completed) actionPersistenceBlocked = true;
+        else removeDeadFortGarrisonMember(troop);
         return completed;
     }
 
