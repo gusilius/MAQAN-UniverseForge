@@ -36,9 +36,11 @@ final class FortService {
     private FortService() {}
 
     record CampaignGarrisonSnapshot(List<dev.worldforge.troops.CampaignBattleDeployment.FortDeployment> deployments,
+                                    List<dev.worldforge.troops.CampaignBattleSession.FortVirtualParticipant> virtualParticipants,
                                     Map<String, TroopEntity> troops, int sideACount, int sideBCount) {
         CampaignGarrisonSnapshot {
             deployments = List.copyOf(deployments);
+            virtualParticipants = List.copyOf(virtualParticipants);
             troops = Map.copyOf(troops);
         }
     }
@@ -57,6 +59,7 @@ final class FortService {
             Map<Integer, String> sideBRealms,
             int battleLocationId) {
         List<dev.worldforge.troops.CampaignBattleDeployment.FortDeployment> deployments = new ArrayList<>();
+        List<dev.worldforge.troops.CampaignBattleSession.FortVirtualParticipant> virtualFortParticipants = new ArrayList<>();
         Map<String, TroopEntity> troopsById = new LinkedHashMap<>();
         int sideA = 0, sideB = 0;
         Set<String> realmsA = new HashSet<>(sideARealms.values());
@@ -74,58 +77,76 @@ final class FortService {
             ServerLevel level = level(server, fort.dim);
             if (level == null || !belongsToMap.test(level))
                 throw new IllegalStateException("Крепость участника находится вне загруженной карты: " + fort.id);
-            int minChunkX = net.minecraft.util.Mth.floor((fort.x - fort.radius) / 16.0);
-            int maxChunkX = net.minecraft.util.Mth.floor((fort.x + fort.radius) / 16.0);
-            int minChunkZ = net.minecraft.util.Mth.floor((fort.z - fort.radius) / 16.0);
-            int maxChunkZ = net.minecraft.util.Mth.floor((fort.z + fort.radius) / 16.0);
-            boolean allChunksLoaded = true;
-            for (int cx = minChunkX; cx <= maxChunkX; cx++)
-                for (int cz = minChunkZ; cz <= maxChunkZ; cz++)
-                    if (level.getChunk(cx, cz, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null)
-                        allChunksLoaded = false;
-            if (!allChunksLoaded && fort.garrison > 0)
-                throw new IllegalStateException("Гарнизон крепости " + fort.id + " частично выгружен; бой заблокирован до загрузки всех его чанков");
-            if (!allChunksLoaded) continue;
             double radius = fort.radius + 1.5;
             List<TroopEntity> guards = level.getEntitiesOfClass(TroopEntity.class,
                     new AABB(fort.x - radius, level.getMinBuildHeight(), fort.z - radius,
                             fort.x + radius, level.getMaxBuildHeight(), fort.z + radius),
                     troop -> troop.isAlive() && troop.fortId == fort.id);
             List<Forts.GarrisonMember> canonicalRoster = TroopsMod.FORTS.garrisonRoster(fort.id);
-            if (!canonicalRoster.isEmpty()) {
-                Set<String> expectedIds = canonicalRoster.stream().map(Forts.GarrisonMember::entityId)
-                        .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
-                Set<String> loadedIds = guards.stream().map(troop -> troop.getUUID().toString())
-                        .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
-                if (!expectedIds.equals(loadedIds))
-                    throw new IllegalStateException("Физический состав гарнизона крепости " + fort.id
-                            + " не совпадает с каноническим UUID-реестром; отсутствующие сущности не считаются потерями");
-            } else if (fort.garrison > 0 && guards.size() != fort.garrison) {
-                throw new IllegalStateException("Старый гарнизон крепости " + fort.id
-                        + " ещё не мигрирован в UUID-реестр; требуется полная сверка сущностей");
+            if (canonicalRoster.isEmpty() && fort.garrison > 0) {
+                // Legacy count-only forts cannot safely virtualize absent bodies: UUIDs are
+                // unknown until every expected physical defender has been observed.
+                int minChunkX = net.minecraft.util.Mth.floor((fort.x - fort.radius) / 16.0);
+                int maxChunkX = net.minecraft.util.Mth.floor((fort.x + fort.radius) / 16.0);
+                int minChunkZ = net.minecraft.util.Mth.floor((fort.z - fort.radius) / 16.0);
+                int maxChunkZ = net.minecraft.util.Mth.floor((fort.z + fort.radius) / 16.0);
+                for (int cx = minChunkX; cx <= maxChunkX; cx++)
+                    for (int cz = minChunkZ; cz <= maxChunkZ; cz++)
+                        if (level.getChunk(cx, cz, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null)
+                            throw new IllegalStateException("Старый гарнизон крепости " + fort.id
+                                    + " не имеет UUID-реестра и не может быть виртуализирован до полной миграции");
+                if (guards.size() != fort.garrison)
+                    throw new IllegalStateException("Старый гарнизон крепости " + fort.id
+                            + " не совпадает с физическим составом; требуется сверка UUID");
+                canonicalRoster = guards.stream().map(troop -> new Forts.GarrisonMember(
+                        troop.getUUID().toString(), troop.characterId, troop.unitId(),
+                        troop.moralePct(), (int) Math.round(troop.supplyCombatMultiplier() * 100),
+                        troop.getX(), troop.getZ())).toList();
+                TroopsMod.FORTS.replaceGarrisonRoster(fort.id, canonicalRoster);
             }
-            if (canonicalRoster.isEmpty() && !guards.isEmpty()) {
-                // One-time migration for legacy count-only forts. This is safe only because
-                // every expected body is loaded and the old count was checked above.
-                List<Forts.GarrisonMember> migrated = guards.stream().map(troop ->
-                        new Forts.GarrisonMember(troop.getUUID().toString(), troop.characterId,
-                                troop.unitId(), troop.moralePct(),
-                                (int) Math.round(troop.supplyCombatMultiplier() * 100))).toList();
-                TroopsMod.FORTS.replaceGarrisonRoster(fort.id, migrated);
-            }
+            Map<String, TroopEntity> loadedById = new HashMap<>();
             for (TroopEntity troop : guards) {
                 String id = troop.getUUID().toString();
-                if (troopsById.putIfAbsent(id, troop) != null)
-                    throw new IllegalStateException("Физический UUID повторяется в нескольких гарнизонах: " + id);
-                if (!fort.realm.equals(troop.realm) || !dimension.equals(level.dimension().location().toString()))
+                if (loadedById.putIfAbsent(id, troop) != null)
+                    throw new IllegalStateException("Повтор UUID внутри гарнизона крепости: " + id);
+                if (!fort.realm.equals(troop.realm)
+                        || !dimension.equals(level.dimension().location().toString()))
                     throw new IllegalStateException("Гарнизонный боец не совпадает с владельцем/измерением крепости: " + id);
-                deployments.add(new dev.worldforge.troops.CampaignBattleDeployment.FortDeployment(
-                        new dev.worldforge.troops.CampaignBattleSession.FortParticipant(
-                                id, fort.id, fort.realm, troop.unitId(), onA, dimension, troop.getX(), troop.getZ())));
+            }
+            Set<String> expectedIds = canonicalRoster.stream().map(Forts.GarrisonMember::entityId)
+                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+            if (!expectedIds.containsAll(loadedById.keySet()))
+                throw new IllegalStateException("В крепости обнаружен физический защитник вне канонического UUID-реестра: " + fort.id);
+            for (Forts.GarrisonMember member : canonicalRoster) {
+                TroopEntity troop = loadedById.get(member.entityId());
+                if (troop != null) {
+                    // Refresh last-known location and readiness from the actual canonical body.
+                    TroopsMod.FORTS.updateGarrisonMember(fort.id, new Forts.GarrisonMember(
+                            member.entityId(), troop.characterId, troop.unitId(), troop.moralePct(),
+                            (int) Math.round(troop.supplyCombatMultiplier() * 100),
+                            troop.getX(), troop.getZ()));
+                    if (troopsById.putIfAbsent(member.entityId(), troop) != null)
+                        throw new IllegalStateException("Физический UUID повторяется в нескольких гарнизонах: " + member.entityId());
+                    deployments.add(new dev.worldforge.troops.CampaignBattleDeployment.FortDeployment(
+                            new dev.worldforge.troops.CampaignBattleSession.FortParticipant(
+                                    member.entityId(), fort.id, fort.realm, troop.unitId(), onA, dimension,
+                                    troop.getX(), troop.getZ())));
+                    if (onA) sideA++; else sideB++;
+                    continue;
+                }
+                if (member.characterId().isBlank())
+                    throw new IllegalStateException("Выгруженный защитник не имеет канонического Character UUID: " + member.entityId());
+                CampaignBattleField.Position last = new CampaignBattleField.Position(member.x(), member.z());
+                double dx = member.x() - field.centerX(), dz = member.z() - field.centerZ();
+                if (dx * dx + dz * dz > field.radius() * field.radius())
+                    throw new IllegalStateException("Последняя позиция защитника находится вне поля боя: " + member.entityId());
+                virtualFortParticipants.add(new dev.worldforge.troops.CampaignBattleSession.FortVirtualParticipant(
+                        member.entityId(), member.characterId(), fort.id, fort.realm, member.troopUnitId(),
+                        onA, dimension, member.x(), member.z(), member.morale(), member.supply()));
                 if (onA) sideA++; else sideB++;
             }
         }
-        return new CampaignGarrisonSnapshot(deployments, troopsById, sideA, sideB);
+        return new CampaignGarrisonSnapshot(deployments, virtualFortParticipants, troopsById, sideA, sideB);
     }
 
     static ServerLevel level(MinecraftServer server, String dim) {
