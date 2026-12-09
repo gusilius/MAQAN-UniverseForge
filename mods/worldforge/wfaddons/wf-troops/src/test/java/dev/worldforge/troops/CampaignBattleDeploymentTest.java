@@ -53,6 +53,52 @@ class CampaignBattleDeploymentTest {
         assertFalse(ready.session().deploymentApplied());
     }
 
+
+    @Test
+    void mixedLoadedAndUnloadedPhysicalRosterKeepsCanonicalIdentityAcrossRestore() {
+        String unloadedId = "00000000-0000-0000-0000-000000000011";
+        String characterId = "00000000-0000-0000-0000-000000000111";
+        CampaignArmyProjection.Snapshot mixed = CampaignArmyProjection.project(Map.of("levy", 40),
+                List.of(
+                        new CampaignArmyProjection.Participant("a1", "levy_spear", "levy", "person-a"),
+                        new CampaignArmyProjection.Participant(unloadedId, "levy_spear", "levy", characterId)),
+                Map.of("levy", "levy_spear"));
+        var a = new CampaignBattleDeployment.ArmyDeployment(
+                new CampaignBattleSession.ArmyState(11, "realm-a", true, mixed), "minecraft:overworld",
+                List.of(new CampaignBattleDeployment.PhysicalPosition("a1", "minecraft:overworld", -30, 0)));
+        var b = deployments().get(1);
+        var unloaded = new CampaignBattleDeployment.UnloadedPhysicalParticipant(
+                11, unloadedId, characterId, "levy_spear", "minecraft:overworld",
+                -32, 0, 80, 70);
+
+        var ready = CampaignBattleDeployment.prepare(encounter(), field(), List.of(a, b), List.of(),
+                List.of(unloaded), position -> true);
+        CampaignBattleSession original = ready.session();
+        assertEquals(2, ready.participantPositions().size());
+        assertEquals(1, original.virtualParticipants().size());
+        var virtual = original.virtualParticipants().iterator().next();
+        assertEquals(unloadedId, virtual.entityId());
+        assertEquals(characterId, virtual.characterId());
+        assertFalse(virtual.reserveBacked());
+        assertTrue(original.materializeVirtualizedParticipant(unloadedId));
+        assertTrue(original.virtualParticipants().isEmpty());
+        assertTrue(original.virtualizeUnloadedPhysicalParticipant(
+                unloadedId, characterId, "levy_spear", 80, 70));
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), original.toJson());
+        assertEquals(unloadedId, restored.virtualParticipants().iterator().next().entityId());
+        restored.observe("a1", CampaignBattleSession.Outcome.ALIVE);
+        restored.observe(unloadedId, CampaignBattleSession.Outcome.WOUNDED);
+        restored.observe("b1", CampaignBattleSession.Outcome.ALIVE);
+        assertTrue(restored.readyToResolve());
+        CampaignBattleSession.Result result = restored.resolve("realm-a");
+        assertEquals(2, result.deployedSurvivorsA());
+        assertEquals(0, result.deployedLossesA());
+        assertEquals(Map.of("levy", 60), result.survivorsA().get(11));
+        assertEquals(Map.of("levy", 20), result.deployedA().get(11));
+        assertEquals(java.util.Set.of(unloadedId), result.woundedEntityIds());
+    }
+
     @Test
     void remotePhysicalArmyCannotBeTeleportedIntoCampaignBattle() {
         assertDoesNotThrow(() -> CampaignBattleDeployment.requireAtBattlefield(field(), -30, 0));
