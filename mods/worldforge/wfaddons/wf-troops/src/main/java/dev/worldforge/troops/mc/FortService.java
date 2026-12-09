@@ -272,8 +272,7 @@ final class FortService {
                             || TroopsMod.DEATHS.hasCompletedEntity(member.entityId())
                             || TroopsMod.TRANSITIONS.hasCompletedEntity(member.entityId())
                             || (characterId != null && !characterId.isBlank()
-                            && (TroopsMod.DEATHS.get(characterId) != null
-                            || TroopsMod.TRANSITIONS.get(characterId) != null))) continue;
+                            && TroopsMod.hasPendingTerminalCharacterRecord(characterId))) continue;
                     capturedRoster.add(member);
                 }
                 TroopsMod.FORTS.replaceGarrisonRoster(f.id, capturedRoster);
