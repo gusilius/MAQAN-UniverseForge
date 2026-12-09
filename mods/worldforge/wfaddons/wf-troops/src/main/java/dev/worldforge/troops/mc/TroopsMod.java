@@ -126,6 +126,86 @@ public class TroopsMod {
         if (LIVE.remove(entityId) != null)
             dev.worldforge.mod.MaqanPerformanceTelemetry.troopDespawned();
     }
+
+    /**
+     * Recreates one canonical garrison body only inside an already FULL-loaded chunk.
+     * The durable roster is deliberately retained: it remains the identity/source of truth
+     * across unloads, failed entity insertion and process restarts.
+     */
+    static boolean materializeGarrisonMember(ServerLevel level, Forts.Fort fort,
+                                              Forts.GarrisonMember member) {
+        if (level == null || fort == null || member == null
+                || level.isClientSide || !fort.dim.equals(level.dimension().location().toString()))
+            return false;
+        final UUID entityUuid;
+        try {
+            entityUuid = UUID.fromString(member.entityId());
+        } catch (IllegalArgumentException invalidUuid) {
+            LOGGER.error("wf_troops: invalid canonical garrison entity UUID for fort {}: {}",
+                    fort.id, member.entityId());
+            return false;
+        }
+        String entityId = entityUuid.toString();
+        if (LIVE.containsKey(entityId) || level.getEntity(entityUuid) != null
+                || CAPTIVES.hasEntity(entityId)
+                || TRANSITIONS.hasCompletedEntity(entityId))
+            return false;
+        String characterId = member.characterId();
+        if (characterId != null && !characterId.isBlank()) {
+            if (TRANSITIONS.isCompleted(characterId, entityId)
+                    || TRANSITIONS.get(characterId) != null || DEATHS.get(characterId) != null)
+                return false;
+            if (ModList.get().isLoaded("wf_people")) {
+                try (PersonBinding binding = acquirePersonGlobal(characterId, false)) {
+                    // A missing or dead canonical Character is not permission to resurrect a body.
+                    if (binding == null || !binding.character().alive
+                            || !characterId.equals(binding.character().globalId))
+                        return false;
+                }
+            }
+        } else if (ModList.get().isLoaded("wf_people")) {
+            return false;
+        }
+
+        TroopDefs.Unit unit = DEFS.units.get(member.troopUnitId());
+        if (unit == null) {
+            LOGGER.error("wf_troops: canonical garrison {} references missing troop type {}",
+                    entityId, member.troopUnitId());
+            return false;
+        }
+
+        double x = member.x(), z = member.z();
+        if (!Double.isFinite(x) || !Double.isFinite(z)
+                || Math.hypot(x - fort.x, z - fort.z) > fort.radius + 2.0) {
+            x = fort.x;
+            z = fort.z;
+        }
+        int blockX = net.minecraft.util.Mth.floor(x);
+        int blockZ = net.minecraft.util.Mth.floor(z);
+        BlockPos column = new BlockPos(blockX, level.getMinBuildHeight(), blockZ);
+        if (!isChunkLoaded(level, column)) return false;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+        if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) return false;
+
+        TroopEntity troop = TROOP.get().create(level);
+        if (troop == null) return false;
+        troop.setUUID(entityUuid);
+        String owner = fort.owner == null || fort.owner.isBlank()
+                ? "fort:" + fort.id : fort.owner;
+        troop.setup(unit, owner);
+        troop.realm = fort.realm == null ? "" : fort.realm;
+        troop.fortId = fort.id;
+        troop.setCharacterId(characterId);
+        troop.setMorale(member.morale());
+        troop.moveTo(x + 0.5, y, z + 0.5, 0.0F, 0.0F);
+        if (!level.addFreshEntity(troop)) {
+            troop.discard();
+            return false;
+        }
+        double readiness = Math.max(0.65, Math.min(1.0, member.supply() / 100.0));
+        troop.setSupplyReadiness(readiness, readiness);
+        return true;
+    }
     /** Durable death outbox; a soldier body is retained until the canonical Character estate is committed. */
     private static final MilitaryDeathLedger DEATHS = new MilitaryDeathLedger();
     /** Durable strategic roster -> physical troop deployment journal. */
