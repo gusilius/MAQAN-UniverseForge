@@ -121,9 +121,21 @@ final class FortService {
             for (Forts.GarrisonMember member : canonicalRoster) {
                 TroopEntity troop = loadedById.get(member.entityId());
                 if (troop != null) {
-                    // Refresh last-known location and readiness from the actual canonical body.
+                    // The durable roster is authoritative for Character identity. A legacy or
+                    // partially restored entity may have an empty NBT field; never erase the
+                    // canonical UUID merely because the physical body has not rebound yet.
+                    if (troop.characterId == null || troop.characterId.isBlank()) {
+                        troop.setCharacterId(member.characterId());
+                    } else if (!member.characterId().equals(troop.characterId)) {
+                        throw new IllegalStateException("Физический защитник имеет другой Character UUID: "
+                                + member.entityId() + " (roster=" + member.characterId()
+                                + ", entity=" + troop.characterId + ")");
+                    }
+                    if (!member.troopUnitId().equals(troop.unitId()))
+                        throw new IllegalStateException("Физический защитник имеет другой тип войск: " + member.entityId());
+                    // Refresh last-known location and readiness without changing canonical identity.
                     TroopsMod.FORTS.updateGarrisonMember(fort.id, new Forts.GarrisonMember(
-                            member.entityId(), troop.characterId, troop.unitId(), troop.moralePct(),
+                            member.entityId(), member.characterId(), member.troopUnitId(), troop.moralePct(),
                             (int) Math.round(troop.supplyCombatMultiplier() * 100),
                             troop.getX(), troop.getZ()));
                     if (troopsById.putIfAbsent(member.entityId(), troop) != null)
