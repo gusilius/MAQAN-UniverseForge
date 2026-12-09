@@ -104,6 +104,15 @@ final class FortService {
                 throw new IllegalStateException("Старый гарнизон крепости " + fort.id
                         + " ещё не мигрирован в UUID-реестр; требуется полная сверка сущностей");
             }
+            if (canonicalRoster.isEmpty() && !guards.isEmpty()) {
+                // One-time migration for legacy count-only forts. This is safe only because
+                // every expected body is loaded and the old count was checked above.
+                List<Forts.GarrisonMember> migrated = guards.stream().map(troop ->
+                        new Forts.GarrisonMember(troop.getUUID().toString(), troop.characterId,
+                                troop.unitId(), troop.moralePct(),
+                                (int) Math.round(troop.supplyCombatMultiplier() * 100))).toList();
+                TroopsMod.FORTS.replaceGarrisonRoster(fort.id, migrated);
+            }
             for (TroopEntity troop : guards) {
                 String id = troop.getUUID().toString();
                 if (troopsById.putIfAbsent(id, troop) != null)
