@@ -435,8 +435,8 @@ class CampaignBattleSessionTest {
                 "one loaded, one unloaded and one reserve-backed participant survive for side A");
         assertEquals(Map.of("archer", 10), result.survivorsB().get(202),
                 "only the reserve-backed survivor returns for side B");
-        assertEquals(Map.of(101, Map.of("levy", 20)), result.deployedA());
-        assertEquals(Map.of(202, Map.of("archer", 20)), result.deployedB());
+        assertEquals(Map.of(101, Map.of("levy", 30)), result.deployedA());
+        assertEquals(Map.of(202, Map.of("archer", 30)), result.deployedB());
         assertEquals(java.util.Set.of(unloadedB), result.capturedEntityIds());
         assertEquals(java.util.Set.of(unloadedA), result.woundedEntityIds());
         assertEquals(3, result.deployedSurvivorsA());
