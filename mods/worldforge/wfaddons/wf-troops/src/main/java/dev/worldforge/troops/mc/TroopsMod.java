@@ -3617,7 +3617,7 @@ public class TroopsMod {
                     if (nextVirtualRound <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS
                             && session.virtualParticipants().stream()
                             .anyMatch(participant -> !session.observations().containsKey(participant.entityId()))) {
-                        long physicalPowerA = 0, physicalPowerB = 0;
+                        long roundPhysicalPowerA = 0, roundPhysicalPowerB = 0;
                         for (CampaignBattleSession.ArmyState army : session.armies())
                             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                                 if (virtualIds.contains(participant.entityId())) continue;
@@ -3626,8 +3626,8 @@ public class TroopsMod {
                                 long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
                                         Muster.SCALE, body.moralePct(),
                                         (int) Math.round(body.supplyCombatMultiplier() * 100));
-                                if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
-                                else physicalPowerB = Math.addExact(physicalPowerB, power);
+                                if (army.sideA()) roundPhysicalPowerA = Math.addExact(roundPhysicalPowerA, power);
+                                else roundPhysicalPowerB = Math.addExact(roundPhysicalPowerB, power);
                             }
                         for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
                             TroopEntity body = current.get(participant.entityId());
@@ -3635,8 +3635,8 @@ public class TroopsMod {
                             long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
                                     Muster.SCALE, body.moralePct(),
                                     (int) Math.round(body.supplyCombatMultiplier() * 100));
-                            if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
-                            else physicalPowerB = Math.addExact(physicalPowerB, power);
+                            if (participant.sideA()) roundPhysicalPowerA = Math.addExact(roundPhysicalPowerA, power);
+                            else roundPhysicalPowerB = Math.addExact(roundPhysicalPowerB, power);
                         }
                         List<CampaignVirtualBattle.Participant> activeVirtual = session.virtualParticipants().stream()
                                 .filter(participant -> {
@@ -3649,7 +3649,7 @@ public class TroopsMod {
                                 .collect(java.util.stream.Collectors.toSet());
                         Map<String, CampaignBattleSession.Outcome> roundOutcomes =
                                 CampaignVirtualBattle.simulateRound(encounter.id(), activeVirtual,
-                                        resolvedVirtual, physicalPowerA, physicalPowerB, nextVirtualRound);
+                                        resolvedVirtual, roundPhysicalPowerA, roundPhysicalPowerB, nextVirtualRound);
                         session.applyVirtualRoundOutcomes(nextVirtualRound, roundOutcomes);
                     }
                     if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить ход физического боя");
