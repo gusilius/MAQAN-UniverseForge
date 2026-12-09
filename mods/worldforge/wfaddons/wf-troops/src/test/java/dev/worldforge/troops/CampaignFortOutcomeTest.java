@@ -208,6 +208,39 @@ class CampaignFortOutcomeTest {
         assertFalse(forts.hasCampaignOutcome("battle:count-only", keep.id));
     }
 
+
+    @Test
+    void localSiegeTickCannotReplaceCanonicalRosterWithLoadedSubset() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Unloaded Watch", "owner", "realm-a",
+                "minecraft:overworld", 0, 0, 18, 2);
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("loaded-guard", "", "infantry", 100, 100));
+        forts.registerGarrisonMember(keep.id, new Forts.GarrisonMember("unloaded-guard", "", "archer", 80, 90));
+
+        forts.tick(keep, 0, 0, 1, false, 1.0);
+        assertEquals(2, keep.garrison, "a local entity scan must not erase unloaded canonical defenders");
+        assertEquals(List.of("loaded-guard", "unloaded-guard"),
+                forts.garrisonRoster(keep.id).stream().map(Forts.GarrisonMember::entityId).toList());
+    }
+
+    @Test
+    void legacyCountOnlyFortCanBeMigratedOnlyWithCompletePhysicalRoster() {
+        Forts forts = new Forts();
+        Forts.Fort keep = forts.create("Legacy Watch", "owner", "realm-a",
+                "minecraft:overworld", 0, 0, 18, 2);
+        keep.garrison = 2;
+        String legacy = forts.toJson();
+        Forts restored = new Forts();
+        restored.fromJson(legacy);
+        assertEquals(2, restored.get(keep.id).garrison);
+        assertTrue(restored.garrisonRoster(keep.id).isEmpty(),
+                "legacy count-only records must not fabricate participant UUIDs");
+        restored.replaceGarrisonRoster(keep.id, List.of(
+                new Forts.GarrisonMember("legacy-guard-a", "", "infantry", 100, 100),
+                new Forts.GarrisonMember("legacy-guard-b", "", "infantry", 100, 100)));
+        assertEquals(2, restored.garrisonRoster(keep.id).size());
+    }
+
     @Test
     void fortProvinceBindingSurvivesReloadAndOnlyOwnLocationForcesDefense() {
         Forts forts = new Forts();
