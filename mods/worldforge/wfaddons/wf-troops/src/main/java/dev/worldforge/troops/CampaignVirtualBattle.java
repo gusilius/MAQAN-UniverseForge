@@ -17,6 +17,8 @@ public final class CampaignVirtualBattle {
     private CampaignVirtualBattle() {}
 
     public static final int MAX_CANONICAL_PARTICIPANTS = 100_000;
+    /** Eight durable virtual combat rounds spread across the live tactical encounter. */
+    public static final int VIRTUAL_COMBAT_ROUNDS = 8;
 
     public record Participant(String entityId, String characterId, int armyId, String realm,
                               boolean sideA, String strategicUnitId, String troopUnitId,
@@ -128,6 +130,60 @@ public final class CampaignVirtualBattle {
             else if (roll < casualtyEdge + (capture + wound) * 10_000.0)
                 outcome = CampaignBattleSession.Outcome.WOUNDED;
             else if (roll < casualtyEdge + (capture + wound + retreat) * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.RETREATED;
+            else outcome = CampaignBattleSession.Outcome.ALIVE;
+            result.put(participant.entityId(), outcome);
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    /**
+     * Resolves only the deterministic slice assigned to this live combat round.
+     * All canonical virtual UUIDs are assigned to exactly one of eight rounds, so
+     * the virtual line fights alongside loaded entities instead of waiting for the
+     * physical encounter to finish. Current physical power is sampled by the caller
+     * on each round, making later slices respond to casualties and retreats.
+     */
+    public static Map<String, CampaignBattleSession.Outcome> simulateRound(
+            String encounterId, Collection<Participant> participants,
+            long physicalPowerA, long physicalPowerB, int round) {
+        if (encounterId == null || encounterId.isBlank() || participants == null
+                || physicalPowerA < 0 || physicalPowerB < 0
+                || round < 1 || round > VIRTUAL_COMBAT_ROUNDS)
+            throw new IllegalArgumentException("invalid virtual campaign combat round");
+        long powerA = physicalPowerA, powerB = physicalPowerB;
+        Set<String> seen = new HashSet<>();
+        for (Participant participant : participants) {
+            if (participant == null || !seen.add(participant.entityId()))
+                throw new IllegalArgumentException("null or duplicate virtual participant");
+            if (participant.sideA()) powerA = Math.addExact(powerA, participant.power());
+            else powerB = Math.addExact(powerB, participant.power());
+        }
+        if (powerA == 0 && powerB == 0)
+            throw new IllegalStateException("campaign round has no physical or virtual combat strength");
+        double total = (double) powerA + powerB;
+        double lossA = powerA == 0 ? 1.0
+                : powerB == 0 ? 0.04 : clamp(0.16 + (powerB - powerA) / total * 0.34, 0.04, 0.62);
+        double lossB = powerB == 0 ? 1.0
+                : powerA == 0 ? 0.04 : clamp(0.16 + (powerA - powerB) / total * 0.34, 0.04, 0.62);
+        Map<String, CampaignBattleSession.Outcome> result = new TreeMap<>();
+        for (Participant participant : participants) {
+            int bucket = (int) Math.floorMod(
+                    stableHash(encounterId + "|virtual-round|" + participant.entityId()),
+                    VIRTUAL_COMBAT_ROUNDS);
+            if (bucket != round - 1) continue;
+            int roll = (int) Math.floorMod(
+                    stableHash(encounterId + "|" + participant.entityId() + "|round:" + round), 10_000);
+            double loss = participant.sideA() ? lossA : lossB;
+            double capture = participant.sideA() == (powerA < powerB) ? 0.035 : 0.012;
+            double casualtyEdge = loss * 10_000.0;
+            CampaignBattleSession.Outcome outcome;
+            if (roll < casualtyEdge) outcome = CampaignBattleSession.Outcome.DEAD;
+            else if (roll < casualtyEdge + capture * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.CAPTURED;
+            else if (roll < casualtyEdge + (capture + 0.11) * 10_000.0)
+                outcome = CampaignBattleSession.Outcome.WOUNDED;
+            else if (roll < casualtyEdge + (capture + 0.19) * 10_000.0)
                 outcome = CampaignBattleSession.Outcome.RETREATED;
             else outcome = CampaignBattleSession.Outcome.ALIVE;
             result.put(participant.entityId(), outcome);
