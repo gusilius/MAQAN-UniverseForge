@@ -973,6 +973,21 @@ public class TroopsMod {
         }
     }
 
+    /**
+     * Captivity is an outbox operation: persist the authoritative military receipt
+     * before mutating the separately stored canonical Character record. Startup
+     * reconciliation can safely finish the Character side after a crash.
+     */
+    private static void persistCampaignCaptiveReceipt(
+            dev.worldforge.troops.CampaignCaptiveLedger.Captive captive) {
+        CAPTIVES.capture(captive);
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось надёжно записать квитанцию пленения "
+                    + captive.entityId());
+        }
+    }
+
     private static void stageCampaignCaptive(CampaignBattleSession session, String captorRealm,
                                               String sourceRealm, int fortId, TroopEntity body) {
         int severity = campaignWoundSeverity(body);
@@ -981,7 +996,7 @@ public class TroopsMod {
                 session.encounterId(), fortId, body.level().dimension().location().toString(),
                 body.getX(), body.getZ(), severity > 0, severity, severity * 1200,
                 dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
-        CAPTIVES.capture(captive);
+        persistCampaignCaptiveReceipt(captive);
         // Character is canonical; persist captivity and detach the old soldier duty before discarding the body.
         markCharacterCaptive(captive);
     }
@@ -1034,7 +1049,7 @@ public class TroopsMod {
                     session.deploymentDimension().isBlank() ? "minecraft:overworld" : session.deploymentDimension(),
                     0, 0, false, 0, 0,
                     dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
-            CAPTIVES.capture(captive);
+            persistCampaignCaptiveReceipt(captive);
             if (!characterId.isBlank()) markCharacterCaptive(captive);
             discardVirtualizedBody(participant.entityId());
         }
@@ -1048,7 +1063,7 @@ public class TroopsMod {
                     participant.realm(), winnerRealm, session.encounterId(), participant.fortId(),
                     participant.dimension(), participant.x(), participant.z(), false, 0, 0,
                     dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
-            CAPTIVES.capture(captive);
+            persistCampaignCaptiveReceipt(captive);
             markCharacterCaptive(captive);
         }
         // Death of an unloaded fort defender is a Character death, not an entity-unload event.
