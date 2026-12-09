@@ -91,9 +91,19 @@ final class FortService {
                     new AABB(fort.x - radius, level.getMinBuildHeight(), fort.z - radius,
                             fort.x + radius, level.getMaxBuildHeight(), fort.z + radius),
                     troop -> troop.isAlive() && troop.fortId == fort.id);
-            if (fort.garrison > 0 && guards.size() != fort.garrison)
-                throw new IllegalStateException("Состав гарнизона крепости " + fort.id
-                        + " не совпадает с сохранённой численностью; требуется сверка UUID");
+            List<Forts.GarrisonMember> canonicalRoster = TroopsMod.FORTS.garrisonRoster(fort.id);
+            if (!canonicalRoster.isEmpty()) {
+                Set<String> expectedIds = canonicalRoster.stream().map(Forts.GarrisonMember::entityId)
+                        .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+                Set<String> loadedIds = guards.stream().map(troop -> troop.getUUID().toString())
+                        .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+                if (!expectedIds.equals(loadedIds))
+                    throw new IllegalStateException("Физический состав гарнизона крепости " + fort.id
+                            + " не совпадает с каноническим UUID-реестром; отсутствующие сущности не считаются потерями");
+            } else if (fort.garrison > 0 && guards.size() != fort.garrison) {
+                throw new IllegalStateException("Старый гарнизон крепости " + fort.id
+                        + " ещё не мигрирован в UUID-реестр; требуется полная сверка сущностей");
+            }
             for (TroopEntity troop : guards) {
                 String id = troop.getUUID().toString();
                 if (troopsById.putIfAbsent(id, troop) != null)
@@ -311,18 +321,21 @@ final class FortService {
                 return 0;
             }
         }
-        // Entity-join synchronously binds the canonical Character UUID when wf-people is present.
-        // Store the stable body UUID and its current readiness as the fort's durable roster.
+        // Force canonical Character binding before the roster is committed. With wf-people
+        // absent, the troop UUID remains durable and characterId is intentionally empty.
+        for (TroopEntity troop : made) TroopsMod.syncPerson(troop);
         for (TroopEntity troop : made) {
             TroopsMod.FORTS.registerGarrisonMember(f.id, new Forts.GarrisonMember(
                     troop.getUUID().toString(), troop.characterId, troop.unitId(),
                     troop.moralePct(), (int) Math.round(troop.supplyCombatMultiplier() * 100)));
         }
         if (!TroopsMod.saveDurably()) {
-            for (TroopEntity troop : made) troop.discard();
-            TroopsMod.SQUADS.disband(s.id);
-            for (TroopEntity troop : made)
+            for (TroopEntity troop : made) {
+                TroopsMod.LIVE.remove(troop.getUUID().toString());
+                troop.discard();
                 TroopsMod.FORTS.removeGarrisonMember(f.id, troop.getUUID().toString());
+            }
+            TroopsMod.SQUADS.disband(s.id);
             throw new IllegalStateException("Не удалось сохранить UUID-состав гарнизона крепости " + f.id);
         }
         String quantity = made.size() == n ? "+" + made.size() : "+" + made.size() + " из " + n;
