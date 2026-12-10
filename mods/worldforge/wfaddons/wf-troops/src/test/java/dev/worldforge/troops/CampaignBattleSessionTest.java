@@ -130,7 +130,8 @@ class CampaignBattleSessionTest {
         assertEquals(1, first.deployedLossesA());
         assertEquals(1, first.deployedLossesB());
         assertEquals(Map.of("levy", 50), first.survivorsA().get(1));
-        assertTrue(first.survivorsB().get(2).isEmpty());
+        assertEquals(Map.of("archer", 20), first.survivorsB().get(2),
+                "dead deployed defenders must not consume the untouched strategic reserve");
     }
 
     @Test
