@@ -129,8 +129,8 @@ class CampaignBattleSessionTest {
         assertEquals(0, first.deployedSurvivorsB());
         assertEquals(1, first.deployedLossesA());
         assertEquals(1, first.deployedLossesB());
-        assertEquals(Map.of("levy", 50), first.survivorsA().get(101));
-        assertTrue(first.survivorsB().get(202).isEmpty());
+        assertEquals(Map.of("levy", 50), first.survivorsA().get(1));
+        assertTrue(first.survivorsB().get(2).isEmpty());
     }
 
     @Test
