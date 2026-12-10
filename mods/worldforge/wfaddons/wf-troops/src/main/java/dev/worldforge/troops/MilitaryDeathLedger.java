@@ -155,8 +155,9 @@ public final class MilitaryDeathLedger {
         Map<String, Pending> restoredPending = new LinkedHashMap<>();
         Map<String, Pending> restoredCompleted = new LinkedHashMap<>();
         Set<String> entityIds = new HashSet<>();
-        readRows(pendingRows, restoredPending, entityIds, "pending");
-        readRows(completedRows, restoredCompleted, entityIds, "completed");
+        Set<String> characterIds = new HashSet<>();
+        readRows(pendingRows, restoredPending, entityIds, characterIds, "pending");
+        readRows(completedRows, restoredCompleted, entityIds, characterIds, "completed");
         pending.clear();
         pending.putAll(restoredPending);
         completedByEntity.clear();
@@ -164,7 +165,7 @@ public final class MilitaryDeathLedger {
     }
 
     private static void readRows(List<?> rows, Map<String, Pending> target,
-                                 Set<String> entityIds, String state) {
+                                 Set<String> entityIds, Set<String> characterIds, String state) {
         for (Object item : rows) {
             if (!(item instanceof Map<?, ?> row))
                 throw new IllegalArgumentException("Invalid " + state + " military death row");
@@ -176,6 +177,8 @@ public final class MilitaryDeathLedger {
             Pending value = new Pending(character, entity, year.intValue(), cause);
             if (!entityIds.add(value.troopEntityId()))
                 throw new IllegalArgumentException("Duplicate pending/completed troop entity death: " + entity);
+            if (!characterIds.add(value.characterGlobalId()))
+                throw new IllegalArgumentException("Duplicate pending/completed Character death: " + character);
             String key = state.equals("pending") ? value.characterGlobalId() : value.troopEntityId();
             if (target.putIfAbsent(key, value) != null)
                 throw new IllegalArgumentException("Duplicate " + state + " Character death: " + character);
