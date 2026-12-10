@@ -127,8 +127,10 @@ class CampaignBattleSessionTest {
         assertEquals(first, replay);
         assertEquals(0, first.deployedSurvivorsA());
         assertEquals(0, first.deployedSurvivorsB());
-        assertEquals(1, first.liveA());
-        assertEquals(0, first.deadA());
+        assertEquals(2, first.deployedLossesA());
+        assertEquals(1, first.deployedLossesB());
+        assertTrue(first.survivorsA().get(101).isEmpty());
+        assertTrue(first.survivorsB().get(202).isEmpty());
     }
 
     @Test
