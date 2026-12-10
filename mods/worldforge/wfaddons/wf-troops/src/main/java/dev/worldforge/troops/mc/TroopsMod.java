@@ -1070,6 +1070,10 @@ public class TroopsMod {
         for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
             if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD
                     || DEATHS.hasCompletedEntity(participant.entityId())) continue;
+            // Legacy fort rows may predate canonical Character UUIDs. Their combat UUID
+            // is still removed from the surviving garrison roster below, but must never
+            // be promoted into a fabricated Character death receipt.
+            if (participant.characterId().isBlank()) continue;
             MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
                     participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
                     "fort siege " + session.encounterId());
