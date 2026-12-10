@@ -72,6 +72,18 @@ class MilitaryDeathLedgerTest {
     }
 
     @Test
+    void restoreRejectsSameCharacterAcrossPendingAndCompletedReceipts() {
+        String duplicateCharacter = "{\"format\":\"wf-military-death-outbox/2\","
+                + "\"pending\":[{\"character\":\"" + CHARACTER + "\",\"entity\":\"" + ENTITY
+                + "\",\"year\":42,\"cause\":\"mob\"}],"
+                + "\"completed\":[{\"character\":\"" + CHARACTER
+                + "\",\"entity\":\"00000000-0000-0000-0000-000000000003\","
+                + "\"year\":43,\"cause\":\"fall\"}]}";
+        assertThrows(IllegalArgumentException.class,
+                () -> new MilitaryDeathLedger().fromJson(duplicateCharacter));
+    }
+
+    @Test
     void explicitRollbackReopensOnlyTheExactUnacknowledgedReceipt() {
         MilitaryDeathLedger ledger = new MilitaryDeathLedger();
         ledger.stage(pending());
