@@ -104,7 +104,7 @@ class CampaignBattleSessionTest {
                 "legacy-fort-guard", "", 9, "realm-a", "levy_spear", true,
                 "minecraft:overworld", 12.5, 24.5, 70, 55);
         original.registerVirtualFortParticipants(List.of(legacy));
-        original.observe("a1", CampaignBattleSession.Outcome.DEAD);
+        original.observe("a1", CampaignBattleSession.Outcome.ALIVE);
         original.observe("a2", CampaignBattleSession.Outcome.DEAD);
         original.observe("b1", CampaignBattleSession.Outcome.DEAD);
         original.observe("legacy-fort-guard", CampaignBattleSession.Outcome.DEAD);
@@ -125,11 +125,11 @@ class CampaignBattleSessionTest {
         CampaignBattleSession.Result replay = CampaignBattleSession.fromJson(
                 encounter(), restored.toJson()).resolve("realm-a");
         assertEquals(first, replay);
-        assertEquals(0, first.deployedSurvivorsA());
+        assertEquals(1, first.deployedSurvivorsA());
         assertEquals(0, first.deployedSurvivorsB());
-        assertEquals(2, first.deployedLossesA());
+        assertEquals(1, first.deployedLossesA());
         assertEquals(1, first.deployedLossesB());
-        assertTrue(first.survivorsA().get(101).isEmpty());
+        assertEquals(Map.of("levy", 50), first.survivorsA().get(101));
         assertTrue(first.survivorsB().get(202).isEmpty());
     }
 
