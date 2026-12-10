@@ -1068,20 +1068,22 @@ public class TroopsMod {
         }
         // Death of an unloaded fort defender is a Character death, not an entity-unload event.
         for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
-            if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD
-                    || DEATHS.hasCompletedEntity(participant.entityId())) continue;
-            // Legacy fort rows may predate canonical Character UUIDs. Their combat UUID
-            // is still removed from the surviving garrison roster below, but must never
-            // be promoted into a fabricated Character death receipt.
-            if (participant.characterId().isBlank()) continue;
-            MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
-                    participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
-                    "fort siege " + session.encounterId());
-            DEATHS.stage(pending);
-            if (!saveDurably())
-                throw new IllegalStateException("Не удалось сохранить смерть виртуального защитника " + participant.entityId());
-            if (!completePendingDeath(pending, false))
-                throw new IllegalStateException("Не удалось завершить смерть защитника Character " + participant.characterId());
+            if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
+            // Legacy fort rows may predate canonical Character UUIDs. Never fabricate
+            // a Character receipt, but always remove the dead combat UUID from LIVE.
+            if (!participant.characterId().isBlank()
+                    && !DEATHS.hasCompletedEntity(participant.entityId())) {
+                MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
+                        participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
+                        "fort siege " + session.encounterId());
+                DEATHS.stage(pending);
+                if (!saveDurably())
+                    throw new IllegalStateException("Не удалось сохранить смерть виртуального защитника " + participant.entityId());
+                if (!completePendingDeath(pending, false))
+                    throw new IllegalStateException("Не удалось завершить смерть защитника Character " + participant.characterId());
+            }
+            // This is intentionally outside the receipt guard: replay after a crash must
+            // still discard a re-materialized body whose terminal death was already saved.
             discardVirtualizedBody(participant.entityId());
         }
         // A virtualized previously-mustered body is still a real Character. Its death
