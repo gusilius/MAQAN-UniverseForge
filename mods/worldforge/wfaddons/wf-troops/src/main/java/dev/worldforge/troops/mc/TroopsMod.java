@@ -1066,45 +1066,25 @@ public class TroopsMod {
             persistCampaignCaptiveReceipt(captive);
             markCharacterCaptive(captive);
         }
-        // Death of an unloaded fort defender is a Character death, not an entity-unload event.
+        // Virtual and physical campaign deaths share one replay-safe receipt/cleanup ordering.
         for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
             if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
-            // Legacy fort rows may predate canonical Character UUIDs. Never fabricate
-            // a Character receipt, but always remove the dead combat UUID from LIVE.
-            if (!participant.characterId().isBlank()
-                    && !DEATHS.hasCompletedEntity(participant.entityId())) {
-                MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
-                        participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
-                        "fort siege " + session.encounterId());
-                DEATHS.stage(pending);
-                if (!saveDurably())
-                    throw new IllegalStateException("Не удалось сохранить смерть виртуального защитника " + participant.entityId());
-                if (!completePendingDeath(pending, false))
-                    throw new IllegalStateException("Не удалось завершить смерть защитника Character " + participant.characterId());
-            }
-            // This is intentionally outside the receipt guard: replay after a crash must
-            // still discard a re-materialized body whose terminal death was already saved.
-            discardVirtualizedBody(participant.entityId());
+            // Legacy fort rows may predate canonical Character UUIDs; the finalizer
+            // skips Character mutation for them but still removes their combat body.
+            CampaignDeathFinalizer.finalizeDeath(participant.characterId(), participant.entityId(),
+                    Math.max(1, PeopleMod.YEAR), "fort siege " + session.encounterId(),
+                    DEATHS, TroopsMod::saveDurably,
+                    pending -> completePendingDeath(pending, false), TroopsMod::discardVirtualizedBody);
         }
-        // A virtualized previously-mustered body is still a real Character. Its death
-        // must use the same durable outbox/tombstone as a loaded TroopEntity death.
+        // A virtualized previously-mustered body remains a real Character and uses
+        // the same outbox/tombstone as a loaded TroopEntity death.
         for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
             if (participant.reserveBacked()
                     || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
-            // The completed tombstone prevents duplicate Character mutation, not cleanup:
-            // a crash may have re-materialized this UUID after the death receipt was committed.
-            if (!DEATHS.hasCompletedEntity(participant.entityId())) {
-                MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
-                        participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
-                        "campaign battle " + session.encounterId());
-                DEATHS.stage(pending);
-                if (!saveDurably())
-                    throw new IllegalStateException("Не удалось сохранить смерть виртуализированного участника " + participant.entityId());
-                if (!completePendingDeath(pending, false))
-                    throw new IllegalStateException("Не удалось завершить смерть Character " + participant.characterId());
-            }
-            // Always discard the body on replay, even when its terminal death receipt already exists.
-            discardVirtualizedBody(participant.entityId());
+            CampaignDeathFinalizer.finalizeDeath(participant.characterId(), participant.entityId(),
+                    Math.max(1, PeopleMod.YEAR), "campaign battle " + session.encounterId(),
+                    DEATHS, TroopsMod::saveDurably,
+                    pending -> completePendingDeath(pending, false), TroopsMod::discardVirtualizedBody);
         }
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
