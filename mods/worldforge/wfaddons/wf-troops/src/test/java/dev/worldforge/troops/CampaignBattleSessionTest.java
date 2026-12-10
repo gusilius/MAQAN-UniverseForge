@@ -97,6 +97,41 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void legacyVirtualFortDeathAndTerminalObservationSurviveRestartAndReplay() {
+        CampaignBattleSession original = new CampaignBattleSession(encounter(), session().armies(),
+                List.of());
+        CampaignBattleSession.FortVirtualParticipant legacy = new CampaignBattleSession.FortVirtualParticipant(
+                "legacy-fort-guard", "", 9, "realm-a", "levy_spear", true,
+                "minecraft:overworld", 12.5, 24.5, 70, 55);
+        original.registerVirtualFortParticipants(List.of(legacy));
+        original.observe("a1", CampaignBattleSession.Outcome.DEAD);
+        original.observe("a2", CampaignBattleSession.Outcome.DEAD);
+        original.observe("b1", CampaignBattleSession.Outcome.DEAD);
+        original.observe("legacy-fort-guard", CampaignBattleSession.Outcome.DEAD);
+        assertTrue(original.readyToResolve());
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), original.toJson());
+        CampaignBattleSession.FortVirtualParticipant recovered =
+                restored.virtualFortParticipants().iterator().next();
+        assertEquals("legacy-fort-guard", recovered.entityId());
+        assertEquals("", recovered.characterId(),
+                "legacy defender must not gain a fabricated canonical Character UUID");
+        assertEquals(CampaignBattleSession.Outcome.DEAD,
+                restored.observations().get("legacy-fort-guard"));
+
+        // Resolution is pure and repeatable: a restart/replay cannot turn a dead
+        // virtual fort defender into a survivor or alter the strategic result.
+        CampaignBattleSession.Result first = restored.resolve("realm-a");
+        CampaignBattleSession.Result replay = CampaignBattleSession.fromJson(
+                encounter(), restored.toJson()).resolve("realm-a");
+        assertEquals(first, replay);
+        assertEquals(0, first.deployedSurvivorsA());
+        assertEquals(0, first.deployedSurvivorsB());
+        assertEquals(1, first.liveA());
+        assertEquals(0, first.deadA());
+    }
+
+    @Test
     void rejectsFortParticipantDuplicatingArmyIdentity() {
         assertThrows(IllegalArgumentException.class, () -> new CampaignBattleSession(encounter(),
                 session().armies(), List.of(new CampaignBattleSession.FortParticipant(
