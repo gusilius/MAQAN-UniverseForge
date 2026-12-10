@@ -1090,16 +1090,20 @@ public class TroopsMod {
         // must use the same durable outbox/tombstone as a loaded TroopEntity death.
         for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
             if (participant.reserveBacked()
-                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD
-                    || DEATHS.hasCompletedEntity(participant.entityId())) continue;
-            MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
-                    participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
-                    "campaign battle " + session.encounterId());
-            DEATHS.stage(pending);
-            if (!saveDurably())
-                throw new IllegalStateException("Не удалось сохранить смерть виртуализированного участника " + participant.entityId());
-            if (!completePendingDeath(pending, false))
-                throw new IllegalStateException("Не удалось завершить смерть Character " + participant.characterId());
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
+            // The completed tombstone prevents duplicate Character mutation, not cleanup:
+            // a crash may have re-materialized this UUID after the death receipt was committed.
+            if (!DEATHS.hasCompletedEntity(participant.entityId())) {
+                MilitaryDeathLedger.Pending pending = new MilitaryDeathLedger.Pending(
+                        participant.characterId(), participant.entityId(), Math.max(1, PeopleMod.YEAR),
+                        "campaign battle " + session.encounterId());
+                DEATHS.stage(pending);
+                if (!saveDurably())
+                    throw new IllegalStateException("Не удалось сохранить смерть виртуализированного участника " + participant.entityId());
+                if (!completePendingDeath(pending, false))
+                    throw new IllegalStateException("Не удалось завершить смерть Character " + participant.characterId());
+            }
+            // Always discard the body on replay, even when its terminal death receipt already exists.
             discardVirtualizedBody(participant.entityId());
         }
         if (!saveDurably()) {
