@@ -272,6 +272,10 @@ public final class PoliticalMapBootstrap {
     }
 
     private static boolean isLand(MapData map, int x, int z) {
+        // The river raster is authoritative even when the biome raster labels a
+        // river valley as plains/forest. Keep both rivers (255) and lakes (160)
+        // outside province ownership so TitleData adjacency cannot bridge water.
+        if (map.riverAtPx(x, z) != 0) return false;
         int biome = map.biomeAtPx(x, z);
         if (biome < 0 || biome >= map.keys.length) return false;
         String key = map.biomeKey(biome);
