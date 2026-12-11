@@ -25,6 +25,10 @@ final class FormationOrders {
         final double centerZ;
         final double yaw;
         final Formations.Type type;
+        // Formation geometry is immutable for one server command. Cache once per
+        // squad so processing N participants is O(N), not O(N²) slot regeneration.
+        private final java.util.Map<Squads.Squad, List<double[]>> positionCache =
+                new java.util.IdentityHashMap<>();
 
         private Context(List<Participant> participants, double centerX, double centerZ,
                         double yaw, Formations.Type type) {
@@ -74,9 +78,12 @@ final class FormationOrders {
         }
 
         List<double[]> positions(Squads.Squad squad) {
-            double[] center = destinationCenter(squad);
-            return Formations.place(Formations.slots(type, formationSize(squad), 1.6D),
-                    center[0], center[1], yaw);
+            return positionCache.computeIfAbsent(squad, key -> {
+                double[] center = destinationCenter(key);
+                return List.copyOf(Formations.place(
+                        Formations.slots(type, formationSize(key), 1.6D),
+                        center[0], center[1], yaw));
+            });
         }
 
         private boolean anchorWasExplicit;
