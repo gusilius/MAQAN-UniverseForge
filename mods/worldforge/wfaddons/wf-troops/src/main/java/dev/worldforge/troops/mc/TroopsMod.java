@@ -1,5 +1,7 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.troops.MusterWorkBudget;
+
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.logging.LogUtils;
@@ -1718,6 +1720,12 @@ public class TroopsMod {
 
     /** Idempotently resumes one deployment from its last durable phase. */
     private static boolean processMusterOperation(String operationId) {
+        return processMusterOperation(operationId, new MusterWorkBudget(
+                MusterWorkBudget.DEFAULT_MAX_PARTICIPANTS,
+                MusterWorkBudget.DEFAULT_BUDGET_NANOS, System.nanoTime()));
+    }
+
+    private static boolean processMusterOperation(String operationId, MusterWorkBudget budget) {
         if (server == null || militaryLoadFailed || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")
                 || !ModList.get().isLoaded("wf_settle")) return false;
         MilitaryMusterLedger.Operation operation = MUSTERS.get(operationId);
@@ -1775,16 +1783,17 @@ public class TroopsMod {
         if (operation.phase() == MilitaryMusterLedger.Phase.SQUADS_SAVED
                 || operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED) {
             boolean waitingForChunks = false;
-            boolean batchLimitReached = false;
+            boolean budgetLimitReached = false;
             boolean spawnedThisPass = false;
             int newlyMaterialized = 0;
-            // Keep large musters responsive without creating thousands of entities in one server pass.
-            // Existing UUIDs are reconciled but do not consume the materialization budget.
-            final int batchLimit = 32;
+            // One shared budget is passed through every pending operation in this server pass.
+            // Existing reconciled UUIDs do not consume slots or trigger world-wide entity lookup.
             for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
-                // The live index is populated only after the entity and Character are reconciled.
-                // Check it before world-wide UUID lookup to keep later waves near-linear.
                 if (LIVE.containsKey(spawn.entityId())) continue;
+                if (budget.exhausted(System.nanoTime())) {
+                    budgetLimitReached = true;
+                    break;
+                }
                 TroopEntity troop = null;
                 ServerLevel targetLevel = null;
                 UUID entityUuid = UUID.fromString(spawn.entityId());
@@ -1907,13 +1916,11 @@ public class TroopsMod {
                     troop.deferCharacterBinding = false;
                 }
                 LIVE.put(troop.getUUID().toString(), troop);
-                if (++newlyMaterialized >= batchLimit) {
-                    batchLimitReached = true;
-                    break;
-                }
+                budget.consume();
+                newlyMaterialized++;
             }
 
-            if (batchLimitReached) {
+            if (budgetLimitReached) {
                 // Persist this wave before yielding. The operation phase remains non-terminal;
                 // the next server pass resumes from the same immutable UUID plan and skips
                 // bodies that are already present, so a restart cannot duplicate the wave.
@@ -1957,9 +1964,13 @@ public class TroopsMod {
 
     private static void processPendingMusters() {
         if (server == null || militaryLoadFailed || MUSTERS.pending().isEmpty()) return;
+        MusterWorkBudget budget = new MusterWorkBudget(
+                MusterWorkBudget.DEFAULT_MAX_PARTICIPANTS,
+                MusterWorkBudget.DEFAULT_BUDGET_NANOS, System.nanoTime());
         for (MilitaryMusterLedger.Operation operation : MUSTERS.pending()) {
+            if (budget.exhausted(System.nanoTime())) break;
             try {
-                processMusterOperation(operation.id());
+                processMusterOperation(operation.id(), budget);
             } catch (RuntimeException ex) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: muster recovery failed for {}: {}",
