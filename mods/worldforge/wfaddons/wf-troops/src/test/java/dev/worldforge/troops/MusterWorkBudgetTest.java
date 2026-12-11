@@ -41,6 +41,15 @@ class MusterWorkBudgetTest {
     }
 
     @Test
+    void boundsJournalScanningMoreAggressivelyWhenServerIsUnderPressure() {
+        assertEquals(12, MusterWorkBudget.adaptive(40.0, 0).maxOperationsPerPass());
+        assertEquals(8, MusterWorkBudget.adaptive(50.0, 0).maxOperationsPerPass());
+        assertEquals(6, MusterWorkBudget.adaptive(55.0, 0).maxOperationsPerPass());
+        assertEquals(4, MusterWorkBudget.adaptive(60.0, 0).maxOperationsPerPass());
+        assertEquals(2, MusterWorkBudget.adaptive(70.0, 0).maxOperationsPerPass());
+    }
+
+    @Test
     void rejectsInvalidBudgets() {
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(0, 1, 0));
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(1, 0, 0));
