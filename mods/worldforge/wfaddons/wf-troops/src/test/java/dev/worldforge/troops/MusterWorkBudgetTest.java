@@ -35,8 +35,9 @@ class MusterWorkBudgetTest {
         assertEquals(16, MusterWorkBudget.adaptive(55.0, 0).remaining());
         assertEquals(8, MusterWorkBudget.adaptive(60.0, 0).remaining());
         assertEquals(4, MusterWorkBudget.adaptive(70.0, 0).remaining());
-        assertEquals(48, MusterWorkBudget.adaptive(Double.NaN, 0).remaining());
-        assertEquals(48, MusterWorkBudget.adaptive(-1.0, 0).remaining());
+        // Invalid samples use the conservative nominal 50 ms fallback tier.
+        assertEquals(32, MusterWorkBudget.adaptive(Double.NaN, 0).remaining());
+        assertEquals(32, MusterWorkBudget.adaptive(-1.0, 0).remaining());
     }
 
     @Test
