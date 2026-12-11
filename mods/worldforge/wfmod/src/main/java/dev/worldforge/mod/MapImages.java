@@ -183,33 +183,6 @@ public final class MapImages {
         return 0xFF000000 | (rr << 16) | (gg << 8) | bb;
     }
 
-    /**
-     * Aged vellum substrate. Terrain luminance is retained as subtle relief tint,
-     * while deterministic multi-scale grain, fibres and edge ageing give the map
-     * a hand-made cartographic surface without external texture dependencies.
-     */
-    private static int parchmentBase(int c, int x, int y, int w, int h) {
-        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-        int luminance = (r * 30 + g * 59 + b * 11) / 100;
-        int hash = x * 73428767 ^ y * 912931 ^ (x * y * 31);
-        int coarse = Math.floorMod(hash ^ (x >> 3) * 19349663 ^ (y >> 3) * 83492791, 9) - 4;
-        int fine = Math.floorMod(hash >>> 7, 5) - 2;
-        int fibre = Math.floorMod(x * 13 + y * 7, 173) == 0 ? -7
-                : Math.floorMod(x * 5 - y * 11, 257) == 0 ? 5 : 0;
-        int fleck = Math.floorMod(hash ^ (hash >>> 11), 997) == 0 ? -12 : 0;
-        int edge = Math.min(Math.min(x, w - 1 - x), Math.min(y, h - 1 - y));
-        int edgeBand = Math.max(8, Math.min(w, h) / 18);
-        int age = edge < edgeBand ? (int) Math.round((1.0 - edge / (double) edgeBand) * 11.0) : 0;
-        int paperR = clamp(191 + luminance / 6 + coarse + fine + fibre + fleck - age);
-        int paperG = clamp(166 + luminance / 7 + coarse + fine + fibre + fleck - age);
-        int paperB = clamp(126 + luminance / 9 + coarse + fine + fibre + fleck - age / 2);
-        return 0xFF000000 | (paperR << 16) | (paperG << 8) | paperB;
-    }
-
-    private static int clamp(int value) {
-        return Math.max(0, Math.min(255, value));
-    }
-
     private static int luminance(int argb) {
         int r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
         return (r * 30 + g * 59 + b * 11) / 100;
@@ -228,10 +201,13 @@ public final class MapImages {
         int dy = up - down;
         int directional = dx - dy;
         int strength = Math.max(-10, Math.min(10, directional / 7));
-        int paper = parchmentBase(terrain[y * w + x], x, y, w, h);
-        if (strength < 0) return mix(paper, 0xFF6F5439, (-strength) / 95.0);
-        if (strength > 0) return mix(paper, 0xFFFFE8B5, strength / 115.0);
-        return paper;
+        // Preserve the source biome/river palette. Relief is an overlay, not a
+        // replacement substrate: forest greens, deserts, snow and river blues
+        // must remain recognizable in both terrain and political map modes.
+        int shaded = terrain[y * w + x];
+        if (strength < 0) shaded = mix(shaded, 0xFF26303A, (-strength) / 105.0);
+        else if (strength > 0) shaded = mix(shaded, 0xFFFFE8B5, strength / 125.0);
+        return mix(shaded, 0xFFFFE8C8, 0.035);
     }
 
     private static boolean pattern(String kind, int x, int y) {
