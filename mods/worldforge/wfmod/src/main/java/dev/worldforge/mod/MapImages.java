@@ -257,15 +257,9 @@ public final class MapImages {
             int row = z * d.w;
             for (int x = 0; x < d.w; x++) {
                 int index = row + x;
+                // Province zero is water/empty space: preserve its source pixel exactly.
                 if ((provinces[index] & 0xFFFF) == 0) continue;
-                int left = luminance(terrain[row + Math.max(0, x - 1)]);
-                int right = luminance(terrain[row + Math.min(d.w - 1, x + 1)]);
-                int up = luminance(terrain[Math.max(0, z - 1) * d.w + x]);
-                int down = luminance(terrain[Math.min(d.h - 1, z + 1) * d.w + x]);
-                int directional = (left - right) - (up - down);
-                int shade = Math.max(-16, Math.min(16, directional / 3));
-                if (shade < 0) img[index] = mix(terrain[index], 0xFF26303A, (-shade) / 190.0);
-                else if (shade > 0) img[index] = mix(terrain[index], 0xFFFFE6B0, shade / 210.0);
+                img[index] = reliefPaper(terrain, x, z, d.w, d.h);
             }
         }
         return img;
