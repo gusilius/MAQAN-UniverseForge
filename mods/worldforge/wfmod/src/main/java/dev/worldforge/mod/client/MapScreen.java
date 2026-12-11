@@ -1054,6 +1054,30 @@ public class MapScreen extends Screen {
         g.disableScissor();
     }
 
+    /** Draw the next strategic movement leg from the live army marker to its next title. */
+    private void drawArmyRoute(GuiGraphics g, Markers.Marker marker, double startX, double startY) {
+        if (!"true".equals(markerValue(marker.desc, "moving")) || MapTextures.titles == null) return;
+        int nextTitleId = markerInt(marker.desc, "nextTitle");
+        TitleData.Title next = nextTitleId > 0 ? MapTextures.titles.get(nextTitleId) : null;
+        if (next == null) return;
+        double[] target = blockToScreen(next.capX, next.capZ);
+        double dx = target[0] - startX, dy = target[1] - startY;
+        double distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < 3.0) return;
+        int steps = Math.max(1, Math.min(256, (int) Math.ceil(distance / 4.0)));
+        for (int i = 0; i <= steps; i++) {
+            if ((i / 2) % 2 != 0) continue;
+            double t = i / (double) steps;
+            int x = (int) Math.round(startX + dx * t);
+            int y = (int) Math.round(startY + dy * t);
+            g.fill(x - 2, y - 2, x + 2, y + 2, 0xA0181A20);
+            g.fill(x - 1, y - 1, x + 1, y + 1, 0xFFFFD477);
+        }
+        int tx = (int) Math.round(target[0]), ty = (int) Math.round(target[1]);
+        g.fill(tx - 4, ty - 4, tx + 4, ty + 4, 0xFF171B24);
+        g.fill(tx - 2, ty - 2, tx + 2, ty + 2, 0xFFFFD477);
+    }
+
     private void drawDiamond(GuiGraphics g, double sx, double sy, int rgb) {
         int x = (int) sx, y = (int) sy, c = 0xFF000000 | rgb;
         g.fill(x - 4, y - 4, x + 4, y + 4, 0xFF10141C);
@@ -1218,7 +1242,13 @@ public class MapScreen extends Screen {
         g.drawString(font, font.plainSubstrByWidth(detail, cardW - 16),
                 x + 8, y + 61, 0xFFE5E0D5, false);
         String realm = markerValue(marker.desc, "realm");
-        if (!realm.isBlank() && !"army".equals(marker.type))
+        if ("army".equals(marker.type) && "true".equals(markerValue(marker.desc, "moving"))) {
+            TitleData.Title next = MapTextures.titles == null ? null
+                    : MapTextures.titles.get(markerInt(marker.desc, "nextTitle"));
+            String destination = next == null ? "следующая провинция" : next.name;
+            g.drawString(font, font.plainSubstrByWidth("Маршрут → " + destination, cardW - 16),
+                    x + 8, y + 74, 0xFFFFD477, false);
+        } else if (!realm.isBlank() && !"army".equals(marker.type))
             g.drawString(font, font.plainSubstrByWidth("Государство: " + realm, cardW - 16),
                     x + 8, y + 74, 0xFF9EADBF, false);
         else
@@ -1608,6 +1638,8 @@ public class MapScreen extends Screen {
             double[] point = blockToScreen(marker.x, marker.z);
             if (point[0] < -20 || point[1] < BAR - 20 || point[0] > width + 20 || point[1] > height + 20) continue;
             String leaderUuid = markerValue(marker.desc, "leaderEntity");
+            if ("army".equals(marker.type) && (militaryView || marker.id.equals(selectedMarkerId)))
+                drawArmyRoute(g, marker, point[0], point[1]);
             drawStrategicMarker(g, marker, point[0], point[1], mx, my,
                     leaderBodies.get(leaderUuid));
             boolean selected = marker.id.equals(selectedMarkerId);
