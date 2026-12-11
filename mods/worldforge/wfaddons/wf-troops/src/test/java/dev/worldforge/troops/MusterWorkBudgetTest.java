@@ -1,0 +1,36 @@
+package dev.worldforge.troops;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MusterWorkBudgetTest {
+    @Test
+    void capsTotalMaterializationAcrossAllOperationsInOnePass() {
+        MusterWorkBudget budget = new MusterWorkBudget(3, 1_000, 10);
+        assertFalse(budget.exhausted(11));
+        budget.consume();
+        budget.consume();
+        assertEquals(1, budget.remaining());
+        assertFalse(budget.exhausted(12));
+        budget.consume();
+        assertTrue(budget.exhausted(12));
+        assertEquals(3, budget.consumed());
+        assertThrows(IllegalStateException.class, budget::consume);
+    }
+
+    @Test
+    void yieldsWhenWallClockBudgetIsSpentEvenIfParticipantSlotsRemain() {
+        MusterWorkBudget budget = new MusterWorkBudget(48, 6_000, 100);
+        budget.consume();
+        assertFalse(budget.exhausted(6_099));
+        assertTrue(budget.exhausted(6_100));
+        assertEquals(47, budget.remaining());
+    }
+
+    @Test
+    void rejectsInvalidBudgets() {
+        assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(0, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(1, 0, 0));
+    }
+}
