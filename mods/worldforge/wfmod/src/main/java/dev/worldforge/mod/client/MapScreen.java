@@ -329,10 +329,12 @@ public class MapScreen extends Screen {
 
     private void fit() {
         int bottomReserve = embeddedInMaqan ? 0 : BOTTOM;
-        double zx = (width - 24) / (double) MapTextures.w, zy = (height - BAR - bottomReserve - 14) / (double) MapTextures.h;
-        zoom = Math.min(zx, zy);
-        camX = (width - MapTextures.w * zoom) / 2;
-        camY = BAR + (height - BAR - bottomReserve - MapTextures.h * zoom) / 2;
+        MapViewportFit.Result viewport = MapViewportFit.calculate(
+                width, height, MapTextures.w, MapTextures.h,
+                BAR, bottomReserve, 24, embeddedInMaqan);
+        zoom = viewport.zoom();
+        camX = viewport.x();
+        camY = viewport.y();
         fitted = true;
     }
 
