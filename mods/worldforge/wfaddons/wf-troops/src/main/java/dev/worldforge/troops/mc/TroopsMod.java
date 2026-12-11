@@ -1987,9 +1987,12 @@ public class TroopsMod {
         int start = MusterOperationOrder.nextIndex(operationIds, lastMusterOperationId);
         // Rotate the start on every pass. A large operation may consume the shared
         // budget for many ticks; it must not permanently starve other armies.
-        for (int offset = 0; offset < pending.size(); offset++) {
+        int operationLimit = budget.maxOperationsPerPass();
+        int operationsVisited = 0;
+        for (int offset = 0; offset < pending.size() && operationsVisited < operationLimit; offset++) {
             if (budget.exhausted(System.nanoTime())) break;
             MilitaryMusterLedger.Operation operation = pending.get((start + offset) % pending.size());
+            operationsVisited++;
             lastMusterOperationId = operation.id();
             try {
                 processMusterOperation(operation.id(), budget);
