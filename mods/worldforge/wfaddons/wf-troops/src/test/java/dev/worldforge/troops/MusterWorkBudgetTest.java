@@ -29,6 +29,17 @@ class MusterWorkBudgetTest {
     }
 
     @Test
+    void adaptsDeploymentAllowanceToObservedServerTickPressure() {
+        assertEquals(48, MusterWorkBudget.adaptive(40.0, 0).remaining());
+        assertEquals(32, MusterWorkBudget.adaptive(50.0, 0).remaining());
+        assertEquals(16, MusterWorkBudget.adaptive(55.0, 0).remaining());
+        assertEquals(8, MusterWorkBudget.adaptive(60.0, 0).remaining());
+        assertEquals(4, MusterWorkBudget.adaptive(70.0, 0).remaining());
+        assertEquals(48, MusterWorkBudget.adaptive(Double.NaN, 0).remaining());
+        assertEquals(48, MusterWorkBudget.adaptive(-1.0, 0).remaining());
+    }
+
+    @Test
     void rejectsInvalidBudgets() {
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(0, 1, 0));
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(1, 0, 0));
