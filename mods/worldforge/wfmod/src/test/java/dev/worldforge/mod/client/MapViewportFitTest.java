@@ -12,19 +12,19 @@ class MapViewportFitTest {
 
         assertEquals(1080.0 / 2048.0, fit.zoom(), 1.0e-9);
         assertEquals(0.0, fit.y(), 1.0e-9);
+        assertEquals(0.0, fit.x() + 4096.0 * fit.zoom() - 1920.0, 1.0e-6);
         assertTrue(fit.x() < 0.0, "wide atlas should crop symmetrically at the sides");
-        assertEquals(1920.0, fit.x() + 4096.0 * fit.zoom() + (-fit.x() - (4096.0 * fit.zoom() - 1920.0)), 1.0e-6);
     }
 
     @Test
-    void standaloneMapReservesItsToolbarAndBottomHud() {
+    void standaloneMapFillsTheUsableAreaAndReservesItsHud() {
         MapViewportFit.Result fit = MapViewportFit.calculate(
                 1368, 760, 2048, 1024, 0, 46, 24, false);
 
-        assertTrue(fit.zoom() >= (1368.0 - 48.0) / 2048.0);
-        assertTrue(fit.y() <= 0.0 || fit.y() >= 0.0);
-        assertTrue(fit.y() + 1024.0 * fit.zoom() >= 0.0);
-        assertTrue(fit.y() + 1024.0 * fit.zoom() <= 714.0 + 1.0e-6);
+        assertEquals(0.0, fit.y(), 1.0e-9);
+        assertTrue(fit.x() < 0.0);
+        assertEquals(1320.0, fit.x() + 2048.0 * fit.zoom(), 1.0e-6);
+        assertEquals(714.0, 1024.0 * fit.zoom(), 1.0e-6);
     }
 
     @Test
