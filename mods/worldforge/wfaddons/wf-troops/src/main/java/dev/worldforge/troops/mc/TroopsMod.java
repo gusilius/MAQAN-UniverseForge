@@ -1907,7 +1907,7 @@ public class TroopsMod {
                     troop.deferCharacterBinding = false;
                 }
                 LIVE.put(troop.getUUID().toString(), troop);
-                if (!alreadyTracked && ++newlyMaterialized >= batchLimit) {
+                if (++newlyMaterialized >= batchLimit) {
                     batchLimitReached = true;
                     break;
                 }
