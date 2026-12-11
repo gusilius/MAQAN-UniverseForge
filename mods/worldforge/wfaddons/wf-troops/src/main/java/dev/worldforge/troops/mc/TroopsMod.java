@@ -225,6 +225,9 @@ public class TroopsMod {
     private static volatile boolean actionPersistenceBlocked;
     private static MinecraftServer server;
     private static int ticks;
+    /** EMA of actual server tick intervals; values above 50 ms indicate tick pressure. */
+    private static long lastServerTickNanos;
+    private static double averageServerTickMillis = 50.0;
 
     public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
@@ -1964,9 +1967,8 @@ public class TroopsMod {
 
     private static void processPendingMusters() {
         if (server == null || militaryLoadFailed || MUSTERS.pending().isEmpty()) return;
-        MusterWorkBudget budget = new MusterWorkBudget(
-                MusterWorkBudget.DEFAULT_MAX_PARTICIPANTS,
-                MusterWorkBudget.DEFAULT_BUDGET_NANOS, System.nanoTime());
+        MusterWorkBudget budget = MusterWorkBudget.adaptive(
+                averageServerTickMillis, System.nanoTime());
         for (MilitaryMusterLedger.Operation operation : MUSTERS.pending()) {
             if (budget.exhausted(System.nanoTime())) break;
             try {
@@ -1982,6 +1984,13 @@ public class TroopsMod {
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || server == null) return;
+        long nowNanos = System.nanoTime();
+        if (lastServerTickNanos > 0L) {
+            double sampleMillis = Math.min(1_000.0,
+                    Math.max(0.0, (nowNanos - lastServerTickNanos) / 1_000_000.0));
+            averageServerTickMillis += (sampleMillis - averageServerTickMillis) * 0.15;
+        }
+        lastServerTickNanos = nowNanos;
         ticks++;
         installCampaignBattleBridges();
         if (ticks % 10 == 0) {
