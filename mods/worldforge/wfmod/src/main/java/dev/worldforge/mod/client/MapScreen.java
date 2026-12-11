@@ -1063,7 +1063,7 @@ public class MapScreen extends Screen {
         double fromX = startX, fromY = startY;
         int renderedSegments = 0;
         for (String node : nodes) {
-            if (renderedSegments >= 64) break;
+            if (renderedSegments >= 32) break;
             final int titleId;
             try { titleId = Integer.parseInt(node.trim()); }
             catch (NumberFormatException malformed) { continue; }
@@ -1072,7 +1072,7 @@ public class MapScreen extends Screen {
             double[] target = blockToScreen(title.capX, title.capZ);
             double dx = target[0] - fromX, dy = target[1] - fromY;
             double distance = Math.sqrt(dx * dx + dy * dy);
-            int steps = Math.max(1, Math.min(192, (int) Math.ceil(distance / 4.0)));
+            int steps = Math.max(1, Math.min(96, (int) Math.ceil(distance / 4.0)));
             for (int i = 0; i <= steps; i++) {
                 if ((i / 2) % 2 != 0) continue;
                 double t = i / (double) steps;
@@ -1660,8 +1660,6 @@ public class MapScreen extends Screen {
             double[] point = blockToScreen(marker.x, marker.z);
             if (point[0] < -20 || point[1] < BAR - 20 || point[0] > width + 20 || point[1] > height + 20) continue;
             String leaderUuid = markerValue(marker.desc, "leaderEntity");
-            if ("army".equals(marker.type) && (militaryView || marker.id.equals(selectedMarkerId)))
-                drawArmyRoute(g, marker, point[0], point[1]);
             drawStrategicMarker(g, marker, point[0], point[1], mx, my,
                     leaderBodies.get(leaderUuid));
             boolean selected = marker.id.equals(selectedMarkerId);
@@ -1671,6 +1669,10 @@ public class MapScreen extends Screen {
             double markerRadius = Math.max(12.0, markerSize * 0.62);
             double markerDx = mx - point[0], markerDy = my - point[1];
             boolean hovered = markerDx * markerDx + markerDy * markerDy <= markerRadius * markerRadius;
+            // Route overlays are intentionally limited to the inspected/hovered army;
+            // rendering every long route at once scales poorly on large campaigns.
+            if ("army".equals(marker.type) && (selected || hovered))
+                drawArmyRoute(g, marker, point[0], point[1]);
             if ((zoom > 1.15 || selected || hovered) && labelBudget > 0) {
                 String label = marker.name;
                 if ("army".equals(marker.type)) {
