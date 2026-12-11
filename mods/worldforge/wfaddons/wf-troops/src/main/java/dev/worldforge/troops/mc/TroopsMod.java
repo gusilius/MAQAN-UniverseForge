@@ -1872,6 +1872,10 @@ public class TroopsMod {
 
                 boolean alreadyTracked = LIVE.containsKey(spawn.entityId());
                 troop.setSquadId(spawn.squadId());
+                // A LIVE entry is written only after the physical entity and its canonical
+                // Character binding have been durably reconciled. Do not rebind/save every
+                // earlier member on each subsequent wave of a large operation.
+                if (alreadyTracked) continue;
                 if (ModList.get().isLoaded("wf_people")) {
                     String expectedCharacter = MUSTERS.get(operation.id()).spawns().stream()
                             .filter(value -> value.entityId().equals(spawn.entityId()))
