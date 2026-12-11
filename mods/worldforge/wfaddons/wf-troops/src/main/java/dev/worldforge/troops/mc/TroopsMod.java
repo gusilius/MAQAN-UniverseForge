@@ -1775,6 +1775,11 @@ public class TroopsMod {
         if (operation.phase() == MilitaryMusterLedger.Phase.SQUADS_SAVED
                 || operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED) {
             boolean waitingForChunks = false;
+            boolean batchLimitReached = false;
+            int newlyMaterialized = 0;
+            // Keep large musters responsive without creating thousands of entities in one server pass.
+            // Existing UUIDs are reconciled but do not consume the materialization budget.
+            final int batchLimit = 32;
             for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
                 TroopEntity troop = null;
                 ServerLevel targetLevel = null;
@@ -1863,6 +1868,7 @@ public class TroopsMod {
                     }
                 }
 
+                boolean alreadyTracked = LIVE.containsKey(spawn.entityId());
                 troop.setSquadId(spawn.squadId());
                 if (ModList.get().isLoaded("wf_people")) {
                     String expectedCharacter = MUSTERS.get(operation.id()).spawns().stream()
@@ -1896,8 +1902,23 @@ public class TroopsMod {
                     troop.deferCharacterBinding = false;
                 }
                 LIVE.put(troop.getUUID().toString(), troop);
+                if (!alreadyTracked && ++newlyMaterialized >= batchLimit) {
+                    batchLimitReached = true;
+                    break;
+                }
             }
 
+            if (batchLimitReached) {
+                // Persist this wave before yielding. The operation phase remains non-terminal;
+                // the next server pass resumes from the same immutable UUID plan and skips
+                // bodies that are already present, so a restart cannot duplicate the wave.
+                if (!saveDurably() || !server.saveEverything(true, true, true)) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: could not persist partial muster wave for {}", operation.id());
+                    return false;
+                }
+                return false;
+            }
             if (waitingForChunks) return false;
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
@@ -1942,6 +1963,9 @@ public class TroopsMod {
         if (ticks % 10 == 0) {
             TroopController.step(server);
             processCampaignBattles();
+            // Resume staged deployments at a bounded cadence; the muster journal is
+            // authoritative, so this also recovers interrupted waves after restart.
+            processPendingMusters();
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
@@ -1979,7 +2003,6 @@ public class TroopsMod {
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
-            processPendingMusters();
             processReturnedBodies();
             payroll();
         }
