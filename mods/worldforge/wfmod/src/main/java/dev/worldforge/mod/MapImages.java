@@ -241,6 +241,36 @@ public final class MapImages {
     }
 
     /** Таблица «номер провинции -> метка» режима (id титула уровня или номер государства), null для рельефа. */
+    /**
+     * Adds a restrained directional hillshade to the geographic layer.
+     * Sea pixels are left untouched; land relief uses the source raster's own
+     * luminance gradient, so the map remains faithful to generated terrain.
+     */
+    private static int[] renderTerrainRelief(TitleData d, int[] terrain) {
+        int pixelCount = checkedPixelCount(d);
+        requireTerrain(terrain, pixelCount);
+        short[] provinces = d.pixels();
+        if (provinces == null || provinces.length != pixelCount)
+            throw new IllegalArgumentException("Пиксельные данные карты повреждены");
+        int[] img = terrain.clone();
+        for (int z = 0; z < d.h; z++) {
+            int row = z * d.w;
+            for (int x = 0; x < d.w; x++) {
+                int index = row + x;
+                if ((provinces[index] & 0xFFFF) == 0) continue;
+                int left = luminance(terrain[row + Math.max(0, x - 1)]);
+                int right = luminance(terrain[row + Math.min(d.w - 1, x + 1)]);
+                int up = luminance(terrain[Math.max(0, z - 1) * d.w + x]);
+                int down = luminance(terrain[Math.min(d.h - 1, z + 1) * d.w + x]);
+                int directional = (left - right) - (up - down);
+                int shade = Math.max(-16, Math.min(16, directional / 3));
+                if (shade < 0) img[index] = mix(terrain[index], 0xFF26303A, (-shade) / 190.0);
+                else if (shade > 0) img[index] = mix(terrain[index], 0xFFFFE6B0, shade / 210.0);
+            }
+        }
+        return img;
+    }
+
     public static int[] lutFor(TitleData d, String mode) {
         if (REALMS.equals(mode) || isDip(mode)) return d.realmLut();
         if (isProp(mode)) return propInfo(d, mode.substring(2)).lut;
@@ -345,7 +375,7 @@ public final class MapImages {
         requireTerrain(terrain, pixelCount);
         if (mode == null || mode.isBlank()) throw new IllegalArgumentException("Не указан режим карты");
         int w = d.w, h = d.h;
-        if (TERRAIN.equals(mode)) return terrain.clone();
+        if (TERRAIN.equals(mode)) return renderTerrainRelief(d, terrain);
         int[] lab = labels(d, mode);
         if (lab == null) throw new IllegalArgumentException("Нет режима карты " + mode);
         int[] img = new int[w * h];
