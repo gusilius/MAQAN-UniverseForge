@@ -42,11 +42,15 @@ public final class PoliticalMapBootstrap {
         boolean[] land = new boolean[(int) pixelCount];
         for (int z = 0; z < map.h; z++) for (int x = 0; x < map.w; x++)
             land[z * map.w + x] = isLand(map, x, z);
-        return generate(map.w, map.h, map.bpp, land);
+        return generate(map.w, map.h, map.bpp, land, map);
     }
 
     /** Same political bootstrap for a client-side snapshot of an ordinary Minecraft world. */
     public static TitleData generate(int width, int height, double blocksPerPixel, boolean[] landMask) {
+        return generate(width, height, blocksPerPixel, landMask, null);
+    }
+
+    private static TitleData generate(int width, int height, double blocksPerPixel, boolean[] landMask, MapData terrain) {
         long pixelCount = (long) width * height;
         if (width <= 0 || height <= 0 || pixelCount > 16L * 1024L * 1024L
                 || landMask == null || landMask.length != pixelCount
@@ -240,15 +244,31 @@ public final class PoliticalMapBootstrap {
      * ruler-straight grid edges while retaining a bounded cell footprint and the
      * authoritative land mask (water pixels are never assigned to a province).
      */
-    private static int warpedCell(int x, int z, int cellSize, int cellsX, int cellsZ) {
+    private static int terrainCell(int x, int z, int cellSize, int cellsX, int cellsZ, MapData terrain) {
         double amplitude = Math.max(0.65D, cellSize * 0.24D);
         double wx = Math.sin(x * 0.037D + z * 0.019D)
                 * Math.cos(z * 0.031D - x * 0.013D) * amplitude;
         double wz = Math.cos(z * 0.033D + x * 0.017D)
                 * Math.sin(x * 0.023D - z * 0.011D) * amplitude;
-        int gx = Math.max(0, Math.min(cellsX - 1, (int) Math.floor((x + wx) / cellSize)));
-        int gz = Math.max(0, Math.min(cellsZ - 1, (int) Math.floor((z + wz) / cellSize)));
-        return gz * cellsX + gx;
+        if (terrain != null) {
+            int hL = terrain.rawHeightPx(x - 1, z), hR = terrain.rawHeightPx(x + 1, z);
+            int hN = terrain.rawHeightPx(x, z - 1), hS = terrain.rawHeightPx(x, z + 1);
+            double slopeX = (hR - hL) / 65535.0D;
+            double slopeZ = (hS - hN) / 65535.0D;
+            double slope = Math.min(1.0D, Math.hypot(slopeX, slopeZ) * 8.0D);
+            double river = terrain.riverAtPx(x, z) == 255 ? 1.0D : 0.0D;
+            double riverX = (terrain.riverAtPx(x, z - 1) == 255 ? 1.0D : 0.0D)
+                    - (terrain.riverAtPx(x, z + 1) == 255 ? 1.0D : 0.0D);
+            double riverZ = (terrain.riverAtPx(x - 1, z) == 255 ? 1.0D : 0.0D)
+                    - (terrain.riverAtPx(x + 1, z) == 255 ? 1.0D : 0.0D);
+            wx += riverX * amplitude * 0.55D + slopeX * amplitude * slope * 0.35D;
+            wz += riverZ * amplitude * 0.55D + slopeZ * amplitude * slope * 0.35D;
+            wx *= 1.0D + slope * 0.25D + river * 0.12D;
+            wz *= 1.0D + slope * 0.25D + river * 0.12D;
+        }
+        int cellX = Math.max(0, Math.min(cellsX - 1, (int) Math.floor((x + wx) / cellSize)));
+        int cellZ = Math.max(0, Math.min(cellsZ - 1, (int) Math.floor((z + wz) / cellSize)));
+        return cellZ * cellsX + cellX;
     }
 
     private static boolean isLand(MapData map, int x, int z) {
