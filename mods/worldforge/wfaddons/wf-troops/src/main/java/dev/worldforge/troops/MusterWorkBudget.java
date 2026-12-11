@@ -43,6 +43,19 @@ public final class MusterWorkBudget {
         consumed++;
     }
 
+    /**
+     * Bounds journal scanning as well as entity creation. Chunk-waiting operations
+     * may consume no participant slots, so this separate cap prevents thousands
+     * of blocked deployments from monopolizing a server tick.
+     */
+    public int maxOperationsPerPass() {
+        if (maxParticipants <= 4) return 2;
+        if (maxParticipants <= 8) return 4;
+        if (maxParticipants <= 16) return 6;
+        if (maxParticipants <= 32) return 8;
+        return 12;
+    }
+
     public int remaining() {
         return Math.max(0, maxParticipants - consumed);
     }
