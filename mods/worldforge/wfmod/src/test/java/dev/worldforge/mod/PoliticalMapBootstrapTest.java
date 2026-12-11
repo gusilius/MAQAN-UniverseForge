@@ -34,6 +34,34 @@ class PoliticalMapBootstrapTest {
     }
 
     @Test
+    void generatedProvinceRasterIsDeterministicAndNeverClaimsWater() {
+        int width = 48;
+        int height = 24;
+        boolean[] land = new boolean[width * height];
+        for (int z = 0; z < height; z++) {
+            for (int x = 0; x < width; x++) {
+                // Two landmasses separated by a broad sea channel, plus an inland lake.
+                land[z * width + x] = !(x >= 21 && x <= 26) && !(x >= 7 && x <= 10 && z >= 8 && z <= 15);
+            }
+        }
+
+        TitleData first = PoliticalMapBootstrap.generate(width, height, 1.0, land);
+        TitleData second = PoliticalMapBootstrap.generate(width, height, 1.0, land);
+
+        for (int z = 0; z < height; z++) {
+            for (int x = 0; x < width; x++) {
+                TitleData.Title a = first.provinceAtPixelPublic(x, z);
+                TitleData.Title b = second.provinceAtPixelPublic(x, z);
+                assertEquals(a == null ? -1 : a.id, b == null ? -1 : b.id,
+                        "province assignment must be stable at " + x + "," + z);
+                if (!land[z * width + x]) {
+                    assertNull(a, "water must remain outside every province at " + x + "," + z);
+                }
+            }
+        }
+    }
+
+    @Test
     void generatedTitlesDoNotTreatLandSeparatedByWaterAsNeighbors() {
         int width = 16;
         int height = 8;
