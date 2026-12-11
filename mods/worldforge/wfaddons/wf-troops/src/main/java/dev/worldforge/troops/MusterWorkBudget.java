@@ -9,6 +9,17 @@ public final class MusterWorkBudget {
     public static final int DEFAULT_MAX_PARTICIPANTS = 48;
     public static final long DEFAULT_BUDGET_NANOS = 6_000_000L;
 
+    /** Select a conservative work allowance from the observed server tick interval. */
+    public static MusterWorkBudget adaptive(double averageTickMillis, long startedAtNanos) {
+        double tickMillis = Double.isFinite(averageTickMillis) && averageTickMillis > 0.0
+                ? averageTickMillis : 50.0;
+        if (tickMillis >= 65.0) return new MusterWorkBudget(4, 750_000L, startedAtNanos);
+        if (tickMillis >= 58.0) return new MusterWorkBudget(8, 1_500_000L, startedAtNanos);
+        if (tickMillis >= 52.0) return new MusterWorkBudget(16, 2_500_000L, startedAtNanos);
+        if (tickMillis >= 46.0) return new MusterWorkBudget(32, 4_000_000L, startedAtNanos);
+        return new MusterWorkBudget(DEFAULT_MAX_PARTICIPANTS, DEFAULT_BUDGET_NANOS, startedAtNanos);
+    }
+
     private final int maxParticipants;
     private final long budgetNanos;
     private final long startedAtNanos;
