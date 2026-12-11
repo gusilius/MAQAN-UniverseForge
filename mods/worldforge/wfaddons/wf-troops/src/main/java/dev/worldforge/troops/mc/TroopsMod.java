@@ -231,6 +231,8 @@ public class TroopsMod {
     /** One shared muster allowance for every command/recovery operation in the current server tick. */
     private static int musterBudgetTick = Integer.MIN_VALUE;
     private static MusterWorkBudget musterWorkBudget;
+    /** Last operation served; rotates the next pass so one large army cannot starve others. */
+    private static String lastMusterOperationId = "";
 
     public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
@@ -1975,10 +1977,19 @@ public class TroopsMod {
     }
 
     private static void processPendingMusters() {
-        if (server == null || militaryLoadFailed || MUSTERS.pending().isEmpty()) return;
+        if (server == null || militaryLoadFailed) return;
+        List<MilitaryMusterLedger.Operation> pending = MUSTERS.pending();
+        if (pending.isEmpty()) return;
         MusterWorkBudget budget = currentMusterWorkBudget();
-        for (MilitaryMusterLedger.Operation operation : MUSTERS.pending()) {
+        List<String> operationIds = new ArrayList<>(pending.size());
+        for (MilitaryMusterLedger.Operation operation : pending) operationIds.add(operation.id());
+        int start = MusterOperationOrder.nextIndex(operationIds, lastMusterOperationId);
+        // Rotate the start on every pass. A large operation may consume the shared
+        // budget for many ticks; it must not permanently starve other armies.
+        for (int offset = 0; offset < pending.size(); offset++) {
             if (budget.exhausted(System.nanoTime())) break;
+            MilitaryMusterLedger.Operation operation = pending.get((start + offset) % pending.size());
+            lastMusterOperationId = operation.id();
             try {
                 processMusterOperation(operation.id(), budget);
             } catch (RuntimeException ex) {
@@ -1986,6 +1997,7 @@ public class TroopsMod {
                 LOGGER.error("wf_troops: muster recovery failed for {}: {}",
                         operation.id(), ex.toString(), ex);
             }
+            if (actionPersistenceBlocked) break;
         }
     }
 
