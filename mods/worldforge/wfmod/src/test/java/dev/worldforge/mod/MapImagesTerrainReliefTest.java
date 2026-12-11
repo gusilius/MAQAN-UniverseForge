@@ -6,6 +6,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MapImagesTerrainReliefTest {
     @Test
+    void terrainReliefPreservesBiomeAndRiverColorIdentity() {
+        int width = 20;
+        int height = 12;
+        boolean[] land = new boolean[width * height];
+        java.util.Arrays.fill(land, true);
+        TitleData titles = PoliticalMapBootstrap.generate(width, height, 1.0, land);
+        int[] terrain = new int[width * height];
+        java.util.Arrays.fill(terrain, 0xFF397348); // forest green
+        for (int z = 0; z < height; z++) terrain[z * width + 10] = 0xFF246EB8; // river blue
+
+        int[] rendered = MapImages.render(titles, terrain, MapImages.TERRAIN);
+        int forest = rendered[5 * width + 4];
+        int river = rendered[5 * width + 10];
+        assertTrue(((forest >> 8) & 255) > ((forest >> 16) & 255),
+                "forest green must remain green after relief shading");
+        assertTrue((river & 255) > ((river >> 8) & 255),
+                "river blue must remain blue after relief shading");
+    }
+
+    @Test
     void terrainModeUsesCartographicReliefWithoutChangingWaterOrRasterSize() {
         int width = 24;
         int height = 18;
