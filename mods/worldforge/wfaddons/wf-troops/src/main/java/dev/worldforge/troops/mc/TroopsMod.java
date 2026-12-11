@@ -1776,6 +1776,7 @@ public class TroopsMod {
                 || operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED) {
             boolean waitingForChunks = false;
             boolean batchLimitReached = false;
+            boolean spawnedThisPass = false;
             int newlyMaterialized = 0;
             // Keep large musters responsive without creating thousands of entities in one server pass.
             // Existing UUIDs are reconciled but do not consume the materialization budget.
@@ -1850,6 +1851,7 @@ public class TroopsMod {
                         waitingForChunks = true;
                         continue;
                     }
+                    spawnedThisPass = true;
                 } else {
                     if (troop.deploymentOperationId == null || troop.deploymentOperationId.isBlank())
                         troop.deploymentOperationId = operation.id();
@@ -1890,7 +1892,8 @@ public class TroopsMod {
                         if (binding == null || !PeopleMod.persistCharacter(binding.character(), server)) {
                             troop.deferCharacterBinding = true;
                             waitingForChunks = true;
-                            continue;
+                            // Stop this wave until the canonical Character can be bound.
+                            break;
                         }
                         if (!MUSTERS.recordCharacter(operation.id(), spawn.entityId(), binding.character().globalId)
                                 || !saveDurably()) {
@@ -1919,7 +1922,15 @@ public class TroopsMod {
                 }
                 return false;
             }
-            if (waitingForChunks) return false;
+            if (waitingForChunks) {
+                if (spawnedThisPass || newlyMaterialized > 0) {
+                    if (!saveDurably() || !server.saveEverything(true, true, true)) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf_troops: could not persist partial muster progress for {}", operation.id());
+                    }
+                }
+                return false;
+            }
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
                 return false;
