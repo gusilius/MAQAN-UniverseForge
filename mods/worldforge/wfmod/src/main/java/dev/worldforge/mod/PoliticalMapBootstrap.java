@@ -62,7 +62,7 @@ public final class PoliticalMapBootstrap {
         long totalLand = 0;
         for (int z = 0; z < height; z++) for (int x = 0; x < width; x++) {
             if (!landMask[z * width + x]) continue;
-            int cell = (z / cellSize) * cellsX + x / cellSize;
+            int cell = warpedCell(x, z, cellSize, cellsX, cellsZ);
             counts[cell]++; sumX[cell] += x; sumZ[cell] += z; totalLand++;
         }
 
@@ -97,7 +97,8 @@ public final class PoliticalMapBootstrap {
         short[] provincePixels = new short[(int) pixelCount];
         for (int z = 0; z < height; z++) for (int x = 0; x < width; x++) {
             if (!landMask[z * width + x]) continue;
-            Node province = baseByCell[(z / cellSize) * cellsX + x / cellSize];
+            int cell = warpedCell(x, z, cellSize, cellsX, cellsZ);
+            Node province = baseByCell[cell];
             if (province != null) provincePixels[z * width + x] = (short) province.id;
         }
 
@@ -232,6 +233,22 @@ public final class PoliticalMapBootstrap {
         }
         titles.refreshRealmIndex();
         return !titles.realmList().isEmpty();
+    }
+
+    /**
+     * Deterministic low-frequency domain warp for province assignment. It breaks
+     * ruler-straight grid edges while retaining a bounded cell footprint and the
+     * authoritative land mask (water pixels are never assigned to a province).
+     */
+    private static int warpedCell(int x, int z, int cellSize, int cellsX, int cellsZ) {
+        double amplitude = Math.max(0.65D, cellSize * 0.24D);
+        double wx = Math.sin(x * 0.037D + z * 0.019D)
+                * Math.cos(z * 0.031D - x * 0.013D) * amplitude;
+        double wz = Math.cos(z * 0.033D + x * 0.017D)
+                * Math.sin(x * 0.023D - z * 0.011D) * amplitude;
+        int gx = Math.max(0, Math.min(cellsX - 1, (int) Math.floor((x + wx) / cellSize)));
+        int gz = Math.max(0, Math.min(cellsZ - 1, (int) Math.floor((z + wz) / cellSize)));
+        return gz * cellsX + gx;
     }
 
     private static boolean isLand(MapData map, int x, int z) {
