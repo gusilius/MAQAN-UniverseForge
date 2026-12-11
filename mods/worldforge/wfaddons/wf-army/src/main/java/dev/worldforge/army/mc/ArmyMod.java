@@ -110,6 +110,8 @@ public class ArmyMod {
                         + ";leaderModel=" + (leader == null ? "" : leader.modelProfile())
                         + ";title=" + army.location + ";moving=" + army.moving()
                         + ";nextTitle=" + (army.moving() ? army.path.get(0) : 0)
+                        + ";route=" + (army.moving() ? String.join(",", army.path.stream()
+                                .map(String::valueOf).toList()) : "")
                         + ";moveProgress=" + (army.moving() ? Math.max(0.0, Math.min(0.999999, army.moveAcc)) : 0.0);
                 markers.add(marker);
             }
