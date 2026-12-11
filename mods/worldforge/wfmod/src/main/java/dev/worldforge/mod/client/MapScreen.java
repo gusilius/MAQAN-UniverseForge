@@ -1054,28 +1054,40 @@ public class MapScreen extends Screen {
         g.disableScissor();
     }
 
-    /** Draw the next strategic movement leg from the live army marker to its next title. */
+    /** Draw the army's complete remaining strategic route from the live interpolated position. */
     private void drawArmyRoute(GuiGraphics g, Markers.Marker marker, double startX, double startY) {
         if (!"true".equals(markerValue(marker.desc, "moving")) || MapTextures.titles == null) return;
-        int nextTitleId = markerInt(marker.desc, "nextTitle");
-        TitleData.Title next = nextTitleId > 0 ? MapTextures.titles.get(nextTitleId) : null;
-        if (next == null) return;
-        double[] target = blockToScreen(next.capX, next.capZ);
-        double dx = target[0] - startX, dy = target[1] - startY;
-        double distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance < 3.0) return;
-        int steps = Math.max(1, Math.min(256, (int) Math.ceil(distance / 4.0)));
-        for (int i = 0; i <= steps; i++) {
-            if ((i / 2) % 2 != 0) continue;
-            double t = i / (double) steps;
-            int x = (int) Math.round(startX + dx * t);
-            int y = (int) Math.round(startY + dy * t);
-            g.fill(x - 2, y - 2, x + 2, y + 2, 0xA0181A20);
-            g.fill(x - 1, y - 1, x + 1, y + 1, 0xFFFFD477);
+        String route = markerValue(marker.desc, "route");
+        if (route.isBlank()) route = Integer.toString(markerInt(marker.desc, "nextTitle"));
+        String[] nodes = route.split(",");
+        double fromX = startX, fromY = startY;
+        int renderedSegments = 0;
+        for (String node : nodes) {
+            if (renderedSegments >= 64) break;
+            final int titleId;
+            try { titleId = Integer.parseInt(node.trim()); }
+            catch (NumberFormatException malformed) { continue; }
+            TitleData.Title title = MapTextures.titles.get(titleId);
+            if (title == null) continue;
+            double[] target = blockToScreen(title.capX, title.capZ);
+            double dx = target[0] - fromX, dy = target[1] - fromY;
+            double distance = Math.sqrt(dx * dx + dy * dy);
+            int steps = Math.max(1, Math.min(192, (int) Math.ceil(distance / 4.0)));
+            for (int i = 0; i <= steps; i++) {
+                if ((i / 2) % 2 != 0) continue;
+                double t = i / (double) steps;
+                int x = (int) Math.round(fromX + dx * t);
+                int y = (int) Math.round(fromY + dy * t);
+                g.fill(x - 2, y - 2, x + 2, y + 2, 0xA0181A20);
+                g.fill(x - 1, y - 1, x + 1, y + 1, 0xFFFFD477);
+            }
+            int tx = (int) Math.round(target[0]), ty = (int) Math.round(target[1]);
+            g.fill(tx - 4, ty - 4, tx + 4, ty + 4, 0xFF171B24);
+            g.fill(tx - 2, ty - 2, tx + 2, ty + 2, 0xFFFFD477);
+            fromX = target[0];
+            fromY = target[1];
+            renderedSegments++;
         }
-        int tx = (int) Math.round(target[0]), ty = (int) Math.round(target[1]);
-        g.fill(tx - 4, ty - 4, tx + 4, ty + 4, 0xFF171B24);
-        g.fill(tx - 2, ty - 2, tx + 2, ty + 2, 0xFFFFD477);
     }
 
     private void drawDiamond(GuiGraphics g, double sx, double sy, int rgb) {
@@ -1246,6 +1258,16 @@ public class MapScreen extends Screen {
             TitleData.Title next = MapTextures.titles == null ? null
                     : MapTextures.titles.get(markerInt(marker.desc, "nextTitle"));
             String destination = next == null ? "следующая провинция" : next.name;
+            String route = markerValue(marker.desc, "route");
+            if (!route.isBlank()) {
+                String[] nodes = route.split(",");
+                if (nodes.length > 1 && MapTextures.titles != null) {
+                    TitleData.Title last = null;
+                    try { last = MapTextures.titles.get(Integer.parseInt(nodes[nodes.length - 1].trim())); }
+                    catch (NumberFormatException ignored) { }
+                    if (last != null) destination += " · далее " + last.name;
+                }
+            }
             g.drawString(font, font.plainSubstrByWidth("Маршрут → " + destination, cardW - 16),
                     x + 8, y + 74, 0xFFFFD477, false);
         } else if (!realm.isBlank() && !"army".equals(marker.type))
