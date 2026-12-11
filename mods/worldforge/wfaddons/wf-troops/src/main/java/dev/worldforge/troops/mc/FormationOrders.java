@@ -132,7 +132,10 @@ final class FormationOrders {
                     }
                 }
             }
-            return null;
+            // Preserve the original slot as a last resort. The command's existing
+            // authoritative validation will reject the order if this position is unsafe;
+            // never return null because downstream adapters address positions by slot.
+            return new double[]{desired[0], desired[1]};
         }
 
         private boolean anchorWasExplicit;
