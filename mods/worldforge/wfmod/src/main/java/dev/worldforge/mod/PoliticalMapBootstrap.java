@@ -66,7 +66,7 @@ public final class PoliticalMapBootstrap {
         long totalLand = 0;
         for (int z = 0; z < height; z++) for (int x = 0; x < width; x++) {
             if (!landMask[z * width + x]) continue;
-            int cell = warpedCell(x, z, cellSize, cellsX, cellsZ);
+            int cell = terrainCell(x, z, cellSize, cellsX, cellsZ, terrain);
             counts[cell]++; sumX[cell] += x; sumZ[cell] += z; totalLand++;
         }
 
@@ -101,7 +101,7 @@ public final class PoliticalMapBootstrap {
         short[] provincePixels = new short[(int) pixelCount];
         for (int z = 0; z < height; z++) for (int x = 0; x < width; x++) {
             if (!landMask[z * width + x]) continue;
-            int cell = warpedCell(x, z, cellSize, cellsX, cellsZ);
+            int cell = terrainCell(x, z, cellSize, cellsX, cellsZ, terrain);
             Node province = baseByCell[cell];
             if (province != null) provincePixels[z * width + x] = (short) province.id;
         }
