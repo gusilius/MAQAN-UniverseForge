@@ -228,6 +228,9 @@ public class TroopsMod {
     /** EMA of actual server tick intervals; values above 50 ms indicate tick pressure. */
     private static long lastServerTickNanos;
     private static double averageServerTickMillis = 50.0;
+    /** One shared muster allowance for every command/recovery operation in the current server tick. */
+    private static int musterBudgetTick = Integer.MIN_VALUE;
+    private static MusterWorkBudget musterWorkBudget;
 
     public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
@@ -1722,10 +1725,16 @@ public class TroopsMod {
     }
 
     /** Idempotently resumes one deployment from its last durable phase. */
+    private static MusterWorkBudget currentMusterWorkBudget() {
+        if (musterWorkBudget == null || musterBudgetTick != ticks) {
+            musterWorkBudget = MusterWorkBudget.adaptive(averageServerTickMillis, System.nanoTime());
+            musterBudgetTick = ticks;
+        }
+        return musterWorkBudget;
+    }
+
     private static boolean processMusterOperation(String operationId) {
-        return processMusterOperation(operationId, new MusterWorkBudget(
-                MusterWorkBudget.DEFAULT_MAX_PARTICIPANTS,
-                MusterWorkBudget.DEFAULT_BUDGET_NANOS, System.nanoTime()));
+        return processMusterOperation(operationId, currentMusterWorkBudget());
     }
 
     private static boolean processMusterOperation(String operationId, MusterWorkBudget budget) {
@@ -1967,8 +1976,7 @@ public class TroopsMod {
 
     private static void processPendingMusters() {
         if (server == null || militaryLoadFailed || MUSTERS.pending().isEmpty()) return;
-        MusterWorkBudget budget = MusterWorkBudget.adaptive(
-                averageServerTickMillis, System.nanoTime());
+        MusterWorkBudget budget = currentMusterWorkBudget();
         for (MilitaryMusterLedger.Operation operation : MUSTERS.pending()) {
             if (budget.exhausted(System.nanoTime())) break;
             try {
