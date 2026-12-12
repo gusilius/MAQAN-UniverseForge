@@ -2,6 +2,7 @@ package dev.worldforge.troops.mc;
 
 import dev.worldforge.mod.api.ActionResult;
 import dev.worldforge.troops.Squads;
+import dev.worldforge.troops.FormationSlotAvailability;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -219,6 +220,11 @@ final class NpcBodyOrders {
                 continue;
             }
             double[] destination = positions.get(slot);
+            if (!FormationSlotAvailability.usable(destination)) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": место занято или недоступно");
+                continue;
+            }
             String failure = invoke(entity, "commandFormationHold",
                     new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
             if (failure == null) accepted++;
