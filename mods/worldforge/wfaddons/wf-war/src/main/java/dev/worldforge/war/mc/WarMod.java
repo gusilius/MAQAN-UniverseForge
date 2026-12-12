@@ -106,6 +106,24 @@ public class WarMod {
      * Commits political title/marker overlays and every loaded war snapshot in one recoverable
      * multi-file batch. A crash before the batch manifest is removed restores the previous set.
      */
+    /** Supplies every loaded war ledger to a caller-owned cross-domain transaction. */
+    public static Map<Path, byte[]> campaignSnapshotFiles(MinecraftServer server) {
+        if (server == null || actionPersistenceBlocked)
+            throw new IllegalStateException("Political war state is blocked or server is unavailable");
+        Map<Path, byte[]> snapshots = new java.util.LinkedHashMap<>();
+        for (Map.Entry<MapData, WarEngine> entry : ENGINES.entrySet()) {
+            Path target = EditorManager.overlayDir(server, entry.getKey()).resolve("wf_war.json");
+            snapshots.put(target, entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+        }
+        return snapshots;
+    }
+
+    /** Blocks war actions until an interrupted cross-domain campaign commit is reconciled. */
+    public static void blockCampaignPersistence() {
+        actionPersistenceBlocked = true;
+        LOGGER.error("wf_war: political war actions blocked after a failed cross-domain campaign transaction");
+    }
+
     public static synchronized boolean persistNow(MinecraftServer server) {
         if (server == null || actionPersistenceBlocked) return false;
         EditorManager.DirtySnapshot dirty = null;
@@ -163,7 +181,7 @@ public class WarMod {
         if (e.phase != TickEvent.Phase.END || actionPersistenceBlocked) return;
         ticks++;
         if (ticks % STEP != 0) return;
-        int days = dev.worldforge.mod.api.WorldForgeApi.clock().pull("wf_war");
+        int days = dev.worldforge.mod.api.WorldForgeApi.clock().pullLimited("wf_war", 1);
         for (MapData m : WorldForgeMod.loadedMaps().values()) {
             if (m.titles == null) continue;
             WarEngine en = engine(m);

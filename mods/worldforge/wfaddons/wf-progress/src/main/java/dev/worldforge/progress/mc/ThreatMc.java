@@ -3,7 +3,7 @@ package dev.worldforge.progress.mc;
 import dev.worldforge.progress.Profile;
 import dev.worldforge.progress.Threat;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -102,7 +102,7 @@ public final class ThreatMc {
         if (lv.getFluidState(base.below()).isSource()) return;
         Mob captain = null;
         for (Threat.Fighter f : enc.fighters) {
-            EntityType<?> t = BuiltInRegistries.ENTITY_TYPE.getOptional(new ResourceLocation(f.entity)).orElse(null);
+            EntityType<?> t = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.tryParse(f.entity));
             if (t == null) continue;
             Entity en = t.create(lv);
             if (!(en instanceof Mob m)) continue;

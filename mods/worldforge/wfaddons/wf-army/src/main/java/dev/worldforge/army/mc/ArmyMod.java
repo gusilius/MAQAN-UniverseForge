@@ -47,6 +47,8 @@ public class ArmyMod {
     static volatile List<String> RAW = List.of();
     private static long ticks;
     private static volatile boolean actionPersistenceBlocked;
+    /** When true, WorldSim is the sole AI recruitment planner; ArmyEngine keeps movement/war AI. */
+    private static volatile boolean worldSimOwnsRecruitment;
 
     public ArmyMod() {
         ArmyActions.installPersistenceBridge(new ArmyActions.PersistenceBridge() {
@@ -54,7 +56,7 @@ public class ArmyMod {
             @Override public boolean persist() { return ArmyMod.persistActionMutation(); }
         });
         MinecraftForge.EVENT_BUS.register(this);
-        dev.worldforge.mod.api.TreasuryApi.register("army", new dev.worldforge.mod.api.TreasuryApi.Provider() {
+        dev.worldforge.mod.api.TreasuryApi.registerProvider("army", new dev.worldforge.mod.api.TreasuryApi.Provider() {
             private ArmyEngine of(String realm) {
                 for (MapData m : WorldForgeMod.loadedMaps().values()) if (m.titles != null && m.titles.realms.containsKey(realm)) return armies(m);
                 return null;
@@ -67,6 +69,54 @@ public class ArmyMod {
             for (MapData m : WorldForgeMod.loadedMaps().values()) if (EditorManager.editorFor(m) == editor) return armies(m);
             return null;
         });
+        dev.worldforge.mod.MapMarkerProviders.register("wf_army", (server, map) -> {
+            if (map.titles == null) return List.of();
+            List<dev.worldforge.mod.Markers.Marker> markers = new ArrayList<>();
+            ArmyEngine engine = armies(map);
+            for (dev.worldforge.army.Army army : engine.armies.values()) {
+                if (army == null || army.men() <= 0 || army.location <= 0) continue;
+                // An army remains visible even when it has no assigned commander or the leader entity is unloaded.
+                dev.worldforge.mod.LeaderVisualProviders.Visual leader = army.commanderGlobalId == null
+                        || army.commanderGlobalId.isBlank() ? null
+                        : dev.worldforge.mod.LeaderVisualProviders.resolve(server, army.commanderGlobalId);
+                dev.worldforge.mod.TitleData.Title location = map.titles.get(army.location);
+                if (location == null) continue;
+                dev.worldforge.mod.Markers.Marker marker = new dev.worldforge.mod.Markers.Marker();
+                marker.id = "wf_army:" + map.name + ":" + army.id;
+                marker.name = army.name == null || army.name.isBlank() ? "Армия " + army.id : army.name;
+                marker.type = "army";
+                // Reuse the existing army marker/model. While travelling, interpolate its
+                // map position between the current barony and the next route node.
+                marker.x = location.capX;
+                marker.z = location.capZ;
+                if (army.moving()) {
+                    dev.worldforge.mod.TitleData.Title next = map.titles.get(army.path.get(0));
+                    if (next != null) {
+                        double progress = Math.max(0.0, Math.min(0.999999, army.moveAcc));
+                        marker.x = (int) Math.round(location.capX + (next.capX - location.capX) * progress);
+                        marker.z = (int) Math.round(location.capZ + (next.capZ - location.capZ) * progress);
+                    }
+                }
+                dev.worldforge.mod.TitleData.Realm realm = map.titles.realms.get(army.realm);
+                marker.rgb = realm == null ? location.rgb : realm.rgb;
+                String commanderName = army.commander == null || army.commander.isBlank()
+                        ? leader == null ? "" : leader.displayName() : army.commander;
+                marker.desc = "armyId=" + army.id + ";men=" + army.men()
+                        + ";realm=" + (army.realm == null ? "" : army.realm)
+                        + ";commander=" + (commanderName == null ? "" : commanderName)
+                        + ";commanderId=" + (army.commanderGlobalId == null ? "" : army.commanderGlobalId)
+                        + ";leaderEntity=" + (leader == null ? "" : leader.entityUuid())
+                        + ";leaderType=" + (leader == null ? "" : leader.entityTypeId())
+                        + ";leaderModel=" + (leader == null ? "" : leader.modelProfile())
+                        + ";title=" + army.location + ";moving=" + army.moving()
+                        + ";nextTitle=" + (army.moving() ? army.path.get(0) : 0)
+                        + ";route=" + (army.moving() ? String.join(",", army.path.stream()
+                                .map(String::valueOf).toList()) : "")
+                        + ";moveProgress=" + (army.moving() ? Math.max(0.0, Math.min(0.999999, army.moveAcc)) : 0.0);
+                markers.add(marker);
+            }
+            return markers;
+        });
     }
 
     /** Read-only strategic engines for cross-module world snapshots; ownership stays in wf-army. */
@@ -74,9 +124,17 @@ public class ArmyMod {
         return Collections.unmodifiableCollection(new ArrayList<>(ARMIES.values()));
     }
 
+    /** WorldSim plans recruitment from the full settlement/troop catalogs; this disables only
+     * ArmyEngine's legacy duplicate recruitment branch, not its war, movement, merge or siege AI. */
+    public static void setWorldSimRecruitmentAuthority(boolean enabled) {
+        worldSimOwnsRecruitment = enabled;
+        for (ArmyEngine engine : ARMIES.values())
+            engine.setAutonomousRecruitmentEnabled(!enabled);
+    }
+
     /** Армии карты поверх движка войн; создание ставит их водителем времени войн. */
     public static ArmyEngine armies(MapData m) {
-        return ARMIES.computeIfAbsent(m, k -> {
+        ArmyEngine engine = ARMIES.computeIfAbsent(m, k -> {
             ArmyEngine a = new ArmyEngine(WarMod.engine(k));
             a.installPersistenceBridge(new ArmyEngine.PersistenceBridge() {
                 @Override public boolean actionsBlocked() { return ArmyMod.actionsBlocked(); }
@@ -105,6 +163,8 @@ public class ArmyMod {
             }
             return a;
         });
+        engine.setAutonomousRecruitmentEnabled(!worldSimOwnsRecruitment);
+        return engine;
     }
 
     /**
@@ -112,6 +172,32 @@ public class ArmyMod {
      * replaced; callers that are about to remove physical troops must require true before
      * acknowledging that removal.
      */
+    /**
+     * Supplies strategic army snapshots to a caller-owned multi-domain world transaction.
+     * This deliberately performs no disk writes and does not acknowledge the mutation.
+     */
+    /** Blocks strategic orders until a failed cross-domain campaign commit is reconciled. */
+    public static void blockCampaignPersistence() {
+        actionPersistenceBlocked = true;
+        LOGGER.error("wf_army: strategic orders blocked after a failed cross-domain campaign transaction");
+    }
+
+    public static Map<Path, byte[]> campaignSnapshotFiles(MinecraftServer server) {
+        if (server == null || actionsBlocked())
+            throw new IllegalStateException("Strategic army state is blocked or the server is unavailable");
+        Map<Path, byte[]> snapshots = new LinkedHashMap<>();
+        for (Map.Entry<MapData, ArmyEngine> entry : ARMIES.entrySet()) {
+            Path target = EditorManager.overlayDir(server, entry.getKey()).resolve("wf_army.json");
+            snapshots.put(target, entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+        }
+        // ArmyEngine.toJson migrates any remaining wf_army/1 gold balances into the canonical
+        // append-only treasury journal. Make that idempotent migration durable before the batch
+        // can remove the legacy balances from the army snapshots.
+        if (!WorldForgeMod.saveTreasuryNow(server))
+            throw new IllegalStateException("Legacy army treasury migration could not be journaled");
+        return snapshots;
+    }
+
     public static boolean persistNow(MinecraftServer server) {
         if (server == null) return false;
         if (actionsBlocked()) {
@@ -238,13 +324,148 @@ public class ArmyMod {
 
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent e) {
-        CommandDispatcher<CommandSourceStack> d = e.getDispatcher();
-        d.register(Commands.literal("wfarmy")
+        CommandDispatcher<CommandSourceStack> dispatcher = e.getDispatcher();
+        com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> admin =
+                Commands.literal("admin").requires(source -> source.hasPermission(2));
+
+        admin.then(Commands.literal("create")
+                .then(Commands.argument("realm", StringArgumentType.word())
+                        .then(Commands.argument("location", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                .then(Commands.argument("type", StringArgumentType.word())
+                                        .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                        .executes(ctx -> createScenarioArmy(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "realm"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "location"),
+                                                                StringArgumentType.getString(ctx, "type"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count"),
+                                                                StringArgumentType.getString(ctx, "name")))))))));
+
+        admin.then(Commands.literal("screen").executes(ctx -> adminScreen(ctx.getSource())));
+        admin.then(Commands.literal("move")
+                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                                .executes(ctx -> adminMoveArmy(ctx.getSource(),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "target"))))));
+        admin.then(Commands.literal("add")
+                .then(Commands.argument("army", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .then(Commands.argument("type", StringArgumentType.word())
+                                .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 100000))
+                                        .executes(ctx -> adminAddUnits(ctx.getSource(),
+                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "army"),
+                                                StringArgumentType.getString(ctx, "type"),
+                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count")))))));
+
+        dispatcher.register(Commands.literal("wfarmy")
+                .then(admin)
                 .then(Commands.literal("screen")
-                        .executes(c -> screen(c.getSource(), ""))
-                        .then(Commands.argument("realm", StringArgumentType.word()).executes(c -> screen(c.getSource(), StringArgumentType.getString(c, "realm")))))
-                .then(Commands.literal("save").requires(s -> s.hasPermission(2)).executes(c ->
-                        persistNow(c.getSource().getServer()) ? 1 : 0)));
+                        .executes(ctx -> screen(ctx.getSource(), ""))
+                        .then(Commands.argument("realm", StringArgumentType.word())
+                                .executes(ctx -> screen(ctx.getSource(), StringArgumentType.getString(ctx, "realm")))))
+                .then(Commands.literal("save").requires(source -> source.hasPermission(2))
+                        .executes(ctx -> persistNow(ctx.getSource().getServer()) ? 1 : 0)));
+    }
+
+    private static int createScenarioArmy(CommandSourceStack source, String realm, int location,
+                                          String type, int count, String name) {
+        if (!source.hasPermission(2)) { source.sendFailure(Component.literal("Нужны права администратора")); return 0; }
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) { source.sendFailure(Component.literal("На этой карте нет политической карты")); return 0; }
+        if (actionPersistenceBlocked) { source.sendFailure(Component.literal("Сохранение армий заблокировано до восстановления")); return 0; }
+        try {
+            ArmyEngine engine = armies(map);
+            if (!engine.types.containsKey(type)) throw new IllegalArgumentException("Неизвестный тип войск: " + type);
+            dev.worldforge.army.Army army = engine.createScenarioArmy(realm, location, name, Map.of(type, count));
+            if (!persistActionMutation()) {
+                actionPersistenceBlocked = true;
+                source.sendFailure(Component.literal("Армия создана в памяти, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Создана армия #" + army.id + " «" + army.name + "», "
+                    + army.men() + " бойцов, " + engine.title(army.location) + " (" + realm + ")"), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось создать армию: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Administrator campaign movement uses the same route/path and movement tick as ordinary armies. */
+    private static int adminMoveArmy(CommandSourceStack source, int armyId, int target) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || actionsBlocked()) {
+            source.sendFailure(Component.literal("Стратегическая карта недоступна или заблокирована"));
+            return 0;
+        }
+        try {
+            ArmyEngine engine = armies(map);
+            dev.worldforge.army.Army army = engine.army(armyId);
+            engine.move(armyId, target, army.realm);
+            if (!persistActionMutation()) {
+                source.sendFailure(Component.literal("Маршрут назначен, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Армия #" + armyId + " движется к " + engine.title(target)), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось назначить маршрут: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    /** Adds a unit category to an existing campaign army without replacing its other categories. */
+    private static int adminAddUnits(CommandSourceStack source, int armyId, String type, int count) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || actionsBlocked()) {
+            source.sendFailure(Component.literal("Стратегическая карта недоступна или заблокирована"));
+            return 0;
+        }
+        try {
+            ArmyEngine engine = armies(map);
+            dev.worldforge.army.Army army = engine.army(armyId);
+            if (!engine.types.containsKey(type)) throw new IllegalArgumentException("Неизвестный тип войск: " + type);
+            if (army.men() > 100_000 - count) throw new IllegalArgumentException("Превышен лимит 100000 бойцов");
+            army.add(type, count);
+            if (!persistActionMutation()) {
+                source.sendFailure(Component.literal("Состав изменён в памяти, но сохранение не подтверждено; дальнейшие приказы заблокированы"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("В армию #" + armyId + " добавлено " + count + " × " + type), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось изменить состав: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int adminScreen(CommandSourceStack source) {
+        if (!source.hasPermission(2)) { source.sendFailure(Component.literal("Нужны права администратора")); return 0; }
+        net.minecraft.server.level.ServerPlayer player = source.getPlayer();
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (player == null || map == null || map.titles == null) {
+            source.sendFailure(Component.literal("Откройте редактор на политической карте")); return 0;
+        }
+        ArmyEngine engine = armies(map);
+        List<Object> realms = new ArrayList<>();
+        for (dev.worldforge.mod.TitleData.Realm realm : map.titles.realmList()) {
+            if (realm == null || realm.id == null || realm.id.isBlank()) continue;
+            Map<String, Object> item = new LinkedHashMap<>(); item.put("id", realm.id); item.put("name", realm.name);
+            List<Object> baronies = new ArrayList<>();
+            for (int id : engine.baroniesOf(realm.id)) {
+                dev.worldforge.mod.TitleData.Title title = map.titles.get(id);
+                if (title == null) continue;
+                Map<String, Object> place = new LinkedHashMap<>(); place.put("id", id); place.put("name", title.name); baronies.add(place);
+            }
+            item.put("baronies", baronies); realms.add(item);
+        }
+        List<Object> units = new ArrayList<>();
+        for (dev.worldforge.army.UnitType unit : engine.types.values()) {
+            Map<String, Object> item = new LinkedHashMap<>(); item.put("id", unit.id); item.put("name", unit.name); units.add(item);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>(); payload.put("realms", realms); payload.put("units", units);
+        dev.worldforge.mod.WFNet.sendView(player, "wf_army:admin", dev.worldforge.mod.Json.write(payload));
+        return 1;
     }
 
     private static int screen(CommandSourceStack s, String realm) {

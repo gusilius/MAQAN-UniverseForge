@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Солдат выглядит как игрок (модель Стива) с оружием и бронёй в руках и на теле. Только клиент. */
 public class TroopRenderer extends HumanoidMobRenderer<TroopEntity, HumanoidModel<TroopEntity>> {
-    private static final ResourceLocation TEXTURE = new ResourceLocation("textures/entity/steve.png");
+    private static final ResourceLocation TEXTURE = ResourceLocation.withDefaultNamespace("textures/entity/steve.png");
 
     public TroopRenderer(EntityRendererProvider.Context ctx) {
         super(ctx, new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER)), 0.5f);

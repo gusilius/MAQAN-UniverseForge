@@ -10,7 +10,7 @@ import dev.worldforge.mod.api.WorldForgeApi;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -59,8 +59,9 @@ public class FormsMod {
     private static long ticks;
     private static final Map<UUID, Long> rageUntil = new HashMap<>();
 
-    public FormsMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+    public FormsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
             FORMS.publish();
             if (ModList.get().isLoaded("wf_origins")) OriginsHook.install();
         }));
@@ -78,8 +79,8 @@ public class FormsMod {
     static int day() { return (int) WorldForgeApi.clock().dayNumber(); }
 
     private static Item itemOf(String id) {
-        ResourceLocation rl = id.contains(":") ? new ResourceLocation(id) : new ResourceLocation("minecraft", id);
-        return BuiltInRegistries.ITEM.getOptional(rl).orElse(null);
+        ResourceLocation rl = id.contains(":") ? ResourceLocation.tryParse(id) : ResourceLocation.withDefaultNamespace(id);
+        return ForgeRegistries.ITEMS.getValue(rl);
     }
 
     public static final Forms.Hooks HOOKS = new Forms.Hooks0() {
@@ -112,7 +113,7 @@ public class FormsMod {
         boolean sun = !night && lv.canSeeSky(pos) && !lv.isRaining();
         boolean holy = false;
         for (BlockPos b : BlockPos.betweenClosed(pos.offset(-6, -3, -6), pos.offset(6, 3, 6))) { if (lv.getBlockState(b).is(net.minecraft.world.level.block.Blocks.BELL)) { holy = true; break; } }
-        String hand = BuiltInRegistries.ITEM.getKey(p.getMainHandItem().getItem()).getPath();
+        String hand = ForgeRegistries.ITEMS.getKey(p.getMainHandItem().getItem()).getPath();
         boolean silver = hand.contains("silver");
         boolean rage = rageUntil.getOrDefault(p.getUUID(), 0L) > ticks;
         return new Forms.Env(day, night, lv.getMoonPhase() == 0, sun, holy, silver, rage, false, p.isInWater(), lv.getMaxLocalRawBrightness(pos) < 5);
@@ -153,10 +154,16 @@ public class FormsMod {
         ticks++;
         try {
             if (ticks % STEP == 0) {
-                int days = WorldForgeApi.clock().pull("wf_forms");
-                int today = day();
-                for (int i = days - 1; i >= 0; i--)
-                    for (ServerPlayer p : e.getServer().getPlayerList().getPlayers()) FORMS.tick(owner(p), envOf(p, today - i));
+                var clock = WorldForgeApi.clock();
+                int days = clock.pullLimited("wf_forms", 4);
+                long lastConsumedDay = clock.consumedDay("wf_forms");
+                long firstDay = lastConsumedDay - days + 1L;
+                List<ServerPlayer> players = List.copyOf(e.getServer().getPlayerList().getPlayers());
+                for (int i = 0; i < days; i++) {
+                    int simulationDay = Math.toIntExact(firstDay + i);
+                    for (ServerPlayer player : players)
+                        FORMS.tick(owner(player), envOf(player, simulationDay));
+                }
             }
             if (ticks % SAVE_EVERY == 0) save(e.getServer());
         } catch (Exception ex) { LOGGER.error("wf_forms: ошибка тика: {}", ex.toString()); }
@@ -167,7 +174,7 @@ public class FormsMod {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
         rageUntil.put(p.getUUID(), ticks + 200);
         if (e.getSource().getEntity() instanceof LivingEntity src && !(src instanceof ServerPlayer)) {
-            String type = BuiltInRegistries.ENTITY_TYPE.getKey(src.getType()).getPath();
+            String type = ForgeRegistries.ENTITY_TYPES.getKey(src.getType()).getPath();
             FORMS.expose(owner(p), "mob", type, day());
         }
     }

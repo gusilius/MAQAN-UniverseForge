@@ -1,0 +1,92 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.mod.WorldAiDifficulty;
+
+/**
+ * Deterministic tactical decision layer for delegated squads.
+ *
+ * It produces intent only; the shared squad order queue and the existing
+ * per-kind executors remain responsible for movement and combat.
+ */
+public final class CommanderTactics {
+    public enum Action { NONE, ENGAGE, RETREAT }
+
+    public record Decision(Action action, double x, double z) {
+        public static Decision none() { return new Decision(Action.NONE, 0, 0); }
+    }
+
+    private CommanderTactics() {}
+
+    /** Skilled commanders reassess faster; this changes information/reaction quality, not unit stats. */
+    public static int decisionInterval(int skill, Action action) {
+        int bounded = WorldAiDifficulty.effectiveSkill(skill);
+        int base = 24 - (bounded * 18 / 100);
+        return action == Action.RETREAT ? base * 3 : base;
+    }
+
+    public static Decision evaluate(CommandDelegation.Policy policy,
+                                    boolean playerHasDirectOrder,
+                                    boolean hasLocalOrder,
+                                    double centerX, double centerZ,
+                                    double enemyCount, double enemyX, double enemyZ,
+                                    int rosterSize) {
+        return evaluate(policy, playerHasDirectOrder, hasLocalOrder, centerX, centerZ,
+                enemyCount, enemyX, enemyZ, rosterSize, 1.0, 50);
+    }
+
+    /**
+     * Formation-level opponent assessment. Morale changes the retreat threshold,
+     * while canonical roster size avoids treating unloaded members as casualties.
+     */
+    public static Decision evaluate(CommandDelegation.Policy policy,
+                                    boolean playerHasDirectOrder,
+                                    boolean hasLocalOrder,
+                                    double centerX, double centerZ,
+                                    double enemyCount, double enemyX, double enemyZ,
+                                    int rosterSize, double morale) {
+        return evaluate(policy, playerHasDirectOrder, hasLocalOrder, centerX, centerZ,
+                enemyCount, enemyX, enemyZ, rosterSize, morale, 50);
+    }
+
+    public static Decision evaluate(CommandDelegation.Policy policy,
+                                    boolean playerHasDirectOrder,
+                                    boolean hasLocalOrder,
+                                    double centerX, double centerZ,
+                                    double enemyCount, double enemyX, double enemyZ,
+                                    int rosterSize, double morale, int skill) {
+        if (policy == null || policy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
+                || playerHasDirectOrder || hasLocalOrder
+                || !Double.isFinite(centerX) || !Double.isFinite(centerZ)
+                || !Double.isFinite(enemyCount) || enemyCount <= 0
+                || !Double.isFinite(enemyX) || !Double.isFinite(enemyZ)
+                || rosterSize <= 0 || !Double.isFinite(morale) || skill < 0 || skill > 100) return Decision.none();
+
+        double dx = enemyX - centerX;
+        double dz = enemyZ - centerZ;
+        double distance = Math.hypot(dx, dz);
+        double leash = policy.leashBlocks();
+        if (!Double.isFinite(distance) || (leash > 0 && distance > leash))
+            return Decision.none();
+
+        double cohesion = Math.max(0.0, Math.min(1.0, morale));
+        double outnumbered = enemyCount / Math.max(1.0, rosterSize);
+        // Retreat is a deliberate formation-level decision, not a per-unit panic.
+        // Low cohesion lowers the threshold; a healthy force does not flee merely
+        // because a few enemies entered its sight radius.
+        double judgement = WorldAiDifficulty.effectiveSkill(skill) / 100.0;
+        boolean criticalMorale = cohesion <= 0.35 && outnumbered >= (0.75 + judgement * 0.40);
+        boolean overwhelmingForce = outnumbered >= (cohesion < 0.60
+                ? 1.10 + judgement * 0.20 : 1.10 + judgement * 0.60);
+        if (policy.allowRetreat() && (criticalMorale || overwhelmingForce)) {
+            double length = Math.max(1.0, distance);
+            double retreatDistance = leash > 0 ? Math.min(24.0, leash) : 24.0;
+            return new Decision(Action.RETREAT,
+                    centerX - dx / length * retreatDistance,
+                    centerZ - dz / length * retreatDistance);
+        }
+
+        if (policy.allowEngagement())
+            return new Decision(Action.ENGAGE, enemyX, enemyZ);
+        return Decision.none();
+    }
+}

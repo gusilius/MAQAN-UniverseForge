@@ -45,8 +45,14 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    // Tests exercise the same cross-addon contracts as production; compileTestJava must see
+    // the copied core and wf-army jars, not only testRuntimeOnly.
+    testImplementation fileTree(dir: 'libs', include: ['worldforge-*.jar', 'wf_army-*.jar'])
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
+    // Squad JSON migration tests execute Json at runtime; compileOnly alone is insufficient.
+    testRuntimeOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
     // Optional shared person identity for physical soldiers.
     compileOnly fileTree(dir: 'libs', include: ['wf_people-*.jar'])
     compileOnly fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
@@ -54,6 +60,15 @@ dependencies {
     compileOnly fileTree(dir: '../wf-settlements/build/libs', include: ['wf_settle-*.jar'])
     compileOnly fileTree(dir: 'libs', include: ['wf_army-*.jar'])
     compileOnly fileTree(dir: '../wf-army/build/libs', include: ['wf_army-*.jar'])
+    // Campaign outcome persistence includes the canonical political war ledger.
+    compileOnly fileTree(dir: 'libs', include: ['wf_war-*.jar'])
+    compileOnly fileTree(dir: '../wf-war/build/libs', include: ['wf_war-*.jar'])
+    // Campaign battle session tests load the same ArmyEngine API at test runtime.
+    testRuntimeOnly fileTree(dir: 'libs', include: ['wf_army-*.jar'])
+    testRuntimeOnly fileTree(dir: '../wf-army/build/libs', include: ['wf_army-*.jar'])
+    // End-to-end campaign acceptance tests instantiate ArmyEngine and require its WarEngine dependency.
+    testImplementation fileTree(dir: 'libs', include: ['wf_war-*.jar'])
+    testImplementation fileTree(dir: '../wf-war/build/libs', include: ['wf_war-*.jar'])
 }
 
 tasks.named('processResources', ProcessResources).configure {
@@ -87,4 +102,15 @@ tasks.named('jar', Jar).configure {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // Keep assertion names and full failure causes in CI logs for actionable regression diagnosis.
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+        showCauses true
+        showStackTraces true
+    }
 }

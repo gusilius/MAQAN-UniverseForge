@@ -20,9 +20,12 @@ public final class ClientSetup {
 
     public static void register(IEventBus modBus) {
         ClientViews.register("wf:clock", ClientClock::update);
+        PlatformWorkspaceBridge.registerInspector("worldforge", ClientSetup::inspectPoliticalSelection);
+        modBus.addListener(WorldObjectVisualCatalog::registerReloadListener);
         modBus.addListener(ClientSetup::keys);
         modBus.addListener(ClientSetup::overlays);
         MinecraftForge.EVENT_BUS.register(new ClientSetup());
+        MinecraftForge.EVENT_BUS.register(new ClientPerformanceTelemetry());
     }
 
     /**
@@ -43,6 +46,40 @@ public final class ClientSetup {
             dev.worldforge.mod.WorldForgeMod.LOGGER.error("Unable to open MAQAN global workspace", error);
         }
         return false;
+    }
+
+    /** Detailed political-map inspector backed by the authoritative synchronized TitleData snapshot. */
+    private static java.util.List<String[]> inspectPoliticalSelection(String entityId) {
+        java.util.List<String[]> fields = new java.util.ArrayList<>();
+        if (entityId == null || !entityId.startsWith("province:") || ClientState.state == null
+                || ClientState.state.titles == null) return fields;
+        try {
+            int id = Integer.parseInt(entityId.substring("province:".length()));
+            dev.worldforge.mod.TitleData data = ClientState.state.titles;
+            dev.worldforge.mod.TitleData.Title title = data.get(id);
+            if (title == null) return fields;
+            String tier = title.tier >= 0 && title.tier < data.tiers.size()
+                    ? data.tiers.get(title.tier).name : "Unknown";
+            dev.worldforge.mod.TitleData.Title parent = title.parent > 0 ? data.get(title.parent) : null;
+            dev.worldforge.mod.TitleData.Realm realm = data.realmOf(title);
+            fields.add(new String[]{"POLITICAL MAP", "Rank", tier});
+            fields.add(new String[]{"POLITICAL MAP", "Title ID", Integer.toString(title.id)});
+            fields.add(new String[]{"POLITICAL MAP", "Area", title.areaBlocks + " blocks²"});
+            fields.add(new String[]{"POLITICAL MAP", "Neighbors", Integer.toString(title.neighbors.length)});
+            fields.add(new String[]{"POLITICAL MAP", "Subtitles", Integer.toString(title.children.length)});
+            fields.add(new String[]{"POLITICAL MAP", "Capital coordinates", title.capX + ", " + title.capZ});
+            if (parent != null) fields.add(new String[]{"HIERARCHY", "Parent title", parent.name});
+            if (realm != null) {
+                fields.add(new String[]{"SOVEREIGNTY", "Realm", realm.name});
+                if (realm.ruler != null && !realm.ruler.isBlank())
+                    fields.add(new String[]{"SOVEREIGNTY", "Ruler", realm.ruler});
+                if (realm.overlordId != null && !realm.overlordId.isBlank())
+                    fields.add(new String[]{"SOVEREIGNTY", "Overlord ID", realm.overlordId});
+            }
+        } catch (RuntimeException ignored) {
+            // A stale map selection must not break the global workspace render.
+        }
+        return fields;
     }
 
     private static void keys(RegisterKeyMappingsEvent e) {

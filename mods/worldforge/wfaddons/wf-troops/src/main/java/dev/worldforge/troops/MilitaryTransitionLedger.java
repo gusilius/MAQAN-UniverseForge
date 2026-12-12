@@ -69,6 +69,20 @@ public final class MilitaryTransitionLedger {
         return List.copyOf(result);
     }
 
+    /** All committed non-lethal receipts, including strategic returns, for reconciliation. */
+    public synchronized List<Pending> completed() {
+        List<Pending> result = new ArrayList<>();
+        for (Entry entry : byEntity.values())
+            if (entry.state() == State.COMPLETED) result.add(entry.value());
+        return List.copyOf(result);
+    }
+
+    /** Exact completed transition for a physical UUID; null means no terminal transition exists. */
+    public synchronized Pending completedEntity(String troopEntityId) {
+        Entry entry = byEntity.get(troopEntityId);
+        return entry != null && entry.state() == State.COMPLETED ? entry.value() : null;
+    }
+
     public synchronized int size() { return activeByCharacter.size(); }
 
     /** True only for the exact physical entity covered by a committed terminal receipt. */

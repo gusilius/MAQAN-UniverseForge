@@ -175,25 +175,42 @@ public class TroopsTest {
         Squads.Squad s1 = sq.create("p1", "Гвардия", List.of("a", "b", "c", "d", "e", "f"));
         check(sq.squadOf("c") == s1, "членство");
         Squads.Squad part = sq.commandUnits("p1", List.of("a", "b"), Squads.Order.move(10, 20), false);
-        check(part != s1 && part.members.size() == 2 && s1.members.size() == 4, "часть выделена в новый отряд");
-        check(part.current().kind() == Squads.Kind.MOVE && s1.current() == null, "приказ только части");
+        check(part != s1 && part.transientSelection && part.members.size() == 2 && s1.members.size() == 6,
+                "частичное RTS-выделение не меняет постоянный состав");
+        check(part.current().kind() == Squads.Kind.MOVE && sq.squadOf("a") == s1
+                        && sq.controlledMembers(s1).equals(List.of("c", "d", "e", "f")),
+                "временный приказ перехватывает только выбранных бойцов");
         Squads.Squad all = sq.commandUnits("p1", s1.members, Squads.Order.of(Squads.Kind.HOLD), false);
-        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD, "весь отряд без дробления");
+        check(all == s1 && s1.current().kind() == Squads.Kind.HOLD && sq.controlledMembers(s1).size() == 6,
+                "выбор полного отряда сохраняет постоянную идентичность");
         check(sq.commandUnits("p2", List.of("a"), Squads.Order.move(0, 0), false) == null, "чужие солдаты не слушаются");
         Squads.Squad mix = sq.commandUnits("p1", List.of("a", "c"), Squads.Order.move(1, 1), false);
-        check(mix.members.size() == 2 && sq.squadOf("a") == mix && sq.squadOf("c") == mix, "сводный отряд");
+        check(mix.transientSelection && mix.members.size() == 2 && sq.squadOf("a") == s1
+                        && sq.squadOf("c") == s1 && sq.controlledMembers(s1).size() == 4,
+                "смешанный временный выбор не объединяет постоянный состав");
         check(sq.all().stream().allMatch(s -> !s.members.isEmpty()), "пустые отряды удалены");
         sq.command(mix.id, Squads.Order.move(5, 5), true);
         check(mix.queue.size() == 2, "очередь приказов (Shift)");
         sq.completeCurrent(mix.id);
         check(mix.queue.size() == 1, "приказ выполнен");
         sq.command(mix.id, Squads.Order.of(Squads.Kind.STOP), false);
-        check(mix.queue.isEmpty(), "стоп");
+        check(mix.current() != null && mix.current().kind() == Squads.Kind.STOP && sq.controlledMembers(s1).size() == 4, "стоп сохраняется до серверного исполнения");
+        sq.completeCurrent(mix.id);
+        check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 6, "исполненный стоп завершает временный перехват и возвращает управление исходному отряду");
+        check(sq.all().stream().noneMatch(s -> s.transientSelection), "временные выборки не попадают в публичный каталог постоянных отрядов");
+        Squads.Squad reform = sq.commandUnits("p1", List.of("a", "b"),
+                new Squads.Order(Squads.Kind.REFORM, 30, 40, ""), false);
+        check(reform != null && reform.transientSelection && reform.current().kind() == Squads.Kind.REFORM
+                        && sq.squadOf("a") == s1 && s1.members.size() == 6,
+                "перестроение является временным приказом без дробления постоянного отряда");
+        sq.completeCurrent(reform.id);
+        check(sq.get(reform.id) == null && sq.controlledMembers(s1).size() == 6,
+                "после завершения перестроения временный контроль освобождается");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
         check(!big.members.contains("u0"), "смерть удаляет из отряда");
-        check(sq.merge(s1.id, mix.id), "слияние");
+        check(!sq.merge(s1.id, mix.id), "временная RTS-выборка не может участвовать в постоянном слиянии");
         Squads duplicateInput = new Squads();
         Squads.Squad uniqueSquad = duplicateInput.create("p1", "Unique", Arrays.asList("x", "x", "", null, "y"));
         check(uniqueSquad.members.equals(List.of("x", "y")), "создание отряда удаляет дубликаты и пустые UUID");
@@ -333,11 +350,14 @@ public class TroopsTest {
         cam.setZoom(1000); check(cam.zoom == CameraRig.MAX_ZOOM, "ползунок ограничен максимальной дистанцией");
         cam.setZoom(Double.NaN); check(cam.zoom == CameraRig.MAX_ZOOM, "некорректное значение дистанции игнорируется");
         cam.focusOn(1000, 1000); cam.clamp(0, 0);
-        check(Math.hypot(cam.fx, cam.fz) <= cam.leash + 1e-6, "привязь к игроку");
+        check(Math.hypot(cam.fx, cam.fz) <= cam.effectiveLeash() + 1e-6, "привязь к игроку с учётом радиуса текущего режима камеры");
         cam.rotate(400, 500); check(cam.pitch == CameraRig.MAX_PITCH && Math.abs(cam.yaw) < 360, "поворот и наклон ограничены");
-        cam.cycle(); check(cam.view == CameraRig.View.TACTICS && cam.pitch == CameraRig.View.TACTICS.pitch, "переход со стратегической камеры на изометрическую");
-        cam.cycle(); check(cam.view == CameraRig.View.FREE && cam.pitch == CameraRig.View.FREE.pitch, "переход на свободную камеру");
-        cam.cycle(); check(cam.view == CameraRig.View.SKY && cam.pitch == CameraRig.View.SKY.pitch, "возврат к стратегической камере");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.TACTICS && Math.abs(cam.pitch - CameraRig.View.TACTICS.pitch) < 1e-6, "плавный переход со стратегической камеры на изометрическую");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.FREE && Math.abs(cam.pitch - CameraRig.View.FREE.pitch) < 1e-6, "плавный переход на свободную камеру");
+        cam.cycle(); for (int i = 0; i < 100; i++) cam.updateTransition(0.1);
+        check(cam.view == CameraRig.View.TOP_DOWN && Math.abs(cam.pitch - CameraRig.View.TOP_DOWN.pitch) < 1e-6, "переход к виду сверху без сброса состояния отрядов");
         double[] es = CameraRig.edgeScroll(2, 300, 1600, 900);
         check(es[0] == -1 && es[1] == 0, "скролл у левого края");
         check(CameraRig.edgeScroll(800, 450, 1600, 900)[0] == 0, "в центре не скроллит");
@@ -423,7 +443,9 @@ public class TroopsTest {
         Squads.Squad ms2 = sm2.get(ms.id);
         check(ms2.initial == 4 && Math.abs(ms2.morale - 0.3) < 1e-9 && ms2.routed, "мораль сохраняется");
         Squads.Squad part2 = sm.commandUnits("p", List.of("a"), Squads.Order.move(1, 1), false);
-        check(part2.morale == 0.3 && part2.routed && ms.initial == 3, "часть отряда наследует мораль, состав пересчитан " + ms.initial);
+        check(part2.morale == 0.3 && part2.routed && ms.initial == 4 && ms.members.size() == 4
+                        && sm.squadOf("a") == ms && sm.controlledMembers(ms).size() == 3,
+                "временный RTS-приказ наследует мораль и не меняет постоянный состав");
 
         Squads patrols=new Squads();
         Squads.Squad patrol=patrols.create("p","Patrol",List.of("u1","u2"));
@@ -432,25 +454,49 @@ public class TroopsTest {
         check(patrol.patrolOriginX==10&&patrol.patrolOriginZ==20,
                 "патруль фиксирует исходную позицию отряда");
         patrols.completeCurrent(patrol.id);
-        check(patrol.queue.peekFirst()!=null&&patrol.queue.peekFirst().kind()==Squads.Kind.PATROL
-                        &&patrol.queue.peekFirst().x()==10&&patrol.queue.peekFirst().z()==20
-                        &&patrol.patrolReturning,
-                "после достижения конца патруль возвращается к сохранённому началу");
-        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrols.toJson());
+        Squads.Order returnLeg = patrol.queue.peekFirst();
+        System.out.println("PATROL_DEBUG returning=" + patrol.patrolReturning
+                + " queueSize=" + patrol.queue.size()
+                + " firstKind=" + (returnLeg == null ? "null" : returnLeg.kind().name())
+                + " firstX=" + (returnLeg == null ? "null" : Double.toString(returnLeg.x()))
+                + " firstZ=" + (returnLeg == null ? "null" : Double.toString(returnLeg.z()))
+                + " originX=" + patrol.patrolOriginX + " originZ=" + patrol.patrolOriginZ);
+        check(returnLeg != null && returnLeg.kind() == Squads.Kind.PATROL
+                        && returnLeg.x() == 10 && returnLeg.z() == 20 && patrol.patrolReturning,
+                "PATROL_RETURN_LEG must target saved origin (ASCII diagnostics above)");
+        String patrolJson=patrols.toJson();
+        Squads patrolRestore=new Squads();patrolRestore.fromJson(patrolJson);
         Squads.Squad restoredPatrol=patrolRestore.get(patrol.id);
+        System.out.println("PATROL_RESTORE_DEBUG exists="+(restoredPatrol!=null)
+                +" jsonHasReturning="+patrolJson.contains("\"patrolReturning\":true")
+                +" returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" originX="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginX))
+                +" originZ="+(restoredPatrol==null?"null":Double.toString(restoredPatrol.patrolOriginZ))
+                +" queueSize="+(restoredPatrol==null?-1:restoredPatrol.queue.size()));
         check(restoredPatrol!=null&&restoredPatrol.patrolReturning
                         &&restoredPatrol.patrolOriginX==10&&restoredPatrol.patrolOriginZ==20,
-                "состояние патруля сохраняется между загрузками");
+                "PATROL_RESTORE_STATE must preserve returning and origin");
         patrolRestore.completeCurrent(patrol.id);
-        check(restoredPatrol.queue.peekFirst()!=null&&restoredPatrol.queue.peekFirst().x()==30
-                        &&restoredPatrol.queue.peekFirst().z()==40&&!restoredPatrol.patrolReturning,
-                "патруль после возврата снова идёт к конечной точке");
+        Squads.Order nextLeg=restoredPatrol==null?null:restoredPatrol.queue.peekFirst();
+        System.out.println("PATROL_NEXT_DEBUG returning="+(restoredPatrol!=null&&restoredPatrol.patrolReturning)
+                +" kind="+(nextLeg==null?"null":nextLeg.kind().name())
+                +" x="+(nextLeg==null?"null":Double.toString(nextLeg.x()))
+                +" z="+(nextLeg==null?"null":Double.toString(nextLeg.z())));
+        check(nextLeg!=null&&nextLeg.kind()==Squads.Kind.PATROL&&nextLeg.x()==30
+                        &&nextLeg.z()==40&&!restoredPatrol.patrolReturning,
+                "PATROL_NEXT_LEG must return to destination after origin");
 
         // укрепления
         Forts fs = new Forts();
         Forts.Fort fort = fs.create("Тестовая", "p1", "", "minecraft:overworld", 100, 100, 16, 2);
         check(fort.wallMax == 200 + 160 + 100 && fort.wall == fort.wallMax, "стена по размеру " + fort.wallMax);
         check(fort.hostileTo("p2", "red") && !fort.hostileTo("p1", "") && !fort.hostileTo("p2", ""), "враждебность: частные владельцы мирные, государства враждебны");
+        Forts.Fort testFort = fs.create("Тестовая осада", "wf_ai_test_bot_player", "wf_ai_test:player",
+                "minecraft:overworld", 0, 0, 18, 4);
+        check(testFort.hostileTo("player", "wf_ai_test:player")
+                        && !testFort.hostileTo("wf_ai_test_bot_player", "wf_ai_test:player")
+                        && !testFort.hostileTo("player", "campaign:player"),
+                "изолированный бой различает стороны, не меняя правила обычных миров");
         Forts.Fort bandit = fs.create("Лагерь", "", "", "minecraft:overworld", 0, 0, 10, 1);
         check(bandit.hostileTo("p1", "") && bandit.hostileTo("p9", "red"), "бандитский лагерь враждебен всем");
         Forts.Fort realmFort = fs.create("Замок", "p1", "red", "minecraft:overworld", 0, 0, 12, 3);

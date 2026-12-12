@@ -12,7 +12,8 @@ import java.util.function.Supplier;
 /** Клиент -> сервер: приказ выделенным. requestId is generated once per client intent and reused for packet retries. */
 public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
                           boolean queue, int arg, String requestId) {
-    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12;
+    public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4;
+    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26;
 
     /** Source-compatible constructor for existing UI and internal call sites. */
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
@@ -23,7 +24,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         b.writeVarInt(p.action);
         b.writeVarInt(Math.min(p.ids.size(), 200));
         for (int i = 0; i < p.ids.size() && i < 200; i++) b.writeUtf(p.ids.get(i), 40);
-        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, 40);
+        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : (p.action >= CAMPAIGN_BATTLE_LIST ? 128 : (p.action == SQUAD_SELECT ? 128 : 40)));
         b.writeBoolean(p.queue); b.writeVarInt(p.arg); b.writeUtf(p.requestId, 36);
     }
 
@@ -33,7 +34,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for (int i = 0; i < n; i++) ids.add(b.readUtf(40));
         int kind = b.readVarInt();
         double x = b.readDouble(), z = b.readDouble();
-        String target = b.readUtf(40);
+        String target = b.readUtf(a == WORK_AREA ? 8192 : (a >= CAMPAIGN_BATTLE_LIST ? 128 : (a == SQUAD_SELECT ? 128 : 40)));
         boolean queue = b.readBoolean();
         int arg = b.readVarInt();
         String requestId = b.readUtf(36);
@@ -41,11 +42,60 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     }
 
     public boolean valid() {
-        if(ids==null||ids.size()>200||target==null||target.length()>40||requestId==null||requestId.length()>36)return false;
+        if(ids==null||ids.size()>200||target==null||target.length()>(action==WORK_AREA?8192:(action>=CAMPAIGN_BATTLE_LIST?128:(action==SQUAD_SELECT?128:40)))||requestId==null||requestId.length()>36)return false;
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
-        if(action<ORDER||action>WORK_AREA)return false;
+        if(action<ORDER||action>CAMPAIGN_FORT_NEARBY_SUPPORT)return false;
+        if(action==CAMPAIGN_BATTLE_LIST||action==CAMPAIGN_PRISONER_LIST||action==CAMPAIGN_FORT_LIST)
+            return ids.isEmpty()&&target.isEmpty();
+        if(action==CAMPAIGN_BATTLE_CHOOSE)
+            return ids.isEmpty()&&target.matches("[A-Za-z0-9_.:-]{1,128}")&&kind>=0&&kind<=2;
+        if(action==CAMPAIGN_FORT_CREATE){
+            return ids.isEmpty() && kind>=0 && kind<=dev.worldforge.troops.Forts.MAX_TOWERS
+                    && arg>=6 && arg<=64 && target.matches("[\\p{L}\\p{N} _.-]{1,48}");
+        }
+        if(action==CAMPAIGN_FORT_NEARBY_SUPPORT)
+            return ids.isEmpty() && kind>=0 && kind<=1 && target.matches("[1-9][0-9]{0,8}");
+        if(action==CAMPAIGN_FORT_GARRISON){
+            if(!ids.isEmpty()||arg<1||arg>dev.worldforge.troops.Squads.MAX_SIZE)return false;
+            return target.matches("[1-9][0-9]{0,8}:[a-z0-9_.-]{1,64}");
+        }
+        if(action==CAMPAIGN_PRISONER_RELEASE){
+            if(!ids.isEmpty())return false;
+            try{UUID.fromString(target);return true;}catch(RuntimeException invalid){return false;}
+        }
+        if(action==SQUAD_LIST&&(!ids.isEmpty()||!target.isEmpty()))return false;
+        if(action==SQUAD_SELECT&&(!ids.isEmpty()||target.isBlank()))return false;
+        if(action==SQUAD_ORDER&&(ids.size()!=1||arg<0||arg>2))return false;
+        if(action==SQUAD_SELECT&&!target.matches("[A-Za-z0-9_.:-]{1,128}"))return false;
+        if(action==SQUAD_ORDER){
+            if(arg==0&&(kind<0||kind>=dev.worldforge.troops.Squads.Kind.values().length))return false;
+            if(arg==1&&(kind<0||kind>=dev.worldforge.troops.Formations.Type.values().length))return false;
+            if(arg==2&&(kind<0||kind>=dev.worldforge.troops.Squads.Stance.values().length))return false;
+            if(arg==0&&kind==dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()){
+                try{UUID.fromString(target);}catch(RuntimeException ex){return false;}
+            } else if(arg<2&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
+        }
+        if(action==PLAYER_BODY){
+            if(ids.size()!=1||arg<0||arg>4)return false;
+            try{UUID.fromString(ids.get(0));}catch(RuntimeException ex){return false;}
+            if(arg==BODY_ATTACK){try{UUID.fromString(target);}catch(RuntimeException ex){return false;}}
+            if(arg==BODY_CHOP||arg==BODY_BUILD){
+                String[] parts=target.split(",",-1);if(parts.length!=3)return false;
+                try{int bx=Integer.parseInt(parts[0]),by=Integer.parseInt(parts[1]),bz=Integer.parseInt(parts[2]);
+                    if(Math.abs(bx)>30_000_000||Math.abs(bz)>30_000_000||by< -2048||by>4096)return false;
+                }catch(NumberFormatException ex){return false;}
+            }
+            if(arg==BODY_MOVE&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
+        }
+        if(action==NPC_TASK){
+            if(ids.isEmpty()||arg<1||arg>2)return false;
+            String[] parts=target.split(",",-1);if(parts.length!=3)return false;
+            try{int bx=Integer.parseInt(parts[0]),by=Integer.parseInt(parts[1]),bz=Integer.parseInt(parts[2]);
+                if(Math.abs(bx)>30_000_000||Math.abs(bz)>30_000_000||by< -2048||by>4096)return false;
+            }catch(NumberFormatException ex){return false;}
+        }
         if(action==APPOINT&&(arg< -1||arg>10))return false;
         if(action==ORDER){
             if(kind<0||kind>=dev.worldforge.troops.Squads.Kind.values().length)return false;
@@ -57,7 +107,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         }
         if(action==BUILD&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
         if(action==WORK_AREA&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000
-                ||kind<0||kind>4||arg< -1||arg>64))return false;
+                ||kind<0||kind>8||arg< -1||arg>64))return false;
         if((action==WORK||action==WORK_STOP||action==WORK_HOLD||action==BUILD_LIST)
                 &&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
         return true;
@@ -66,7 +116,14 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     public static void handle(OrderPacket p, Supplier<NetworkEvent.Context> ctx) {
         NetworkEvent.Context c = ctx.get();
         ServerPlayer sp = c.getSender();
-        if (sp != null && p != null && p.valid()) c.enqueueWork(() -> TroopsMod.handleOrder(sp, p));
+        if (sp != null && p != null && p.valid()) {
+            c.enqueueWork(() -> TroopsMod.handleOrder(sp, p));
+        } else if (sp != null) {
+            TroopsMod.LOGGER.warn("Rejected invalid RTS order packet from {} (packetPresent={})",
+                    sp.getGameProfile().getName(), p != null);
+            c.enqueueWork(() -> sp.displayClientMessage(
+                    net.minecraft.network.chat.Component.literal("Приказ отклонён: пакет команды некорректен"), true));
+        }
         c.setPacketHandled(true);
     }
 }

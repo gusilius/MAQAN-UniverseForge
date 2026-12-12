@@ -1,15 +1,33 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.troops.MusterWorkBudget;
+import dev.worldforge.troops.MusterSpawnCursor;
+import dev.worldforge.troops.MusterOperationOrder;
+
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.logging.LogUtils;
 import dev.worldforge.mod.api.ActionResult;
+import dev.worldforge.army.ArmyEngine;
+import dev.worldforge.army.mc.ArmyMod;
+import dev.worldforge.troops.CampaignBattleCoordinator;
+import dev.worldforge.troops.CampaignBattleDecision;
+import dev.worldforge.troops.CampaignArmyProjection;
+import dev.worldforge.troops.CampaignBattleDeployment;
+import dev.worldforge.troops.CampaignBattleField;
+import dev.worldforge.troops.CampaignBattleRosterSnapshot;
+import dev.worldforge.troops.CampaignBattleSession;
+import dev.worldforge.troops.CampaignDeploymentWave;
+import dev.worldforge.troops.CampaignVirtualBattle;
+import dev.worldforge.troops.CampaignDeathFinalizer;
 import dev.worldforge.mod.api.TreasuryApi;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.mod.economy.TreasuryLedger;
 import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.EditorManager;
+import dev.worldforge.mod.AtomicFileBatch;
 import dev.worldforge.mod.TitleData;
+import dev.worldforge.mod.TitleEditor;
 import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterDevelopment;
@@ -18,6 +36,7 @@ import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.PopulationSimulation.Duty;
 import dev.worldforge.people.mc.PeopleMod;
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.CommandDelegation;
 import dev.worldforge.troops.Forts;
 import dev.worldforge.troops.Muster;
 import dev.worldforge.troops.MixedOrders;
@@ -59,6 +78,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -75,10 +95,16 @@ import java.util.concurrent.ConcurrentHashMap;
 /** wf-troops: физические солдаты и командный режим (клавиша R): выделить мышкой, приказать, держать строй. */
 @Mod(TroopsMod.MOD_ID)
 public class TroopsMod {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level, net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static final String MOD_ID = "wf_troops";
     public static final Logger LOGGER = LogUtils.getLogger();
-    private static final String PROTO = "2";
-    public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(new ResourceLocation(MOD_ID, "main"), () -> PROTO,
+    private static final String PROTO = "4";
+    public static final SimpleChannel NET = NetworkRegistry.newSimpleChannel(ResourceLocation.fromNamespaceAndPath(MOD_ID, "main"), () -> PROTO,
             PROTO::equals, PROTO::equals);
 
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MOD_ID);
@@ -88,8 +114,104 @@ public class TroopsMod {
     public static volatile TroopDefs DEFS = load(null);
     public static final Squads SQUADS = new Squads();
     public static final ArmyHierarchy HIERARCHY = new ArmyHierarchy();
+    /** Per-squad delegation policy; player-direct remains the default for legacy saves. */
+    public static final dev.worldforge.troops.CommandDelegation DELEGATION = new dev.worldforge.troops.CommandDelegation();
     public static final Forts FORTS = new Forts();
+    public static final dev.worldforge.troops.CampaignCaptiveLedger CAPTIVES = new dev.worldforge.troops.CampaignCaptiveLedger();
     public static final Map<String, TroopEntity> LIVE = new ConcurrentHashMap<>();
+    /** One durable encounter-decision ledger per political map. */
+    private static final Map<String, CampaignBattleCoordinator> CAMPAIGN_BATTLES = new ConcurrentHashMap<>();
+    /** Durable physical battle sessions, keyed by immutable encounter ID and political map. */
+    private static final Map<String, Map<String, CampaignBattleSession>> CAMPAIGN_SESSIONS = new ConcurrentHashMap<>();
+    /** Throttles campaign-battle telemetry; sampled outside the per-participant hot loop. */
+    private static volatile long nextCampaignMetricsNanos;
+    private static final Map<String, ArmyEngine.TacticalBattleBridge> CAMPAIGN_BRIDGES = new ConcurrentHashMap<>();
+    private static final Map<String, ArmyEngine.ArmyMovementBridge> CAMPAIGN_MARCH_BRIDGES = new ConcurrentHashMap<>();
+
+    private static void removeLive(String entityId) {
+        if (LIVE.remove(entityId) != null)
+            dev.worldforge.mod.MaqanPerformanceTelemetry.troopDespawned();
+    }
+
+    /**
+     * Recreates one canonical garrison body only inside an already FULL-loaded chunk.
+     * The durable roster is deliberately retained: it remains the identity/source of truth
+     * across unloads, failed entity insertion and process restarts.
+     */
+    static boolean materializeGarrisonMember(ServerLevel level, Forts.Fort fort,
+                                              Forts.GarrisonMember member) {
+        if (level == null || fort == null || member == null
+                || level.isClientSide || !fort.dim.equals(level.dimension().location().toString()))
+            return false;
+        final UUID entityUuid;
+        try {
+            entityUuid = UUID.fromString(member.entityId());
+        } catch (IllegalArgumentException invalidUuid) {
+            LOGGER.error("wf_troops: invalid canonical garrison entity UUID for fort {}: {}",
+                    fort.id, member.entityId());
+            return false;
+        }
+        String entityId = entityUuid.toString();
+        if (LIVE.containsKey(entityId) || level.getEntity(entityUuid) != null
+                || CAPTIVES.hasEntity(entityId)
+                || TRANSITIONS.hasCompletedEntity(entityId))
+            return false;
+        String characterId = member.characterId();
+        if (characterId != null && !characterId.isBlank()) {
+            if (TRANSITIONS.isCompleted(characterId, entityId)
+                    || TRANSITIONS.get(characterId) != null || DEATHS.get(characterId) != null)
+                return false;
+            if (ModList.get().isLoaded("wf_people")) {
+                try (PersonBinding binding = acquirePersonGlobal(characterId, false)) {
+                    // A missing or dead canonical Character is not permission to resurrect a body.
+                    if (binding == null || !binding.character().alive
+                            || !characterId.equals(binding.character().globalId))
+                        return false;
+                }
+            }
+        } else if (ModList.get().isLoaded("wf_people")) {
+            return false;
+        }
+
+        TroopDefs.Unit unit = DEFS.units.get(member.troopUnitId());
+        if (unit == null) {
+            LOGGER.error("wf_troops: canonical garrison {} references missing troop type {}",
+                    entityId, member.troopUnitId());
+            return false;
+        }
+
+        double x = member.x(), z = member.z();
+        if (!Double.isFinite(x) || !Double.isFinite(z)
+                || Math.hypot(x - fort.x, z - fort.z) > fort.radius + 2.0) {
+            x = fort.x;
+            z = fort.z;
+        }
+        int blockX = net.minecraft.util.Mth.floor(x);
+        int blockZ = net.minecraft.util.Mth.floor(z);
+        BlockPos column = new BlockPos(blockX, level.getMinBuildHeight(), blockZ);
+        if (!isChunkLoaded(level, column)) return false;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+        if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) return false;
+
+        TroopEntity troop = TROOP.get().create(level);
+        if (troop == null) return false;
+        troop.setUUID(entityUuid);
+        String owner = fort.owner == null || fort.owner.isBlank()
+                ? "fort:" + fort.id : fort.owner;
+        troop.setup(unit, owner);
+        troop.realm = fort.realm == null ? "" : fort.realm;
+        troop.fortId = fort.id;
+        troop.setCharacterId(characterId);
+        troop.setMorale(member.morale());
+        troop.moveTo(x + 0.5, y, z + 0.5, 0.0F, 0.0F);
+        if (!level.addFreshEntity(troop)) {
+            troop.discard();
+            return false;
+        }
+        double readiness = Math.max(0.65, Math.min(1.0, member.supply() / 100.0));
+        troop.setSupplyReadiness(readiness, readiness);
+        return true;
+    }
     /** Durable death outbox; a soldier body is retained until the canonical Character estate is committed. */
     private static final MilitaryDeathLedger DEATHS = new MilitaryDeathLedger();
     /** Durable strategic roster -> physical troop deployment journal. */
@@ -106,21 +228,88 @@ public class TroopsMod {
     private static volatile boolean actionPersistenceBlocked;
     private static MinecraftServer server;
     private static int ticks;
+    /** EMA of actual server tick intervals; values above 50 ms indicate tick pressure. */
+    private static long lastServerTickNanos;
+    private static double averageServerTickMillis = 50.0;
+    /** One shared muster allowance for every command/recovery operation in the current server tick. */
+    private static int musterBudgetTick = Integer.MIN_VALUE;
+    private static MusterWorkBudget musterWorkBudget;
+    /** Last operation served; rotates the next pass so one large army cannot starve others. */
+    private static String lastMusterOperationId = "";
+    /**
+     * Per-operation scan cursor. If the front of a large muster is waiting on unloaded
+     * chunks, later participants must still get a chance to materialize in loaded areas.
+     * This is only a performance hint; the durable muster journal remains authoritative.
+     */
+    private static final Map<String, Integer> MUSTER_SPAWN_CURSORS = new ConcurrentHashMap<>();
 
-    public TroopsMod() {
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+    public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
+        IEventBus bus = modEventBus;
         ENTITIES.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
-        bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
-                NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle));
+        bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
+            NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
+            NET.registerMessage(1, OrderResultPacket.class, OrderResultPacket::encode,
+                    OrderResultPacket::decode, OrderResultPacket::handle);
+        });
         MinecraftForge.EVENT_BUS.register(this);
         WorldForgeModSnapshotBridge.register();
+        dev.worldforge.mod.MapMarkerProviders.register("wf_troops", TroopsMod::collectStrategicMapMarkers);
     }
 
     private static final class WorldForgeModSnapshotBridge {
         private static void register() {
             dev.worldforge.mod.WorldForgeSnapshotExporter.registerContributor(TroopsMod::appendAtlasTroops);
         }
+    }
+
+    /** Live physical formations projected into the shared political/military map marker stream. */
+    private static List<dev.worldforge.mod.Markers.Marker> collectStrategicMapMarkers(MinecraftServer server, MapData map) {
+        if (server == null || map == null || map.titles == null) return List.of();
+        List<dev.worldforge.mod.Markers.Marker> result = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            if (EditorManager.dataFor(level) != map) continue;
+            Map<String, List<TroopEntity>> formations = new TreeMap<>();
+            for (TroopEntity troop : LIVE.values()) {
+                if (troop == null || !troop.isAlive() || troop.level() != level) continue;
+                // wf-army owns strategic army symbols; this provider only projects independent garrisons.
+                if (troop.armyId > 0) continue;
+                String realm = troop.realm == null ? "" : troop.realm;
+                String key = realm + "|garrison";
+                formations.computeIfAbsent(key, ignored -> new ArrayList<>()).add(troop);
+            }
+            for (Map.Entry<String, List<TroopEntity>> entry : formations.entrySet()) {
+                List<TroopEntity> units = entry.getValue();
+                if (units.isEmpty()) continue;
+                TroopEntity sample = units.get(0);
+                String realmId = sample.realm == null ? "" : sample.realm;
+                TitleData.Realm realm = map.titles.realms.get(realmId);
+                double x = 0, z = 0;
+                int moving = 0;
+                Map<String, Integer> composition = new TreeMap<>();
+                for (TroopEntity unit : units) {
+                    x += unit.getX();
+                    z += unit.getZ();
+                    if (unit.hasDest) moving++;
+                    composition.merge(unit.unitId() == null ? "unknown" : unit.unitId(), 1, Integer::sum);
+                }
+                x /= units.size();
+                z /= units.size();
+                dev.worldforge.mod.Markers.Marker marker = new dev.worldforge.mod.Markers.Marker();
+                marker.id = "wf_troops:army:" + level.dimension().location() + ":" + entry.getKey().replace('|', ':');
+                marker.name = sample.armyId > 0 ? "Армия №" + sample.armyId : "Гарнизон · " + (realm == null ? realmId : realm.name);
+                marker.type = "army";
+                marker.x = (int) Math.round(x);
+                marker.z = (int) Math.round(z);
+                marker.rgb = realm == null ? 0xB65B52 : realm.rgb;
+                marker.desc = "realm=" + realmId + ";men=" + units.size() + ";moving=" + (moving > 0)
+                        + ";heading=" + Math.round(sample.getYRot()) + ";army_id=" + sample.armyId
+                        + ";composition=" + composition;
+                result.add(marker);
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** Physical soldiers and army aggregates are exported in the same dimension/block frame as settlements. */
@@ -196,15 +385,24 @@ public class TroopsMod {
         server = e.getServer();
         DEFS = load(dir(server).resolve("wf_troops_units.json"));
         try {
+            Path prisonerFile = dir(server).resolve("wf_campaign_captives.json");
+            CAPTIVES.fromJson(Files.exists(prisonerFile) ? Files.readString(prisonerFile) : new dev.worldforge.troops.CampaignCaptiveLedger().toJson());
             DEATHS.clear();
             TRANSITIONS.clear();
             MUSTERS.clear();
+            MUSTER_SPAWN_CURSORS.clear();
+            lastMusterOperationId = "";
+            musterWorkBudget = null;
+            musterBudgetTick = Integer.MIN_VALUE;
             RETURNED_BODIES_PENDING.clear();
             SUPPLY.clear();
             Path f = dir(server).resolve("wf_squads.json");
             if (Files.exists(f)) SQUADS.fromJson(Files.readString(f));
             Path hf = dir(server).resolve("wf_army_hierarchy.json");
             if (Files.exists(hf)) HIERARCHY.fromJson(Files.readString(hf), WorldForgeMod.worldId(), TroopsMod::resolveLegacyArmyMap);
+            Path cf = dir(server).resolve("wf_command_delegation.json");
+            if (Files.exists(cf)) DELEGATION.fromJson(Files.readString(cf));
+            else DELEGATION.clear();
             Path ff = dir(server).resolve("wf_forts.json");
             if (Files.exists(ff)) FORTS.fromJson(Files.readString(ff));
             Path df = dir(server).resolve("wf_military_deaths.json");
@@ -218,6 +416,8 @@ public class TroopsMod {
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
+            reconcileCampaignCaptives();
+            installCampaignBattleBridges();
         } catch (Exception ex) {
             militaryLoadFailed = true;
             actionPersistenceBlocked = true;
@@ -227,63 +427,72 @@ public class TroopsMod {
     }
 
     @SubscribeEvent
-    public void stopping(ServerStoppingEvent e) { save(); LIVE.clear(); server = null; }
+    public void stopping(ServerStoppingEvent e) {
+        for (Map.Entry<String, ArmyEngine.TacticalBattleBridge> entry : CAMPAIGN_BRIDGES.entrySet()) {
+            MapData map = WorldForgeMod.loadedMaps().get(entry.getKey());
+            if (map != null && ModList.get().isLoaded("wf_army"))
+                ArmyMod.armies(map).clearTacticalBattleBridge(entry.getValue());
+        }
+        CAMPAIGN_BRIDGES.clear();
+        save();
+        CAMPAIGN_BATTLES.clear();
+        CAMPAIGN_SESSIONS.clear();
+        LIVE.clear();
+        server = null;
+    }
 
     static void save() {
         if (!saveDurably()) LOGGER.error("wf_troops: durable save failed; latest military mutations must not be acknowledged as committed");
     }
 
     /** Writes all three military snapshots as one staged transaction and restores prior files on failure. */
+    /**
+     * Commits military state and every dirty political overlay as one crash-recoverable batch.
+     * The political province, fort ownership, garrison roster, squad allegiance, captives and
+     * battle receipts therefore become durable together or are all rolled back on recovery.
+     */
     static boolean saveDurably() {
         if (server == null || militaryLoadFailed) return false;
-        Map<Path, String> snapshots = new LinkedHashMap<>();
         Path root = dir(server);
-        snapshots.put(root.resolve("wf_squads.json"), SQUADS.toJson());
-        snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson());
-        snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson());
-        snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson());
-        snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson());
-        snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson());
-        snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson());
-        Map<Path, Path> staged = new LinkedHashMap<>(), backups = new LinkedHashMap<>();
-        Set<Path> replaced = new LinkedHashSet<>();
+        EditorManager.DirtySnapshot political = null;
         try {
-            Files.createDirectories(root);
-            for (Map.Entry<Path, String> entry : snapshots.entrySet()) {
-                Path target = entry.getKey();
-                Path temp = target.resolveSibling(target.getFileName() + ".action.tmp");
-                Path backup = target.resolveSibling(target.getFileName() + ".action.bak");
-                Files.deleteIfExists(temp);
-                Files.deleteIfExists(backup);
-                Files.writeString(temp, entry.getValue(), StandardCharsets.UTF_8);
-                staged.put(target, temp);
-                if (Files.isRegularFile(target)) {
-                    Files.copy(target, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    backups.put(target, backup);
-                }
-            }
-            for (Map.Entry<Path, Path> entry : staged.entrySet()) {
-                Files.move(entry.getValue(), entry.getKey(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                replaced.add(entry.getKey());
-            }
+            Map<Path, byte[]> snapshots = new LinkedHashMap<>();
+            political = EditorManager.snapshotDirty(server);
+            snapshots.putAll(political.files());
+            snapshots.put(root.resolve("wf_squads.json"), SQUADS.toJson().getBytes(StandardCharsets.UTF_8));
+            // Strategic army rosters share the exact transaction manifest with title ownership,
+            // fort/garrison state, captive/death ledgers and campaign receipts.
+            if (ModList.get().isLoaded("wf_army"))
+                snapshots.putAll(ArmyMod.campaignSnapshotFiles(server));
+            if (ModList.get().isLoaded("wf_war"))
+                snapshots.putAll(dev.worldforge.war.mc.WarMod.campaignSnapshotFiles(server));
+            snapshots.put(root.resolve("wf_army_hierarchy.json"), HIERARCHY.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_command_delegation.json"), DELEGATION.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_forts.json"), FORTS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_campaign_captives.json"), CAPTIVES.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson().getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
+                snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"),
+                        entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet())
+                for (Map.Entry<String, CampaignBattleSession> sessionEntry : mapEntry.getValue().entrySet())
+                    snapshots.put(root.resolve("wf_campaign_session_" + safeMapFile(mapEntry.getKey())
+                                    + "_" + safeSessionFile(sessionEntry.getKey()) + ".json"),
+                            sessionEntry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
+
+            AtomicFileBatch.commit(root, snapshots);
+            EditorManager.acknowledgeDirtySnapshot(political);
             return true;
         } catch (Exception ex) {
-            LOGGER.error("wf_troops: atomic military snapshot failed: {}", ex.toString());
-            for (Path target : replaced) {
-                try {
-                    Path backup = backups.get(target);
-                    if (backup != null && Files.exists(backup))
-                        Files.copy(backup, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    else Files.deleteIfExists(target);
-                } catch (Exception rollback) {
-                    LOGGER.error("wf_troops: military snapshot rollback failed for {}: {}", target, rollback.toString());
-                }
-            }
+            EditorManager.blockDirtySnapshot(political);
+            actionPersistenceBlocked = true;
+            if (ModList.get().isLoaded("wf_army")) ArmyMod.blockCampaignPersistence();
+            if (ModList.get().isLoaded("wf_war")) dev.worldforge.war.mc.WarMod.blockCampaignPersistence();
+            LOGGER.error("wf_troops: atomic political+military+strategic-army+war campaign snapshot failed: {}", ex.toString(), ex);
             return false;
-        } finally {
-            for (Path temp : staged.values()) try { Files.deleteIfExists(temp); } catch (Exception ignored) {}
-            for (Path backup : backups.values()) try { Files.deleteIfExists(backup); } catch (Exception ignored) {}
         }
     }
 
@@ -306,20 +515,23 @@ public class TroopsMod {
         return matches.size() == 1 ? matches.get(0).name : null;
     }
 
-    /** Finds a Character already bound to this exact physical troop UUID after an entity/registry split crash. */
+    /** Resolves and pins the canonical Character bound to this physical troop UUID. */
     private static PersonBinding findCharacterForTroopEntity(String entityId) {
         if (entityId == null || entityId.isBlank() || !ModList.get().isLoaded("wf_people")) return null;
-        for (var identity : PeopleMod.authority().identities()) {
-            Character person = PeopleMod.authority().get(identity);
-            if (person == null || !person.alive) continue;
-            boolean matches = entityId.equals(person.props.get("wf_troop_uuid"));
-            Object raw = person.props.get("population.entity_bindings");
-            if (!matches && raw instanceof Map<?, ?> bindings) matches = bindings.containsValue(entityId);
-            if (!matches) continue;
-            CharacterRegistry owner = PeopleMod.authority().registryForGlobal(person.globalId);
-            return owner == null ? null : new PersonBinding(owner, person);
+        var authority = PeopleMod.authority();
+        if (authority == null) return null;
+        String globalId = authority.globalIdForEntityBinding(entityId);
+        if (globalId == null) return null;
+        CharacterRegistry owner = authority.registryForGlobal(globalId);
+        if (owner == null) return null;
+        dev.worldforge.people.CharacterAccessService.Lease lease = owner.access().acquireGlobal(globalId);
+        if (lease == null) return null;
+        Character person = lease.get();
+        if (!globalId.equals(person.globalId)) {
+            lease.close();
+            return null;
         }
-        return null;
+        return new PersonBinding(owner, lease);
     }
 
     private static ArmyRef armyRef(MapData map, int armyId) {
@@ -363,8 +575,9 @@ public class TroopsMod {
             String realm = strategic == null ? troop.realm : strategic.army().realm;
             try {
                 HIERARCHY.ensureArmy(ref, name, troop.ownerId(), realm);
-                if (strategic != null && !strategic.army().commander.isBlank())
-                    HIERARCHY.appointArmyCommander(ref, strategic.army().commander);
+                if (strategic != null && strategic.army().commanderGlobalId != null
+                        && !strategic.army().commanderGlobalId.isBlank())
+                    HIERARCHY.appointArmyCommander(ref, strategic.army().commanderGlobalId);
                 ArmyHierarchy.Corps assigned = HIERARCHY.corpsForSquad(squad.id);
                 if (assigned == null || !assigned.armyRef.equals(ref)) {
                     ArmyHierarchy.Corps corps = HIERARCHY.defaultCorps(ref);
@@ -376,6 +589,7 @@ public class TroopsMod {
             }
         }
         HIERARCHY.pruneSquads(SQUADS);
+        DELEGATION.prune(SQUADS);
     }
 
     @SubscribeEvent
@@ -383,8 +597,15 @@ public class TroopsMod {
         if (e.getLevel().isClientSide || !(e.getEntity() instanceof TroopEntity troop)) return;
         String entityId = troop.getUUID().toString();
 
+        if (CAPTIVES.hasEntity(entityId)) {
+            removeLive(entityId);
+            SQUADS.remove(entityId);
+            troop.discard();
+            return;
+        }
+
         if (TRANSITIONS.hasCompletedEntity(entityId)) {
-            LIVE.remove(entityId);
+            removeLive(entityId);
             SQUADS.remove(entityId);
             RETURNED_BODIES_PENDING.remove(entityId);
             troop.discard();
@@ -394,18 +615,19 @@ public class TroopsMod {
         // Death is terminal even when a later army-roster receipt also exists.
         if (ModList.get().isLoaded("wf_people")
                 && troop.characterId != null && !troop.characterId.isBlank()) {
-            Character existingCharacter = PeopleMod.authority().getGlobal(troop.characterId);
-            if (existingCharacter != null && !existingCharacter.alive) {
-                LIVE.remove(entityId);
+            try (PersonBinding existing = acquirePersonGlobal(troop.characterId)) {
+                if (existing != null && !existing.character().alive) {
+                removeLive(entityId);
                 SQUADS.remove(entityId);
                 troop.discard();
                 return;
+                }
             }
         }
 
         if (troop.characterId != null && !troop.characterId.isBlank()
                 && TRANSITIONS.isCompleted(troop.characterId, entityId)) {
-            LIVE.remove(entityId);
+            removeLive(entityId);
             SQUADS.remove(entityId);
             troop.discard();
             return; // A committed non-lethal transition owns this exact physical body forever.
@@ -413,8 +635,9 @@ public class TroopsMod {
 
         String transitionCharacterId = troop.characterId == null ? "" : troop.characterId;
         if (transitionCharacterId.isBlank() && ModList.get().isLoaded("wf_people")) {
-            PersonBinding existingBinding = findCharacterForTroopEntity(entityId);
-            if (existingBinding != null) transitionCharacterId = existingBinding.character().globalId;
+            try (PersonBinding existingBinding = findCharacterForTroopEntity(entityId)) {
+                if (existingBinding != null) transitionCharacterId = existingBinding.character().globalId;
+            }
         }
         var pendingTransition = transitionCharacterId.isBlank() ? null : TRANSITIONS.get(transitionCharacterId);
         if (pendingTransition != null && pendingTransition.troopEntityId().equals(entityId)) {
@@ -490,6 +713,7 @@ public class TroopsMod {
         }
 
         LIVE.put(entityId, troop);
+        dev.worldforge.mod.MaqanPerformanceTelemetry.troopSpawned();
         if (!troop.deferCharacterBinding) syncPerson(troop);
         if (SQUADS.squadOf(entityId) == null) {
             Squads.Squad squad = SQUADS.create(troop.ownerId(), null, List.of(entityId));
@@ -503,22 +727,72 @@ public class TroopsMod {
         applySupplyReadiness(troop);
     }
 
-    private record PersonBinding(CharacterRegistry registry, Character character) {}
-
-    private static Character resolvePerson(CharacterRegistry registry, String id) {
-        if (registry == null || id == null || id.isBlank()) return null;
-        Character global = PeopleMod.authority().getGlobal(id);
-        if (global != null) return global; // physical troop bodies may travel away from the Character's storage map
-        return registry.get(id); // compatibility with pre-global-UUID troop NBT in its original map
+    private record PersonBinding(CharacterRegistry registry,
+                                 dev.worldforge.people.CharacterAccessService.Lease lease)
+            implements AutoCloseable {
+        Character character() { return lease.get(); }
+        @Override public void close() { lease.close(); }
     }
 
-    /** Resolves a physical soldier to the one authoritative Character in the map owning its realm. */
+    private static PersonBinding acquirePersonGlobal(String globalId) {
+        return acquirePersonGlobal(globalId, true);
+    }
+
+    /** Death recovery must also resolve an already-dead Character so it can finish its estate receipt. */
+    private static PersonBinding acquirePersonGlobal(String globalId, boolean requireAlive) {
+        if (globalId == null || globalId.isBlank() || !ModList.get().isLoaded("wf_people")) return null;
+        var authority = PeopleMod.authority();
+        if (authority == null) return null;
+        CharacterRegistry owner = authority.registryForGlobal(globalId);
+        if (owner == null) return null;
+        var lease = owner.access().acquireGlobal(globalId);
+        if (lease == null) return null;
+        Character person = lease.get();
+        if ((requireAlive && !person.alive) || !globalId.equals(person.globalId)) {
+            lease.close();
+            return null;
+        }
+        return new PersonBinding(owner, lease);
+    }
+
+    /** Resolves a physical soldier to its canonical UUID and pins that Character for the caller's scope. */
     private static PersonBinding bindPerson(TroopEntity troop, boolean create) {
         if (troop == null || troop.level().isClientSide || !ModList.get().isLoaded("wf_people")) return null;
-        if ((troop.characterId == null || troop.characterId.isBlank()) && create) {
+        var authority = PeopleMod.authority();
+        if (authority == null) return null;
+        if (troop.characterId == null || troop.characterId.isBlank()) {
             PersonBinding previouslyBound = findCharacterForTroopEntity(troop.getUUID().toString());
-            if (previouslyBound != null) troop.setCharacterId(previouslyBound.character().globalId);
+            if (previouslyBound != null) {
+                try { troop.setCharacterId(previouslyBound.character().globalId); }
+                finally { previouslyBound.close(); }
+            }
         }
+        boolean hasIdentity = troop.characterId != null && !troop.characterId.isBlank();
+        CharacterRegistry ownerRegistry = null;
+        dev.worldforge.people.CharacterAccessService.Lease lease = null;
+        if (hasIdentity) {
+            ownerRegistry = authority.registryForGlobal(troop.characterId);
+            if (ownerRegistry != null) lease = ownerRegistry.access().acquireGlobal(troop.characterId);
+            // Backward compatibility: old troop NBT may contain a map-local cN identifier.
+            if (lease == null) {
+                for (MapData map : WorldForgeMod.loadedMaps().values()) {
+                    CharacterRegistry candidate = PeopleMod.registry(map);
+                    if (candidate == null) continue;
+                    lease = candidate.access().acquire(troop.characterId);
+                    if (lease != null) { ownerRegistry = candidate; break; }
+                }
+            }
+            if (lease == null) return null;
+            Character person = lease.get();
+            if (!person.alive) { lease.close(); return null; }
+            troop.setCharacterId(person.globalId);
+            if (!authority.bindEntity(person.globalId, "troop", troop.getUUID().toString())) {
+                lease.close();
+                return null;
+            }
+            return new PersonBinding(ownerRegistry, lease);
+        }
+        if (!create) return null;
         for (MapData map : WorldForgeMod.loadedMaps().values()) {
             if (map.titles == null) continue;
             TitleData.Realm realm = troop.realm == null || troop.realm.isBlank() ? null : map.titles.realms.get(troop.realm);
@@ -530,28 +804,18 @@ public class TroopsMod {
             if (realm == null) continue;
             CharacterRegistry registry = PeopleMod.registry(map);
             if (registry == null) continue;
-            boolean hasIdentity = troop.characterId != null && !troop.characterId.isBlank();
-            Character person = hasIdentity ? resolvePerson(registry, troop.characterId) : null;
-            CharacterRegistry ownerRegistry = registry;
-            if (hasIdentity && person != null && PeopleMod.authority().getGlobal(troop.characterId) != null) {
-                ownerRegistry = PeopleMod.authority().registryForGlobal(troop.characterId);
-                if (ownerRegistry == null) return null;
-            }
-            if (hasIdentity && (person == null || !person.alive)) {
-                // A missing/dead foreign key is a data-integrity fault, not permission to invent a replacement person.
+            String culture = realm.props == null || realm.props.get("culture") == null ? "" : String.valueOf(realm.props.get("culture"));
+            String name = troop.def() == null ? troop.unitId() : troop.def().name();
+            Character created = registry.create(name + " " + troop.getUUID().toString().substring(0, 4),
+                    "", culture, "m", PeopleMod.YEAR - 20);
+            troop.setCharacterId(created.globalId);
+            lease = registry.access().acquireGlobal(created.globalId);
+            if (lease == null) return null;
+            if (!authority.bindEntity(created.globalId, "troop", troop.getUUID().toString())) {
+                lease.close();
                 return null;
             }
-            if (!hasIdentity) {
-                if (!create) return null;
-                String culture = realm.props == null || realm.props.get("culture") == null ? "" : String.valueOf(realm.props.get("culture"));
-                String name = troop.def() == null ? troop.unitId() : troop.def().name();
-                person = registry.create(name + " " + troop.getUUID().toString().substring(0, 4), "", culture, "m", PeopleMod.YEAR - 20);
-                troop.setCharacterId(person.globalId);
-                ownerRegistry = registry;
-            }
-            troop.setCharacterId(person.globalId); // canonicalize legacy local ID before saving the entity
-            if (!PeopleMod.authority().bindEntity(person.globalId, "troop", troop.getUUID().toString())) return null;
-            return new PersonBinding(ownerRegistry, person);
+            return new PersonBinding(registry, lease);
         }
         return null;
     }
@@ -655,103 +919,385 @@ public class TroopsMod {
         if (!troop.deferCharacterBinding && (troop.characterId == null || troop.characterId.isBlank())) return false;
         String previousId = troop.characterId;
         troop.setCharacterId(characterId);
-        PersonBinding binding = bindPerson(troop, false);
-        if (binding == null) { troop.setCharacterId(previousId); return false; }
-        Character person = binding.character();
-        boolean workerDuty = PopulationSimulation.hasDuty(person, Duty.WORKER);
-        // Preserve the civilian profession for every recruit, not only current settlement workers.
-        // A specialist without a worker duty must also be able to return to their former life.
-        boolean hadSavedProfession = person.props.containsKey("population.pre_military_profession");
-        if (!hadSavedProfession) person.props.put("population.pre_military_profession",
-                PopulationSimulation.profession(person));
-        if (workerDuty) {
-            if (!ModList.get().isLoaded("wf_settle")
-                    || !dev.worldforge.settle.mc.SettleMod.detachWorkerForMilitary(person.globalId)) {
-                binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
-                troop.characterId = previousId;
-                if (!hadSavedProfession) person.props.remove("population.pre_military_profession");
-                return false;
+        try (PersonBinding binding = bindPerson(troop, false)) {
+            if (binding == null) { troop.setCharacterId(previousId); return false; }
+            Character person = binding.character();
+            boolean workerDuty = PopulationSimulation.hasDuty(person, Duty.WORKER);
+            // Preserve the civilian profession for every recruit, including non-worker specialists.
+            boolean hadSavedProfession = person.props.containsKey("population.pre_military_profession");
+            if (!hadSavedProfession) person.props.put("population.pre_military_profession",
+                    PopulationSimulation.profession(person));
+            if (workerDuty) {
+                if (!ModList.get().isLoaded("wf_settle")
+                        || !dev.worldforge.settle.mc.SettleMod.detachWorkerForMilitary(person.globalId)) {
+                    binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
+                    troop.characterId = previousId;
+                    if (!hadSavedProfession) person.props.remove("population.pre_military_profession");
+                    return false;
+                }
+                binding.registry().setDuty(person.id, Duty.WORKER, false, PeopleMod.YEAR);
             }
-            binding.registry().setDuty(person.id, Duty.WORKER, false, PeopleMod.YEAR);
+            binding.registry().setDuty(person.id, Duty.SOLDIER, true, PeopleMod.YEAR);
+            binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            syncPerson(troop);
+            return true;
         }
-        binding.registry().setDuty(person.id, Duty.SOLDIER, true, PeopleMod.YEAR);
-        syncPerson(troop);
-        return true;
     }
 
     /** Demobilizes a soldier through a durable, replayable Character transition. */
     public static boolean demobilizeToSettlement(TroopEntity troop, String colonyId) {
         if (troop == null || troop.level().isClientSide || server == null
                 || !ModList.get().isLoaded("wf_settle") || colonyId == null || colonyId.isBlank()) return false;
-        PersonBinding binding = bindPerson(troop, false);
-        if (binding == null || !binding.character().alive) return false;
-        var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
-                binding.character().globalId, troop.getUUID().toString(),
-                dev.worldforge.troops.MilitaryTransitionLedger.Kind.DEMOBILIZATION,
-                Math.max(1, PeopleMod.YEAR), colonyId);
-        try {
-            troop.setInvulnerable(true);
-            TRANSITIONS.stage(pending);
-            if (!saveDurably()) { actionPersistenceBlocked = true; return false; }
-            return completePendingTransition(pending, troop);
-        } catch (RuntimeException error) {
-            actionPersistenceBlocked = true;
-            LOGGER.error("wf_troops: demobilization transition could not be staged for {}: {}",
-                    binding.character().globalId, error.toString(), error);
-            return false;
+        try (PersonBinding binding = bindPerson(troop, false)) {
+            if (binding == null || !binding.character().alive) return false;
+            String globalId = binding.character().globalId;
+            var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
+                    globalId, troop.getUUID().toString(),
+                    dev.worldforge.troops.MilitaryTransitionLedger.Kind.DEMOBILIZATION,
+                    Math.max(1, PeopleMod.YEAR), colonyId);
+            try {
+                troop.setInvulnerable(true);
+                TRANSITIONS.stage(pending);
+                if (!saveDurably()) { actionPersistenceBlocked = true; return false; }
+                return completePendingTransition(pending, troop);
+            } catch (RuntimeException error) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: demobilization transition could not be staged for {}: {}",
+                        globalId, error.toString(), error);
+                return false;
+            }
         }
     }
 
     /** Records wounds on the canonical Character before a lethal hit can close the entity binding. */
     static void recordInjury(TroopEntity troop,int severity,String cause) {
-        PersonBinding binding=bindPerson(troop,false);
-        if(binding==null||!binding.character().alive)return;
-        long minute=Math.max(0,troop.level().getDayTime()/20L);
-        int nextInjury=CharacterDevelopment.injuryCount(binding.character())+1;
-        String eventId="hit:"+troop.getUUID()+":"+troop.level().getGameTime()+":"+nextInjury;
-        if(MilitaryPsychology.recordInjury(binding.character(),severity,eventId,cause,minute))
-            troop.setMorale(CharacterDevelopment.militaryMorale(binding.character()));
+        try (PersonBinding binding = bindPerson(troop,false)) {
+            if(binding==null||!binding.character().alive)return;
+            long minute=Math.max(0,troop.level().getDayTime()/20L);
+            int nextInjury=CharacterDevelopment.injuryCount(binding.character())+1;
+            String eventId="hit:"+troop.getUUID()+":"+troop.level().getGameTime()+":"+nextInjury;
+            if(MilitaryPsychology.recordInjury(binding.character(),severity,eventId,cause,minute)) {
+                troop.setMorale(CharacterDevelopment.militaryMorale(binding.character()));
+                troop.setCanonicalCharacterMorale(troop.moralePct());
+                troop.setCanonicalInjuryCombatMultiplier(
+                        CharacterDevelopment.injuryCombatMultiplier(binding.character()));
+                binding.registry().access().mutateGlobal(binding.character().globalId, ignored -> { });
+            }
+        }
     }
 
+    private static int campaignWoundSeverity(TroopEntity troop) {
+        if (troop == null || !ModList.get().isLoaded("wf_people")
+                || troop.characterId == null || troop.characterId.isBlank()) return 0;
+        try (PersonBinding binding = acquirePersonGlobal(troop.characterId)) {
+            if (binding == null || !binding.character().alive) return 0;
+            return Math.max(0, Math.min(5, CharacterDevelopment.injurySeverity(binding.character())));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Cannot inspect captive injuries for " + troop.characterId, failure);
+        }
+    }
+
+    /**
+     * Captivity is an outbox operation: persist the authoritative military receipt
+     * before mutating the separately stored canonical Character record. Startup
+     * reconciliation can safely finish the Character side after a crash.
+     */
+    private static void persistCampaignCaptiveReceipt(
+            dev.worldforge.troops.CampaignCaptiveLedger.Captive captive) {
+        CAPTIVES.capture(captive);
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось надёжно записать квитанцию пленения "
+                    + captive.entityId());
+        }
+    }
+
+    private static void stageCampaignCaptive(CampaignBattleSession session, String captorRealm,
+                                              String sourceRealm, int fortId, TroopEntity body) {
+        int severity = campaignWoundSeverity(body);
+        var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                body.getUUID().toString(), body.characterId, body.unitId(), sourceRealm, captorRealm,
+                session.encounterId(), fortId, body.level().dimension().location().toString(),
+                body.getX(), body.getZ(), severity > 0, severity, severity * 1200,
+                dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+        persistCampaignCaptiveReceipt(captive);
+        // Character is canonical; persist captivity and detach the old soldier duty before discarding the body.
+        markCharacterCaptive(captive);
+    }
+
+    private static void observeCampaignSurvivor(CampaignBattleSession session, String entityId, TroopEntity body) {
+        if (campaignWoundSeverity(body) > 0) session.observeWounded(entityId);
+        else session.observe(entityId, CampaignBattleSession.Outcome.ALIVE);
+    }
+
+    private static void captureCampaignPrisoners(CampaignBattleSession session, String winnerRealm) {
+        List<TroopEntity> bodies = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState army : session.armies()) {
+            if (winnerRealm.equals(army.realm())) continue;
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                if (session.observations().get(participant.entityId())
+                        != CampaignBattleSession.Outcome.CAPTURED) continue;
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Captured field soldier is not loaded: " + participant.entityId());
+                if (!CAPTIVES.hasEntity(participant.entityId()))
+                    stageCampaignCaptive(session, winnerRealm, army.realm(), 0, body);
+                session.observeCaptured(participant.entityId());
+                bodies.add(body);
+            }
+        }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId())
+                    != CampaignBattleSession.Outcome.CAPTURED) continue;
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body == null || !body.isAlive())
+                throw new IllegalStateException("Captured defender is not loaded: " + participant.entityId());
+            if (!CAPTIVES.hasEntity(participant.entityId()))
+                stageCampaignCaptive(session, winnerRealm, participant.realm(), participant.fortId(), body);
+            session.observeCaptured(participant.entityId());
+            bodies.add(body);
+        }
+        // Virtual prisoners keep their canonical UUID and durable captivity status without
+        // creating a fake loaded entity. Already-mustered virtual soldiers retain their
+        // real Character UUID; reserve-only identities are not materialized Characters.
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId())
+                    != CampaignBattleSession.Outcome.CAPTURED
+                    || CAPTIVES.hasEntity(participant.entityId())) continue;
+            String characterId = participant.reserveBacked() ? "" : participant.characterId();
+            var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                    participant.entityId(), characterId, participant.troopUnitId(),
+                    participant.realm(), winnerRealm, session.encounterId(), 0,
+                    session.deploymentDimension().isBlank() ? "minecraft:overworld" : session.deploymentDimension(),
+                    0, 0, false, 0, 0,
+                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+            persistCampaignCaptiveReceipt(captive);
+            if (!characterId.isBlank()) markCharacterCaptive(captive);
+            discardVirtualizedBody(participant.entityId());
+        }
+        // Virtual fort prisoners retain the exact garrison UUID and real Character identity.
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            if (winnerRealm.equals(participant.realm())
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.CAPTURED
+                    || CAPTIVES.hasEntity(participant.entityId())) continue;
+            var captive = new dev.worldforge.troops.CampaignCaptiveLedger.Captive(
+                    participant.entityId(), participant.characterId(), participant.troopUnitId(),
+                    participant.realm(), winnerRealm, session.encounterId(), participant.fortId(),
+                    participant.dimension(), participant.x(), participant.z(), false, 0, 0,
+                    dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD);
+            persistCampaignCaptiveReceipt(captive);
+            markCharacterCaptive(captive);
+        }
+        // Virtual and physical campaign deaths share one replay-safe receipt/cleanup ordering.
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            if (session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
+            // Legacy fort rows may predate canonical Character UUIDs; the finalizer
+            // skips Character mutation for them but still removes their combat body.
+            CampaignDeathFinalizer.finalizeDeath(participant.characterId(), participant.entityId(),
+                    Math.max(1, PeopleMod.YEAR), "fort siege " + session.encounterId(),
+                    DEATHS, TroopsMod::saveDurably,
+                    pending -> completePendingDeath(pending, false), TroopsMod::discardVirtualizedBody);
+        }
+        // A virtualized previously-mustered body remains a real Character and uses
+        // the same outbox/tombstone as a loaded TroopEntity death.
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            if (participant.reserveBacked()
+                    || session.observations().get(participant.entityId()) != CampaignBattleSession.Outcome.DEAD) continue;
+            CampaignDeathFinalizer.finalizeDeath(participant.characterId(), participant.entityId(),
+                    Math.max(1, PeopleMod.YEAR), "campaign battle " + session.encounterId(),
+                    DEATHS, TroopsMod::saveDurably,
+                    pending -> completePendingDeath(pending, false), TroopsMod::discardVirtualizedBody);
+        }
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Captive receipts and battle outcomes could not be persisted");
+        }
+        for (TroopEntity body : bodies) {
+            SQUADS.remove(body.getUUID().toString());
+            body.setInvulnerable(true);
+            removeLive(body.getUUID().toString());
+            body.discard();
+        }
+        if (!bodies.isEmpty() && !saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Could not persist removal of captive bodies from active squads");
+        }
+    }
+
+
+    /** Removes a reloaded Minecraft body after its canonical UUID has terminal virtual state. */
+    private static void discardVirtualizedBody(String entityId) {
+        TroopEntity body = LIVE.get(entityId);
+        if (body == null) return;
+        body.setInvulnerable(true);
+        SQUADS.remove(entityId);
+        removeLive(entityId);
+        body.discard();
+    }
+
+    private static void markCharacterCaptive(dev.worldforge.troops.CampaignCaptiveLedger.Captive captive) {
+        if (!ModList.get().isLoaded("wf_people") || captive.characterId().isBlank()) return;
+        try (PersonBinding binding = acquirePersonGlobal(captive.characterId())) {
+            if (binding == null) throw new IllegalStateException("Canonical captive Character is unavailable: " + captive.characterId());
+            Character person = binding.character();
+            person.props.put("military.captive", true);
+            person.props.put("military.captive_by_realm", captive.captorRealm());
+            person.props.put("military.captive_from_realm", captive.sourceRealm());
+            person.props.put("military.captive_encounter", captive.encounterId());
+            person.props.put("military.captive_since_year", Math.max(1, PeopleMod.YEAR));
+            binding.registry().setDuty(person.id, Duty.SOLDIER, false, PeopleMod.YEAR);
+            binding.registry().unbindEntity(person.id, "troop", captive.entityId());
+            binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            if (server == null || !PeopleMod.persistCharacter(person, server))
+                throw new IllegalStateException("Could not persist captive Character " + person.globalId);
+        }
+    }
+
+    private static void reconcileCampaignCaptives() {
+        if (!ModList.get().isLoaded("wf_people")) return;
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD || captive.characterId().isBlank()) continue;
+            try { markCharacterCaptive(captive); }
+            catch (RuntimeException failure) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: captive Character reconciliation failed for {}: {}", captive.characterId(), failure.toString(), failure);
+            }
+        }
+    }
+
+    private static boolean releaseCampaignCaptive(String entityId, String captorRealm) {
+        var captive = CAPTIVES.get(entityId);
+        if (captive == null || captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD || !captive.captorRealm().equals(captorRealm)) return false;
+        if (!captive.characterId().isBlank() && ModList.get().isLoaded("wf_people")) {
+            try (PersonBinding binding = acquirePersonGlobal(captive.characterId())) {
+                if (binding == null) throw new IllegalStateException("Prisoner Character is unavailable");
+                Character person = binding.character();
+                person.props.remove("military.captive");
+                person.props.remove("military.captive_by_realm");
+                person.props.remove("military.captive_from_realm");
+                person.props.remove("military.captive_encounter");
+                person.props.remove("military.captive_since_year");
+                binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+                if (server == null || !PeopleMod.persistCharacter(person, server))
+                    throw new IllegalStateException("Could not persist released Character " + person.globalId);
+            }
+        }
+        if (CAPTIVES.transition(entityId, captorRealm, dev.worldforge.troops.CampaignCaptiveLedger.Status.RELEASED) == null) return false;
+        return saveDurably();
+    }
+    /** Combat hot path reads the value synchronized at join/injury, never hydrates or leases an NPC. */
     static double injuryCombatMultiplier(TroopEntity troop) {
-        PersonBinding binding=bindPerson(troop,false);
-        return binding==null?1.0:CharacterDevelopment.injuryCombatMultiplier(binding.character());
+        return troop == null ? 1.0 : troop.canonicalInjuryCombatMultiplier();
     }
 
     /** Pushes live squad morale to the canonical Character without rebuilding profession or XP state. */
     static void syncMilitaryMorale(TroopEntity troop) {
-        PersonBinding binding = bindPerson(troop, false);
-        if (binding == null) return;
-        CharacterDevelopment.setMilitaryMorale(binding.character(), troop.moralePct());
+        int next = troop == null ? 100 : Math.max(0, Math.min(100, troop.moralePct()));
+        if (troop == null || troop.canonicalCharacterMorale() == next) return;
+        try (PersonBinding binding = bindPerson(troop, false)) {
+            if (binding == null) return;
+            Character person = binding.character();
+            if (CharacterDevelopment.militaryMorale(person) == next) {
+                troop.setCanonicalCharacterMorale(next);
+                return;
+            }
+            CharacterDevelopment.setMilitaryMorale(person, next);
+            binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            troop.setCanonicalCharacterMorale(next);
+        }
     }
 
     /** Shared character identity, soldier duty, profession, combat XP and skill ranks. */
     static void syncPerson(TroopEntity troop) {
-        PersonBinding binding = bindPerson(troop, true);
-        if (binding == null) return;
-        Character person = binding.character();
-        String profession = troop.unitId() == null || troop.unitId().isBlank() ? "soldier" : troop.unitId();
-        if (!profession.equals(PopulationSimulation.profession(person)))
-            binding.registry().changeProfession(person.id, profession, PeopleMod.YEAR);
-        binding.registry().setDuty(person.id, Duty.SOLDIER, true, PeopleMod.YEAR);
-        long characterXp = PopulationSimulation.trainingXp(person, "combat");
-        if (characterXp > troop.combatXp()) troop.setCombatXpFromCharacter(characterXp);
-        else PopulationSimulation.setTrainingXp(person, "combat", troop.combatXp());
-        PopulationSimulation.setSkillRank(person, "combat", troop.veteranRank());
-        person.props.put("wf_unit_kind", "soldier");
-        person.props.put("wf_troop_uuid", troop.getUUID().toString());
-        person.props.put("wf_troop_unit", troop.unitId());
-        person.props.put("wf_army_id", troop.armyId);
-        person.props.put("wf_combat_xp", troop.combatXp());
-        person.props.put("wf_veteran_rank", troop.veteranRank());
-        CharacterDevelopment.setMilitaryMorale(person, troop.moralePct());
-        PopulationSimulation.updateIntent(person, PeopleMod.YEAR);
+        try (PersonBinding binding = bindPerson(troop, true)) {
+            if (binding == null) return;
+            Character person = binding.character();
+            CharacterRegistry registry = binding.registry();
+            boolean changed = false;
+            String profession = troop.unitId() == null || troop.unitId().isBlank() ? "soldier" : troop.unitId();
+            if (!profession.equals(PopulationSimulation.profession(person))) {
+                registry.changeProfession(person.id, profession, PeopleMod.YEAR);
+                changed = true;
+            }
+            if (!PopulationSimulation.hasDuty(person, Duty.SOLDIER)) {
+                registry.setDuty(person.id, Duty.SOLDIER, true, PeopleMod.YEAR);
+                changed = true;
+            }
+            long characterXp = PopulationSimulation.trainingXp(person, "combat");
+            if (characterXp > troop.combatXp()) {
+                troop.setCombatXpFromCharacter(characterXp);
+            } else if (characterXp != troop.combatXp()) {
+                PopulationSimulation.setTrainingXp(person, "combat", troop.combatXp());
+                changed = true;
+            }
+            if (PopulationSimulation.skillRank(person, "combat") != troop.veteranRank()) {
+                PopulationSimulation.setSkillRank(person, "combat", troop.veteranRank());
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_unit_kind"), "soldier")) {
+                person.props.put("wf_unit_kind", "soldier");
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_troop_uuid"), troop.getUUID().toString())) {
+                person.props.put("wf_troop_uuid", troop.getUUID().toString());
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_troop_unit"), troop.unitId())) {
+                person.props.put("wf_troop_unit", troop.unitId());
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_army_id"), troop.armyId)) {
+                person.props.put("wf_army_id", troop.armyId);
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_combat_xp"), troop.combatXp())) {
+                person.props.put("wf_combat_xp", troop.combatXp());
+                changed = true;
+            }
+            if (!Objects.equals(person.props.get("wf_veteran_rank"), troop.veteranRank())) {
+                person.props.put("wf_veteran_rank", troop.veteranRank());
+                changed = true;
+            }
+            int morale = Math.max(0, Math.min(100, troop.moralePct()));
+            if (CharacterDevelopment.militaryMorale(person) != morale) {
+                CharacterDevelopment.setMilitaryMorale(person, morale);
+                changed = true;
+            }
+            troop.setCanonicalCharacterMorale(morale);
+            troop.setCanonicalInjuryCombatMultiplier(CharacterDevelopment.injuryCombatMultiplier(person));
+            Object previousIntent = person.props.get("population.last_intent");
+            Object previousAge = person.props.get("population.age_years");
+            Object previousStage = person.props.get("population.life_stage");
+            PopulationSimulation.updateIntent(person, PeopleMod.YEAR);
+            changed |= !Objects.equals(previousIntent, person.props.get("population.last_intent"))
+                    || !Objects.equals(previousAge, person.props.get("population.age_years"))
+                    || !Objects.equals(previousStage, person.props.get("population.life_stage"));
+            if (changed) registry.access().mutateGlobal(person.globalId, ignored -> { });
+        }
     }
 
     @SubscribeEvent
     public void leave(EntityLeaveLevelEvent e) {
         if (e.getLevel().isClientSide || !(e.getEntity() instanceof TroopEntity t)) return;
-        LIVE.remove(t.getUUID().toString());
+        removeLive(t.getUUID().toString());
+    }
+
+    /** Removes a dead fort defender from the durable roster without treating chunk unload as death. */
+    private static void removeDeadFortGarrisonMember(TroopEntity troop) {
+        if (troop == null || troop.fortId <= 0 || campaignFortEngaged(troop.fortId)) return;
+        Forts.GarrisonMember previous = FORTS.garrisonRoster(troop.fortId).stream()
+                .filter(member -> member.entityId().equals(troop.getUUID().toString()))
+                .findFirst().orElse(null);
+        if (previous == null) return;
+        if (!FORTS.removeGarrisonMember(troop.fortId, previous.entityId())) return;
+        if (!saveDurably()) {
+            FORTS.registerGarrisonMember(troop.fortId, previous);
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось сохранить исключение погибшего защитника из UUID-реестра крепости "
+                    + troop.fortId + ": " + previous.entityId());
+        }
     }
 
     /**
@@ -762,7 +1308,8 @@ public class TroopsMod {
         if (troop == null) return false;
         String entityId = troop.getUUID().toString();
         if (!ModList.get().isLoaded("wf_people")) {
-            LIVE.remove(entityId);
+            removeDeadFortGarrisonMember(troop);
+            removeLive(entityId);
             SQUADS.remove(entityId);
             return true;
         }
@@ -775,32 +1322,52 @@ public class TroopsMod {
             return false;
         }
         if (characterId.isBlank()) {
-            PersonBinding binding = bindPerson(troop, false);
-            if (binding == null || binding.character() == null) {
-                actionPersistenceBlocked = true;
-                LOGGER.error("wf_troops: refusing to remove soldier {} because its canonical Character cannot be resolved",
-                        entityId);
-                return false;
+            try (PersonBinding binding = bindPerson(troop, false)) {
+                if (binding == null) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: refusing to remove soldier {} because its canonical Character cannot be resolved",
+                            entityId);
+                    return false;
+                }
+                characterId = binding.character().globalId;
             }
-            characterId = binding.character().globalId;
         }
 
-        Character fallen = PeopleMod.authority().getGlobal(characterId);
         long worldMinute = Math.max(0,troop.level().getDayTime()/20L);
-        if (fallen != null && fallen.alive) {
-            Entity attackerEntity = source == null ? null : source.getEntity();
-            if (attackerEntity != null)
-                MilitaryPsychology.recordBattleOutcome(fallen, false,
-                        "battle:death-defeat:" + fallen.globalId, worldMinute, 2);
-            recordComradeLosses(troop, fallen, worldMinute);
-            if (attackerEntity instanceof TroopEntity attacker && attacker != troop) {
-                PersonBinding killer = bindPerson(attacker, false);
-                if (killer != null && killer.character() != null && killer.character().alive)
-                    MilitaryPsychology.recordBattleOutcome(killer.character(), true,
-                            "battle:kill:" + fallen.globalId + ":" + killer.character().globalId,
-                            worldMinute, 2);
+        Entity attackerEntity = source == null ? null : source.getEntity();
+        String killerGlobalId = "";
+        if (attackerEntity instanceof TroopEntity attacker && attacker != troop) {
+            try (PersonBinding killer = bindPerson(attacker, false)) {
+                if (killer != null && killer.character().alive) killerGlobalId = killer.character().globalId;
             }
         }
+        final String fallenGlobalId = characterId;
+        final String killerId = killerGlobalId;
+        List<String> battleParticipants = new ArrayList<>();
+        battleParticipants.add(fallenGlobalId);
+        if (!killerId.isBlank()) battleParticipants.add(killerId);
+        try {
+            dev.worldforge.people.CharacterAccessService.mutateGlobalsIfChanged(
+                    PeopleMod.authority(), battleParticipants, participants -> {
+                        Character fallen = participants.get(fallenGlobalId);
+                        if (fallen != null && fallen.alive && attackerEntity != null)
+                            MilitaryPsychology.recordBattleOutcome(fallen, false,
+                                    "battle:death-defeat:" + fallen.globalId, worldMinute, 2);
+                        Character killer = killerId.isBlank() ? null : participants.get(killerId);
+                        if (killer != null && killer.alive)
+                            MilitaryPsychology.recordBattleOutcome(killer, true,
+                                    "battle:kill:" + fallenGlobalId + ":" + killer.globalId,
+                                    worldMinute, 2);
+                        return true;
+                    });
+        } catch (RuntimeException transactionFailure) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf-troops: battle participants for fallen Character {} could not be leased atomically",
+                    fallenGlobalId, transactionFailure);
+            return false;
+        }
+        recordComradeLosses(troop, fallenGlobalId, worldMinute);
+
         String cause = source == null ? "combat" : source.getMsgId();
         if (cause == null || cause.isBlank()) cause = "combat";
         MilitaryDeathLedger.Pending pending;
@@ -822,22 +1389,55 @@ public class TroopsMod {
         }
         boolean completed = completePendingDeath(pending, false);
         if (!completed) actionPersistenceBlocked = true;
+        else removeDeadFortGarrisonMember(troop);
         return completed;
     }
 
-    private static void recordComradeLosses(TroopEntity fallenBody, Character fallen, long worldMinute) {
-        String squadId=fallenBody.squadId();
-        Squads.Squad squad=squadId==null||squadId.isBlank()?null:SQUADS.get(squadId);
-        if(squad==null) return;
-        for(String memberId:new ArrayList<>(squad.members)) {
-            if(memberId.equals(fallenBody.getUUID().toString())) continue;
-            TroopEntity body=LIVE.get(memberId);
-            if(body==null||!body.isAlive()) continue;
-            PersonBinding witness=bindPerson(body,false);
-            if(witness==null||witness.character()==null||!witness.character().alive) continue;
-            MilitaryPsychology.recordComradeLoss(witness.character(),fallen,
-                    "battle:comrade-fallen:"+fallen.globalId+":"+witness.character().globalId,worldMinute);
-            body.setMorale(CharacterDevelopment.militaryMorale(witness.character()));
+    private static void recordComradeLosses(TroopEntity fallenBody, String fallenGlobalId, long worldMinute) {
+        String squadId = fallenBody.squadId();
+        Squads.Squad squad = squadId == null || squadId.isBlank() ? null : SQUADS.get(squadId);
+        if (squad == null) return;
+        Map<String, TroopEntity> witnesses = new LinkedHashMap<>();
+        for (String memberId : new ArrayList<>(squad.members)) {
+            if (memberId.equals(fallenBody.getUUID().toString())) continue;
+            TroopEntity body = LIVE.get(memberId);
+            if (body == null || !body.isAlive()) continue;
+            String globalId = "";
+            try (PersonBinding binding = bindPerson(body, false)) {
+                if (binding != null) globalId = binding.character().globalId;
+            }
+            if (globalId.isBlank()) {
+                try (PersonBinding binding = findCharacterForTroopEntity(memberId)) {
+                    if (binding != null) globalId = binding.character().globalId;
+                }
+            }
+            if (!globalId.isBlank()) witnesses.put(globalId, body);
+        }
+        if (witnesses.isEmpty()) return;
+        List<String> participants = new ArrayList<>(witnesses.size() + 1);
+        participants.add(fallenGlobalId);
+        participants.addAll(witnesses.keySet());
+        try {
+            dev.worldforge.people.CharacterAccessService.mutateGlobalsIfChanged(
+                    PeopleMod.authority(), participants, characters -> {
+                        Character fallen = characters.get(fallenGlobalId);
+                        if (fallen == null) return false;
+                        boolean changed = false;
+                        for (Map.Entry<String, TroopEntity> entry : witnesses.entrySet()) {
+                            Character witness = characters.get(entry.getKey());
+                            if (witness == null || !witness.alive) continue;
+                            MilitaryPsychology.recordComradeLoss(witness, fallen,
+                                    "battle:comrade-fallen:" + fallen.globalId + ":" + witness.globalId,
+                                    worldMinute);
+                            entry.getValue().setMorale(CharacterDevelopment.militaryMorale(witness));
+                            changed = true;
+                        }
+                        return changed;
+                    });
+        } catch (RuntimeException failure) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf-troops: squad witness transaction for fallen Character {} failed",
+                    fallenGlobalId, failure);
         }
     }
 
@@ -845,14 +1445,14 @@ public class TroopsMod {
     private static boolean completePendingDeath(MilitaryDeathLedger.Pending pending, boolean discardPhysicalBody) {
         if (pending == null || server == null || militaryLoadFailed || !ModList.get().isLoaded("wf_people")) return false;
         try {
-            Character person = PeopleMod.authority().getGlobal(pending.characterGlobalId());
-            CharacterRegistry owner = PeopleMod.authority().registryForGlobal(pending.characterGlobalId());
-            if (person == null || owner == null || !pending.characterGlobalId().equals(person.globalId)) {
-                LOGGER.debug("wf_troops: pending death {} waits for the owning Character partition",
-                        pending.characterGlobalId());
-                return false;
-            }
-
+            try (PersonBinding binding = acquirePersonGlobal(pending.characterGlobalId(), false)) {
+                if (binding == null) {
+                    LOGGER.debug("wf-troops: pending death {} waits for the owning Character partition",
+                            pending.characterGlobalId());
+                    return false;
+                }
+                Character person = binding.character();
+                CharacterRegistry owner = binding.registry();
             owner.unbindEntity(person.id, "troop", pending.troopEntityId());
             if (person.alive) {
                 PopulationSimulation.die(owner, person.id, pending.year(), pending.cause());
@@ -863,6 +1463,7 @@ public class TroopsMod {
                 owner.kill(person.id);
             }
 
+            owner.access().mutateGlobal(person.globalId, ignored -> { });
             if (!PeopleMod.persistCharacter(person, server)) {
                 LOGGER.error("wf_troops: Character death/estate {} is not durable; outbox remains pending",
                         pending.characterGlobalId());
@@ -871,16 +1472,19 @@ public class TroopsMod {
 
             DEATHS.complete(pending.characterGlobalId());
             if (!saveDurably()) {
-                DEATHS.stage(pending);
+                if (!DEATHS.reopen(pending))
+                    throw new IllegalStateException("cannot reopen unacknowledged death receipt " + pending.troopEntityId());
                 LOGGER.error("wf_troops: cannot acknowledge persisted death {}; retry remains staged",
                         pending.characterGlobalId());
                 return false;
             }
 
-            LIVE.remove(pending.troopEntityId());
+            removeLive(pending.troopEntityId());
             SQUADS.remove(pending.troopEntityId());
             if (discardPhysicalBody) discardPendingPhysicalBody(pending.troopEntityId());
             return true;
+            }
+
         } catch (RuntimeException error) {
             LOGGER.error("wf_troops: pending Character death {} failed and will retry: {}",
                     pending.characterGlobalId(), error.toString(), error);
@@ -915,35 +1519,35 @@ public class TroopsMod {
     /** Unpaid soldiers desert through a durable transition outbox. */
     private static void onDesertion(TroopEntity troop) {
         if (troop == null || server == null || !ModList.get().isLoaded("wf_people")) return;
-        PersonBinding binding = bindPerson(troop, false);
-        if (binding == null || !binding.character().alive) {
-            actionPersistenceBlocked = true;
-            LOGGER.error("wf_troops: cannot desert troop {} without its living canonical Character", troop.getUUID());
-            return;
-        }
-        String destination = "";
-        if (ModList.get().isLoaded("wf_settle") && troop.level() instanceof ServerLevel level) {
-            var nearest = dev.worldforge.settle.mc.SettleMod.nearest(level, troop.getX(), troop.getZ());
-            if (nearest != null) destination = nearest.s.id;
-        }
-        var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
-                binding.character().globalId, troop.getUUID().toString(),
-                dev.worldforge.troops.MilitaryTransitionLedger.Kind.DESERTION,
-                Math.max(1, PeopleMod.YEAR), destination);
-        try {
-            TRANSITIONS.stage(pending);
-            troop.setInvulnerable(true);
-            if (!saveDurably()) {
+        try (PersonBinding binding = bindPerson(troop, false)) {
+            if (binding == null || !binding.character().alive) {
                 actionPersistenceBlocked = true;
-                LOGGER.error("wf_troops: desertion intent for {} is not durable; retaining physical soldier",
-                        binding.character().globalId);
+                LOGGER.error("wf_troops: cannot desert troop {} without its living canonical Character", troop.getUUID());
                 return;
             }
-            completePendingTransition(pending, troop);
-        } catch (RuntimeException error) {
-            actionPersistenceBlocked = true;
-            LOGGER.error("wf_troops: desertion transition failed for {}: {}",
-                    binding.character().globalId, error.toString(), error);
+            String globalId = binding.character().globalId;
+            String destination = "";
+            if (ModList.get().isLoaded("wf_settle") && troop.level() instanceof ServerLevel level) {
+                var nearest = dev.worldforge.settle.mc.SettleMod.nearest(level, troop.getX(), troop.getZ());
+                if (nearest != null) destination = nearest.s.id;
+            }
+            var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
+                    globalId, troop.getUUID().toString(),
+                    dev.worldforge.troops.MilitaryTransitionLedger.Kind.DESERTION,
+                    Math.max(1, PeopleMod.YEAR), destination);
+            try {
+                TRANSITIONS.stage(pending);
+                troop.setInvulnerable(true);
+                if (!saveDurably()) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: desertion intent for {} is not durable; retaining physical soldier", globalId);
+                    return;
+                }
+                completePendingTransition(pending, troop);
+            } catch (RuntimeException error) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: desertion transition failed for {}: {}", globalId, error.toString(), error);
+            }
         }
     }
 
@@ -955,9 +1559,10 @@ public class TroopsMod {
             dev.worldforge.troops.MilitaryTransitionLedger.Pending pending, TroopEntity body) {
         if (pending == null || server == null || militaryLoadFailed || !ModList.get().isLoaded("wf_people"))
             return false;
-        try {
-            Character person = PeopleMod.authority().getGlobal(pending.characterGlobalId());
-            CharacterRegistry owner = PeopleMod.authority().registryForGlobal(pending.characterGlobalId());
+        try (PersonBinding binding = acquirePersonGlobal(pending.characterGlobalId())) {
+            if (binding == null) return false;
+            Character person = binding.character();
+            CharacterRegistry owner = binding.registry();
             if (person == null || owner == null || !person.alive) return false;
             if (body == null) {
                 UUID entityId = UUID.fromString(pending.troopEntityId());
@@ -995,6 +1600,7 @@ public class TroopsMod {
             person.props.remove("wf_army_id");
             person.props.remove("wf_combat_xp");
             person.props.remove("wf_veteran_rank");
+            owner.access().mutateGlobal(person.globalId, ignored -> { });
             if (!PeopleMod.persistCharacter(person, server)) return false;
 
             if (!TRANSITIONS.complete(pending.characterGlobalId())
@@ -1007,7 +1613,7 @@ public class TroopsMod {
                 actionPersistenceBlocked = true;
                 return false;
             }
-            LIVE.remove(pending.troopEntityId());
+            removeLive(pending.troopEntityId());
             SQUADS.remove(pending.troopEntityId());
             body.discard();
             return true;
@@ -1024,9 +1630,10 @@ public class TroopsMod {
         if (pending != null && pending.kind() == dev.worldforge.troops.MilitaryTransitionLedger.Kind.STRATEGIC_RETURN)
             return completeStrategicReturnTransition(pending, body);
         if (pending == null || server == null || militaryLoadFailed || !ModList.get().isLoaded("wf_people")) return false;
-        try {
-            Character person = PeopleMod.authority().getGlobal(pending.characterGlobalId());
-            CharacterRegistry owner = PeopleMod.authority().registryForGlobal(pending.characterGlobalId());
+        try (PersonBinding binding = acquirePersonGlobal(pending.characterGlobalId())) {
+            if (binding == null) return false;
+            Character person = binding.character();
+            CharacterRegistry owner = binding.registry();
             if (person == null || owner == null || !person.alive) return false;
             if (body == null) {
                 try {
@@ -1062,6 +1669,7 @@ public class TroopsMod {
             Object lastMorale = person.props.remove("military.morale");
             if (lastMorale instanceof Number n)
                 person.props.put("military.last_service_morale", Math.max(0, Math.min(100, n.intValue())));
+            owner.access().mutateGlobal(person.globalId, ignored -> { });
             if (!PeopleMod.persistCharacter(person, server)) return false;
             if (ModList.get().isLoaded("wf_settle")
                     && !dev.worldforge.settle.mc.SettleMod.persistActionMutation(server)) return false;
@@ -1075,7 +1683,7 @@ public class TroopsMod {
                 return false;
             }
             String id = pending.troopEntityId();
-            LIVE.remove(id);
+            removeLive(id);
             SQUADS.remove(id);
             body.discard();
             return true;
@@ -1132,7 +1740,19 @@ public class TroopsMod {
     }
 
     /** Idempotently resumes one deployment from its last durable phase. */
+    private static MusterWorkBudget currentMusterWorkBudget() {
+        if (musterWorkBudget == null || musterBudgetTick != ticks) {
+            musterWorkBudget = MusterWorkBudget.adaptive(averageServerTickMillis, System.nanoTime());
+            musterBudgetTick = ticks;
+        }
+        return musterWorkBudget;
+    }
+
     private static boolean processMusterOperation(String operationId) {
+        return processMusterOperation(operationId, currentMusterWorkBudget());
+    }
+
+    private static boolean processMusterOperation(String operationId, MusterWorkBudget budget) {
         if (server == null || militaryLoadFailed || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")
                 || !ModList.get().isLoaded("wf_settle")) return false;
         MilitaryMusterLedger.Operation operation = MUSTERS.get(operationId);
@@ -1190,7 +1810,33 @@ public class TroopsMod {
         if (operation.phase() == MilitaryMusterLedger.Phase.SQUADS_SAVED
                 || operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED) {
             boolean waitingForChunks = false;
-            for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
+            boolean budgetLimitReached = false;
+            boolean spawnedThisPass = false;
+            int newlyMaterialized = 0;
+            // One shared budget is passed through every pending operation in this server pass.
+            // Rotate within a large operation as well as between operations: an unloaded
+            // prefix must not be rescanned forever while later chunks are already available.
+            List<MilitaryMusterLedger.Spawn> spawnPlan = operation.spawns();
+            // The operation snapshot is immutable for this pass. Resolve Character IDs
+            // once instead of linearly rescanning all spawn records for every soldier.
+            Map<String, String> expectedCharacters = new HashMap<>();
+            for (MilitaryMusterLedger.Spawn planned : spawnPlan)
+                expectedCharacters.put(planned.entityId(), planned.characterGlobalId());
+            int spawnCount = spawnPlan.size();
+            int scanIndex = MusterSpawnCursor.normalize(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
+            int scanned = 0;
+            int scanLimit = Math.min(spawnCount, budget.maxScansPerOperation());
+            while (scanned < scanLimit) {
+                if (budget.exhausted(System.nanoTime())) {
+                    budgetLimitReached = true;
+                    break;
+                }
+                int currentSpawnIndex = scanIndex;
+                MilitaryMusterLedger.Spawn spawn = spawnPlan.get(currentSpawnIndex);
+                scanIndex = MusterSpawnCursor.advance(currentSpawnIndex, spawnCount);
+                scanned++;
+                MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
+                if (LIVE.containsKey(spawn.entityId())) continue;
                 TroopEntity troop = null;
                 ServerLevel targetLevel = null;
                 UUID entityUuid = UUID.fromString(spawn.entityId());
@@ -1231,7 +1877,7 @@ public class TroopsMod {
                         continue;
                     }
                     BlockPos position = BlockPos.containing(spawn.x(), spawn.y(), spawn.z());
-                    if (!targetLevel.hasChunkAt(position)) {
+                    if (!isChunkLoaded(targetLevel, position)) {
                         waitingForChunks = true;
                         continue;
                     }
@@ -1260,6 +1906,7 @@ public class TroopsMod {
                         waitingForChunks = true;
                         continue;
                     }
+                    spawnedThisPass = true;
                 } else {
                     if (troop.deploymentOperationId == null || troop.deploymentOperationId.isBlank())
                         troop.deploymentOperationId = operation.id();
@@ -1280,9 +1927,7 @@ public class TroopsMod {
 
                 troop.setSquadId(spawn.squadId());
                 if (ModList.get().isLoaded("wf_people")) {
-                    String expectedCharacter = MUSTERS.get(operation.id()).spawns().stream()
-                            .filter(value -> value.entityId().equals(spawn.entityId()))
-                            .map(MilitaryMusterLedger.Spawn::characterGlobalId).findFirst().orElse("");
+                    String expectedCharacter = expectedCharacters.getOrDefault(spawn.entityId(), "");
                     if (!expectedCharacter.isBlank()) {
                         if (troop.characterId == null || troop.characterId.isBlank())
                             troop.setCharacterId(expectedCharacter);
@@ -1295,24 +1940,52 @@ public class TroopsMod {
                     }
                     troop.deferCharacterBinding = false;
                     syncPerson(troop);
-                    PersonBinding binding = bindPerson(troop, false);
-                    if (binding == null || !PeopleMod.persistCharacter(binding.character(), server)) {
-                        troop.deferCharacterBinding = true;
-                        waitingForChunks = true;
-                        continue;
-                    }
-                    if (!MUSTERS.recordCharacter(operation.id(), spawn.entityId(), binding.character().globalId)
-                            || !saveDurably()) {
-                        actionPersistenceBlocked = true;
-                        return false;
+                    try (PersonBinding binding = bindPerson(troop, false)) {
+                        if (binding == null || !PeopleMod.persistCharacter(binding.character(), server)) {
+                            troop.deferCharacterBinding = true;
+                            waitingForChunks = true;
+                            // Retry this exact canonical UUID next pass; advancing past it
+                            // would leave a spawned-but-unbound participant permanently pending.
+                            scanIndex = currentSpawnIndex;
+                            MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
+                            break;
+                        }
+                        if (!MUSTERS.recordCharacter(operation.id(), spawn.entityId(), binding.character().globalId)
+                                || !saveDurably()) {
+                            actionPersistenceBlocked = true;
+                            return false;
+                        }
                     }
                 } else {
                     troop.deferCharacterBinding = false;
                 }
                 LIVE.put(troop.getUUID().toString(), troop);
+                budget.consume();
+                newlyMaterialized++;
             }
 
-            if (waitingForChunks) return false;
+            if (budgetLimitReached) {
+                // Persist this wave before yielding. The operation phase remains non-terminal;
+                // the next server pass resumes from the same immutable UUID plan and skips
+                // bodies that are already present, so a restart cannot duplicate the wave.
+                if (!saveDurably() || !server.saveEverything(true, true, true)) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: could not persist partial muster wave for {}", operation.id());
+                    return false;
+                }
+                return false;
+            }
+            if (waitingForChunks || scanned < spawnCount) {
+                if (spawnedThisPass || newlyMaterialized > 0) {
+                    if (!saveDurably() || !server.saveEverything(true, true, true)) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf_troops: could not persist partial muster progress for {}", operation.id());
+                    }
+                }
+                // A bounded scan pass is not completion: keep the journal non-terminal
+                // and revisit the remaining UUIDs on the next server pass.
+                return false;
+            }
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
                 return false;
@@ -1330,34 +2003,97 @@ public class TroopsMod {
             if (operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED
                     && !advanceMuster(operation.id(), MilitaryMusterLedger.Phase.ENTITIES_SPAWNED,
                     MilitaryMusterLedger.Phase.COMMITTED)) return false;
+            MUSTER_SPAWN_CURSORS.remove(operation.id());
         }
-        return MUSTERS.get(operationId) != null
+        boolean committed = MUSTERS.get(operationId) != null
                 && MUSTERS.get(operationId).phase() == MilitaryMusterLedger.Phase.COMMITTED;
+        if (committed) MUSTER_SPAWN_CURSORS.remove(operationId);
+        return committed;
     }
 
     private static void processPendingMusters() {
-        if (server == null || militaryLoadFailed || MUSTERS.pending().isEmpty()) return;
-        for (MilitaryMusterLedger.Operation operation : MUSTERS.pending()) {
+        if (server == null || militaryLoadFailed) return;
+        List<MilitaryMusterLedger.Operation> pending = MUSTERS.pending();
+        if (pending.isEmpty()) return;
+        MusterWorkBudget budget = currentMusterWorkBudget();
+        List<String> operationIds = new ArrayList<>(pending.size());
+        for (MilitaryMusterLedger.Operation operation : pending) operationIds.add(operation.id());
+        int start = MusterOperationOrder.nextIndex(operationIds, lastMusterOperationId);
+        // Rotate the start on every pass. A large operation may consume the shared
+        // budget for many ticks; it must not permanently starve other armies.
+        int operationLimit = budget.maxOperationsPerPass();
+        int operationsVisited = 0;
+        for (int offset = 0; offset < pending.size() && operationsVisited < operationLimit; offset++) {
+            if (budget.exhausted(System.nanoTime())) break;
+            MilitaryMusterLedger.Operation operation = pending.get((start + offset) % pending.size());
+            operationsVisited++;
+            lastMusterOperationId = operation.id();
             try {
-                processMusterOperation(operation.id());
+                processMusterOperation(operation.id(), budget);
             } catch (RuntimeException ex) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: muster recovery failed for {}: {}",
                         operation.id(), ex.toString(), ex);
             }
+            if (actionPersistenceBlocked) break;
         }
     }
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || server == null) return;
+        long nowNanos = System.nanoTime();
+        if (lastServerTickNanos > 0L) {
+            double sampleMillis = Math.min(1_000.0,
+                    Math.max(0.0, (nowNanos - lastServerTickNanos) / 1_000_000.0));
+            averageServerTickMillis += (sampleMillis - averageServerTickMillis) * 0.15;
+        }
+        lastServerTickNanos = nowNanos;
         ticks++;
-        if (ticks % 10 == 0) TroopController.step(server);
+        installCampaignBattleBridges();
+        if (ticks % 10 == 0) {
+            TroopController.step(server);
+            processCampaignBattles();
+            // Resume staged deployments at a bounded cadence; the muster journal is
+            // authoritative, so this also recovers interrupted waves after restart.
+            processPendingMusters();
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers())
+            PlayerBodyOrders.tick(player);
         if (ticks % 100 == 0) {
+            boolean captiveLedgerChanged = false;
+            for (var healing : CAPTIVES.planHealing(100)) {
+                if (healing.healedPoints() > 0 && !healing.characterId().isBlank()
+                        && ModList.get().isLoaded("wf_people")) {
+                    try (PersonBinding binding = acquirePersonGlobal(healing.characterId())) {
+                        // Keep the ledger timer unchanged until the canonical Character is available
+                        // and its injury mutation has been persisted successfully.
+                        if (binding == null) {
+                            LOGGER.warn("wf_troops: captive healing paused; canonical Character {} is unavailable",
+                                    healing.characterId());
+                            continue;
+                        }
+                        Character person = binding.character();
+                        CharacterDevelopment.healInjury(person, healing.healedPoints());
+                        binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+                        if (server == null || !PeopleMod.persistCharacter(person, server))
+                            throw new IllegalStateException("Could not persist healed captive Character " + person.globalId);
+                    } catch (RuntimeException failure) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf_troops: captive injury recovery failed for {}: {}",
+                                healing.characterId(), failure.toString(), failure);
+                        continue;
+                    }
+                }
+                captiveLedgerChanged |= CAPTIVES.applyHealing(healing);
+            }
+            if (captiveLedgerChanged && !saveDurably()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: captive recovery journal could not be persisted");
+            }
             syncArmyHierarchy();
             processPendingDeaths();
             processPendingTransitions();
-            processPendingMusters();
             processReturnedBodies();
             payroll();
         }
@@ -1370,6 +2106,31 @@ public class TroopsMod {
         String id() { return worldId + ":" + mapId + ":" + realm + ":" + armyId + ":" + dimension; }
         String accountId() { return "army-supply:" + id(); }
         String ownerId() { return "army-supply:" + worldId + ":" + mapId + ":" + realm + ":" + armyId; }
+    }
+
+    /**
+     * Stable supply-account coordinates exposed to the integrated living-world acceptance
+     * driver. The driver uses the production TreasuryLedger and this addon's actual SUPPLY store;
+     * it does not create a parallel readiness ledger.
+     */
+    public static String acceptanceSupplyAccountId(String realm, int armyId, String mapId, String dimension) {
+        return new SupplyKey(realm, armyId, WorldForgeMod.worldId().toString(), mapId, dimension).accountId();
+    }
+
+    public static String acceptanceSupplyOwnerId(String realm, int armyId, String mapId) {
+        return new SupplyKey(realm, armyId, WorldForgeMod.worldId().toString(), mapId, "").ownerId();
+    }
+
+    /** Advances the same durable field-supply state used by physical troops. */
+    public static OperationalSupply.Report advanceAcceptanceSupply(String realm, int armyId, String mapId,
+            String dimension, int soldiers, double days, double availableRations, double consumed, long worldDay) {
+        if (server == null || WorldForgeMod.worldId() == null)
+            throw new IllegalStateException("Troops world identity is not ready");
+        String key = new SupplyKey(realm, armyId, WorldForgeMod.worldId().toString(), mapId, dimension).id();
+        OperationalSupply.Report report = SUPPLY.advance(key, soldiers, days, availableRations, consumed, worldDay);
+        if (report != null && !saveDurably())
+            throw new IllegalStateException("Operational supply checkpoint could not be committed");
+        return report;
     }
 
     /** Uses the saved field-supply state to apply combat/mobility effects when a soldier loads. */
@@ -1496,9 +2257,9 @@ public class TroopsMod {
 
     /** Daily payroll is funded through the same realm and army accounts used by Statecraft. */
     private static void payroll() {
-        int days = WorldForgeApi.clock().pull("wf_troops");
+        int days = WorldForgeApi.clock().pullLimited("wf_troops", 1);
         if (days <= 0) return;
-        long day = Math.max(0, WorldForgeApi.clock().dayNumber());
+        long day = Math.max(0, WorldForgeApi.clock().consumedDay("wf_troops"));
         long worldMinute = day * 1440L;
         TreasuryLedger ledger = WorldForgeMod.treasury();
         Map<PayrollKey, List<TroopEntity>> groups = new LinkedHashMap<>();
@@ -1548,23 +2309,235 @@ public class TroopsMod {
         }
     }
 
+    /** Resolve stable squad roster identities to loaded entity UUIDs without loading chunks. */
+    private static List<String> resolveLoadedSquadMembers(ServerPlayer player, Squads.Squad squad) {
+        if (player == null || squad == null) return List.of();
+        Set<Squads.MemberRef> unresolved = new LinkedHashSet<>(squad.roster);
+        List<String> result = new ArrayList<>();
+        for (Entity entity : player.serverLevel().getAllEntities()) {
+            if (entity == null || !entity.isAlive()) continue;
+            Squads.MemberRef ref = null;
+            if (entity instanceof TroopEntity troop && squad.owner.equals(troop.ownerId()))
+                ref = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+            if (ref == null) ref = NpcBodyOrders.memberRef(player, entity);
+            if (ref == null && ModList.get().isLoaded("wf_settle"))
+                ref = WorkerControl.memberRef(player, entity);
+            if (ref != null && unresolved.remove(ref)) result.add(entity.getUUID().toString());
+            if (unresolved.isEmpty()) break;
+        }
+        return result;
+    }
+
+    private static boolean orderTargetsWorkerRoster(ServerPlayer player, OrderPacket order) {
+        if (order == null || !ModList.get().isLoaded("wf_settle")) return false;
+        if (order.action() == OrderPacket.SQUAD_ORDER && !order.ids().isEmpty()) {
+            Squads.Squad squad = SQUADS.get(order.ids().get(0));
+            return squad != null && squad.roster.stream()
+                    .anyMatch(member -> member.kind() == Squads.MemberKind.WORKER);
+        }
+        return WorkerControl.anyWorker(player, order);
+    }
+
+    private static void sendSquadList(ServerPlayer player, OrderPacket order) {
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), true, "Постоянные отряды", order.action(), order.kind(),
+                order.arg(), List.of(), 0, player.getY(), 0,
+                SQUADS.viewCardsJson(player.getUUID().toString()), false));
+    }
+
+    private static void selectPersistentSquad(ServerPlayer player, OrderPacket order) {
+        Squads.Squad squad = null;
+        String requested = order.target();
+        if (requested.startsWith("unit:")) {
+            UUID entityId;
+            try { entityId = UUID.fromString(requested.substring(5)); }
+            catch (IllegalArgumentException invalid) { entityId = null; }
+            Entity entity = entityId == null ? null : player.serverLevel().getEntity(entityId);
+            if (entity instanceof TroopEntity troop && troop.isAlive()
+                    && player.getUUID().toString().equals(troop.ownerId())) {
+                squad = SQUADS.squadOf(troop.getUUID().toString());
+            } else {
+                Squads.MemberRef member = NpcBodyOrders.memberRef(player, entity);
+                if (member == null && ModList.get().isLoaded("wf_settle"))
+                    member = WorkerControl.memberRef(player, entity);
+                if (member != null) squad = SQUADS.memberSquadOf(member);
+            }
+            if (squad == null) {
+                boolean owned = entity instanceof TroopEntity troop
+                        && player.getUUID().toString().equals(troop.ownerId())
+                        || NpcBodyOrders.memberRef(player, entity) != null
+                        || ModList.get().isLoaded("wf_settle") && WorkerControl.memberRef(player, entity) != null;
+                List<String> single = owned && entity != null && entity.isAlive()
+                        ? List.of(entity.getUUID().toString()) : List.of();
+                NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                        order.requestId(), !single.isEmpty(), single.isEmpty()
+                        ? "Выбранная сущность не принадлежит игроку"
+                        : "Выбран участник · он не состоит в постоянном отряде",
+                        order.action(), order.kind(), order.arg(), single,
+                        entity == null ? 0 : entity.getX(), player.getY(),
+                        entity == null ? 0 : entity.getZ(), "", false));
+                return;
+            }
+        } else {
+            squad = SQUADS.get(requested);
+        }
+        if (squad == null || !player.getUUID().toString().equals(squad.owner) || squad.transientSelection) {
+            NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                    order.requestId(), false, "Отряд не найден или не принадлежит игроку",
+                    order.action(), order.kind(), order.arg(), List.of(), 0, player.getY(), 0, "", false));
+            return;
+        }
+        List<String> members = resolveLoadedSquadMembers(player, squad);
+        String message = "Выбран весь отряд «" + squad.name + "» · загружено " + members.size()
+                + " из " + squad.roster.size() + " участников";
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), !members.isEmpty(), message, order.action(), order.kind(),
+                order.arg(), members, squad.cx, player.getY(), squad.cz, squad.id, false));
+    }
+
     // ---- приказы от клиента ----
     static void handleOrder(ServerPlayer p, OrderPacket o) {
+        // Campaign management is a server-authoritative, read-only/action RPC surface for the in-game workspace.
+        if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_PRISONER_LIST) { sendCampaignPrisonerList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_LIST) { sendCampaignFortList(p, o); return; }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_CREATE) {
+            if (!p.hasPermissions(2)) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Создавать крепости через интерфейс может только оператор",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (realm.isBlank() || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Нельзя создать крепость вне территории государства или при заблокированном сохранении",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int created = executeMilitaryCommand(p.createCommandSourceStack(), "military.fort_create",
+                    o.target(), o.arg() + "|" + o.kind(),
+                    "military:campaign-fort-create:" + o.requestId().replace("-", ""),
+                    () -> FortService.createDirect(p.createCommandSourceStack(), o.target(), o.arg(), o.kind(), realm));
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), created > 0,
+                    created > 0 ? "Крепость создана и сохранена" : "Создание крепости отклонено или не сохранено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_NEARBY_SUPPORT) {
+            int fortId = Integer.parseInt(o.target());
+            Forts.Fort fort = FORTS.get(fortId);
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            boolean authorized = fort != null && (p.hasPermissions(2)
+                    || realm.equals(fort.realm) || p.getUUID().toString().equals(fort.owner));
+            if (!authorized || actionPersistenceBlocked || campaignFortEngaged(fortId)) {
+                String reason = !authorized ? "Нет полномочий менять участие этого гарнизона"
+                        : campaignFortEngaged(fortId) ? "Нельзя менять готовность гарнизона во время боя"
+                        : "Сохранение военных данных заблокировано";
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        reason, o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            boolean requested = o.kind() == 1;
+            boolean previous = fort.supportsNearbyCampaignBattles;
+            int accepted = executeMilitaryCommand(p.createCommandSourceStack(), "military.fort_nearby_battle_support",
+                    Integer.toString(fortId), Boolean.toString(requested),
+                    "military:fort-nearby-support:" + o.requestId().replace("-", ""), () -> {
+                        fort.supportsNearbyCampaignBattles = requested;
+                        return 1;
+                    });
+            if (accepted <= 0) fort.supportsNearbyCampaignBattles = previous;
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), accepted > 0,
+                    accepted > 0 ? (requested ? "Участие гарнизона в соседних сражениях разрешено"
+                            : "Участие гарнизона в соседних сражениях отключено")
+                            : "Настройка участия гарнизона не сохранена",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        if (o.action() == OrderPacket.CAMPAIGN_FORT_GARRISON) {
+            String[] fields = o.target().split(":", 2);
+            int fortId = Integer.parseInt(fields[0]);
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            Forts.Fort fort = FORTS.get(fortId);
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (fort == null || !realm.equals(fort.realm) || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Гарнизон недоступен: крепость не принадлежит вашему государству или сохранение заблокировано",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int[] made = {0};
+            int accepted = executeMilitaryCommand(p.createCommandSourceStack(), "military.campaign_fort_garrison",
+                    Integer.toString(fortId), fields[1] + "|" + o.arg(),
+                    "military:campaign-garrison:" + o.requestId().replace("-", ""), () -> {
+                        made[0] = FortService.garrisonDirect(p.createCommandSourceStack(), fortId, fields[1], o.arg());
+                        return made[0] > 0 ? 1 : 0;
+                    });
+            boolean ok = accepted > 0;
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), ok,
+                    ok ? (made[0] > 0 ? "Гарнизон пополнен: +" + made[0] : "Приказ пополнения уже был исполнен ранее")
+                            : "Пополнение гарнизона отклонено или не сохранено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        if (o.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
+            String choice = switch (o.kind()) { case 0 -> "attack"; case 1 -> "auto"; case 2 -> "retreat"; default -> ""; };
+            int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice);
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), accepted > 0,
+                    accepted > 0 ? "Решение принято и сохранено" : "Решение отклонено; проверьте журнал столкновения",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        if (o.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
+            var captive = CAPTIVES.get(o.target());
+            MapData map = EditorManager.dataFor(p.serverLevel());
+            String realm = map == null ? "" : playerRealm(p.createCommandSourceStack(), map);
+            if (captive == null || (!p.hasPermissions(2) && !Objects.equals(realm, captive.captorRealm())) || actionPersistenceBlocked) {
+                NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), false,
+                        "Пленник недоступен вашему государству или сохранение заблокировано",
+                        o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+                return;
+            }
+            int released = executeMilitaryCommand(p.createCommandSourceStack(), "military.prisoner_release",
+                    o.target(), captive.captorRealm(),
+                    "military:prisoner-release:" + o.requestId().replace("-", ""),
+                    () -> releaseCampaignCaptive(o.target(), captive.captorRealm()) ? 1 : 0);
+            NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), released > 0,
+                    released > 0 ? "Пленник освобождён" : "Освобождение не выполнено",
+                    o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
+            return;
+        }
+        // Read-only permanent-squad queries do not require a physical selection.
+        if (o.action() == OrderPacket.SQUAD_LIST) { sendSquadList(p, o); return; }
+        if (o.action() == OrderPacket.SQUAD_SELECT) { selectPersistentSquad(p, o); return; }
+        // BUILD_LIST is the one intentional empty-ID request. All mutations need
+        // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
+        // with an order that should have moved units.
+        if (o.action() != OrderPacket.BUILD_LIST && (o.ids() == null || o.ids().isEmpty())) {
+            LOGGER.warn("RTS order rejected before execution: player={}, request={}, action={}, reason=empty-selection",
+                    p.getGameProfile().getName(), o.requestId(), o.action());
+            sendOrderResult(p, o, false, "Сервер получил пустой список подразделений");
+            return;
+        }
         // BUILD_LIST is a read-only UI query and intentionally does not create a mutation receipt.
         if (o.action() == OrderPacket.BUILD_LIST) {
             handleOrderDirect(p, o);
             return;
         }
         if (actionPersistenceBlocked) {
-            p.displayClientMessage(Component.literal("Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка"), true);
+            sendOrderResult(p, o, false, "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
         }
-        if (ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o)
+        if (orderTargetsWorkerRoster(p, o)
                 && dev.worldforge.settle.mc.SettleMod.actionsBlocked()) {
-            p.displayClientMessage(Component.literal("Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка"), true);
+            sendOrderResult(p, o, false, "Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             return;
         }
         String actor = p.getUUID().toString();
+        LOGGER.info("RTS order received: player={}, request={}, action={}, kind={}, units={}, target=({}, {})",
+                p.getGameProfile().getName(), o.requestId(), o.action(), o.kind(), o.ids().size(), o.x(), o.z());
         long minute = dev.worldforge.mod.api.WorldForgeApi.clock().worldMinute();
         String requestId = "troop:" + java.util.UUID.nameUUIDFromBytes(
                 (actor + ":" + o.requestId()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1577,7 +2550,7 @@ public class TroopsMod {
                             return "Игрок отключился до исполнения приказа";
                         if (actionPersistenceBlocked)
                             return "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка";
-                        if (ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o)
+                        if (orderTargetsWorkerRoster(p, o)
                                 && dev.worldforge.settle.mc.SettleMod.actionsBlocked())
                             return "Изменения поселений заблокированы после ошибки сохранения; требуется перезапуск и сверка";
                         return null;
@@ -1589,13 +2562,19 @@ public class TroopsMod {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Военный приказ завершился исключением; дальнейшие приказы заблокированы до сверки: " + ex.getMessage());
                         }
-                        if (!result.ok) return result;
+                        if (!result.ok) {
+                            LOGGER.warn("RTS order rejected during execution: player={}, request={}, message={}",
+                                    p.getGameProfile().getName(), o.requestId(), result.message);
+                            return result;
+                        }
+                        LOGGER.info("RTS order applied to runtime state: player={}, request={}, message={}",
+                                p.getGameProfile().getName(), o.requestId(), result.message);
                         if (!saveDurably()) {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Приказ применён в памяти, но военные снимки не сохранены; дальнейшие приказы заблокированы до сверки");
                         }
                         if (ModList.get().isLoaded("wf_settle")
-                                && (o.action() == OrderPacket.BUILD || WorkerControl.anyWorker(p, o))
+                                && (o.action() == OrderPacket.BUILD || orderTargetsWorkerRoster(p, o))
                                 && !dev.worldforge.settle.mc.SettleMod.persistActionMutation(p.server)) {
                             actionPersistenceBlocked = true;
                             return ActionResult.fail("Приказ изменил состояние поселения в памяти, но снимок не сохранён; военные и поселения заблокированы до сверки");
@@ -1603,17 +2582,189 @@ public class TroopsMod {
                         return result;
                     }, null, minute,
                     dev.worldforge.mod.WorldForgeMod.actionExecutionFile(p.server));
-            if (task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.FAILED)
-                p.displayClientMessage(Component.literal("Приказ отклонён: " + task.message()), true);
+            boolean accepted = task.status() == dev.worldforge.mod.api.ActionExecutionService.Status.SUCCEEDED;
+            sendOrderResult(p, o, accepted, task.message());
         } catch (RuntimeException ex) {
-            p.displayClientMessage(Component.literal("Не удалось принять приказ: " + ex.getMessage()), true);
+            sendOrderResult(p, o, false, "Не удалось принять приказ: " + ex.getMessage());
         }
+    }
+
+    /** Send a terminal result only after ActionExecutionService has committed its durable receipt. */
+    private static void sendOrderResult(ServerPlayer player, OrderPacket order, boolean accepted, String message) {
+        if (player == null || order == null || order.action() == OrderPacket.BUILD_LIST) return;
+        int receiptAction = order.action(), receiptKind = order.kind(), receiptArg = order.arg();
+        List<String> receiptIds = order.ids();
+        if (order.action() == OrderPacket.SQUAD_ORDER) {
+            Squads.Squad squad = order.ids().isEmpty() ? null : SQUADS.get(order.ids().get(0));
+            receiptAction = order.arg() == 0 ? OrderPacket.ORDER
+                    : order.arg() == 1 ? OrderPacket.FORMATION : OrderPacket.STANCE;
+            receiptKind = order.arg() == 0 ? order.kind() : 0;
+            receiptArg = order.arg() == 0 ? 0 : order.kind();
+            receiptIds = resolveLoadedSquadMembers(player, squad);
+        }
+        double x = order.x();
+        double y = player.getY();
+        double z = order.z();
+        if (accepted && order.action() == OrderPacket.ORDER
+                && order.kind() == Squads.Kind.ATTACK.ordinal()) {
+            try {
+                UUID targetId = UUID.fromString(order.target());
+                for (ServerLevel level : player.server.getAllLevels()) {
+                    Entity target = level.getEntity(targetId);
+                    if (target != null && target.isAlive()) {
+                        x = target.getX(); y = target.getY(); z = target.getZ();
+                        break;
+                    }
+                }
+            } catch (IllegalArgumentException ignored) {
+                // A target can disappear between validation and execution; retain the issued coordinates.
+            }
+        }
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                order.requestId(), accepted, message, receiptAction, receiptKind, receiptArg,
+                receiptIds, x, y, z, order.target(), order.queue()));
     }
 
     private static ActionResult handleOrderDirect(ServerPlayer p, OrderPacket o) {
         String owner = p.getUUID().toString();
         switch (o.action()) {
+            case OrderPacket.SQUAD_ORDER -> {
+                if (o.ids().size() != 1) return ActionResult.fail("Не указан постоянный отряд");
+                Squads.Squad squad = SQUADS.get(o.ids().get(0));
+                if (squad == null || !owner.equals(squad.owner) || squad.transientSelection)
+                    return ActionResult.fail("Постоянный отряд не найден или не принадлежит игроку");
+                List<String> loaded = resolveLoadedSquadMembers(p, squad);
+                if (loaded.isEmpty()) return ActionResult.fail("Участники отряда сейчас не загружены в мире");
+                if (o.arg() == 0) {
+                    // A direct player command always reclaims this squad from its helper.
+                    DELEGATION.reclaim(squad.id);
+                    Squads.Kind kind = Squads.Kind.values()[o.kind()];
+                    if (kind == Squads.Kind.STOP || kind == Squads.Kind.HOLD)
+                        squad.formationLocked = true;
+                    MixedOrders.RosterPlan plan = MixedOrders.plan(kind, squad.roster);
+                    OrderPacket adapterOrder = new OrderPacket(OrderPacket.ORDER, loaded, o.kind(),
+                            o.x(), o.z(), o.target(), o.queue(), 0, o.requestId());
+                    ActionResult npcResult = plan.characters() ? NpcBodyOrders.command(p, adapterOrder) : null;
+                    ActionResult workerResult = null;
+                    if (plan.workers() != MixedOrders.WorkerAction.NONE) {
+                        int workerAction = switch (plan.workers()) {
+                            case MOVE -> OrderPacket.WORK;
+                            case FOLLOW -> OrderPacket.WORK_FOLLOW;
+                            case HOLD -> OrderPacket.WORK_HOLD;
+                            case STOP -> OrderPacket.WORK_STOP;
+                            default -> OrderPacket.WORK_STOP;
+                        };
+                        workerResult = WorkerControl.command(p, new OrderPacket(workerAction, loaded, 0,
+                                o.x(), o.z(), plan.workers() == MixedOrders.WorkerAction.FOLLOW
+                                ? (o.target().isBlank() ? p.getUUID().toString() : o.target()) : "",
+                                o.queue(), 0, o.requestId()));
+                    }
+                    if (plan.troops()) {
+                        Squads.Order command = kind == Squads.Kind.ATTACK
+                                ? new Squads.Order(kind, 0, 0, o.target())
+                                : new Squads.Order(kind, o.x(), o.z(), o.target());
+                        SQUADS.command(squad.id, command, o.queue());
+                    }
+                    boolean anyAccepted = plan.troops()
+                            || npcResult != null && npcResult.ok
+                            || workerResult != null && workerResult.ok;
+                    if (!anyAccepted) return ActionResult.fail("Ни один исполнитель отряда не принял приказ");
+                    return ActionResult.ok("Приказ «" + kind.title + "» передан постоянному отряду "
+                            + squad.name + " · загружено " + loaded.size() + "/" + squad.roster.size());
+                }
+                if (o.arg() == 2) {
+                    squad.stance = Squads.Stance.values()[o.kind()];
+                    return ActionResult.ok("Стойка «" + squad.stance.title + "» назначена отряду " + squad.name);
+                }
+                Formations.Type formation = Formations.Type.values()[Math.floorMod(o.kind(), Formations.Type.values().length)];
+                double facing = squad.yaw;
+                if (o.queue()) {
+                    try { facing = Double.parseDouble(o.target()); }
+                    catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
+                } else {
+                    for (String id : loaded) {
+                        Entity entity;
+                        try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
+                        catch (RuntimeException invalid) { entity = null; }
+                        if (entity != null) { facing = entity.getYRot(); break; }
+                    }
+                }
+                double cx = o.queue() ? o.x() : squad.cx;
+                double cz = o.queue() ? o.z() : squad.cz;
+                if (!o.queue()) {
+                    double sumX = 0, sumZ = 0;
+                    int count = 0;
+                    for (String id : loaded) {
+                        Entity entity;
+                        try { entity = p.serverLevel().getEntity(UUID.fromString(id)); }
+                        catch (RuntimeException invalid) { entity = null; }
+                        if (entity == null) continue;
+                        sumX += entity.getX();
+                        sumZ += entity.getZ();
+                        count++;
+                    }
+                    if (count > 0) { cx = sumX / count; cz = sumZ / count; }
+                }
+                OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
+                        cx, cz, Double.toString(facing), true, formation.ordinal(), o.requestId());
+                FormationOrders.Context formationContext = FormationOrders.collect(p, formationPacket);
+                if (formationContext == null) return ActionResult.fail("Не удалось собрать участников построения");
+                List<double[]> formationWorld = formationContext.positions(squad);
+                for (FormationOrders.Participant participant : formationContext.participants) {
+                    if (participant.squad() != squad || !(participant.entity() instanceof TroopEntity)) continue;
+                    int slot = formationContext.slot(participant);
+                    if (slot < 0 || slot >= formationWorld.size())
+                        return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
+                    double[] point = formationWorld.get(slot);
+                    int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
+                    BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
+                    if (!isChunkLoaded(p.serverLevel(), sample))
+                        return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
+                    int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                    BlockPos feet = new BlockPos(bx, ty, bz), floor = feet.below();
+                    if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
+                            || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                            || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
+                            || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
+                        return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
+                }
+
+                ActionResult npcFormation = NpcBodyOrders.formation(p, formationPacket, formationContext);
+                ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, formationPacket, formationContext) : null;
+                boolean troopExecutor = !squad.members.isEmpty();
+                if (troopExecutor) {
+                    squad.formation = formation;
+                    squad.formationLocked = true;
+                    squad.yaw = facing;
+                    squad.cx = cx;
+                    squad.cz = cz;
+                    SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
+                }
+                boolean npcAccepted = npcFormation != null && npcFormation.ok;
+                boolean workerAccepted = workerFormation != null && workerFormation.ok;
+                if (!troopExecutor && !npcAccepted && !workerAccepted) {
+                    String failure = npcFormation != null ? npcFormation.message
+                            : workerFormation != null ? workerFormation.message
+                            : "В отряде нет загруженных исполнителей построения";
+                    return ActionResult.fail(failure);
+                }
+                return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
+                        + squad.name + (troopExecutor ? " · солдатный контур активен" : "")
+                        + (npcAccepted ? " · " + npcFormation.message : "")
+                        + (workerAccepted ? " · " + workerFormation.message : "")); }
+            case OrderPacket.NPC_TASK -> { return NpcBodyOrders.work(p,o); }
             case OrderPacket.ORDER -> {
+                ActionResult playerBodyResult=null;
+                if(o.ids().contains(p.getUUID().toString())){
+                    int bodyKind = o.kind()==Squads.Kind.ATTACK.ordinal() ? OrderPacket.BODY_ATTACK
+                            : (o.kind()==Squads.Kind.STOP.ordinal() || o.kind()==Squads.Kind.HOLD.ordinal())
+                            ? OrderPacket.BODY_STOP : OrderPacket.BODY_MOVE;
+                    OrderPacket bodyOrder=new OrderPacket(OrderPacket.PLAYER_BODY,List.of(p.getUUID().toString()),
+                            0,o.x(),o.z(),bodyKind==OrderPacket.BODY_ATTACK?o.target():"",false,bodyKind);
+                    playerBodyResult=PlayerBodyOrders.issue(p,bodyOrder);
+                }
+                ActionResult npcResult=NpcBodyOrders.command(p,o);
                 Squads.Order ord = o.kind() == Squads.Kind.ATTACK.ordinal()
                         ? new Squads.Order(Squads.Kind.ATTACK, 0, 0, o.target())
                         : new Squads.Order(Squads.Kind.values()[Math.max(0, Math.min(o.kind(), Squads.Kind.values().length - 1))],
@@ -1631,13 +2782,15 @@ public class TroopsMod {
                         default -> -1;
                     };
                     if (workerAction >= 0) {
-                        OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(), "", o.queue(), 0);
+                        String workerTarget = mixed.workers() == MixedOrders.WorkerAction.FOLLOW ? o.target() : "";
+                        OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(),
+                                workerTarget, o.queue(), 0);
                         workerResult = WorkerControl.command(p, workerOrder);
                         p.displayClientMessage(Component.literal(workerResult.message), true);
                     }
                 }
                 if (!mixed.commandTroops())
-                    return workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения");
+                    return playerBodyResult!=null?playerBodyResult:(npcResult!=null?npcResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения")));
                 for (String id : selectedTroops) {
                     Squads.Squad routed = SQUADS.squadOf(id);
                     if (routed != null && routed.owner.equals(owner) && routed.routed && ord.kind() != Squads.Kind.STOP) {
@@ -1648,72 +2801,231 @@ public class TroopsMod {
                                 : ActionResult.fail(reason);
                     }
                 }
+                // Preserve the canonical commander when a partial selection splits its source squad.
+                String selectedCommanderId = "";
+                String selectedCommanderSourceSquad = "";
+                boolean selectedCommanderHero = false;
+                int selectedCommanderRank = 0;
+                boolean multipleSelectedCommanders = false;
+                for (String selectedId : selectedTroops) {
+                    TroopEntity selected = LIVE.get(selectedId);
+                    Squads.Squad sourceSquad = SQUADS.squadOf(selectedId);
+                    if (selected == null || sourceSquad == null || sourceSquad.leaderCharacterId.isBlank()
+                            || !sourceSquad.leaderCharacterId.equals(selected.characterId)) continue;
+                    if (!selectedCommanderId.isBlank()
+                            && !selectedCommanderId.equals(sourceSquad.leaderCharacterId)) {
+                        multipleSelectedCommanders = true;
+                        break;
+                    }
+                    selectedCommanderId = sourceSquad.leaderCharacterId;
+                    selectedCommanderSourceSquad = sourceSquad.id;
+                    selectedCommanderHero = sourceSquad.leaderHero;
+                    selectedCommanderRank = sourceSquad.leadershipRank;
+                }
+                // Snapshot all canonical squads before commandUnits creates a transient
+                // overlay for partial mixed selections. Every fully selected squad is a
+                // direct player takeover, not only the first squad returned by the executor.
+                List<String> fullySelectedSquads = SQUADS.fullySelectedSquadIds(owner, selectedTroops);
                 Squads.Squad squad = SQUADS.commandUnits(owner, selectedTroops, ord, o.queue());
                 if (squad != null) {
+                    for (String selectedSquadId : fullySelectedSquads)
+                        DELEGATION.reclaim(selectedSquadId);
+                    boolean selectedCommanderIsInTarget = false;
+                    if (!multipleSelectedCommanders && !selectedCommanderId.isBlank()
+                            && !squad.id.equals(selectedCommanderSourceSquad)) {
+                        for (String memberId : squad.members) {
+                            TroopEntity member = LIVE.get(memberId);
+                            if (member != null && selectedCommanderId.equals(member.characterId)) {
+                                selectedCommanderIsInTarget = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (selectedCommanderIsInTarget) {
+                        squad.leaderCharacterId = selectedCommanderId;
+                        squad.leaderHero = selectedCommanderHero;
+                        squad.leadershipRank = selectedCommanderRank;
+                        Squads.Squad sourceSquad = SQUADS.get(selectedCommanderSourceSquad);
+                        if (sourceSquad != null && selectedCommanderId.equals(sourceSquad.leaderCharacterId)) {
+                            sourceSquad.leaderCharacterId = "";
+                            sourceSquad.leaderHero = false;
+                            sourceSquad.leadershipRank = 0;
+                        }
+                    }
+                    // A transient overlay is not a canonical squad and never owns delegation.
+                    if (!squad.transientSelection) DELEGATION.reclaim(squad.id);
                     String message = squad.name + " (" + squad.members.size() + "): " + ord.kind().title;
                     p.displayClientMessage(Component.literal(message), true);
                     return ActionResult.ok(workerResult != null && !workerResult.ok
                             ? message + "; приказ рабочим не выполнен: " + workerResult.message : message);
                 }
-                return workerResult != null && workerResult.ok ? workerResult
-                        : ActionResult.fail(workerResult == null
-                                ? "Не найдено принадлежащих игроку подразделений для приказа" : workerResult.message);
+                if (playerBodyResult != null && playerBodyResult.ok) return playerBodyResult;
+                if (npcResult != null && npcResult.ok) return npcResult;
+                if (workerResult != null && workerResult.ok) return workerResult;
+                String failure = npcResult != null ? npcResult.message
+                        : workerResult != null ? workerResult.message
+                        : "Не найдено принадлежащих игроку подразделений для приказа";
+                return ActionResult.fail(failure);
             }
             case OrderPacket.FORMATION, OrderPacket.STANCE -> {
-                Set<Squads.Squad> hit = new LinkedHashSet<>();
+                Map<Squads.Squad, List<TroopEntity>> selectedBySquad = new LinkedHashMap<>();
+                Set<String> seenTroops = new LinkedHashSet<>();
                 for (String id : troopIds(o)) {
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    if (squad != null && squad.owner.equals(owner)) hit.add(squad);
-                }
-                for (Squads.Squad squad : hit) {
-                    if (o.action() == OrderPacket.FORMATION)
-                        squad.formation = Formations.Type.values()[Math.floorMod(o.arg(), Formations.Type.values().length)];
-                    else squad.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
-                }
-                if (hit.isEmpty()) return ActionResult.fail("Не выбрано принадлежащих игроку отрядов");
-                Squads.Squad first = hit.iterator().next();
-                String message = o.action() == OrderPacket.FORMATION ? "Строй: " + first.formation.title : "Поза: " + first.stance.title;
-                p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message + " · отрядов: " + hit.size());
-            }
-            case OrderPacket.APPOINT -> {
-                Map<String, TroopEntity> leaders = new LinkedHashMap<>();
-                for (String id : troopIds(o)) {
+                    if (id == null || !seenTroops.add(id)) continue;
                     TroopEntity troop = LIVE.get(id);
                     if (troop == null || !owner.equals(troop.ownerId())) continue;
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    boolean hasIdentity = troop.characterId != null && !troop.characterId.isBlank();
-                    if (squad != null && owner.equals(squad.owner) && (o.arg() < 0 || hasIdentity))
-                        leaders.putIfAbsent(squad.id, troop);
+                    Squads.Squad canonical = SQUADS.squadOf(id);
+                    if (canonical != null && owner.equals(canonical.owner))
+                        selectedBySquad.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(troop);
+                }
+
+                if (o.action() == OrderPacket.STANCE) {
+                    int changed = 0;
+                    for (Map.Entry<Squads.Squad, List<TroopEntity>> entry : selectedBySquad.entrySet()) {
+                        Squads.Squad canonical = entry.getKey();
+                        if (entry.getValue().size() != canonical.members.size()) continue;
+                        canonical.stance = Squads.Stance.values()[Math.floorMod(o.arg(), Squads.Stance.values().length)];
+                        changed++;
+                    }
+                    if (changed == 0) return ActionResult.fail("Для смены постоянной стойки выделите целый отряд");
+                    String message = "Стойка изменена · отрядов: " + changed;
+                    p.displayClientMessage(Component.literal(message), true);
+                    return ActionResult.ok(message);
+                }
+
+                FormationOrders.Context formation = FormationOrders.collect(p, o);
+                if (formation == null) return ActionResult.fail("Не выбраны принадлежащие игроку участники построения");
+                Map<Squads.Squad, List<String>> troopGroups = new LinkedHashMap<>();
+                for (FormationOrders.Participant participant : formation.participants) {
+                    if (!(participant.entity() instanceof TroopEntity troop)) continue;
+                    if (participant.squad() == null || !owner.equals(participant.squad().owner)) continue;
+                    List<double[]> positions = formation.positions(participant.squad());
+                    int slot = formation.slot(participant);
+                    if (slot < 0 || slot >= positions.size())
+                        return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
+                    // A blocked/unloaded slot rejects only its own participant. The
+                    // remaining members keep their canonical slot numbers and proceed.
+                    if (!dev.worldforge.troops.FormationSlotAvailability.usable(positions.get(slot))) continue;
+                    troopGroups.computeIfAbsent(participant.squad(), ignored -> new ArrayList<>())
+                            .add(troop.getUUID().toString());
+                }
+
+                ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
+                ActionResult workerResult = ModList.get().isLoaded("wf_settle")
+                        ? WorkerControl.formation(p, o, formation) : null;
+
+                int issuedTroops = 0;
+                for (Map.Entry<Squads.Squad, List<String>> entry : troopGroups.entrySet()) {
+                    Squads.Squad canonical = entry.getKey();
+                    double[] center = formation.destinationCenter(canonical);
+                    Squads.Squad recipient = SQUADS.commandUnits(owner, entry.getValue(),
+                            new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
+                    if (recipient == null) continue;
+                    recipient.formation = formation.type;
+                    recipient.formationLocked = true;
+                    recipient.yaw = formation.yaw;
+                    if (!recipient.transientSelection) {
+                        canonical.formation = formation.type;
+                        canonical.formationLocked = true;
+                        canonical.cx = center[0];
+                        canonical.cz = center[1];
+                        canonical.yaw = formation.yaw;
+                    }
+                    issuedTroops += entry.getValue().size();
+                }
+
+                int acceptedNpc = npcResult != null && npcResult.ok ? 1 : 0;
+                int acceptedWorkers = workerResult != null && workerResult.ok ? 1 : 0;
+                if (issuedTroops == 0 && acceptedNpc == 0 && acceptedWorkers == 0) {
+                    String failure = npcResult != null ? npcResult.message
+                            : workerResult != null ? workerResult.message
+                            : "Не удалось выдать приказ построения";
+                    return ActionResult.fail(failure);
+                }
+                String message = "Единый строй: " + formation.type.title
+                        + " · бойцов: " + issuedTroops
+                        + (npcResult == null ? "" : " · " + npcResult.message)
+                        + (workerResult == null ? "" : " · " + workerResult.message);
+                p.displayClientMessage(Component.literal(message), true);
+                return ActionResult.ok(message);
+            }
+            case OrderPacket.APPOINT -> {
+                Map<String, String> leaders = new LinkedHashMap<>();
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    Squads.MemberRef member = null; String characterId = "";
+                    if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) {
+                        member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                        characterId = troop.characterId == null ? "" : troop.characterId;
+                    } else {
+                        member = NpcBodyOrders.memberRef(p, entity);
+                        if (member != null) characterId = member.id();
+                    }
+                    if (member == null) continue;
+                    Squads.Squad squad = member.kind() == Squads.MemberKind.TROOP
+                            ? SQUADS.squadOf(member.id()) : SQUADS.memberSquadOf(member);
+                    if (squad != null && owner.equals(squad.owner)
+                            && (o.arg() < 0 || !characterId.isBlank())) leaders.putIfAbsent(squad.id, characterId);
                 }
                 int changed = 0;
-                for (Map.Entry<String, TroopEntity> entry : leaders.entrySet()) {
-                    TroopEntity leader = entry.getValue();
-                    String character = o.arg() < 0 ? "" : leader.characterId;
-                    if (o.arg() >= 0 && (character == null || character.isBlank())) continue;
+                for (Map.Entry<String, String> entry : leaders.entrySet()) {
+                    String character = o.arg() < 0 ? "" : entry.getValue();
+                    if (o.arg() >= 0 && character.isBlank()) continue;
                     if (SQUADS.appointLeader(entry.getKey(), character, false, Math.max(0, o.arg()))) changed++;
                 }
                 String message = o.arg() < 0 ? "Командиры сняты: " + changed
-                        : "Назначено командиров: " + changed + " · V — назначить, Ctrl+V — снять";
+                        : "Назначено командиров: " + changed + " · солдаты и NPC";
                 p.displayClientMessage(Component.literal(message), true);
                 return changed > 0 ? ActionResult.ok(message)
-                        : ActionResult.fail("Не удалось изменить назначение командиров: подходящие отряды не выбраны");
+                        : ActionResult.fail("Выберите участника постоянного отряда с Character ID");
             }
             case OrderPacket.GROUP -> {
-                List<String> ids = new ArrayList<>();
-                for (String id : troopIds(o)) {
-                    Squads.Squad squad = SQUADS.squadOf(id);
-                    if (squad != null && squad.owner.equals(owner)) ids.add(id);
+                LinkedHashSet<String> troopMembers = new LinkedHashSet<>();
+                LinkedHashSet<Squads.MemberRef> otherMembers = new LinkedHashSet<>();
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) { troopMembers.add(troop.getUUID().toString()); continue; }
+                    Squads.MemberRef npcRef = NpcBodyOrders.memberRef(p, entity); if (npcRef != null) { otherMembers.add(npcRef); continue; }
+                    if (ModList.get().isLoaded("wf_settle")) { Squads.MemberRef workerRef = WorkerControl.memberRef(p, entity); if (workerRef != null) otherMembers.add(workerRef); }
                 }
-                if (ids.isEmpty()) return ActionResult.fail("Не выбраны принадлежащие игроку солдаты для новой группы");
-                Squads.Squad created = SQUADS.create(owner, null, ids);
-                for (String id : ids) {
-                    TroopEntity troop = LIVE.get(id);
-                    if (troop != null) troop.setSquadId(created.id);
+                int total = troopMembers.size() + otherMembers.size();
+                if (total < 2) return ActionResult.fail("Для постоянного отряда выберите минимум двух своих солдат, NPC или рабочих");
+                if (total > Squads.MAX_SIZE) return ActionResult.fail("В одном отряде может быть не больше " + Squads.MAX_SIZE + " участников");
+                try {
+                    Squads.Squad created = SQUADS.createMixed(owner, null, troopMembers, otherMembers);
+                    for (String id : troopMembers) { TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(created.id); }
+                    String message = "Сформирован " + created.name + " · участников: " + SQUADS.memberCount(created)
+                            + " (солдаты: " + troopMembers.size() + ", NPC/рабочие: " + otherMembers.size() + ")";
+                    p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
+                } catch (IllegalArgumentException | IllegalStateException rejected) { return ActionResult.fail("Не удалось сформировать отряд: " + rejected.getMessage()); }
+            }
+            case OrderPacket.SPLIT -> {
+                LinkedHashSet<Squads.MemberRef> selected = new LinkedHashSet<>(); Squads.Squad source = null;
+                for (String rawId : o.ids()) {
+                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
+                    Squads.MemberRef member = null;
+                    if (entity instanceof TroopEntity troop && owner.equals(troop.ownerId())) member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                    if (member == null) member = NpcBodyOrders.memberRef(p, entity);
+                    if (member == null && ModList.get().isLoaded("wf_settle")) member = WorkerControl.memberRef(p, entity);
+                    if (member == null) continue;
+                    Squads.Squad current = member.kind() == Squads.MemberKind.TROOP ? SQUADS.squadOf(member.id()) : SQUADS.memberSquadOf(member);
+                    if (current == null || !owner.equals(current.owner)) continue;
+                    if (source == null) source = current; if (source != current) return ActionResult.fail("Для разделения выделите участников одного постоянного отряда");
+                    selected.add(member);
                 }
-                String message = "Собран " + created.name + " (" + created.members.size() + ")";
-                p.displayClientMessage(Component.literal(message), true);
-                return ActionResult.ok(message);
+                if (source == null || selected.isEmpty()) return ActionResult.fail("Выделите участников существующего постоянного отряда");
+                String previousLeader = source.leaderCharacterId;
+                boolean previousLeaderHero = source.leaderHero; int previousLeaderRank = source.leadershipRank;
+                Squads.Squad split = SQUADS.splitRoster(source.id, selected); if (split == null) return ActionResult.fail("Не удалось разделить выбранный состав");
+                for (String id : split.members) {
+                    TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(split.id);
+                    if (troop != null && !previousLeader.isBlank() && previousLeader.equals(troop.characterId)) {
+                        split.leaderCharacterId = previousLeader; split.leaderHero = previousLeaderHero; split.leadershipRank = previousLeaderRank;
+                        if (previousLeader.equals(source.leaderCharacterId)) { source.leaderCharacterId = ""; source.leaderHero = false; source.leadershipRank = 0; }
+                    }
+                }
+                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
+                p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
             }
             case OrderPacket.WORK, OrderPacket.RELEASE, OrderPacket.WORK_STOP, OrderPacket.WORK_HOLD, OrderPacket.WORK_FOLLOW -> {
                 if (!ModList.get().isLoaded("wf_settle")) return ActionResult.fail("Для управления рабочими нужен мод wf_settle");
@@ -1774,10 +3086,1250 @@ public class TroopsMod {
         return r;
     }
 
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> testBattleCommand() {
+        return Commands.literal("testbattle").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("setup")
+                        .then(Commands.argument("attacker", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                                .then(Commands.argument("attackerCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                        .then(Commands.argument("defender", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                                                .then(Commands.argument("defenderCount", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                                        .then(Commands.argument("mode", StringArgumentType.word())
+                                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("field", "siege"), builder))
+                                                                .then(Commands.argument("doctrine", StringArgumentType.word())
+                                                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("aggressive", "defensive", "cautious"), builder))
+                                                                        .executes(ctx -> {
+                                                                            try {
+                                                                                return startConfiguredAiTestBattle(ctx.getSource().getPlayerOrException(),
+                                                                                        StringArgumentType.getString(ctx, "attacker"),
+                                                                                        IntegerArgumentType.getInteger(ctx, "attackerCount"),
+                                                                                        StringArgumentType.getString(ctx, "defender"),
+                                                                                        IntegerArgumentType.getInteger(ctx, "defenderCount"),
+                                                                                        StringArgumentType.getString(ctx, "mode"),
+                                                                                        StringArgumentType.getString(ctx, "doctrine"));
+                                                                            } catch (Exception failure) {
+                                                                                ctx.getSource().sendFailure(Component.literal("Настройку боя можно запускать только от имени игрока."));
+                                                                                return 0;
+                                                                            }
+                                                                        })))))))
+                .then(Commands.literal("stop").executes(ctx -> {
+                    try { return stopAiTestBattle(ctx.getSource().getPlayerOrException()); }
+                    catch (Exception failure) {
+                        ctx.getSource().sendFailure(Component.literal("Команда доступна только игроку."));
+                        return 0;
+                    }
+                }))
+                .then(Commands.argument("type", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), builder))
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, Squads.MAX_SIZE))
+                                .executes(ctx -> {
+                                    try {
+                                        return startAiTestBattle(ctx.getSource().getPlayerOrException(),
+                                                StringArgumentType.getString(ctx, "type"),
+                                                IntegerArgumentType.getInteger(ctx, "count"));
+                                    } catch (Exception failure) {
+                                        ctx.getSource().sendFailure(Component.literal("Тестовый бой можно запускать только от имени игрока."));
+                                        return 0;
+                                    }
+                                }))));
+    }
+
+    private static String safeMapFile(String mapId) { return mapId.replaceAll("[^A-Za-z0-9_.-]", "_"); }
+
+    /** URL-safe reversible filename component; encounter IDs contain ':' and must round-trip exactly. */
+    private static String safeSessionFile(String encounterId) {
+        return java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(encounterId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String sessionIdFromFile(String encoded) {
+        return new String(java.util.Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+    }
+
+    private static void installCampaignBattleBridges() {
+        if (server == null || !ModList.get().isLoaded("wf_army")) return;
+        for (MapData map : WorldForgeMod.loadedMaps().values()) {
+            if (map == null || map.titles == null) continue;
+            CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.computeIfAbsent(map.name, ignored -> new CampaignBattleCoordinator());
+            if (CAMPAIGN_BRIDGES.containsKey(map.name)) continue;
+            Path snapshot = dir(server).resolve("wf_campaign_battles_" + safeMapFile(map.name) + ".json");
+            if (Files.exists(snapshot)) {
+                try { coordinator.fromJson(Files.readString(snapshot)); }
+                catch (Exception failure) {
+                    actionPersistenceBlocked = true; militaryLoadFailed = true;
+                    LOGGER.error("wf_troops: campaign encounter ledger is corrupt for map {}; blocking military mutations", map.name, failure);
+                    continue;
+                }
+            }
+            Map<String, CampaignBattleSession> restoredSessions = CAMPAIGN_SESSIONS.computeIfAbsent(
+                    map.name, ignored -> new ConcurrentHashMap<>());
+            try (var files = Files.list(dir(server))) {
+                String prefix = "wf_campaign_session_" + safeMapFile(map.name) + "_";
+                for (Path sessionFile : files.filter(path -> path.getFileName().toString().startsWith(prefix)
+                        && path.getFileName().toString().endsWith(".json")).toList()) {
+                    String fileName = sessionFile.getFileName().toString();
+                    String encounterId = sessionIdFromFile(fileName.substring(prefix.length(), fileName.length() - ".json".length()));
+                    ArmyEngine.TacticalEncounter encounter = coordinator.encounter(encounterId);
+                    if (encounter == null)
+                        throw new IllegalStateException("saved physical session has no matching strategic encounter: " + encounterId);
+                    CampaignBattleSession session = CampaignBattleSession.fromJson(encounter, Files.readString(sessionFile));
+                    if (restoredSessions.putIfAbsent(encounterId, session) != null)
+                        throw new IllegalStateException("duplicate physical campaign session: " + encounterId);
+                }
+            } catch (Exception failure) {
+                actionPersistenceBlocked = true; militaryLoadFailed = true;
+                LOGGER.error("wf_troops: physical campaign session snapshot is corrupt for map {}; blocking military mutations",
+                        map.name, failure);
+                continue;
+            }
+            ArmyEngine engine = ArmyMod.armies(map);
+            ArmyEngine.ArmyMovementBridge marchBridge = (armyId, realm, location) ->
+                    orderPhysicalArmyMarch(map, armyId, realm, location);
+            engine.installArmyMovementBridge(marchBridge);
+            CAMPAIGN_MARCH_BRIDGES.put(map.name, marchBridge);
+            ArmyEngine.TacticalBattleBridge bridge = encounter -> {
+                CampaignBattleDecision prior = coordinator.decision(encounter.id());
+                coordinator.offer(encounter);
+                if (prior == null && !saveDurably())
+                    throw new IllegalStateException("campaign encounter offer could not be durably saved");
+                return true;
+            };
+            engine.installTacticalBattleBridge(bridge);
+            CAMPAIGN_BRIDGES.put(map.name, bridge);
+        }
+    }
+
+
+    /**
+     * Keeps the physical members of a strategic army marching toward its authoritative
+     * barony. The strategic army remains the source of truth; no duplicate troops are spawned.
+     * Unloaded entities resume this order when they become live again.
+     */
+    private static void orderPhysicalArmyMarch(MapData map, int armyId, String realm, int location) {
+        if (map == null || map.titles == null || realm == null || realm.isBlank()) return;
+        TitleData.Title title = map.titles.get(location);
+        if (title == null) return;
+        double targetX = CampaignBattleField.pixelToBlock(title.capX, map.w, map.bpp);
+        double targetZ = CampaignBattleField.pixelToBlock(title.capZ, map.h, map.bpp);
+        for (TroopEntity troop : LIVE.values()) {
+            if (troop == null || !troop.isAlive() || troop.armyId != armyId
+                    || !realm.equals(troop.realm) || !(troop.level() instanceof ServerLevel level)
+                    || EditorManager.dataFor(level) != map || troop.engage == TroopEntity.Engage.FULL
+                    || campaignParticipantEngaged(troop.getUUID().toString())) continue;
+            int slot = Math.floorMod(troop.getUUID().hashCode(), 16);
+            double angle = slot * (Math.PI * 2.0 / 16.0);
+            double radius = 2.5 + (slot % 3) * 1.5;
+            double x = targetX + Math.cos(angle) * radius;
+            double z = targetZ + Math.sin(angle) * radius;
+            if (troop.distanceToSqr(x, troop.getY(), z) <= 9.0) {
+                troop.hasDest = false;
+                troop.getNavigation().stop();
+                continue;
+            }
+            troop.engage = TroopEntity.Engage.NEAR;
+            troop.hasDest = true;
+            troop.destX = x;
+            troop.destZ = z;
+            troop.hasEngageAnchor = false;
+            troop.destYaw = Double.NaN;
+        }
+    }
+
+    private static boolean campaignParticipantEngaged(String entityId) {
+        for (Map<String, CampaignBattleSession> sessions : CAMPAIGN_SESSIONS.values())
+            for (CampaignBattleSession session : sessions.values())
+                if (session.observations().containsKey(entityId)
+                        || session.armies().stream().flatMap(a -> a.projection().participants().stream())
+                        .anyMatch(p -> p.entityId().equals(entityId))
+                        || session.fortParticipants().stream().anyMatch(p -> p.entityId().equals(entityId)))
+                    return true;
+        return false;
+    }
+
+    private record CampaignRuntime(CampaignBattleDeployment.Ready ready,
+                                   CampaignBattleField.Plan field,
+                                   Map<String, TroopEntity> troops) {}
+
+    /** Builds a fail-closed snapshot from committed muster receipts, terminal receipts and loaded entities. */
+    private static CampaignRuntime prepareCampaignRuntime(MapData map, ArmyEngine.TacticalEncounter encounter) {
+        if (server == null || WorldForgeMod.worldId() == null || !ModList.get().isLoaded("wf_army"))
+            throw new IllegalStateException("Мир или стратегический мод ещё не готов");
+        List<CampaignBattleSession.ArmyState> armyStates = new ArrayList<>();
+        List<CampaignVirtualBattle.Participant> unloadedVirtualParticipants = new ArrayList<>();
+        Map<Integer, List<CampaignBattleDeployment.PhysicalPosition>> physicalPositionsByArmy = new LinkedHashMap<>();
+        Map<String, TroopEntity> troops = new LinkedHashMap<>();
+        String dimension = null;
+        int countA = 0, countB = 0;
+        for (boolean sideA : List.of(true, false)) {
+            List<Integer> armyIds = sideA ? encounter.sideAArmyIds() : encounter.sideBArmyIds();
+            Map<Integer, Map<String, Integer>> reserves = sideA ? encounter.sideARosters() : encounter.sideBRosters();
+            Map<Integer, String> realms = sideA ? encounter.sideARealms() : encounter.sideBRealms();
+            for (int armyId : armyIds) {
+                String realm = realms.get(armyId);
+                if (realm == null || !map.titles.realms.containsKey(realm))
+                    throw new IllegalStateException("Государство армии отсутствует на текущей политической карте: " + armyId);
+                Map<String, CampaignBattleRosterSnapshot.PhysicalBody> bodyStates = new HashMap<>();
+                for (MilitaryMusterLedger.Operation operation : MUSTERS.operations()) {
+                    if (!operation.worldId().equals(WorldForgeMod.worldId().toString())
+                            || !operation.mapId().equals(map.name) || operation.armyId() != armyId) continue;
+                    for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
+                        String id = spawn.entityId();
+                        // The durable muster dimension is authoritative even when every
+                        // corresponding Minecraft entity is currently unloaded.
+                        if (dimension == null) dimension = spawn.dimension();
+                        else if (!dimension.equals(spawn.dimension()))
+                            throw new IllegalStateException("Участники кампании находятся в разных измерениях");
+                        if (DEATHS.hasCompletedEntity(id)) {
+                            bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
+                                    CampaignBattleRosterSnapshot.BodyState.DEAD, "", 0, 0, "", realm, armyId));
+                            continue;
+                        }
+                        if (TRANSITIONS.hasCompletedEntity(id) || ArmyLink.hasReturnReceipt(id)) {
+                            bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
+                                    CampaignBattleRosterSnapshot.BodyState.RETURNED, "", 0, 0, "", realm, armyId));
+                            continue;
+                        }
+                        TroopEntity troop = LIVE.get(id);
+                        if (troop == null) {
+                            ServerLevel musterLevel = FortService.level(server, spawn.dimension());
+                            if (musterLevel == null)
+                                throw new IllegalStateException("Измерение мобилизованного бойца недоступно: " + spawn.dimension());
+                            BlockPos musterBlock = BlockPos.containing(spawn.x(), spawn.y(), spawn.z());
+                            if (isChunkLoaded(musterLevel, musterBlock))
+                                throw new IllegalStateException("Мобилизованный UUID отсутствует в загруженном чанке; требуется сверка: " + id);
+                            bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
+                                    CampaignBattleRosterSnapshot.BodyState.UNRESOLVED, "", 0, 0, "", realm, armyId));
+                            continue;
+                        }
+                        if (!troop.isAlive())
+                            throw new IllegalStateException("Мобилизованный боец уже мёртв, но квитанция смерти ещё не завершена: " + id);
+                        if (!(troop.level() instanceof ServerLevel level)
+                                || EditorManager.dataFor(level) != map
+                                || troop.armyId != armyId || !realm.equals(troop.realm))
+                            throw new IllegalStateException("Физический боец не совпадает с армией/картой: " + id);
+                        String currentDimension = level.dimension().location().toString();
+                        if (dimension == null) dimension = currentDimension;
+                        else if (!dimension.equals(currentDimension))
+                            throw new IllegalStateException("Участники кампании находятся в разных измерениях");
+                        bodyStates.put(id, new CampaignBattleRosterSnapshot.PhysicalBody(
+                                CampaignBattleRosterSnapshot.BodyState.DEPLOYED, currentDimension,
+                                troop.getX(), troop.getZ(), troop.unitId(), troop.realm, troop.armyId));
+                        troops.put(id, troop);
+                    }
+                }
+                CampaignBattleRosterSnapshot.Snapshot snapshot = CampaignBattleRosterSnapshot.build(
+                        WorldForgeMod.worldId().toString(), map.name, armyId, realm,
+                        reserves.get(armyId), DEFS.armyTypes(), MUSTERS.operations(), bodyStates, DEATHS.completed());
+                CampaignBattleSession.ArmyState state = new CampaignBattleSession.ArmyState(
+                        armyId, realm, sideA, snapshot.projection());
+                armyStates.add(state);
+                for (CampaignVirtualBattle.Participant participant : snapshot.virtualParticipants()) {
+                    unloadedVirtualParticipants.add(new CampaignVirtualBattle.Participant(
+                            participant.entityId(), participant.characterId(), participant.armyId(),
+                            participant.realm(), sideA, participant.strategicUnitId(), participant.troopUnitId(),
+                            participant.strategicCount(), participant.reserveBacked(),
+                            participant.attack(), participant.defense(),
+                            participant.morale(), participant.supply()));
+                }
+                List<CampaignBattleDeployment.PhysicalPosition> positions = snapshot.participants().stream()
+                        .map(position -> new CampaignBattleDeployment.PhysicalPosition(
+                                position.entityId(), position.dimension(), position.x(), position.z())).toList();
+                physicalPositionsByArmy.put(armyId, positions);
+                if (sideA) countA += positions.size(); else countB += positions.size();
+            }
+        }
+        // Virtual-only campaign battles still need a stable world/dimension anchor for
+        // persistence and optional fort participation. They do not force-load chunks or entities.
+        if (dimension == null)
+            dimension = server.overworld().dimension().location().toString();
+        CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter,
+                Math.max(1, countA), Math.max(1, countB), Formations.Type.BLOCK, 1.8);
+        FortService.CampaignGarrisonSnapshot garrisons = FortService.campaignParticipants(
+                server, field, dimension, level -> EditorManager.dataFor(level) == map,
+                encounter.sideARealms(), encounter.sideBRealms(), encounter.location());
+        for (Map.Entry<String, TroopEntity> entry : garrisons.troops().entrySet()) {
+            if (troops.putIfAbsent(entry.getKey(), entry.getValue()) != null)
+                throw new IllegalStateException("Гарнизонный UUID уже принадлежит полевой армии: " + entry.getKey());
+        }
+        int totalA = countA + garrisons.sideACount();
+        int totalB = countB + garrisons.sideBCount();
+        boolean strategicA = encounter.sideARosters().values().stream()
+                .anyMatch(roster -> roster.values().stream().mapToInt(Integer::intValue).sum() > 0);
+        boolean strategicB = encounter.sideBRosters().values().stream()
+                .anyMatch(roster -> roster.values().stream().mapToInt(Integer::intValue).sum() > 0);
+        if (totalA == 0 && !strategicA || totalB == 0 && !strategicB)
+            throw new IllegalStateException("Для обеих сторон нужны физические или стратегические участники");
+        field = CampaignBattleField.plan(map, encounter, Math.max(1, totalA), Math.max(1, totalB),
+                Formations.Type.BLOCK, 1.8);
+        // Existing physical units must already be at the campaign location. The deployment
+        // step may form them up locally, but must never teleport an army across the world.
+        for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
+            TroopEntity troop = entry.getValue();
+            try {
+                CampaignBattleDeployment.requireAtBattlefield(field, troop.getX(), troop.getZ());
+            } catch (IllegalStateException tooFar) {
+                throw new IllegalStateException("Физический отряд находится слишком далеко от места столкновения: "
+                        + entry.getKey() + ". Переместите армию к точке встречи.", tooFar);
+            }
+        }
+        ServerLevel battleLevel = server.getLevel(ResourceLocation.tryParse(dimension) == null
+                ? net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.withDefaultNamespace("overworld"))
+                : net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.tryParse(dimension)));
+        if (battleLevel == null) throw new IllegalStateException("Измерение поля боя недоступно");
+        List<CampaignBattleDeployment.ArmyDeployment> deployments = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState state : armyStates)
+            deployments.add(new CampaignBattleDeployment.ArmyDeployment(
+                    state, dimension, physicalPositionsByArmy.getOrDefault(state.armyId(), List.of())));
+        List<CampaignBattleDeployment.ArmyDeployment> positioned = new ArrayList<>();
+        Map<String, CampaignBattleField.Position> allPlannedPositions = new TreeMap<>();
+        int sideAOffset = 0, sideBOffset = 0;
+        for (CampaignBattleDeployment.ArmyDeployment deployment : deployments) {
+            boolean sideA = deployment.army().sideA();
+            List<CampaignBattleField.Position> slots = sideA ? field.sideA() : field.sideB();
+            int offset = sideA ? sideAOffset : sideBOffset;
+            List<CampaignArmyProjection.Participant> participants = deployment.army().projection().participants();
+            List<CampaignBattleDeployment.PhysicalPosition> positions = new ArrayList<>();
+            if (offset + participants.size() > slots.size())
+                throw new IllegalStateException("Недостаточно позиций для всех физических участников армии");
+            for (int i = 0; i < participants.size(); i++) {
+                CampaignBattleField.Position slot = slots.get(offset + i);
+                String id = participants.get(i).entityId();
+                allPlannedPositions.put(id, slot);
+                positions.add(new CampaignBattleDeployment.PhysicalPosition(id, dimension, slot.x(), slot.z()));
+            }
+            positioned.add(new CampaignBattleDeployment.ArmyDeployment(deployment.army(), dimension, positions));
+            if (sideA) sideAOffset += participants.size(); else sideBOffset += participants.size();
+        }
+        for (CampaignBattleDeployment.FortDeployment deployment : garrisons.deployments()) {
+            CampaignBattleSession.FortParticipant participant = deployment.participant();
+            allPlannedPositions.put(participant.entityId(),
+                    new CampaignBattleField.Position(participant.x(), participant.z()));
+        }
+        // Only the first bounded wave must be inside currently loaded chunks. Later
+        // canonical slots stay in the immutable deployment plan and wait for their
+        // chunks instead of forcing a full 10k-person battlefield to load at once.
+        List<String> initialWave = allPlannedPositions.keySet().stream().sorted().limit(48).toList();
+        for (String id : initialWave) {
+            CampaignBattleField.Position slot = allPlannedPositions.get(id);
+            BlockPos target = BlockPos.containing(slot.x(), 64, slot.z());
+            if (!isChunkLoaded(battleLevel, target))
+                throw new IllegalStateException("Первая волна развёртывания находится в незагруженном чанке; подойдите ближе к месту столкновения");
+        }
+        CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(encounter, field, positioned,
+                garrisons.deployments(), position -> true);
+        // Strategic reserve manpower receives stable UUID/Character identities and is
+        // resolved by the deterministic campaign simulator while physical entities fight.
+        List<CampaignVirtualBattle.Participant> reserveVirtual = CampaignVirtualBattle.fromReserves(
+                encounter, ready.session().armies(), DEFS.armyTypes());
+        Map<String, CampaignVirtualBattle.Participant> canonicalVirtual = new TreeMap<>();
+        for (CampaignVirtualBattle.Participant participant : unloadedVirtualParticipants)
+            canonicalVirtual.put(participant.entityId(), participant);
+        for (CampaignVirtualBattle.Participant participant : reserveVirtual)
+            canonicalVirtual.putIfAbsent(participant.entityId(), participant);
+        List<CampaignVirtualBattle.Participant> virtual = List.copyOf(canonicalVirtual.values());
+        if (!virtual.isEmpty()) ready.session().registerVirtualParticipants(virtual);
+        if (!garrisons.virtualParticipants().isEmpty())
+            ready.session().registerVirtualFortParticipants(garrisons.virtualParticipants());
+        return new CampaignRuntime(ready, field, Map.copyOf(troops));
+    }
+
+    private static void deployCampaignRuntime(CampaignRuntime runtime) {
+        // The first bounded wave is applied immediately; subsequent waves resume from
+        // the durable cursor in the server tick loop.
+        resumeCampaignDeployment(runtime.ready().session(), runtime.troops());
+    }
+
+    /** Replay the exact saved placement after a crash before deployment was acknowledged. */
+    /** Apply one bounded deployment wave; unloaded UUIDs remain virtual and keep their slots. */
+    private static void resumeCampaignDeployment(CampaignBattleSession session, Map<String, TroopEntity> current) {
+        if (session.deploymentApplied()) return;
+        Map<String, CampaignBattleField.Position> positions = session.deploymentPositions();
+        List<String> ordered = new ArrayList<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants())
+                ordered.add(participant.entityId());
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            ordered.add(participant.entityId());
+        Collections.sort(ordered);
+        if (ordered.size() != session.deploymentParticipantCount() || positions.size() != ordered.size())
+            throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
+        if (ordered.isEmpty()) {
+            session.markDeploymentApplied();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить пустое развёртывание");
+            return;
+        }
+
+        int cursor = session.deploymentWaveCursor();
+        List<String> wave = CampaignDeploymentWave.next(ordered, cursor, 48);
+        if (wave.isEmpty()) {
+            session.markDeploymentApplied();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить завершение развёртывания");
+            return;
+        }
+        Set<String> virtualized = session.virtualParticipants().stream()
+                .map(CampaignVirtualBattle.Participant::entityId)
+                .collect(java.util.stream.Collectors.toSet());
+        String dimension = session.deploymentDimension();
+        ServerLevel level = server == null ? null : server.getLevel(ResourceLocation.tryParse(dimension) == null
+                ? net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.withDefaultNamespace("overworld"))
+                : net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.tryParse(dimension)));
+        if (level == null) throw new IllegalStateException("Измерение сохранённого развёртывания недоступно");
+
+        double ax = 0, az = 0, bx = 0, bz = 0;
+        int ac = 0, bc = 0;
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                CampaignBattleField.Position p = positions.get(participant.entityId());
+                if (army.sideA()) { ax += p.x(); az += p.z(); ac++; } else { bx += p.x(); bz += p.z(); bc++; }
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleField.Position p = positions.get(participant.entityId());
+            if (participant.sideA()) { ax += p.x(); az += p.z(); ac++; } else { bx += p.x(); bz += p.z(); bc++; }
+        }
+        if (ac == 0 || bc == 0) throw new IllegalStateException("В плане развёртывания отсутствует одна из сторон");
+        ax /= ac; az /= ac; bx /= bc; bz /= bc;
+
+        int processedInWave = 0;
+        boolean blockedOnUnavailableBody = false;
+        Map<String, CampaignArmyProjection.Participant> physicalById = new HashMap<>();
+        Map<String, Boolean> sideById = new HashMap<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                physicalById.put(participant.entityId(), participant);
+                sideById.put(participant.entityId(), army.sideA());
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            sideById.put(participant.entityId(), participant.sideA());
+
+        for (String id : wave) {
+            if (virtualized.contains(id) || session.observations().containsKey(id)) {
+                processedInWave++;
+                continue;
+            }
+            TroopEntity troop = current.get(id);
+            CampaignBattleField.Position position = positions.get(id);
+            boolean targetChunkLoaded = isChunkLoaded(level, BlockPos.containing(position.x(), 64, position.z()));
+            if (!targetChunkLoaded && troop != null) {
+                // Never move a loaded entity into an unloaded target chunk. Keep the
+                // cursor on this UUID until the battlefield area is naturally loaded.
+                blockedOnUnavailableBody = true;
+                break;
+            }
+            if (troop == null) {
+                if (!targetChunkLoaded) {
+                    CampaignArmyProjection.Participant participant = physicalById.get(id);
+                    if (participant == null || participant.characterId().isBlank()) {
+                        // A fort body or legacy participant without canonical Character
+                        // identity cannot be silently advanced past; retry this slot later.
+                        blockedOnUnavailableBody = true;
+                        break;
+                    }
+                    if (!session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
+                            participant.troopUnitId(), 75, 75)) {
+                        blockedOnUnavailableBody = true;
+                        break;
+                    }
+                    processedInWave++;
+                    continue;
+                }
+                throw new IllegalStateException("Физический UUID отсутствует в загруженном чанке: " + id);
+            }
+            Boolean sideA = sideById.get(id);
+            if (sideA == null) throw new IllegalStateException("Участник отсутствует в составе кампании: " + id);
+            restoreCampaignParticipant(troop, position, sideA, ax, az, bx, bz, level);
+            processedInWave++;
+        }
+        if (processedInWave == 0 && blockedOnUnavailableBody) return;
+        session.advanceDeploymentWaveCursor(cursor, CampaignDeploymentWave.nextCursor(cursor, processedInWave));
+        if (session.deploymentWaveCursor() == ordered.size()) session.markDeploymentApplied();
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            throw new IllegalStateException("Не удалось сохранить волну развёртывания кампании");
+        }
+        if (blockedOnUnavailableBody) return;
+    }
+
+    private static void restoreCampaignParticipant(TroopEntity troop, CampaignBattleField.Position position,
+                                                   boolean sideA, double ax, double az, double bx, double bz,
+                                                   ServerLevel level) {
+        if (troop == null || !troop.isAlive() || troop.level() != level)
+            throw new IllegalStateException("Физический участник изменился во время восстановления развёртывания");
+        troop.moveTo(position.x(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                net.minecraft.util.Mth.floor(position.x()), net.minecraft.util.Mth.floor(position.z())),
+                position.z(), sideA ? 90.0f : 270.0f, 0);
+        troop.engage = TroopEntity.Engage.FULL;
+        troop.hasDest = true;
+        troop.destX = sideA ? bx : ax;
+        troop.destZ = sideA ? bz : az;
+        troop.hasEngageAnchor = true;
+        troop.engageAnchorX = troop.destX;
+        troop.engageAnchorZ = troop.destZ;
+        troop.setInvulnerable(false);
+    }
+
+    /** Terminal military records must never be restored as living garrison members. */
+    static boolean isTerminalGarrisonMember(String entityId, String characterId) {
+        if (entityId != null && (!entityId.isBlank()
+                && (DEATHS.hasCompletedEntity(entityId) || TRANSITIONS.hasCompletedEntity(entityId))))
+            return true;
+        if (characterId == null || characterId.isBlank()) return false;
+        return DEATHS.get(characterId) != null || TRANSITIONS.get(characterId) != null;
+    }
+
+    /** A fort's garrison/ownership is frozen while its defenders are deployed in a campaign battle. */
+    static boolean campaignFortEngaged(int fortId) {
+        if (fortId <= 0) return false;
+        for (Map<String, CampaignBattleSession> sessions : CAMPAIGN_SESSIONS.values())
+            for (CampaignBattleSession session : sessions.values())
+                for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+                    if (participant.fortId() == fortId) return true;
+        return false;
+    }
+
+    /** A strategic blockade owns the fort until an explicit assault/auto/retreat decision is resolved. */
+    static boolean campaignFortSiegePending(MapData map, Forts.Fort fort) {
+        if (map == null || fort == null || fort.locationId <= 0 || !ModList.get().isLoaded("wf_army"))
+            return false;
+        ArmyEngine engine = ArmyMod.armies(map);
+        return engine != null && engine.sieges.containsKey(fort.locationId);
+    }
+
+    /** Emits bounded battle telemetry alongside the whole-server TPS/CPU sampler. */
+    private static void logCampaignBattleMetrics() {
+        long now = System.nanoTime();
+        if (now < nextCampaignMetricsNanos) return;
+        nextCampaignMetricsNanos = now + 10_000_000_000L;
+        int sessions = 0, canonical = 0, virtual = 0, observed = 0, forts = 0, loaded = 0;
+        for (Map<String, CampaignBattleSession> byEncounter : CAMPAIGN_SESSIONS.values()) {
+            for (CampaignBattleSession session : byEncounter.values()) {
+                sessions++;
+                canonical += session.armies().stream()
+                        .mapToInt(army -> army.projection().participants().size()).sum();
+                forts += session.fortParticipants().size();
+                virtual += session.virtualParticipants().size();
+                observed += session.observations().size();
+                for (CampaignBattleSession.ArmyState army : session.armies())
+                    for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                        TroopEntity body = LIVE.get(participant.entityId());
+                        if (body != null && body.isAlive()) loaded++;
+                    }
+                for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                    TroopEntity body = LIVE.get(participant.entityId());
+                    if (body != null && body.isAlive()) loaded++;
+                }
+            }
+        }
+        Runtime runtime = Runtime.getRuntime();
+        int allCanonical = canonical + virtual + forts;
+        LOGGER.info("MAQAN_CAMPAIGN_BATTLE_PERF sessions={} canonical_physical={} canonical_virtual={} fort_participants={} canonical_total={} observed={} unresolved={} loaded_physical={} heap_used_bytes={} heap_max_bytes={}",
+                sessions, canonical, virtual, forts, allCanonical, observed,
+                Math.max(0, allCanonical - observed), loaded,
+                runtime.totalMemory() - runtime.freeMemory(), runtime.maxMemory());
+    }
+
+    private static boolean campaignParticipantChunkUnloaded(CampaignBattleSession session,
+                                                               CampaignBattleField.Position position) {
+        if (server == null || session == null || position == null) return false;
+        ResourceLocation dimension = ResourceLocation.tryParse(session.deploymentDimension());
+        if (dimension == null) return false;
+        ServerLevel level = server.getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, dimension));
+        if (level == null) return false;
+        BlockPos block = BlockPos.containing(position.x(), 64, position.z());
+        return level.getChunk(block.getX() >> 4, block.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null;
+    }
+
+    /** Advances physical encounters; missing/unloaded UUIDs remain unresolved and never become casualties. */
+    private static void processCampaignBattles() {
+        if (server == null || actionPersistenceBlocked || !ModList.get().isLoaded("wf_army")) return;
+        logCampaignBattleMetrics();
+        for (Map.Entry<String, Map<String, CampaignBattleSession>> mapEntry : CAMPAIGN_SESSIONS.entrySet()) {
+            MapData map = WorldForgeMod.loadedMaps().get(mapEntry.getKey());
+            if (map == null || map.titles == null) continue;
+            ArmyEngine engine = ArmyMod.armies(map);
+            CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
+            for (CampaignBattleSession session : new ArrayList<>(mapEntry.getValue().values())) {
+                try {
+                    ArmyEngine.TacticalEncounter encounter = session.encounter();
+                    CampaignBattleDecision decision = coordinator == null ? null : coordinator.decision(encounter.id());
+                    if (decision == null || decision.choice() != CampaignBattleDecision.Choice.ATTACK)
+                        throw new IllegalStateException("Физическая сессия не имеет сохранённого решения attack");
+                    if (engine.campaignBattle(encounter.id()) != null) {
+                        finalizeCampaignBattle(map, engine, coordinator, session);
+                        continue;
+                    }
+                    // Do not rebuild the original muster projection during combat: completed death
+                    // receipts intentionally remove casualties from the live projection, while the
+                    // immutable session still owns their UUIDs until every participant is terminal.
+                    Map<String, TroopEntity> current = new LinkedHashMap<>();
+                    Set<String> alreadyVirtualized = session.virtualParticipants().stream()
+                            .map(CampaignVirtualBattle.Participant::entityId)
+                            .collect(java.util.stream.Collectors.toSet());
+                    for (CampaignBattleSession.ArmyState army : session.armies()) {
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = LIVE.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            CampaignBattleSession.Outcome virtualOutcome = session.observations().get(participant.entityId());
+                            if (alreadyVirtualized.contains(participant.entityId()) && virtualOutcome != null) {
+                                if (virtualOutcome == CampaignBattleSession.Outcome.DEAD
+                                        || virtualOutcome == CampaignBattleSession.Outcome.CAPTURED)
+                                    discardVirtualizedBody(participant.entityId());
+                                continue;
+                            }
+                            if (!(troop.level() instanceof ServerLevel level)
+                                    || EditorManager.dataFor(level) != map
+                                    || troop.armyId != army.armyId()
+                                    || !army.realm().equals(troop.realm)) continue;
+                            current.put(participant.entityId(), troop);
+                            session.materializeVirtualizedParticipant(participant.entityId());
+                            session.recordParticipantPosition(participant.entityId(), troop.getX(), troop.getZ());
+                        }
+                    }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = LIVE.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (!(troop.level() instanceof ServerLevel level)
+                                || EditorManager.dataFor(level) != map
+                                || troop.fortId != participant.fortId()
+                                || !participant.realm().equals(troop.realm)
+                                || !participant.dimension().equals(level.dimension().location().toString()))
+                            continue;
+                        current.put(participant.entityId(), troop);
+                    }
+                    // Virtualize missing canonical bodies before replaying deployment.
+                    // Otherwise a single unloaded chunk would block restoration of every other
+                    // participant even though the session already owns their stable UUIDs.
+                    // Virtualize only when the saved deployment chunk is actually unloaded.
+                    // A missing entity in a loaded chunk may still be in a death/spawn transition.
+                    for (CampaignBattleSession.ArmyState army : session.armies()) {
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            String id = participant.entityId();
+                            if (current.containsKey(id) || session.observations().containsKey(id)
+                                    || DEATHS.hasCompletedEntity(id) || TRANSITIONS.hasCompletedEntity(id)
+                                    || participant.characterId().isBlank()) continue;
+                            CampaignBattleField.Position position = session.lastKnownPosition(id);
+                            if (position == null || !campaignParticipantChunkUnloaded(session, position)) continue;
+                            session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
+                                    participant.troopUnitId(), 75, 75);
+                        }
+                    }
+                    resumeCampaignDeployment(session, current);
+                    Set<String> virtualIds = session.virtualParticipants().stream()
+                            .map(CampaignVirtualBattle.Participant::entityId)
+                            .collect(java.util.stream.Collectors.toSet());
+
+                    // Virtual reinforcements and unloaded physical UUIDs support the
+                    // materialized line throughout the live battle, rather than being
+                    // counted only after every loaded fighter has finished.
+                    long virtualPowerA = 0, virtualPowerB = 0;
+                    Map<String, CampaignBattleSession.Outcome> virtualObservations = session.observations();
+                    List<CampaignVirtualBattle.Participant> allVirtualCombatants = new ArrayList<>(session.virtualParticipants());
+                    allVirtualCombatants.addAll(session.virtualFortCombatParticipants());
+                    for (CampaignVirtualBattle.Participant participant : allVirtualCombatants) {
+                        CampaignBattleSession.Outcome outcome = virtualObservations.get(participant.entityId());
+                        if (outcome != null && outcome != CampaignBattleSession.Outcome.ALIVE
+                                && outcome != CampaignBattleSession.Outcome.WOUNDED) continue;
+                        if (participant.sideA()) virtualPowerA = Math.addExact(virtualPowerA, participant.power());
+                        else virtualPowerB = Math.addExact(virtualPowerB, participant.power());
+                    }
+                    long physicalPowerA = 0, physicalPowerB = 0;
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            if (virtualIds.contains(participant.entityId())) continue;
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                    Muster.SCALE, troop.moralePct(),
+                                    (int) Math.round(troop.supplyCombatMultiplier() * 100));
+                            if (army.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                            else physicalPowerB = Math.addExact(physicalPowerB, power);
+                        }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                Muster.SCALE, troop.moralePct(),
+                                (int) Math.round(troop.supplyCombatMultiplier() * 100));
+                        if (participant.sideA()) physicalPowerA = Math.addExact(physicalPowerA, power);
+                        else physicalPowerB = Math.addExact(physicalPowerB, power);
+                    }
+                    double supportA = CampaignVirtualBattle.physicalSupportMultiplier(virtualPowerA, physicalPowerA);
+                    double supportB = CampaignVirtualBattle.physicalSupportMultiplier(virtualPowerB, physicalPowerB);
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop != null && troop.isAlive())
+                                troop.setCampaignSupportDamageMultiplier(army.sideA() ? supportA : supportB);
+                        }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop != null && troop.isAlive())
+                            troop.setCampaignSupportDamageMultiplier(participant.sideA() ? supportA : supportB);
+                    }
+
+                    // Re-assert the battle command from the durable session every tick. Entity NBT
+                    // is not the command journal; this also restores pursuit after a server restart.
+                    double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
+                    int aliveA = 0, aliveB = 0;
+                    for (CampaignBattleSession.ArmyState army : session.armies())
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            if (army.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
+                            else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
+                        }
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        TroopEntity troop = current.get(participant.entityId());
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (participant.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
+                        else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
+                    }
+                    if (aliveA > 0 && aliveB > 0) {
+                        centerAX /= aliveA; centerAZ /= aliveA; centerBX /= aliveB; centerBZ /= aliveB;
+                        for (CampaignBattleSession.ArmyState army : session.armies())
+                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                TroopEntity troop = current.get(participant.entityId());
+                                if (troop == null || !troop.isAlive()) continue;
+                                troop.engage = TroopEntity.Engage.FULL;
+                                troop.hasDest = true;
+                                troop.destX = army.sideA() ? centerBX : centerAX;
+                                troop.destZ = army.sideA() ? centerBZ : centerAZ;
+                                troop.hasEngageAnchor = true;
+                                troop.engageAnchorX = troop.destX;
+                                troop.engageAnchorZ = troop.destZ;
+                            }
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            TroopEntity troop = current.get(participant.entityId());
+                            if (troop == null || !troop.isAlive()) continue;
+                            troop.engage = TroopEntity.Engage.FULL;
+                            troop.hasDest = true;
+                            troop.destX = participant.sideA() ? centerBX : centerAX;
+                            troop.destZ = participant.sideA() ? centerBZ : centerAZ;
+                            troop.hasEngageAnchor = true;
+                            troop.engageAnchorX = troop.destX;
+                            troop.engageAnchorZ = troop.destZ;
+                        }
+                    }
+                    boolean sideAEliminated = true, sideBEliminated = true;
+                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                        String id = participant.entityId();
+                        if (DEATHS.hasCompletedEntity(id)) {
+                            session.observe(id, CampaignBattleSession.Outcome.DEAD);
+                            continue;
+                        }
+                        if (TRANSITIONS.hasCompletedEntity(id)) {
+                            session.observeRetreat(id);
+                            continue;
+                        }
+                        TroopEntity troop = current.get(id);
+                        if (troop == null || !troop.isAlive()) continue;
+                        if (participant.sideA()) sideAEliminated = false; else sideBEliminated = false;
+                    }
+                    for (CampaignBattleSession.ArmyState army : session.armies()) {
+                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                            String id = participant.entityId();
+                            if (virtualIds.contains(id)) continue;
+                            if (DEATHS.hasCompletedEntity(id)) {
+                                session.observe(id, CampaignBattleSession.Outcome.DEAD);
+                                continue;
+                            }
+                            if (TRANSITIONS.hasCompletedEntity(id)) {
+                                session.observeRetreat(id);
+                                continue;
+                            }
+                            TroopEntity troop = current.get(id);
+                            if (troop == null || !troop.isAlive()) continue; // unloaded or pending death: wait
+                            if (army.sideA()) sideAEliminated = false; else sideBEliminated = false;
+                        }
+                    }
+                    if (sideAEliminated || sideBEliminated) {
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            String id = participant.entityId();
+                            if (session.observations().containsKey(id)) continue;
+                            TroopEntity troop = current.get(id);
+                            if (troop != null && troop.isAlive())
+                                observeCampaignSurvivor(session, id, troop);
+                        }
+                        for (CampaignBattleSession.ArmyState army : session.armies())
+                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                String id = participant.entityId();
+                                if (session.observations().containsKey(id)) continue;
+                                TroopEntity troop = current.get(id);
+                                if (troop != null && troop.isAlive()) observeCampaignSurvivor(session, id, troop);
+                            }
+                    }
+                    // Resolve one durable virtual-combat slice every campaign tick cycle.
+                    // Virtual survivors remain part of their side's strength in later rounds;
+                    // dead, captured and retreated UUIDs no longer contribute.
+                    int nextVirtualRound = session.virtualCombatRound() + 1;
+                    if (nextVirtualRound <= CampaignVirtualBattle.VIRTUAL_COMBAT_ROUNDS
+                            && allVirtualCombatants.stream()
+                            .anyMatch(participant -> !session.observations().containsKey(participant.entityId()))) {
+                        long roundPhysicalPowerA = 0, roundPhysicalPowerB = 0;
+                        for (CampaignBattleSession.ArmyState army : session.armies())
+                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                                if (virtualIds.contains(participant.entityId())) continue;
+                                TroopEntity body = current.get(participant.entityId());
+                                if (body == null || !body.isAlive()) continue;
+                                long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                        Muster.SCALE, body.moralePct(),
+                                        (int) Math.round(body.supplyCombatMultiplier() * 100));
+                                if (army.sideA()) roundPhysicalPowerA = Math.addExact(roundPhysicalPowerA, power);
+                                else roundPhysicalPowerB = Math.addExact(roundPhysicalPowerB, power);
+                            }
+                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                            TroopEntity body = current.get(participant.entityId());
+                            if (body == null || !body.isAlive()) continue;
+                            long power = CampaignVirtualBattle.powerForUnit(participant.troopUnitId(),
+                                    Muster.SCALE, body.moralePct(),
+                                    (int) Math.round(body.supplyCombatMultiplier() * 100));
+                            if (participant.sideA()) roundPhysicalPowerA = Math.addExact(roundPhysicalPowerA, power);
+                            else roundPhysicalPowerB = Math.addExact(roundPhysicalPowerB, power);
+                        }
+                        List<CampaignVirtualBattle.Participant> activeVirtual = allVirtualCombatants.stream()
+                                .filter(participant -> {
+                                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                                    return outcome == null || outcome == CampaignBattleSession.Outcome.ALIVE
+                                            || outcome == CampaignBattleSession.Outcome.WOUNDED;
+                                }).toList();
+                        Set<String> allVirtualIds = allVirtualCombatants.stream()
+                                .map(CampaignVirtualBattle.Participant::entityId)
+                                .collect(java.util.stream.Collectors.toSet());
+                        Set<String> resolvedVirtual = session.observations().keySet().stream()
+                                .filter(allVirtualIds::contains)
+                                .collect(java.util.stream.Collectors.toSet());
+                        Map<String, CampaignBattleSession.Outcome> roundOutcomes =
+                                CampaignVirtualBattle.simulateRound(encounter.id(), activeVirtual,
+                                        resolvedVirtual, roundPhysicalPowerA, roundPhysicalPowerB, nextVirtualRound);
+                        session.applyVirtualRoundOutcomes(nextVirtualRound, roundOutcomes);
+                    }
+                    if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить ход физического боя");
+                    if (session.readyToResolve()) finalizeCampaignBattle(map, engine, coordinator, session);
+                } catch (RuntimeException failure) {
+                    LOGGER.warn("wf_troops: physical campaign battle {} waits for reconciliation: {}",
+                            session.encounterId(), failure.toString());
+                }
+            }
+        }
+    }
+
+    /**
+     * Transfers a fort's strategic province through the canonical political-title editor.
+     * The political overlay is checkpointed before the military receipt. Replaying a battle
+     * is safe because an already transferred province is accepted; third-party changes fail closed.
+     */
+    static void transferFortProvinceToRealm(MapData map, Forts.Fort fort, String winnerRealm) {
+        if (fort == null || fort.locationId <= 0) return; // legacy forts remain compatible until rebound
+        if (map == null || map.titles == null || winnerRealm == null || winnerRealm.isBlank())
+            throw new IllegalStateException("Нельзя передать провинцию крепости без политической карты и государства-победителя");
+        TitleData.Title province = map.titles.get(fort.locationId);
+        if (province == null || province.tier != 0)
+            throw new IllegalStateException("Крепость " + fort.id + " привязана не к существующей провинции: " + fort.locationId);
+        if (!map.titles.realms.containsKey(winnerRealm))
+            throw new IllegalStateException("Государство-победитель отсутствует на политической карте: " + winnerRealm);
+        TitleData.Realm currentOwner = map.titles.realmOf(province);
+        if (currentOwner != null && !currentOwner.id.equals(fort.realm)
+                && !currentOwner.id.equals(winnerRealm))
+            throw new IllegalStateException("Провинция крепости уже принадлежит третьему государству: " + province.id);
+        if (currentOwner != null && currentOwner.id.equals(winnerRealm)) return;
+        TitleEditor editor = EditorManager.editorFor(map);
+        if (editor == null) throw new IllegalStateException("Редактор политической карты недоступен");
+        editor.give(winnerRealm, province.id);
+    }
+
+    private static void finalizeCampaignBattle(MapData map, ArmyEngine engine,
+                                                CampaignBattleCoordinator coordinator,
+                                                CampaignBattleSession session) {
+        // Remove the temporary virtual-support modifier before troops return to normal orders.
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body != null) body.setCampaignSupportDamageMultiplier(1.0);
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body != null) body.setCampaignSupportDamageMultiplier(1.0);
+        }
+        ArmyEngine.TacticalEncounter encounter = session.encounter();
+        String winnerRealm = resultWinnerRealm(session);
+        // A defeated fort garrison has no field retreat route: its surviving defenders
+        // are captured. Field-army survivors remain alive/retreated and are not swept
+        // into captivity merely because their side lost.
+        session.captureDefeatedFortDefenders(winnerRealm);
+        // Commit prisoner status before calculating campaign survivors: captives leave
+        // the defeated army roster, while retreats remain field survivors.
+        captureCampaignPrisoners(session, winnerRealm);
+        if (engine.campaignBattle(encounter.id()) == null) {
+            Map<String, Integer> survivingByRealm = new TreeMap<>();
+            for (CampaignBattleSession.ArmyState army : session.armies()) {
+                for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                    CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                    if (outcome == CampaignBattleSession.Outcome.ALIVE
+                            || outcome == CampaignBattleSession.Outcome.WOUNDED
+                            || outcome == CampaignBattleSession.Outcome.RETREATED)
+                        survivingByRealm.merge(army.realm(), Muster.SCALE, Integer::sum);
+                }
+            }
+            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
+            }
+            for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
+            }
+            for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
+            }
+            String winner = survivingByRealm.entrySet().stream()
+                    .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
+                    .map(Map.Entry::getKey)
+                    .orElseThrow(() -> new IllegalStateException("В бою не осталось подтверждённых выживших; требуется ручная сверка"));
+            CampaignBattleSession.Result result = session.resolve(winner);
+            boolean winnerHasFortGarrison = session.fortParticipants().stream().anyMatch(participant ->
+                    participant.realm().equals(result.winnerRealm())
+                            && (session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.ALIVE
+                            || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.WOUNDED
+                            || session.observations().get(participant.entityId()) == CampaignBattleSession.Outcome.RETREATED));
+            engine.completeTacticalBattle(encounter, result.survivorsA(), result.survivorsB(),
+                    result.deployedA(), result.deployedB(), result.winnerRealm(), winnerHasFortGarrison,
+                    session.virtualParticipants().isEmpty());
+            // ArmyEngine changes are committed with the fort, political-title and campaign
+            // receipt snapshots below; never publish the strategic roster in a separate write.
+        }
+
+        // Commit physical and unloaded defenders together. A fort containing only virtual
+        // defenders must still receive a durable UUID roster outcome.
+        Map<Integer, String> fortRealms = new TreeMap<>();
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            String previous = fortRealms.putIfAbsent(participant.fortId(), participant.realm());
+            if (previous != null && !previous.equals(participant.realm()))
+                throw new IllegalStateException("Одна крепость содержит защитников разных государств: " + participant.fortId());
+        }
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            String previous = fortRealms.putIfAbsent(participant.fortId(), participant.realm());
+            if (previous != null && !previous.equals(participant.realm()))
+                throw new IllegalStateException("Одна крепость содержит физических и виртуальных защитников разных государств: " + participant.fortId());
+        }
+        for (Map.Entry<Integer, String> entry : fortRealms.entrySet()) {
+            int fortId = entry.getKey();
+            String originalRealm = entry.getValue();
+            List<Forts.GarrisonMember> survivingRoster = new ArrayList<>();
+            for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+                if (participant.fortId() != fortId) continue;
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (!winnerRealm.equals(participant.realm())
+                        || (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
+                        && outcome != CampaignBattleSession.Outcome.RETREATED)) continue;
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Выживший физический защитник не загружен при фиксации UUID-реестра: "
+                            + participant.entityId());
+                survivingRoster.add(new Forts.GarrisonMember(participant.entityId(), body.characterId,
+                        body.unitId(), body.moralePct(),
+                        (int) Math.round(body.supplyCombatMultiplier() * 100), body.getX(), body.getZ()));
+            }
+            for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+                if (participant.fortId() != fortId) continue;
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (!winnerRealm.equals(participant.realm())
+                        || (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
+                        && outcome != CampaignBattleSession.Outcome.RETREATED)) continue;
+                survivingRoster.add(new Forts.GarrisonMember(participant.entityId(), participant.characterId(),
+                        participant.troopUnitId(), participant.morale(), participant.supply(),
+                        participant.x(), participant.z()));
+            }
+            Forts.Fort fort = FORTS.get(fortId);
+            if (fort == null) throw new IllegalStateException("Крепость гарнизона отсутствует при фиксации результата: " + fortId);
+            if (!winnerRealm.equals(originalRealm))
+                transferFortProvinceToRealm(map, fort, winnerRealm);
+            FORTS.applyCampaignBattleOutcome(encounter.id(), fortId, originalRealm, winnerRealm, survivingRoster);
+        }
+        if (!saveDurably())
+            throw new IllegalStateException("Не удалось сохранить потери и контроль гарнизонов");
+
+        // The engine has now atomically folded the survivors into their original armies.
+        // Keep each surviving entity UUID alive and attached; do not respawn or demobilize it.
+        for (CampaignBattleSession.ArmyState army : session.armies()) {
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome != CampaignBattleSession.Outcome.ALIVE
+                        && outcome != CampaignBattleSession.Outcome.WOUNDED
+                        && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
+                TroopEntity body = LIVE.get(participant.entityId());
+                if (body == null || !body.isAlive())
+                    throw new IllegalStateException("Выживший боец не загружен; завершение ждёт его чанк: "
+                            + participant.entityId());
+                body.forced = null;
+                body.engage = TroopEntity.Engage.NEAR;
+                body.hasDest = false;
+                body.hasEngageAnchor = false;
+                body.destYaw = Double.NaN;
+                body.getNavigation().stop();
+                body.setInvulnerable(false);
+                syncMilitaryMorale(body);
+            }
+        }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome != CampaignBattleSession.Outcome.ALIVE
+                    && outcome != CampaignBattleSession.Outcome.WOUNDED
+                    && outcome != CampaignBattleSession.Outcome.RETREATED) continue;
+            if (CAPTIVES.hasEntity(participant.entityId())) continue;
+            TroopEntity body = LIVE.get(participant.entityId());
+            if (body == null || !body.isAlive())
+                throw new IllegalStateException("Выживший защитник не загружен; ждём чанк: " + participant.entityId());
+            Forts.Fort fort = FORTS.get(participant.fortId());
+            if (fort == null || !fort.dim.equals(participant.dimension()))
+                throw new IllegalStateException("Крепость гарнизона отсутствует или сменила измерение: "
+                        + participant.fortId());
+            // A captured fort transfers surviving defenders to the winning realm while preserving
+            // their UUID/Character identity. The fort receipt makes this transition replay-safe.
+            String allegiance = fort.realm;
+            if (!participant.realm().equals(allegiance) && !resultWinnerRealm(session).equals(allegiance))
+                throw new IllegalStateException("Крепость сменила владельца вне результата этого боя: " + participant.fortId());
+            String garrisonOwner = fort.owner == null || fort.owner.isBlank()
+                    ? "fort:" + participant.fortId() : fort.owner;
+            body.setCampaignAllegiance(garrisonOwner, allegiance, participant.fortId());
+            body.forced = null;
+            body.engage = TroopEntity.Engage.NEAR;
+            body.hasDest = true;
+            body.destX = fort.x;
+            body.destZ = fort.z;
+            body.hasEngageAnchor = false;
+            body.destYaw = Double.NaN;
+            body.setInvulnerable(false);
+            syncMilitaryMorale(body);
+        }
+        // Transfer the permanent squad records as well as the physical entities. A captured
+        // garrison must no longer remain command-owned by the defeated realm/player.
+        for (int fortId : fortRealms.keySet()) {
+            List<String> survivingIds = session.fortParticipants().stream()
+                    .filter(p -> p.fortId() == fortId)
+                    .filter(p -> {
+                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        return winnerRealm.equals(p.realm())
+                                && (outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                || outcome == CampaignBattleSession.Outcome.RETREATED);
+                    }).map(CampaignBattleSession.FortParticipant::entityId).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            session.virtualFortParticipants().stream()
+                    .filter(p -> p.fortId() == fortId)
+                    .filter(p -> {
+                        CampaignBattleSession.Outcome outcome = session.observations().get(p.entityId());
+                        return winnerRealm.equals(p.realm())
+                                && (outcome == CampaignBattleSession.Outcome.ALIVE
+                                || outcome == CampaignBattleSession.Outcome.WOUNDED
+                                || outcome == CampaignBattleSession.Outcome.RETREATED);
+                    }).map(CampaignBattleSession.FortVirtualParticipant::entityId).forEach(survivingIds::add);
+            Forts.Fort fort = FORTS.get(fortId);
+            if (fort != null && !survivingIds.isEmpty()) {
+                SQUADS.transferTroopSquads(survivingIds, "fort:" + fort.id, fort.realm);
+                for (String id : survivingIds) {
+                    TroopEntity body = LIVE.get(id);
+                    Squads.Squad squad = SQUADS.squadOf(id);
+                    if (body != null && squad != null) {
+                        body.setSquadId(squad.id);
+                        squad.cx = fort.x;
+                        squad.cz = fort.z;
+                        squad.queue.clear();
+                        squad.queue.addLast(new Squads.Order(Squads.Kind.HOLD, fort.x, fort.z, ""));
+                    }
+                }
+            }
+        }
+        if (!saveDurably())
+            throw new IllegalStateException("Не удалось сохранить физическое состояние выживших бойцов и отрядов гарнизона");
+        coordinator.complete(encounter.id());
+        if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить подтверждение завершения боя");
+        coordinator.purgeCompleted();
+        CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).remove(encounter.id());
+        if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить очистку боевой сессии");
+    }
+
+    private static String resultWinnerRealm(CampaignBattleSession session) {
+        Map<String, Integer> survivingByRealm = new TreeMap<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+                if (outcome == CampaignBattleSession.Outcome.ALIVE
+                        || outcome == CampaignBattleSession.Outcome.WOUNDED
+                        || outcome == CampaignBattleSession.Outcome.RETREATED)
+                    survivingByRealm.merge(army.realm(), Muster.SCALE, Integer::sum);
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
+        }
+        for (CampaignVirtualBattle.Participant participant : session.virtualParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), participant.strategicCount(), Integer::sum);
+        }
+        for (CampaignBattleSession.FortVirtualParticipant participant : session.virtualFortParticipants()) {
+            CampaignBattleSession.Outcome outcome = session.observations().get(participant.entityId());
+            if (outcome == CampaignBattleSession.Outcome.ALIVE
+                    || outcome == CampaignBattleSession.Outcome.WOUNDED
+                    || outcome == CampaignBattleSession.Outcome.RETREATED)
+                survivingByRealm.merge(participant.realm(), Muster.SCALE, Integer::sum);
+        }
+        return survivingByRealm.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
+                .map(Map.Entry::getKey)
+                .orElseThrow(() -> new IllegalStateException("Нет подтверждённых выживших для определения победителя"));
+    }
+
+    private static int listCampaignBattles(CommandSourceStack source) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) { source.sendFailure(Component.literal("Откройте политическую карту")); return 0; }
+        CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
+        if (coordinator == null || coordinator.active().isEmpty()) {
+            source.sendSuccess(() -> Component.literal("Нет ожидающих решений о столкновении"), false); return 1;
+        }
+        String realm = playerRealm(source, map); int shown = 0;
+        for (CampaignBattleDecision decision : coordinator.active()) {
+            if (!source.hasPermission(2) && !Objects.equals(realm, decision.initiatorRealm())
+                    && !Objects.equals(realm, decision.defenderRealm())) continue;
+            ArmyEngine.TacticalEncounter encounter = coordinator.encounter(decision.encounterId());
+            String line = decision.encounterId() + " · " + decision.initiatorRealm() + " vs " + decision.defenderRealm()
+                    + " · title #" + encounter.location() + " · /wftroops campaign choose " + decision.encounterId() + " <attack|auto|retreat>";
+            source.sendSuccess(() -> Component.literal(line), false); shown++;
+        }
+        if (shown == 0) source.sendFailure(Component.literal("Нет столкновений, доступных вашему государству"));
+        return shown;
+    }
+
+    private static String playerRealm(CommandSourceStack source, MapData map) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) return "";
+        TitleData.Title province = map.provinceAt(player.getBlockX(), player.getBlockZ());
+        TitleData.Realm realm = province == null ? null : map.titles.realmOf(province);
+        return realm == null ? "" : realm.id;
+    }
+
+    private static int chooseCampaignBattle(CommandSourceStack source, String encounterId, String rawChoice) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null || server == null || actionPersistenceBlocked) {
+            source.sendFailure(Component.literal("Кампанийные решения недоступны или сохранение заблокировано")); return 0;
+        }
+        CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
+        CampaignBattleDecision decision = coordinator == null ? null : coordinator.decision(encounterId);
+        ArmyEngine.TacticalEncounter encounter = coordinator == null ? null : coordinator.encounter(encounterId);
+        if (decision == null || encounter == null || decision.completed()) {
+            source.sendFailure(Component.literal("Столкновение уже разрешено или не существует")); return 0;
+        }
+        String realm = playerRealm(source, map);
+        if (!source.hasPermission(2) && !Objects.equals(realm, decision.initiatorRealm())
+                && !Objects.equals(realm, decision.defenderRealm())) {
+            source.sendFailure(Component.literal("Решение могут принять только участники столкновения")); return 0;
+        }
+        CampaignBattleDecision.Choice choice = switch (rawChoice.toLowerCase(Locale.ROOT)) {
+            case "attack" -> CampaignBattleDecision.Choice.ATTACK;
+            case "auto", "auto_resolve" -> CampaignBattleDecision.Choice.AUTO_RESOLVE;
+            case "retreat" -> CampaignBattleDecision.Choice.RETREAT;
+            default -> null;
+        };
+        if (choice == null) { source.sendFailure(Component.literal("Выберите attack, auto или retreat")); return 0; }
+        try {
+            if (decision.choice() != null && decision.choice() != choice)
+                throw new IllegalStateException("Для этого столкновения уже сохранён другой вариант: " + decision.choice());
+            if (choice == CampaignBattleDecision.Choice.ATTACK) {
+                if (decision.choice() == null) {
+                    CampaignRuntime runtime = prepareCampaignRuntime(map, encounter);
+                    coordinator.choose(encounterId, choice);
+                    CAMPAIGN_SESSIONS.computeIfAbsent(map.name, ignored -> new ConcurrentHashMap<>())
+                            .put(encounterId, runtime.ready().session());
+                    if (!saveDurably()) {
+                        CAMPAIGN_SESSIONS.get(map.name).remove(encounterId);
+                        throw new IllegalStateException("Не удалось сохранить физическую боевую сессию");
+                    }
+                    deployCampaignRuntime(runtime);
+                    if (!saveDurably()) {
+                        actionPersistenceBlocked = true;
+                        throw new IllegalStateException("Сессия сохранена, но приказ развёртывания не удалось подтвердить");
+                    }
+                } else if (!CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).containsKey(encounterId)) {
+                    throw new IllegalStateException("Для выбранной атаки отсутствует восстановленная физическая сессия");
+                }
+                source.sendSuccess(() -> Component.literal("Тактический бой начат. Участники развёрнуты; исход будет записан после завершения сражения."), true);
+                return 1;
+            }
+            ArmyEngine engine = ArmyMod.armies(map);
+            if (choice == CampaignBattleDecision.Choice.RETREAT && decision.choice() == null) {
+                String withdrawingRealm = source.hasPermission(2) && realm.isBlank()
+                        ? decision.initiatorRealm() : realm;
+                if (!engine.canWithdrawFromEncounter(encounter, withdrawingRealm))
+                    throw new IllegalStateException("У выбранной стороны нет безопасного маршрута отступления; выбор не зафиксирован");
+            }
+            if (decision.choice() == null) {
+                coordinator.choose(encounterId, choice);
+                if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить выбор столкновения");
+            }
+            if (choice == CampaignBattleDecision.Choice.AUTO_RESOLVE) {
+                if (engine.campaignBattle(encounterId) == null) engine.resolveTacticalBattleAutomatically(encounter);
+                if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить результат авторасчёта и кампанию");
+            } else {
+                String withdrawingRealm = source.hasPermission(2) && realm.isBlank()
+                        ? decision.initiatorRealm() : realm;
+                engine.withdrawFromEncounter(encounter, withdrawingRealm);
+                if (!ArmyMod.persistActionMutation()) throw new IllegalStateException("Не удалось сохранить отступление и кампанию");
+            }
+            coordinator.complete(encounterId);
+            if (!saveDurably()) throw new IllegalStateException("Результат исполнен, но подтверждение завершения не сохранено; повтор команды безопасен");
+            coordinator.purgeCompleted();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось очистить завершённую квитанцию; результат уже сохранён");
+            source.sendSuccess(() -> Component.literal(choice == CampaignBattleDecision.Choice.AUTO_RESOLVE
+                    ? "Авторасчёт завершён; результат записан в кампанию" : "Армия отступила; столкновение снято"), true);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Решение не завершено: " + failure.getMessage()
+                    + ". Повторите ту же команду после устранения причины; другой вариант выбора заблокирован."));
+            LOGGER.error("wf_troops: campaign decision failed for {}: {}", encounterId, failure.toString(), failure);
+            return 0;
+        }
+    }
+
     // ---- команды ----
     @SubscribeEvent
     public void commands(RegisterCommandsEvent e) {
         e.getDispatcher().register(Commands.literal("wftroops")
+                .then(Commands.literal("campaign")
+                        .then(Commands.literal("list").executes(ctx -> listCampaignBattles(ctx.getSource())))
+                        .then(Commands.literal("choose")
+                                .then(Commands.argument("encounter", StringArgumentType.word())
+                                        .then(Commands.argument("choice", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("attack", "auto", "retreat"), builder))
+                                                .executes(ctx -> chooseCampaignBattle(ctx.getSource(), StringArgumentType.getString(ctx, "encounter"), StringArgumentType.getString(ctx, "choice")))))))
+                .then(Commands.literal("prisoners")
+                        .then(Commands.literal("list").executes(ctx -> listCampaignPrisoners(ctx.getSource())))
+                        .then(Commands.literal("release")
+                                .then(Commands.argument("entity", StringArgumentType.word())
+                                        .executes(ctx -> releaseCampaignPrisonerCommand(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "entity"))))))
+                .then(testBattleCommand())
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
                         c.getSource().sendSuccess(() -> Component.literal(u.id() + ": " + u.name() + " [" + u.role() + "] " + u.cost() + " зол. | здание: " + DEFS.recruitmentBuilding(u)), false);
@@ -1785,7 +4337,7 @@ public class TroopsMod {
                 }))
                 .then(Commands.literal("raise")
                         .then(Commands.argument("type", StringArgumentType.word()).suggests((c, b) -> SharedSuggestionProvider.suggest(DEFS.units.keySet(), b))
-                                .then(Commands.argument("n", IntegerArgumentType.integer(1, Squads.MAX_SIZE)).executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), ""))
+                                .then(Commands.argument("n", IntegerArgumentType.integer(1, 1000)).executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), ""))
                                         .then(Commands.argument("realm", StringArgumentType.word()).requires(s -> s.hasPermission(2))
                                                 .executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), StringArgumentType.getString(c, "realm")))))))
                 .then(FortService.commands())
@@ -1793,6 +4345,20 @@ public class TroopsMod {
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("n", IntegerArgumentType.integer(1, Squads.MAX_SIZE)).executes(c -> muster(c.getSource(), IntegerArgumentType.getInteger(c, "army"), IntegerArgumentType.getInteger(c, "n"))))))
                 .then(Commands.literal("return").requires(s -> s.hasPermission(2)).executes(c -> returnToArmy(c.getSource())))
+                .then(Commands.literal("ai")
+                        .then(Commands.argument("squad", StringArgumentType.word())
+                                .then(Commands.argument("mode", StringArgumentType.word())
+                                        .then(Commands.argument("leash", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0, 100000))
+                                                .executes(ctx -> configureSquadAi(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "squad"),
+                                                        StringArgumentType.getString(ctx, "mode"),
+                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash"), 50))
+                                                .then(Commands.argument("skill", IntegerArgumentType.integer(0, 100))
+                                                        .executes(ctx -> configureSquadAi(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "squad"),
+                                                                StringArgumentType.getString(ctx, "mode"),
+                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "leash"),
+                                                                IntegerArgumentType.getInteger(ctx, "skill"))))))))
                 .then(Commands.literal("appoint")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .then(Commands.argument("character", StringArgumentType.word())
@@ -1879,14 +4445,139 @@ public class TroopsMod {
                 .then(Commands.literal("disband").executes(c -> disband(c.getSource()))));
     }
 
+    private static void sendCampaignBattleList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        CampaignBattleCoordinator coordinator = map == null ? null : CAMPAIGN_BATTLES.get(map.name);
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        if (coordinator != null) for (CampaignBattleDecision decision : coordinator.active()) {
+            if (!player.hasPermissions(2) && !realm.equals(decision.initiatorRealm())
+                    && !realm.equals(decision.defenderRealm())) continue;
+            ArmyEngine.TacticalEncounter encounter = coordinator.encounter(decision.encounterId());
+            if (encounter == null) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", decision.encounterId());
+            row.put("attacker", decision.initiatorRealm());
+            row.put("defender", decision.defenderRealm());
+            row.put("location", encounter.location());
+            row.put("state", decision.state().name());
+            row.put("choice", decision.choice() == null ? "" : decision.choice().name());
+            row.put("canChoose", decision.pending());
+            row.put("canResumeAttack", decision.choice() == CampaignBattleDecision.Choice.ATTACK
+                    && CAMPAIGN_SESSIONS.getOrDefault(map.name, Map.of()).containsKey(decision.encounterId()));
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "battles", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Столкновения: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
+    }
+
+    private static void sendCampaignFortList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        for (Forts.Fort fort : FORTS.all()) {
+            if (!player.hasPermissions(2) && !realm.equals(fort.realm)
+                    && !player.getUUID().toString().equals(fort.owner)) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", fort.id); row.put("name", fort.name); row.put("realm", fort.realm);
+            row.put("owner", fort.owner); row.put("dimension", fort.dim);
+            row.put("locationId", fort.locationId);
+            TitleData.Title province = map == null || map.titles == null ? null : map.titles.get(fort.locationId);
+            row.put("locationName", province == null
+                    ? (fort.locationId > 0 ? "Провинция #" + fort.locationId : "Не привязана") : province.name);
+            row.put("x", fort.x); row.put("z", fort.z); row.put("radius", fort.radius);
+            row.put("wall", fort.wall); row.put("wallMax", fort.wallMax);
+            row.put("towers", fort.towers); row.put("garrison", fort.garrison);
+            row.put("capture", fort.capture); row.put("breached", fort.breached());
+            row.put("nearbyBattleSupport", fort.supportsNearbyCampaignBattles);
+            row.put("canManageNearbyBattleSupport", player.hasPermissions(2)
+                    || realm.equals(fort.realm) || player.getUUID().toString().equals(fort.owner));
+            row.put("canRecruit", realm.equals(fort.realm) && !fort.realm.isBlank());
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "forts", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Крепости и осады: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
+    }
+
+    private static void sendCampaignPrisonerList(ServerPlayer player, OrderPacket request) {
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        String realm = map == null ? "" : playerRealm(player.createCommandSourceStack(), map);
+        List<Object> rows = new ArrayList<>();
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) continue;
+            if (!player.hasPermissions(2) && !realm.equals(captive.captorRealm())) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("entity", captive.entityId()); row.put("character", captive.characterId());
+            row.put("unit", captive.unitId()); row.put("sourceRealm", captive.sourceRealm());
+            row.put("captorRealm", captive.captorRealm()); row.put("wounded", captive.wounded());
+            row.put("severity", captive.woundSeverity()); row.put("healingTicks", captive.healingTicks());
+            row.put("canRelease", realm.equals(captive.captorRealm()) || player.hasPermissions(2));
+            rows.add(row);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("kind", "prisoners", "rows", rows));
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), true, "Пленные: " + rows.size(), request.action(),
+                request.kind(), request.arg(), List.of(), 0, player.getY(), 0, payload, false));
+    }
+
+    private static int listCampaignPrisoners(CommandSourceStack source) {
+        MapData map = EditorManager.dataFor(source.getLevel());
+        if (map == null || map.titles == null) {
+            source.sendFailure(Component.literal("Реестр пленных недоступен на этой карте"));
+            return 0;
+        }
+        String realm = playerRealm(source, map);
+        int shown = 0;
+        for (var captive : CAPTIVES.all()) {
+            if (captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) continue;
+            if (!source.hasPermission(2) && !Objects.equals(realm, captive.captorRealm())) continue;
+            String line = captive.entityId() + " | " + captive.unitId() + " | "
+                    + captive.sourceRealm() + " -> " + captive.captorRealm()
+                    + (captive.wounded() ? " | ранен: " + captive.woundSeverity() : " | здоров");
+            source.sendSuccess(() -> Component.literal(line), false);
+            shown++;
+        }
+        final int count = shown;
+        source.sendSuccess(() -> Component.literal("Пленных: " + count), false);
+        return shown;
+    }
+
+    private static int releaseCampaignPrisonerCommand(CommandSourceStack source, String entityId) {
+        var captive = CAPTIVES.get(entityId);
+        if (captive == null || captive.status() != dev.worldforge.troops.CampaignCaptiveLedger.Status.HELD) {
+            source.sendFailure(Component.literal("Такого пленника нет в реестре"));
+            return 0;
+        }
+        MapData map = EditorManager.dataFor(source.getLevel());
+        String realm = map == null ? "" : playerRealm(source, map);
+        if (!source.hasPermission(2) && !Objects.equals(realm, captive.captorRealm())) {
+            source.sendFailure(Component.literal("Освободить пленника может только захватившее его государство"));
+            return 0;
+        }
+        return executeMilitaryCommand(source, "military.prisoner_release", entityId, captive.captorRealm(),
+                () -> releaseCampaignCaptive(entityId, captive.captorRealm()) ? 1 : 0);
+    }
+
     static int executeMilitaryCommand(CommandSourceStack source, String actionId, String target, String payload,
                                        java.util.function.IntSupplier action) {
         String actor = source.getEntity() instanceof ServerPlayer player
                 ? player.getUUID().toString() : source.getTextName();
-        long minute = WorldForgeApi.clock().worldMinute();
         String requestId = "military:" + java.util.UUID.nameUUIDFromBytes(
                 (actor + ":" + source.getServer().getTickCount() + ":" + actionId + ":" + target + ":" + payload)
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
+        return executeMilitaryCommand(source, actionId, target, payload, requestId, action);
+    }
+
+    /** Uses a caller-stable intent ID when a packet/UI action can be retried after a lost receipt. */
+    static int executeMilitaryCommand(CommandSourceStack source, String actionId, String target, String payload,
+                                       String requestId, java.util.function.IntSupplier action) {
+        String actor = source.getEntity() instanceof ServerPlayer player
+                ? player.getUUID().toString() : source.getTextName();
+        long minute = WorldForgeApi.clock().worldMinute();
         var request = new dev.worldforge.mod.api.ActionExecutionService.Request(
                 requestId, actionId, actor, target, List.of(payload == null ? "" : payload), minute);
         try {
@@ -2028,7 +4719,13 @@ public class TroopsMod {
             src.sendFailure(Component.literal("Армия не найдена или принадлежит другому игроку")); return 0;
         }
         try {
-            int count = HIERARCHY.commandArmy(ref, SQUADS, parseArmyOrder(kind, x, z), queue);
+            Squads.Order order = parseArmyOrder(kind, x, z);
+            // Explicit player orders take command back from delegated descendant squads.
+            for (String corpsId : army.corpsIds) {
+                ArmyHierarchy.Corps child = HIERARCHY.corps(corpsId);
+                if (child != null) for (String squadId : child.squadIds) DELEGATION.reclaim(squadId);
+            }
+            int count = HIERARCHY.commandArmy(ref, SQUADS, order, queue, DELEGATION).issued();
             save();
             int issued = count;
             src.sendSuccess(() -> Component.literal("Приказ передан корпусам и отрядам: " + issued), false);
@@ -2053,7 +4750,10 @@ public class TroopsMod {
             src.sendFailure(Component.literal("Корпус не найден или принадлежит другому игроку")); return 0;
         }
         try {
-            int count = HIERARCHY.commandCorps(corpsId, SQUADS, parseArmyOrder(kind, x, z), queue);
+            Squads.Order order = parseArmyOrder(kind, x, z);
+            // Explicit player order to a corps reclaims its delegated squads.
+            for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+            int count = HIERARCHY.commandCorps(corpsId, SQUADS, order, queue, DELEGATION).issued();
             save();
             int issued = count;
             src.sendSuccess(() -> Component.literal("Приказ передан отрядам корпуса: " + issued), false);
@@ -2077,16 +4777,48 @@ public class TroopsMod {
         return 1;
     }
 
-    private static Character findArmyCharacter(ArmyHierarchy.ArmyNode army, String characterId) {
+    /** Resolves a command-supplied global UUID (or legacy map-local ID) without leaking a raw Character reference. */
+    private static PersonBinding acquireInRegistry(CharacterRegistry registry, String characterId) {
+        if (registry == null || characterId == null || characterId.isBlank()) return null;
+        var lease = registry.access().acquireGlobal(characterId);
+        if (lease == null) lease = registry.access().acquire(characterId);
+        if (lease == null) return null;
+        Character person = lease.get();
+        if (!person.alive) {
+            lease.close();
+            return null;
+        }
+        return new PersonBinding(registry, lease);
+    }
+
+    private static PersonBinding findArmyCharacter(ArmyHierarchy.ArmyNode army, String characterId) {
         if (!ModList.get().isLoaded("wf_people") || army == null) return null;
         for (MapData map : WorldForgeMod.loadedMaps().values()) {
             if (!map.name.equals(army.ref.mapId()) || map.titles == null
                     || !army.realm.isBlank() && !map.titles.realms.containsKey(army.realm)) continue;
-            CharacterRegistry registry = PeopleMod.registry(map);
-            Character candidate = resolvePerson(registry, characterId);
-            if (candidate != null && candidate.alive) return candidate;
+            PersonBinding candidate = acquireInRegistry(PeopleMod.registry(map), characterId);
+            if (candidate != null) return candidate;
         }
         return null;
+    }
+
+    private static PersonBinding findRealmCharacter(String realmId, String characterId) {
+        if (!ModList.get().isLoaded("wf_people") || realmId == null || realmId.isBlank()) return null;
+        PersonBinding match = null;
+        for (MapData map : WorldForgeMod.loadedMaps().values()) {
+            if (map.titles == null || !map.titles.realms.containsKey(realmId)) continue;
+            PersonBinding candidate = acquireInRegistry(PeopleMod.registry(map), characterId);
+            if (candidate == null) continue;
+            if (match != null) {
+                // Legacy map-local IDs can collide between maps that reuse a realm ID.
+                // Fail closed rather than appointing a different canonical person.
+                candidate.close();
+                match.close();
+                return null;
+            }
+            match = candidate;
+        }
+        return match;
     }
 
     private static int appointArmyCommander(CommandSourceStack src, int armyId, String characterId) {
@@ -2100,16 +4832,25 @@ public class TroopsMod {
         syncArmyHierarchy();
         ArmyRef ref = armyRef(player.serverLevel(), armyId);
         ArmyHierarchy.ArmyNode army = ref == null ? null : HIERARCHY.army(ref);
-        Character character = findArmyCharacter(army, characterId);
-        if (army == null || !army.owner.equals(player.getUUID().toString()) || character == null
-                || !HIERARCHY.appointArmyCommander(ref, characterId)) {
-            src.sendFailure(Component.literal("Живой Character из государства армии не найден или нет прав")); return 0;
+        if (army == null || !army.owner.equals(player.getUUID().toString())) {
+            src.sendFailure(Component.literal("Армия не найдена или принадлежит другому игроку")); return 0;
         }
-        ArmyLink.Found strategic = ArmyLink.find(armyId, army.realm, army.ref.mapId());
-        if (strategic != null) strategic.army().commander = characterId;
-        save();
-        src.sendSuccess(() -> Component.literal("Командующий армией «" + army.name + "»: " + character.name), false);
-        return 1;
+        try (PersonBinding binding = findArmyCharacter(army, characterId)) {
+            if (binding == null) {
+                src.sendFailure(Component.literal("Живой Character из государства армии не найден или нет прав")); return 0;
+            }
+            Character character = binding.character();
+            String commanderGlobalId = character.globalId;
+            if (!HIERARCHY.appointArmyCommander(ref, commanderGlobalId)) {
+                src.sendFailure(Component.literal("Не удалось назначить командующего")); return 0;
+            }
+            ArmyLink.Found strategic = ArmyLink.find(armyId, army.realm, army.ref.mapId());
+            if (strategic != null) strategic.army().commander = commanderGlobalId;
+            save();
+            String commanderName = character.name;
+            src.sendSuccess(() -> Component.literal("Командующий армией «" + army.name + "»: " + commanderName), false);
+            return 1;
+        }
     }
 
     private static int appointCorpsCommander(CommandSourceStack src, String corpsId, String characterId) {
@@ -2123,19 +4864,65 @@ public class TroopsMod {
         syncArmyHierarchy();
         ArmyHierarchy.Corps corps = HIERARCHY.corps(corpsId);
         ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
-        Character character = findArmyCharacter(army, characterId);
-        if (corps == null || army == null || !army.owner.equals(player.getUUID().toString())
-                || character == null || !HIERARCHY.appointCorpsCommander(corpsId, characterId)) {
+        if (corps == null || army == null || !army.owner.equals(player.getUUID().toString())) {
             src.sendFailure(Component.literal("Живой Character из государства армии не найден или нет прав")); return 0;
         }
-        save();
-        src.sendSuccess(() -> Component.literal("Командир корпуса «" + corps.name + "»: " + character.name), false);
-        return 1;
+        try (PersonBinding binding = findArmyCharacter(army, characterId)) {
+            if (binding == null) {
+                src.sendFailure(Component.literal("Живой Character из государства армии не найден или нет прав")); return 0;
+            }
+            Character character = binding.character();
+            if (!HIERARCHY.appointCorpsCommander(corpsId, character.globalId)) {
+                src.sendFailure(Component.literal("Не удалось назначить командира корпуса")); return 0;
+            }
+            save();
+            String commanderName = character.name;
+            src.sendSuccess(() -> Component.literal("Командир корпуса «" + corps.name + "»: " + commanderName), false);
+            return 1;
+        }
     }
 
     /** Appoints a living canonical wf-people Character who is physically present in the squad. */
     private static int appointCommander(CommandSourceStack src, String squadId, String characterId, boolean hero, int rank) {
         return executeMilitaryCommand(src, "military.appoint_squad_commander", squadId, characterId + "|" + hero + "|" + rank, () -> appointCommanderDirect(src, squadId, characterId, hero, rank));
+    }
+
+    private static int configureSquadAi(CommandSourceStack src, String squadId, String mode, double leash, int skill) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (squad == null || squad.transientSelection
+                || (!squad.owner.equals(player.getUUID().toString()) && !may(player))) {
+            src.sendFailure(Component.literal("Постоянный отряд не найден или у вас нет полномочий"));
+            return 0;
+        }
+        String selected = mode == null ? "" : mode.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("off".equals(selected) || "player".equals(selected)) {
+            DELEGATION.reclaim(squadId);
+            save();
+            src.sendSuccess(() -> Component.literal("Отряд «" + squad.name + "» снова под прямым управлением игрока"), false);
+            return 1;
+        }
+        if (!"delegated".equals(selected) && !"autonomous".equals(selected)) {
+            src.sendFailure(Component.literal("Режим: delegated, autonomous или off"));
+            return 0;
+        }
+        if (squad.leaderCharacterId.isBlank()) {
+            src.sendFailure(Component.literal("Сначала назначьте постоянного командира отряда через /wftroops appoint"));
+            return 0;
+        }
+        if (!DELEGATION.assign(squadId,
+                "autonomous".equals(selected) ? CommandDelegation.Mode.AUTONOMOUS : CommandDelegation.Mode.DELEGATED,
+                squad.leaderCharacterId, "defend-and-engage", leash, true, false, true, skill)) {
+            src.sendFailure(Component.literal("Не удалось назначить тактическое управление"));
+            return 0;
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("ИИ-командир активирован: «" + squad.name
+                + "» · режим " + selected + " · радиус " + (int) leash
+                + " · атака/оборона/отступление · преследование запрещено"), false);
+        return 1;
     }
 
     private static int appointCommanderDirect(CommandSourceStack src, String squadId, String characterId, boolean hero, int rank) {
@@ -2155,41 +4942,277 @@ public class TroopsMod {
             src.sendFailure(Component.literal("У отряда не определено государство/регион для разрешения Character ID"));
             return 0;
         }
-        boolean member = false;
-        for (String unitId : squad.members) {
-            TroopEntity troop = LIVE.get(unitId);
-            if (troop != null && characterId.equals(troop.characterId)) { member = true; break; }
+        try (PersonBinding binding = findRealmCharacter(squad.realm, characterId)) {
+            if (binding == null) {
+                src.sendFailure(Component.literal("Живой персонаж с таким Character ID не найден"));
+                return 0;
+            }
+            Character person = binding.character();
+            String personGlobalId = person.globalId;
+            boolean member = false;
+            for (String unitId : squad.members) {
+                TroopEntity troop = LIVE.get(unitId);
+                if (troop != null && personGlobalId.equals(troop.characterId)) { member = true; break; }
+            }
+            if (!member) {
+                src.sendFailure(Component.literal("Персонаж должен состоять в этом отряде"));
+                return 0;
+            }
+            if (hero && !PopulationSimulation.hasDuty(person, Duty.HERO)) {
+                src.sendFailure(Component.literal("Герой должен иметь роль HERO в общей симуляции населения"));
+                return 0;
+            }
+            if (!SQUADS.appointLeader(squadId, personGlobalId, hero, rank)) {
+                src.sendFailure(Component.literal("Не удалось назначить командира"));
+                return 0;
+            }
+            String appointedName = person.name;
+            src.sendSuccess(() -> Component.literal("Командир отряда «" + squad.name + "»: " + appointedName
+                    + (hero ? " (герой)" : "") + ", навык лидерства " + rank), false);
+            save();
+            return 1;
         }
-        if (!member) {
-            src.sendFailure(Component.literal("Персонаж должен состоять в этом отряде"));
+    }
+
+    /** Removes only the isolated temporary encounter belonging to this player. */
+    private static int stopAiTestBattle(ServerPlayer player) {
+        String realm = "wf_ai_test:" + player.getUUID();
+        List<Squads.Squad> testSquads = SQUADS.executionSquads().stream()
+                .filter(squad -> realm.equals(squad.realm)).toList();
+        LinkedHashSet<String> memberIds = new LinkedHashSet<>();
+        for (Squads.Squad squad : testSquads) memberIds.addAll(squad.members);
+        List<TroopEntity> encounter = new ArrayList<>();
+        for (String id : memberIds) {
+            TroopEntity troop = LIVE.get(id);
+            if (troop != null) encounter.add(troop);
+        }
+        for (TroopEntity troop : encounter) {
+            String id = troop.getUUID().toString();
+            troop.discard();
+            LIVE.remove(id, troop);
+            SQUADS.remove(id);
+        }
+        // Remove any remaining persisted test roster entries, including bodies that
+        // were unloaded before the stop command was issued.
+        for (Squads.Squad squad : testSquads)
+            for (String id : new ArrayList<>(squad.members)) SQUADS.remove(id);
+        List<Integer> testFortIds = FORTS.all().stream().filter(fort -> realm.equals(fort.realm)).map(fort -> fort.id).toList();
+        for (int fortId : testFortIds) FORTS.remove(fortId);
+        if (!saveDurably()) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: could not persist cleanup of AI test battle for {}", player.getUUID());
+            player.displayClientMessage(Component.literal("Тестовый бой остановлен в памяти, но очистка не сохранена; военные приказы заблокированы до сверки."), true);
             return 0;
         }
-        Character person = null;
-        for (MapData map : WorldForgeMod.loadedMaps().values()) {
-            if (map.titles == null) continue;
-            if (!squad.realm.isEmpty() && !map.titles.realms.containsKey(squad.realm)) continue;
-            CharacterRegistry registry = PeopleMod.registry(map);
-            if (registry == null) continue;
-            Character candidate = resolvePerson(registry, characterId);
-            if (candidate != null) { person = candidate; break; }
-        }
-        if (person == null || !person.alive) {
-            src.sendFailure(Component.literal("Живой персонаж с таким Character ID не найден"));
+        player.displayClientMessage(Component.literal(memberIds.isEmpty()
+                ? "Тестовый бой не найден." : "Тестовый бой остановлен. Удалено бойцов: " + memberIds.size()), false);
+        return memberIds.size();
+    }
+
+    /** Creates two isolated armies using the real troop entity, squad and combat executors. */
+    private static int startAiTestBattle(ServerPlayer player, String type, int count) {
+        return startConfiguredAiTestBattle(player, type, count, type, count, "field", "aggressive");
+    }
+
+    private static int startConfiguredAiTestBattle(ServerPlayer player, String attackerType, int attackerCount,
+                                                    String defenderType, int defenderCount, String mode, String doctrine) {
+        if (attackerCount < 1 || attackerCount > Squads.MAX_SIZE
+                || defenderCount < 1 || defenderCount > Squads.MAX_SIZE) {
+            player.displayClientMessage(Component.literal("Каждая сторона должна иметь от 1 до " + Squads.MAX_SIZE + " бойцов."), true);
             return 0;
         }
-        if (hero && !PopulationSimulation.hasDuty(person, Duty.HERO)) {
-            src.sendFailure(Component.literal("Герой должен иметь роль HERO в общей симуляции населения"));
+        if (!"field".equals(mode) && !"siege".equals(mode)) {
+            player.displayClientMessage(Component.literal("Режим боя должен быть field или siege."), true);
             return 0;
         }
-        if (!SQUADS.appointLeader(squadId, characterId, hero, rank)) {
-            src.sendFailure(Component.literal("Не удалось назначить командира"));
+        if (!Set.of("aggressive", "defensive", "cautious").contains(doctrine)) {
+            player.displayClientMessage(Component.literal("Неизвестная тактика ИИ."), true);
             return 0;
         }
-        Character appointed = person;
-        src.sendSuccess(() -> Component.literal("Командир отряда «" + squad.name + "»: " + appointed.name
-                + (hero ? " (герой)" : "") + ", навык лидерства " + rank), false);
-        save();
-        return 1;
+        TroopDefs.Unit attackerUnit = DEFS.units.get(attackerType);
+        TroopDefs.Unit defenderUnit = DEFS.units.get(defenderType);
+        if (attackerUnit == null || defenderUnit == null) {
+            player.displayClientMessage(Component.literal("Неизвестный тип войск. Список: /wftroops types"), true);
+            return 0;
+        }
+        stopAiTestBattle(player);
+        ServerLevel level = player.serverLevel();
+        String realm = "wf_ai_test:" + player.getUUID();
+        String playerOwner = player.getUUID().toString();
+        String botOwner = "wf_ai_test_bot_" + player.getUUID();
+        double yaw = Math.toRadians(player.getYRot());
+        double forwardX = -Math.sin(yaw), forwardZ = Math.cos(yaw);
+        double separation = "siege".equals(mode) ? 30.0 : 20.0;
+        double attackerX = player.getX() - forwardX * separation;
+        double attackerZ = player.getZ() - forwardZ * separation;
+        double defenderX = player.getX() + forwardX * separation;
+        double defenderZ = player.getZ() + forwardZ * separation;
+        Forts.Fort testFort = null;
+        if ("siege".equals(mode)) {
+            BlockPos fortPos = BlockPos.containing(defenderX, player.getY(), defenderZ);
+            if (!isChunkLoaded(level, fortPos)) {
+                player.displayClientMessage(Component.literal("Осада отменена: место крепости должно быть загружено."), true);
+                return 0;
+            }
+            testFort = FORTS.create("Тестовая крепость", botOwner, realm,
+                    level.dimension().location().toString(), defenderX, defenderZ, 18, 4);
+        }
+        List<TroopEntity> prepared = new ArrayList<>(attackerCount + defenderCount);
+        List<TroopEntity> attackerSide = new ArrayList<>(attackerCount);
+        List<TroopEntity> defenderSide = new ArrayList<>(defenderCount);
+        for (int side = 0; side < 2; side++) {
+            boolean attacking = side == 0;
+            int count = attacking ? attackerCount : defenderCount;
+            TroopDefs.Unit unit = attacking ? attackerUnit : defenderUnit;
+            String owner = attacking ? playerOwner : botOwner;
+            double centerX = attacking ? attackerX : defenderX;
+            double centerZ = attacking ? attackerZ : defenderZ;
+            float facing = player.getYRot() + (attacking ? 0 : 180);
+            Formations.Type formation = !attacking && testFort != null ? Formations.Type.CIRCLE : Formations.Type.BLOCK;
+            List<double[]> slots = Formations.place(Formations.slots(formation, count, 1.6), centerX, centerZ, facing);
+            List<TroopEntity> sideRoster = attacking ? attackerSide : defenderSide;
+            for (double[] slot : slots) {
+                int bx = (int) Math.floor(slot[0]), bz = (int) Math.floor(slot[1]);
+                if (!isChunkLoaded(level, new BlockPos(bx, level.getMinBuildHeight(), bz))) {
+                    for (TroopEntity troop : prepared) troop.discard();
+                    if (testFort != null) FORTS.remove(testFort.id);
+                    player.displayClientMessage(Component.literal("Бой отменён: точки появления должны быть в загруженных чанках."), true);
+                    return 0;
+                }
+                TroopEntity troop = TROOP.get().create(level);
+                if (troop == null) {
+                    for (TroopEntity existing : prepared) existing.discard();
+                    if (testFort != null) FORTS.remove(testFort.id);
+                    player.displayClientMessage(Component.literal("Не удалось подготовить весь состав; бой отменён."), true);
+                    return 0;
+                }
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                troop.moveTo(slot[0], y, slot[1], facing, 0);
+                troop.setup(unit, owner);
+                troop.realm = realm;
+                troop.engage = TroopEntity.Engage.FULL;
+                if (!attacking && testFort != null) troop.fortId = testFort.id;
+                sideRoster.add(troop);
+                prepared.add(troop);
+            }
+        }
+        List<TroopEntity> spawned = new ArrayList<>(prepared.size());
+        for (TroopEntity troop : prepared) {
+            if (!level.addFreshEntity(troop)) {
+                for (TroopEntity entity : spawned) entity.discard();
+                for (TroopEntity entity : prepared) if (!spawned.contains(entity)) entity.discard();
+                if (testFort != null) FORTS.remove(testFort.id);
+                player.displayClientMessage(Component.literal("Minecraft отклонил создание армии; сценарий отменён."), true);
+                return 0;
+            }
+            spawned.add(troop);
+        }
+        Squads.Squad playerSquad = SQUADS.create(playerOwner, "Атакующая армия",
+                attackerSide.stream().map(t -> t.getUUID().toString()).toList());
+        Squads.Squad botSquad = SQUADS.create(botOwner, "Оборона ИИ",
+                defenderSide.stream().map(t -> t.getUUID().toString()).toList());
+        playerSquad.realm = realm;
+        botSquad.realm = realm;
+        playerSquad.stance = Squads.Stance.AGGRESSIVE;
+        botSquad.stance = "aggressive".equals(doctrine) ? Squads.Stance.AGGRESSIVE : Squads.Stance.DEFENSIVE;
+        playerSquad.formation = Formations.Type.BLOCK;
+        botSquad.formation = testFort != null ? Formations.Type.CIRCLE : Formations.Type.BLOCK;
+        playerSquad.cx = attackerSide.stream().mapToDouble(Entity::getX).average().orElse(attackerX);
+        playerSquad.cz = attackerSide.stream().mapToDouble(Entity::getZ).average().orElse(attackerZ);
+        botSquad.cx = defenderSide.stream().mapToDouble(Entity::getX).average().orElse(defenderX);
+        botSquad.cz = defenderSide.stream().mapToDouble(Entity::getZ).average().orElse(defenderZ);
+        for (TroopEntity troop : attackerSide) troop.setSquadId(playerSquad.id);
+        for (TroopEntity troop : defenderSide) troop.setSquadId(botSquad.id);
+        SQUADS.command(playerSquad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE, botSquad.cx, botSquad.cz, ""), false);
+        if ("aggressive".equals(doctrine)) {
+            SQUADS.command(botSquad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE, playerSquad.cx, playerSquad.cz, ""), false);
+        } else if ("cautious".equals(doctrine)) {
+            SQUADS.command(botSquad.id, new Squads.Order(Squads.Kind.GUARD, botSquad.cx, botSquad.cz, ""), false);
+        } else {
+            SQUADS.command(botSquad.id, new Squads.Order(Squads.Kind.HOLD, botSquad.cx, botSquad.cz, ""), false);
+        }
+        if (!saveDurably()) {
+            for (TroopEntity troop : spawned) troop.discard();
+            SQUADS.disband(playerSquad.id);
+            SQUADS.disband(botSquad.id);
+            if (testFort != null) FORTS.remove(testFort.id);
+            actionPersistenceBlocked = true;
+            player.displayClientMessage(Component.literal("Сохранение тестового сценария не удалось; создание отменено."), true);
+            return 0;
+        }
+        player.displayClientMessage(Component.literal("Бой начат: " + attackerCount + " × " + attackerUnit.name()
+                + " против " + defenderCount + " × " + defenderUnit.name()
+                + ("siege".equals(mode) ? " · осада" : " · поле")
+                + " · ИИ: " + doctrine + " · /wftroops testbattle stop"), false);
+        return attackerCount + defenderCount;
+    }
+
+    /**
+     * Creative deployment is deliberately independent from settlement economy:
+     * no barracks, instructor, stock or treasury are required. Squads remain capped
+     * at MAX_SIZE, so large creative requests are split into valid independent groups.
+     */
+    private static int raiseCreative(ServerPlayer player, TroopDefs.Unit unit, int amount) {
+        if (amount < 1 || amount > 1000) {
+            player.displayClientMessage(Component.literal("Творческий призыв: допустимо от 1 до 1000 бойцов за один заказ."), true);
+            return 0;
+        }
+        ServerLevel level = player.serverLevel();
+        String owner = player.getUUID().toString();
+        List<TroopEntity> prepared = new ArrayList<>(amount);
+        List<List<TroopEntity>> groups = new ArrayList<>();
+        for (int offset = 0; offset < amount; offset += Squads.MAX_SIZE) {
+            int count = Math.min(Squads.MAX_SIZE, amount - offset);
+            int groupIndex = groups.size();
+            double angle = groupIndex * 2.399963229728653;
+            double radius = groupIndex == 0 ? 0.0 : 4.0 + Math.sqrt(groupIndex) * 2.0;
+            double centerX = player.getX() + Math.cos(angle) * radius;
+            double centerZ = player.getZ() + Math.sin(angle) * radius;
+            List<Formations.Slot> slots = Formations.slots(Formations.Type.BLOCK, count, 1.6);
+            List<double[]> positions = Formations.place(slots, centerX, centerZ, player.getYRot() + 180);
+            List<TroopEntity> group = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                TroopEntity troop = TROOP.get().create(level);
+                if (troop == null) {
+                    for (TroopEntity existing : prepared) existing.discard();
+                    player.displayClientMessage(Component.literal("Не удалось подготовить весь отряд; создание отменено."), true);
+                    return 0;
+                }
+                double x = positions.get(i)[0], z = positions.get(i)[1];
+                int bx = (int)Math.floor(x), bz = (int)Math.floor(z);
+                if (!isChunkLoaded(level, new BlockPos(bx, level.getMinBuildHeight(), bz))) {
+                    for (TroopEntity existing : prepared) existing.discard();
+                    troop.discard();
+                    player.displayClientMessage(Component.literal("Творческий призыв остановлен: область появления не загружена."), true);
+                    return 0;
+                }
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                troop.moveTo(x, y, z, player.getYRot(), 0);
+                troop.setup(unit, owner);
+                troop.realm = "";
+                troop.deferCharacterBinding = false;
+                group.add(troop);
+                prepared.add(troop);
+            }
+            groups.add(group);
+        }
+        for (TroopEntity troop : prepared) {
+            if (!level.addFreshEntity(troop)) {
+                for (TroopEntity spawned : prepared) spawned.discard();
+                player.displayClientMessage(Component.literal("Мир отклонил создание; все подготовленные бойцы удалены."), true);
+                return 0;
+            }
+        }
+        for (List<TroopEntity> group : groups) {
+            List<String> ids = group.stream().map(troop -> troop.getUUID().toString()).toList();
+            Squads.Squad squad = SQUADS.create(owner, null, ids);
+            squad.cx = group.get(0).getX();
+            squad.cz = group.get(0).getZ();
+            for (TroopEntity troop : group) troop.setSquadId(squad.id);
+        }
+        player.displayClientMessage(Component.literal("Творческий призыв: " + amount + " × " + unit.name()
+                + ". Создано отрядов: " + groups.size() + "; здания и ресурсы не требуются."), false);
+        return amount;
     }
 
     /** Наём только из завершённого и укомплектованного профильного здания; списывает снабжение поселения и золото игрока/казны. */
@@ -2204,6 +5227,11 @@ public class TroopsMod {
 
         TroopDefs.Unit unit = DEFS.units.get(type);
         if (unit == null) { src.sendFailure(Component.literal("Нет такого типа: " + type)); return 0; }
+        if (p.isCreative()) return raiseCreative(p, unit, n);
+        if (n > Squads.MAX_SIZE) {
+            src.sendFailure(Component.literal("В обычном режиме за один заказ можно нанять не более " + Squads.MAX_SIZE + " бойцов."));
+            return 0;
+        }
         if (!ModList.get().isLoaded("wf_settle")) {
             src.sendFailure(Component.literal("Для найма требуется wf_settle и построенное военное здание."));
             return 0;
@@ -2519,32 +5547,31 @@ public class TroopsMod {
         for (TroopEntity troop : stagedReturns) {
             boolean released;
             if (ModList.get().isLoaded("wf_people")) {
-                PersonBinding binding = bindPerson(troop, false);
-                if (binding == null && (troop.characterId == null || troop.characterId.isBlank()))
-                    binding = findCharacterForTroopEntity(troop.getUUID().toString());
-                if (binding == null) {
-                    actionPersistenceBlocked = true;
-                    src.sendFailure(Component.literal("Не удалось разрешить Character перед возвратом; физический солдат сохранён"));
-                    continue;
-                }
-                var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
-                        binding.character().globalId, troop.getUUID().toString(),
-                        dev.worldforge.troops.MilitaryTransitionLedger.Kind.STRATEGIC_RETURN,
-                        Math.max(1, PeopleMod.YEAR), "");
-                try {
-                    troop.setInvulnerable(true);
-                    TRANSITIONS.stage(pending);
-                    if (!saveDurably()) {
+                try (PersonBinding binding = bindPerson(troop, false)) {
+                    if (binding == null) {
                         actionPersistenceBlocked = true;
-                        src.sendFailure(Component.literal("Не удалось сохранить терминальную квитанцию возврата; солдат оставлен в мире"));
+                        src.sendFailure(Component.literal("Не удалось разрешить Character перед возвратом; физический солдат сохранён"));
                         continue;
                     }
-                    released = completeStrategicReturnTransition(pending, troop);
-                } catch (RuntimeException error) {
-                    actionPersistenceBlocked = true;
-                    LOGGER.error("wf_troops: could not stage strategic return for {}: {}",
-                            binding.character().globalId, error.toString(), error);
-                    released = false;
+                    String globalId = binding.character().globalId;
+                    var pending = new dev.worldforge.troops.MilitaryTransitionLedger.Pending(
+                            globalId, troop.getUUID().toString(),
+                            dev.worldforge.troops.MilitaryTransitionLedger.Kind.STRATEGIC_RETURN,
+                            Math.max(1, PeopleMod.YEAR), "");
+                    try {
+                        troop.setInvulnerable(true);
+                        TRANSITIONS.stage(pending);
+                        if (!saveDurably()) {
+                            actionPersistenceBlocked = true;
+                            src.sendFailure(Component.literal("Не удалось сохранить терминальную квитанцию возврата; солдат оставлен в мире"));
+                            continue;
+                        }
+                        released = completeStrategicReturnTransition(pending, troop);
+                    } catch (RuntimeException error) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf-troops: could not stage strategic return for {}: {}", globalId, error.toString(), error);
+                        released = false;
+                    }
                 }
             } else {
                 released = releaseBodyDurably(troop);
@@ -2569,18 +5596,20 @@ public class TroopsMod {
 
     /** Removes a physical troop body without killing the underlying person (return, rollback or disband). */
     private static void releaseBody(TroopEntity troop) {
-        PersonBinding binding = bindPerson(troop, false);
-        if (binding != null) {
-            Character person = binding.character();
-            binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
-            person.props.remove("wf_troop_uuid");
-            person.props.remove("wf_troop_unit");
-            person.props.remove("wf_army_id");
-            person.props.remove("wf_combat_xp");
-            person.props.remove("wf_veteran_rank");
+        try (PersonBinding binding = bindPerson(troop, false)) {
+            if (binding != null) {
+                Character person = binding.character();
+                binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
+                person.props.remove("wf_troop_uuid");
+                person.props.remove("wf_troop_unit");
+                person.props.remove("wf_army_id");
+                person.props.remove("wf_combat_xp");
+                person.props.remove("wf_veteran_rank");
+                binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+            }
         }
         String id = troop.getUUID().toString();
-        LIVE.remove(id);
+        removeLive(id);
         SQUADS.remove(id);
     }
 
@@ -2588,22 +5617,21 @@ public class TroopsMod {
     private static boolean releaseBodyDurably(TroopEntity troop) {
         if (troop == null) return false;
         if (ModList.get().isLoaded("wf_people")) {
-            String entityUuid = troop.getUUID().toString();
-            PersonBinding binding = bindPerson(troop, false);
-            if (binding == null && (troop.characterId == null || troop.characterId.isBlank()))
-                binding = findCharacterForTroopEntity(entityUuid);
-            if (binding == null) return false;
-            Character person = binding.character();
-            binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
-            person.props.remove("wf_troop_uuid");
-            person.props.remove("wf_troop_unit");
-            person.props.remove("wf_army_id");
-            person.props.remove("wf_combat_xp");
-            person.props.remove("wf_veteran_rank");
-            if (server == null || !PeopleMod.persistCharacter(person, server)) return false;
+            try (PersonBinding binding = bindPerson(troop, false)) {
+                if (binding == null) return false;
+                Character person = binding.character();
+                binding.registry().unbindEntity(person.id, "troop", troop.getUUID().toString());
+                person.props.remove("wf_troop_uuid");
+                person.props.remove("wf_troop_unit");
+                person.props.remove("wf_army_id");
+                person.props.remove("wf_combat_xp");
+                person.props.remove("wf_veteran_rank");
+                binding.registry().access().mutateGlobal(person.globalId, ignored -> { });
+                if (server == null || !PeopleMod.persistCharacter(person, server)) return false;
+            }
         }
         String id = troop.getUUID().toString();
-        LIVE.remove(id);
+        removeLive(id);
         SQUADS.remove(id);
         return true;
     }

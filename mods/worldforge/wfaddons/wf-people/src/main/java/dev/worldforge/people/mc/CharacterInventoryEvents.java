@@ -1,12 +1,14 @@
 package dev.worldforge.people.mc;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.mod.api.ActionExecutionService;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
 import dev.worldforge.people.CharacterInventoryActions;
+import dev.worldforge.people.CharacterAccessService;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
@@ -17,11 +19,13 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -74,7 +78,8 @@ public final class CharacterInventoryEvents {
         }
         if (!(clickedEntity instanceof BlockEntity) || clickedEntity == null) return;
 
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+        Character actor = actorLease == null ? null : actorLease.get();
         if (actor == null) return; // Vanilla storage remains available before Genesis creates the canonical player Character.
         if (!PeopleMod.identityPartitionsReady()) {
             player.sendSystemMessage(Component.literal("Общие хранилища закрыты: не все реестры персонажей восстановлены."));
@@ -106,70 +111,79 @@ public final class CharacterInventoryEvents {
             event.setCancellationResult(InteractionResult.FAIL);
             return;
         }
-        if (!anyMetadata) {
-            sourceKey = sourceKey(event.getLevel().dimension().location().toString(), anchorPos);
-            containerId = "block_" + UUID.nameUUIDFromBytes(sourceKey.getBytes(StandardCharsets.UTF_8))
-                    .toString().replace("-", "");
-            if (!claim(player, actor, physical, containerId, sourceKey)) {
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.FAIL);
-                return;
-            }
-            ownerId = actor.globalId;
-        } else {
-            Character owner = PeopleMod.authority().getGlobal(ownerId);
-            if (owner != null && !owner.alive) {
-                String heirId = String.valueOf(owner.props.getOrDefault("estate.recipient_global_id", ""));
-                Character heir = PeopleMod.authority().getGlobal(heirId);
-                if (heir != null && CharacterInventory.hasContainer(heir, containerId)) {
+        CharacterAccessService.Lease ownerLease = anyMetadata
+                ? PeopleMod.authority().acquireGlobal(ownerId) : null;
+        Character initialOwner = ownerLease == null ? null : ownerLease.get();
+        String heirId = initialOwner != null && !initialOwner.alive
+                ? String.valueOf(initialOwner.props.getOrDefault("estate.recipient_global_id", "")) : "";
+        CharacterAccessService.Lease heirLease = !heirId.isBlank()
+                ? PeopleMod.authority().acquireGlobal(heirId) : null;
+        try (ownerLease; heirLease) {
+            Character owner;
+            if (!anyMetadata) {
+                sourceKey = sourceKey(event.getLevel().dimension().location().toString(), anchorPos);
+                containerId = "block_" + UUID.nameUUIDFromBytes(sourceKey.getBytes(StandardCharsets.UTF_8))
+                        .toString().replace("-", "");
+                if (!claim(player, actor, physical, containerId, sourceKey)) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.FAIL);
+                    return;
+                }
+                ownerId = actor.globalId;
+                owner = actor;
+            } else {
+                owner = initialOwner;
+                Character heir = heirLease == null ? null : heirLease.get();
+                if (owner != null && !owner.alive && heir != null
+                        && CharacterInventory.hasContainer(heir, containerId)) {
                     owner = heir;
                     ownerId = heir.globalId;
                 }
+                if (owner == null || !CharacterInventory.hasContainer(owner, containerId)
+                        || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
+                    player.sendSystemMessage(Component.literal("Контейнер принадлежит другому персонажу или доступ не предоставлен."));
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.FAIL);
+                    return;
+                }
             }
-            if (owner == null || !CharacterInventory.hasContainer(owner, containerId)
-                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
-                player.sendSystemMessage(Component.literal("Контейнер принадлежит другому персонажу или доступ не предоставлен."));
+
+            if (owner == null || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
                 event.setCanceled(true);
                 event.setCancellationResult(InteractionResult.FAIL);
                 return;
             }
-        }
 
-        Character owner = PeopleMod.authority().getGlobal(ownerId);
-        if (owner == null || !CharacterInventory.canAccessContainer(owner, containerId, actor)) {
+            try {
+                // Validate the complete canonical contents before touching either physical chest half.
+                CharacterInventory.containerItems(owner, containerId);
+            } catch (RuntimeException corruptLedger) {
+                player.sendSystemMessage(Component.literal(
+                        "Хранилище заблокировано: данные предметов повреждены. Физические блоки не очищены."));
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.FAIL);
+                return;
+            }
+
+            // Both halves carry the same durable owner/container/source identity. If a chunk save
+            // persisted only one half, the next interaction repairs the missing half from the other.
+            writeMetadata(anchorEntity, ownerId, containerId, sourceKey);
+            if (otherEntity != null) writeMetadata(otherEntity, ownerId, containerId, sourceKey);
+            clearPhysical(physical, clickedEntity, otherEntity);
+
+            SimpleContainer view = new SimpleContainer(54);
+            Character resolvedOwner = owner;
+            String resolvedContainer = containerId;
+            BlockPos menuPosition = anchorPos.immutable();
+            BlockPos menuPartner = partnerPos == null ? null : partnerPos.immutable();
+            NetworkHooks.openScreen(player, new SimpleMenuProvider(
+                    (id, playerInventory, ignored) -> new SharedCharacterContainerMenu(
+                            id, playerInventory, player, resolvedOwner, resolvedContainer, menuPosition, menuPartner, view),
+                    Component.literal("Character Storage")));
             event.setCanceled(true);
-            event.setCancellationResult(InteractionResult.FAIL);
-            return;
+            event.setCancellationResult(InteractionResult.SUCCESS);
         }
-
-        try {
-            // Validate the complete canonical contents before touching either physical chest half.
-            CharacterInventory.containerItems(owner, containerId);
-        } catch (RuntimeException corruptLedger) {
-            player.sendSystemMessage(Component.literal(
-                    "Хранилище заблокировано: данные предметов повреждены. Физические блоки не очищены."));
-            event.setCanceled(true);
-            event.setCancellationResult(InteractionResult.FAIL);
-            return;
         }
-
-        // Both halves carry the same durable owner/container/source identity. If a chunk save
-        // persisted only one half, the next interaction repairs the missing half from the other.
-        writeMetadata(anchorEntity, ownerId, containerId, sourceKey);
-        if (otherEntity != null) writeMetadata(otherEntity, ownerId, containerId, sourceKey);
-        clearPhysical(physical, clickedEntity, otherEntity);
-
-        SimpleContainer view = new SimpleContainer(54);
-        Character resolvedOwner = owner;
-        String resolvedContainer = containerId;
-        BlockPos menuPosition = anchorPos.immutable();
-        BlockPos menuPartner = partnerPos == null ? null : partnerPos.immutable();
-        NetworkHooks.openScreen(player, new SimpleMenuProvider(
-                (id, playerInventory, ignored) -> new SharedCharacterContainerMenu(
-                        id, playerInventory, player, resolvedOwner, resolvedContainer, menuPosition, menuPartner, view),
-                Component.literal("Character Storage")));
-        event.setCanceled(true);
-        event.setCancellationResult(InteractionResult.SUCCESS);
     }
 
     private static String compatibleMetadata(CompoundTag primary, CompoundTag secondary, String key) {
@@ -204,7 +218,7 @@ public final class CharacterInventoryEvents {
         for (int i = 0; i < physical.getContainerSize(); i++) {
             ItemStack stack = physical.getItem(i);
             if (stack.isEmpty()) continue;
-            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+            var key = ForgeRegistries.ITEMS.getKey(stack.getItem());
             if (key == null) return false;
             stacks.add(new CharacterInventory.Item(key.toString(), stack.getCount(),
                     stack.save(new CompoundTag()).toString()));
@@ -219,7 +233,10 @@ public final class CharacterInventoryEvents {
         ActionExecutionService.Task task = CharacterInventoryActions.executeDurable(
                 WorldForgeApi.actionExecution(), request, "inventory.container.claim", owner, owner,
                 args, minute, WorldForgeMod.actionExecutionFile(player.getServer()),
-                () -> CharacterInventory.importContainerItems(owner, containerId, sourceKey, stacks),
+                () -> CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(),
+                        List.of(owner.globalId), participants ->
+                                CharacterInventory.importContainerItems(
+                                        participants.get(owner.globalId), containerId, sourceKey, stacks)),
                 () -> PeopleMod.persistCharacter(owner, player.getServer()),
                 "Physical container imported");
         if (task.status() != ActionExecutionService.Status.SUCCEEDED
@@ -245,18 +262,223 @@ public final class CharacterInventoryEvents {
 
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(
-                Commands.literal("wfinventory")
-                        .then(Commands.literal("share")
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> changeAccess(
-                                                context.getSource().getPlayerOrException(),
-                                                EntityArgument.getPlayer(context, "player"), true))))
-                        .then(Commands.literal("unshare")
-                                .then(Commands.argument("player", EntityArgument.player())
-                                        .executes(context -> changeAccess(
-                                                context.getSource().getPlayerOrException(),
-                                                EntityArgument.getPlayer(context, "player"), false)))));
+        var npc = Commands.literal("npc");
+        npc.then(Commands.literal("give")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                EntityArgument.getEntity(context, "target"), 0, ""))));
+        npc.then(Commands.literal("equip")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .executes(context -> transferHeld(context.getSource().getPlayerOrException(),
+                                        EntityArgument.getEntity(context, "target"), 1,
+                                        StringArgumentType.getString(context, "slot"))))));
+        npc.then(Commands.literal("unequip")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .executes(context -> changeNpcEquipment(context.getSource().getPlayerOrException(),
+                                        EntityArgument.getEntity(context, "target"),
+                                        StringArgumentType.getString(context, "slot"), false)))));
+        npc.then(Commands.literal("list")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .executes(context -> listNpcInventory(context.getSource().getPlayerOrException(),
+                                EntityArgument.getEntity(context, "target")))));
+        npc.then(Commands.literal("take")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(1,64))
+                                        .executes(context -> takeNpcItem(context.getSource().getPlayerOrException(),
+                                                EntityArgument.getEntity(context,"target"),
+                                                StringArgumentType.getString(context,"item"),
+                                                IntegerArgumentType.getInteger(context,"amount")))))));
+        npc.then(Commands.literal("wear")
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .then(Commands.argument("item", StringArgumentType.word())
+                                        .executes(context -> wearNpcItem(context.getSource().getPlayerOrException(),
+                                                EntityArgument.getEntity(context,"target"),
+                                                StringArgumentType.getString(context,"slot"),
+                                                StringArgumentType.getString(context,"item")))))));
+        var root = Commands.literal("wfinventory");
+        root.then(Commands.literal("share")
+                .then(Commands.argument("player", EntityArgument.player())
+                        .executes(context -> changeAccess(context.getSource().getPlayerOrException(),
+                                EntityArgument.getPlayer(context, "player"), true))));
+        root.then(Commands.literal("unshare")
+                .then(Commands.argument("player", EntityArgument.player())
+                        .executes(context -> changeAccess(context.getSource().getPlayerOrException(),
+                                EntityArgument.getPlayer(context, "player"), false))));
+        root.then(npc);
+        event.getDispatcher().register(root);
+    }
+
+    private static String npcCharacterId(Entity target) {
+        for (String method : List.of("globalCharacterId", "characterId", "syncedCharacterId")) {
+            try {
+                Object value = target.getClass().getMethod(method).invoke(target);
+                if (value instanceof String id && !id.isBlank()) return id;
+            } catch (ReflectiveOperationException ignored) { }
+        }
+        return "";
+    }
+
+    private static String npcOwner(Entity target, String method) {
+        try {
+            Object value = target.getClass().getMethod(method).invoke(target);
+            return value instanceof String id ? id : "";
+        } catch (ReflectiveOperationException ignored) { return ""; }
+    }
+
+    /**
+     * Runs an NPC inventory operation while its canonical character remains pinned.
+     * The callback must not retain the Character after it returns.
+     */
+    private static int withAuthorizedNpcCharacter(ServerPlayer player, Entity target,
+                                                   java.util.function.ToIntFunction<Character> operation) {
+        if (target == null || !target.isAlive() || target.level() != player.level()) return 0;
+        String actor = player.getUUID().toString();
+        boolean operator = player.hasPermissions(2);
+        String owner = npcOwner(target, "ownerId");
+        String controller = npcOwner(target, "controllerId");
+        if (!operator && !actor.equals(owner) && !actor.equals(controller)) {
+            player.sendSystemMessage(Component.literal("У вас нет права управлять инвентарём этого NPC."));
+            return 0;
+        }
+        String globalId = npcCharacterId(target);
+        if (globalId.isBlank()) {
+            player.sendSystemMessage(Component.literal("Канонический персонаж NPC не найден или недоступен."));
+            return 0;
+        }
+        try (CharacterAccessService.Lease npcLease = PeopleMod.authority().acquireGlobal(globalId)) {
+            Character npc = npcLease == null ? null : npcLease.get();
+            if (npc == null || !npc.alive) {
+                player.sendSystemMessage(Component.literal("Канонический персонаж NPC не найден или недоступен."));
+                return 0;
+            }
+            return operation.applyAsInt(npc);
+        }
+    }
+
+    /** Transfer the exact held item into the NPC's canonical Character inventory, not its transient entity slots. */
+    private static int transferHeld(ServerPlayer player, Entity target, int equip, String slot) {
+        return withAuthorizedNpcCharacter(player, target, npc -> {
+            ItemStack held = player.getMainHandItem();
+            if (held.isEmpty()) {
+                player.sendSystemMessage(Component.literal("Возьмите предмет в основную руку."));
+                return 0;
+            }
+            if (equip == 1 && !List.of("mainhand", "offhand", "head", "chest", "legs", "feet").contains(slot)) {
+                player.sendSystemMessage(Component.literal("Слот: mainhand, offhand, head, chest, legs или feet."));
+                return 0;
+            }
+            try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+                Character actor = actorLease == null ? null : actorLease.get();
+                if (actor == null || !PlayerInventoryBridge.syncNow(player)) {
+                    player.sendSystemMessage(Component.literal("Не удалось синхронизировать ваш Character-инвентарь; предмет не передан."));
+                    return 0;
+                }
+                String itemId = ForgeRegistries.ITEMS.getKey(held.getItem()).toString();
+                int amount = equip == 1 ? 1 : held.getCount();
+                if (!CharacterInventory.transferByGlobalId(PeopleMod.authority(), actor.globalId, npc.globalId, itemId, amount)) {
+                    player.sendSystemMessage(Component.literal("Передача отклонена: предмет не найден в каноническом инвентаре или персонаж занят другой операцией."));
+                    return 0;
+                }
+                if (equip == 1 && !CharacterInventory.equip(npc, slot, itemId)) {
+                    PeopleMod.persistCharacter(npc, player.getServer());
+                    PlayerInventoryBridge.projectNow(player);
+                    player.sendSystemMessage(Component.literal("Предмет передан в инвентарь NPC, но не удалось надеть его; предмет сохранён в инвентаре NPC."));
+                    return 0;
+                }
+                boolean targetSaved = PeopleMod.persistCharacter(npc, player.getServer());
+                boolean playerProjected = PlayerInventoryBridge.projectNow(player);
+                if (!targetSaved || !playerProjected) {
+                    player.sendSystemMessage(Component.literal("Передача применена, но сохранение одной из сторон не подтверждено. Предметы оставлены в канонических реестрах; проверьте инвентари."));
+                    return 0;
+                }
+                refreshNpcEquipment(target);
+                player.sendSystemMessage(Component.literal(equip == 1
+                        ? "Предмет передан и экипирован: " + slot
+                        : "Передано NPC: " + held.getHoverName().getString() + " ×" + amount));
+                return 1;
+            }
+        });
+    }
+
+    private static int changeNpcEquipment(ServerPlayer player, Entity target, String slot, boolean equip) {
+        return withAuthorizedNpcCharacter(player, target, npc -> {
+            if (!List.of("mainhand", "offhand", "head", "chest", "legs", "feet").contains(slot)) {
+                player.sendSystemMessage(Component.literal("Неизвестный слот экипировки."));
+                return 0;
+            }
+            boolean changed = equip ? false : CharacterInventory.unequip(npc, slot);
+            if (!changed || !PeopleMod.persistCharacter(npc, player.getServer())) {
+                player.sendSystemMessage(Component.literal("Слот пуст или изменение не удалось сохранить."));
+                return 0;
+            }
+            refreshNpcEquipment(target);
+            player.sendSystemMessage(Component.literal("Предмет снят со слота " + slot + " и помещён в личный инвентарь NPC."));
+            return 1;
+        });
+    }
+
+    private static int takeNpcItem(ServerPlayer player, Entity target, String itemId, int amount) {
+        return withAuthorizedNpcCharacter(player, target, npc -> {
+            try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+                Character actor = actorLease == null ? null : actorLease.get();
+                if (actor == null || !PlayerInventoryBridge.syncNow(player)) return 0;
+                if (!CharacterInventory.transferByGlobalId(PeopleMod.authority(), npc.globalId, actor.globalId, itemId, amount)) {
+                    player.sendSystemMessage(Component.literal("У NPC нет такого количества предметов."));
+                    return 0;
+                }
+                boolean saved = PeopleMod.persistCharacter(npc, player.getServer());
+                boolean projected = PlayerInventoryBridge.projectNow(player);
+                if (!saved || !projected) {
+                    player.sendSystemMessage(Component.literal("Передача применена, но сохранение не подтверждено; проверьте оба инвентаря."));
+                    return 0;
+                }
+                refreshNpcEquipment(target);
+                player.sendSystemMessage(Component.literal("Получено из инвентаря NPC: " + itemId + " ×" + amount));
+                return 1;
+            }
+        });
+    }
+
+    private static int wearNpcItem(ServerPlayer player, Entity target, String slot, String itemId) {
+        return withAuthorizedNpcCharacter(player, target, npc -> {
+            if (!List.of("mainhand", "offhand", "head", "chest", "legs", "feet").contains(slot)
+                    || !CharacterInventory.equip(npc, slot, itemId)) {
+                player.sendSystemMessage(Component.literal("Не удалось экипировать предмет: проверьте слот и наличие предмета в инвентаре NPC."));
+                return 0;
+            }
+            if (!PeopleMod.persistCharacter(npc, player.getServer())) {
+                player.sendSystemMessage(Component.literal("Экипировка изменена в памяти, но сохранение не подтверждено."));
+                return 0;
+            }
+            refreshNpcEquipment(target);
+            player.sendSystemMessage(Component.literal("NPC экипирован: " + itemId + " → " + slot));
+            return 1;
+        });
+    }
+
+    private static int listNpcInventory(ServerPlayer player, Entity target) {
+        return withAuthorizedNpcCharacter(player, target, npc -> {
+            player.sendSystemMessage(Component.literal("Инвентарь NPC:"));
+            for (CharacterInventory.Item item : CharacterInventory.items(npc))
+                player.sendSystemMessage(Component.literal(" • " + item.id() + " ×" + item.count()));
+            for (var entry : CharacterInventory.equipment(npc).entrySet())
+                player.sendSystemMessage(Component.literal(" • " + entry.getKey() + ": " + entry.getValue().id()));
+            return 1;
+        });
+    }
+
+    private static void refreshNpcEquipment(Entity target) {
+        if (target instanceof WFNpc npc) {
+            npc.refreshEquipmentFromLedger();
+            return;
+        }
+        try {
+            target.getClass().getMethod("refreshName").invoke(target);
+        } catch (ReflectiveOperationException ignored) { }
     }
 
     private static int changeAccess(ServerPlayer player, ServerPlayer target, boolean grant) {
@@ -264,9 +486,12 @@ public final class CharacterInventoryEvents {
             player.sendSystemMessage(Component.literal("Сначала откройте управляемый общий контейнер."));
             return 0;
         }
-        Character owner = PeopleMod.authority().getGlobal(menu.ownerGlobalId());
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
-        Character grantee = PeopleMod.playerCharacter(target.getUUID());
+        try (CharacterAccessService.Lease ownerLease = PeopleMod.authority().acquireGlobal(menu.ownerGlobalId());
+             CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID());
+             CharacterAccessService.Lease granteeLease = PeopleMod.playerCharacterLease(target.getUUID())) {
+        Character owner = ownerLease == null ? null : ownerLease.get();
+        Character actor = actorLease == null ? null : actorLease.get();
+        Character grantee = granteeLease == null ? null : granteeLease.get();
         if (owner == null || actor == null || grantee == null || !owner.globalId.equals(actor.globalId)) {
             player.sendSystemMessage(Component.literal("Доступ может менять только персонаж-владелец; оба аккаунта должны иметь Genesis-персонажа."));
             return 0;
@@ -280,9 +505,12 @@ public final class CharacterInventoryEvents {
         ActionExecutionService.Task task = CharacterInventoryActions.executeDurable(
                 WorldForgeApi.actionExecution(), request, actionId, owner, actor, args, minute,
                 WorldForgeMod.actionExecutionFile(player.getServer()),
-                () -> grant
-                        ? CharacterInventory.grantContainerAccess(owner, menu.containerId(), grantee.globalId)
-                        : CharacterInventory.revokeContainerAccess(owner, menu.containerId(), grantee.globalId),
+                () -> CharacterAccessService.mutateGlobalsIfChanged(PeopleMod.authority(),
+                        List.of(owner.globalId), participants -> grant
+                                ? CharacterInventory.grantContainerAccess(
+                                        participants.get(owner.globalId), menu.containerId(), grantee.globalId)
+                                : CharacterInventory.revokeContainerAccess(
+                                        participants.get(owner.globalId), menu.containerId(), grantee.globalId)),
                 () -> PeopleMod.persistCharacter(owner, player.getServer()),
                 grant ? "Access granted" : "Access revoked");
         if (task.status() != ActionExecutionService.Status.SUCCEEDED) {
@@ -291,5 +519,6 @@ public final class CharacterInventoryEvents {
         }
         player.sendSystemMessage(Component.literal(grant ? "Доступ предоставлен." : "Доступ отозван."));
         return 1;
+        }
     }
 }

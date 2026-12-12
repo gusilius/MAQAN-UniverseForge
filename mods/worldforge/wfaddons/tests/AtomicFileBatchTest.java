@@ -117,6 +117,50 @@ public final class AtomicFileBatchTest {
                         && !Files.exists(AtomicFileBatch.manifestPath(stagingRoot)) && !orphanStage,
                 "failure before manifest publication cleans every staged file and preserves the previous snapshot");
 
+
+        // A real campaign commit spans independent addons and map overlays. All files must
+        // cross the same manifest boundary, and a crash must restore every domain together.
+        Path campaignRoot = temp.resolve("campaign-worldforge");
+        Path campaignTitles = campaignRoot.resolve("north/titles.json");
+        Path campaignWar = campaignRoot.resolve("north/wf_war.json");
+        Path campaignArmy = campaignRoot.resolve("north/wf_army.json");
+        Path campaignForts = campaignRoot.resolve("wf_forts.json");
+        Path campaignReceipt = campaignRoot.resolve("wf_campaign_battles_north.json");
+        Map<Path, byte[]> campaignWrites = new LinkedHashMap<>();
+        campaignWrites.put(campaignTitles, "title-owner=realm-b".getBytes(StandardCharsets.UTF_8));
+        campaignWrites.put(campaignWar, "war-winner=realm-b".getBytes(StandardCharsets.UTF_8));
+        campaignWrites.put(campaignArmy, "army-survivors=17".getBytes(StandardCharsets.UTF_8));
+        campaignWrites.put(campaignForts, "fort-owner=realm-b;garrison=6".getBytes(StandardCharsets.UTF_8));
+        campaignWrites.put(campaignReceipt, "receipt=campaign:42".getBytes(StandardCharsets.UTF_8));
+        AtomicFileBatch.commit(campaignRoot, campaignWrites);
+        check(campaignWrites.entrySet().stream().allMatch(entry -> {
+                    try { return Arrays.equals(Files.readAllBytes(entry.getKey()), entry.getValue()); }
+                    catch (Exception error) { return false; }
+                }) && !Files.exists(AtomicFileBatch.manifestPath(campaignRoot)),
+                "campaign commit publishes title, war, strategic army, fort/garrison and battle receipt as one batch");
+
+        String campaignCrashId = UUID.randomUUID().toString();
+        List<Path> campaignTargets = List.of(campaignTitles, campaignWar, campaignArmy, campaignForts, campaignReceipt);
+        List<Object> campaignEntries = new ArrayList<>();
+        for (int i = 0; i < campaignTargets.size(); i++) {
+            Path target = campaignTargets.get(i);
+            Path backupFile = target.resolveSibling(target.getFileName() + ".wf-txn-" + campaignCrashId + ".bak");
+            Files.writeString(backupFile, "previous-domain-state-" + i, StandardCharsets.UTF_8);
+            Files.writeString(target, "partially-published-domain-state-" + i, StandardCharsets.UTF_8);
+            campaignEntries.add(Map.of("target", campaignRoot.relativize(target).toString(), "existed", true));
+        }
+        Files.writeString(AtomicFileBatch.manifestPath(campaignRoot),
+                Json.write(Map.of("format", AtomicFileBatch.MANIFEST_FORMAT,
+                        "transaction", campaignCrashId, "entries", campaignEntries)),
+                StandardCharsets.UTF_8);
+        AtomicFileBatch.recover(campaignRoot);
+        boolean allDomainsRolledBack = true;
+        for (int i = 0; i < campaignTargets.size(); i++)
+            allDomainsRolledBack &= Files.readString(campaignTargets.get(i))
+                    .equals("previous-domain-state-" + i);
+        check(allDomainsRolledBack && !Files.exists(AtomicFileBatch.manifestPath(campaignRoot)),
+                "interrupted campaign recovery rolls back every political, war, army, fort and receipt file together");
+
         if (failures > 0) throw new AssertionError(failures + " AtomicFileBatch tests failed");
         System.out.println("AtomicFileBatch: ALL OK");
     }

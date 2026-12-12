@@ -1,8 +1,9 @@
 {
-  "key.wf_troops.command": "Command mode",
+  "key.wf_troops.command": "Strategic camera / RTS",
   "entity.wf_troops.troop": "Soldier",
   "key.categories.worldforge": "WorldForge",
   "key.categories.wf_troops": "WorldForge: troops",
-  "key.wf_troops.first_person_command": "First-person command mode",
-  "key.wf_troops.radial_command": "Hold for radial command wheel"
+  "key.wf_troops.mode_cycle": "Switch control profile: RTS / Total War / Bannerlord (Tab)",
+  "key.wf_troops.radial_command": "Hold for radial command wheel",
+  "key.wf_troops.battle_setup": "Open battle laboratory (F7)"
 }

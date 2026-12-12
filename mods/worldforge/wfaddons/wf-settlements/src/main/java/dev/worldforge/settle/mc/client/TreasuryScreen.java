@@ -48,7 +48,23 @@ public class TreasuryScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        // The treasury uses the same editable root geometry and viewport transform
+        // as the other WorldForge screens. The same rectangle drives input below.
+        float fit = WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        double offsetX = root[0], offsetY = root[1];
+        mx = (int) Math.floor((mx - offsetX) / scale);
+        my = (int) Math.floor((my - offsetY) / scale);
+        g.enableScissor(root[0], root[1], root[0] + root[2], root[1] + root[3]);
+        g.pose().pushPose();
+        g.pose().translate(offsetX, offsetY, 0);
+        g.pose().scale(scale, scale, 1.0F);
+        int logicalWidth = W, logicalHeight = H;
+        int x = 0, y = 0;
         String realm = str(m, "realm");
         WFUi.panel(g, font, x, y, W, H, "Казна и города  ·  " + realm);
         int top = y + 24, bodyH = H - 34, lw = 300;
@@ -121,13 +137,23 @@ public class TreasuryScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
-            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; }
+            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, logicalWidth, logicalHeight, mx, my, List.of(h.tip)); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
+        g.disableScissor();
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
+        float fit = WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        int[] root = WFUi.interfaceElementBounds("wf_treasury", "root", width, height, fallback);
+        float scale = Math.max(0.001F, Math.min(root[2] / (float) W, root[3] / (float) H));
+        mx = (mx - root[0]) / scale;
+        my = (my - root[1]) / scale;
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }

@@ -81,9 +81,11 @@ public class CourtScreen extends Screen {
 
     private String realmName(String id) { return s.realmName(id); }
 
-    private List<String> traitTip(Character c) {
+    private List<String> traitTip(Character c) { return traitTip(CharacterStats.traits(c)); }
+
+    private List<String> traitTip(List<String> traits) {
         List<String> l = new ArrayList<>();
-        for (String t : CharacterStats.traits(c)) {
+        for (String t : traits) {
             CharacterStats.Trait tr = CharacterStats.trait(t);
             if (tr != null) l.add(tr.name + ": " + tr.desc);
         }
@@ -96,35 +98,59 @@ public class CourtScreen extends Screen {
 
     private void publishWorkspaceSelection() {
         Character ruler = s.ruler(realm);
-        Character selected = ruler;
+        String selectedId = ruler == null ? "" : ruler.id;
+        String selectedName = ruler == null ? "" : ruler.name;
+        String selectedRealm = realm;
+        int selectedAge = ruler == null ? 0 : CharacterStats.age(ruler, s.year());
+        boolean selectedAlive = ruler != null && ruler.alive;
         String context = "Ruler · " + realmName(realm);
         if (tab == 2) {
-            List<Character> candidates = targets(ruler);
+            List<String> candidates = targets(ruler);
             if (!candidates.isEmpty()) {
-                selected = candidates.get(Math.min(selTarget, candidates.size() - 1));
-                context = "Scheme target · " + realmName(s.realmOf(selected));
+                selectedId = candidates.get(Math.min(selTarget, candidates.size() - 1));
+                try (var lease = s.reg.acquire(selectedId)) {
+                    if (lease != null) {
+                        Character selected = lease.get();
+                        selectedName = selected.name; selectedRealm = s.realmOf(selected);
+                        selectedAge = CharacterStats.age(selected, s.year()); selectedAlive = selected.alive;
+                    }
+                }
+                context = "Scheme target · " + realmName(selectedRealm);
             }
         } else if (tab == 4) {
             if (!partners.isEmpty()) {
-                selected = (Character) partners.get(Math.min(selPartner, partners.size() - 1))[0];
-                context = "Marriage candidate · " + realmName(Marriages.family(s, selected));
+                selectedId = (String) partners.get(Math.min(selPartner, partners.size() - 1))[0];
+                try (var lease = s.reg.acquire(selectedId)) {
+                    if (lease != null) {
+                        Character selected = lease.get();
+                        selectedName = selected.name; selectedRealm = Marriages.family(s, selected.id);
+                        selectedAge = CharacterStats.age(selected, s.year()); selectedAlive = selected.alive;
+                    }
+                }
+                context = "Marriage candidate · " + realmName(selectedRealm);
             } else {
-                List<Character> own = Marriages.candidates(s, realm);
+                List<String> own = Marriages.candidates(s, realm);
                 if (!own.isEmpty()) {
-                    selected = own.get(Math.min(selMine, own.size() - 1));
+                    selectedId = own.get(Math.min(selMine, own.size() - 1));
+                    try (var lease = s.reg.acquire(selectedId)) {
+                        if (lease != null) {
+                            Character selected = lease.get();
+                            selectedName = selected.name; selectedAge = CharacterStats.age(selected, s.year());
+                            selectedAlive = selected.alive;
+                        }
+                    }
                     context = "Dynasty candidate · " + realmName(realm);
                 }
             }
         }
-        if (selected == null) {
+        if (selectedId.isBlank()) {
             dev.worldforge.mod.client.PlatformWorkspaceBridge.publish("wf_court",
                     "realm:" + realm, "realm", realmName(realm), "Realm court · year " + s.year());
             return;
         }
         dev.worldforge.mod.client.PlatformWorkspaceBridge.publish("wf_court",
-                selected.id, "character", selected.name,
-                context + " · age " + CharacterStats.age(selected, s.year())
-                        + (selected.alive ? " · alive" : " · deceased"));
+                selectedId, "character", selectedName,
+                context + " · age " + selectedAge + (selectedAlive ? " · alive" : " · deceased"));
     }
 
     @Override
@@ -139,15 +165,36 @@ public class CourtScreen extends Screen {
         super.onClose();
     }
 
+    /** Shared viewport transform keeps the court and every hit target inside the window. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, W, H, 4);
+        int[] fallback = {(int) (int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        return WFUi.interfaceElementBounds("wf_court", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) W, b[3] / (float) H)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
+        WFUi.beginInterfaceFrame("wf_court",W,H);
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         TitleData.Realm re = d().realms.get(realm);
         Character ruler = s.ruler(realm);
-        WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год");
-        Character mine = s.me.isEmpty() ? null : s.reg.get(s.me);
-        if (mine != null) { String yo = "Вы: " + mine.name; g.drawString(font, yo, x + W - 10 - font.width(yo), y + 7 + 12, WFUi.GOLD); }
+        WFUi.panel(g, font, x, y, W, H, "Двор  ·  " + (re == null ? realm : re.name) + "  ·  " + s.year() + " год", "root_panel");
+        String mineName = characterName(s.me, "");
+        if (!mineName.isEmpty()) { String yo = "Вы: " + mineName; g.drawString(font, yo, x + W - 10 - font.width(yo), y + 7 + 12, WFUi.GOLD); }
         String[] labels = TABS.clone();
         int pend = (int) s.pending.stream().filter(p -> p.realm.equals(realm)).count();
         if (pend > 0) labels[4] = "События (" + pend + ")";
@@ -174,9 +221,16 @@ public class CourtScreen extends Screen {
         }
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit hh = hits.get(i);
-            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) { WFUi.tooltip(g, font, mx, my, width, height, hh.title, hh.tip); break; }
+            if (hh.tip != null && WFUi.over(mx, my, hh.x, hh.y, hh.w, hh.h)) {
+                WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale),
+                        (int) Math.ceil(height / scale), hh.title, hh.tip);
+                break;
+            }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_court",W,H);
+        g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Совет
@@ -208,19 +262,19 @@ public class CourtScreen extends Screen {
         for (Council.Seat st : Council.seats(s.reg, s.defs, realm)) {
             WFUi.rowBg(g, x + 3, cy - 1, lw - 6, 26, i++, false, WFUi.over(mx, my, x + 3, cy - 1, lw - 6, 26));
             g.drawString(font, font.plainSubstrByWidth(st.role.name, 66), x + 8, cy + 8, WFUi.TX);
-            if (st.holder != null) WFArt.bust(g, x + 76, cy, 20, 24, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, st.holder.id, !"f".equalsIgnoreCase(st.holder.gender), s.year() - st.holder.birthYear, false);
-            if (st.holder == null) { g.drawString(font, "пусто", x + 100, cy + 8, WFUi.BAD); }
+            if (st.occupied()) WFArt.bust(g, x + 76, cy, 20, 24, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, st.holderId, !"f".equalsIgnoreCase(st.holderGender), s.year() - st.holderBirthYear, false);
+            if (!st.occupied()) { g.drawString(font, "пусто", x + 100, cy + 8, WFUi.BAD); }
             else {
-                g.drawString(font, font.plainSubstrByWidth(st.holder.name, 120), x + 100, cy + 3, WFUi.TX);
-                g.drawString(font, (s.year() - st.holder.birthYear) + " лет", x + 100, cy + 14, WFUi.MUTED);
+                g.drawString(font, font.plainSubstrByWidth(st.holderName, 120), x + 100, cy + 3, WFUi.TX);
+                g.drawString(font, (s.year() - st.holderBirthYear) + " лет", x + 100, cy + 14, WFUi.MUTED);
                 g.drawString(font, font.plainSubstrByWidth(st.attrName(), 56) + " " + st.value, x + 222, cy + 8, st.value >= 14 ? WFUi.GOOD : st.value <= 6 ? WFUi.BAD : WFUi.TX);
-                hit(x + 3, cy - 1, lw - 6, 26, null, st.holder.name, traitTip(st.holder));
+                hit(x + 3, cy - 1, lw - 6, 26, null, st.holderName, traitTip(st.holderTraits));
             }
             int ey = cy + 2;
             for (Map.Entry<String, Double> e : st.role.councilEffects.entrySet()) {
-                double v = st.holder == null ? 0 : e.getValue() * (st.value - 5);
+                double v = !st.occupied() ? 0 : e.getValue() * (st.value - 5);
                 String t = (v >= 0 ? "+" : "") + Math.round(v * 10) / 10.0 + " " + Council.EFFECT_NAMES.getOrDefault(e.getKey(), e.getKey());
-                g.drawString(font, font.plainSubstrByWidth(t, lw - 308), x + 300, ey, st.holder == null ? WFUi.OFF : v >= 0 ? WFUi.GOOD : WFUi.BAD);
+                g.drawString(font, font.plainSubstrByWidth(t, lw - 308), x + 300, ey, !st.occupied() ? WFUi.OFF : v >= 0 ? WFUi.GOOD : WFUi.BAD);
                 ey += 10;
                 if (ey > cy + 20) break;
             }
@@ -483,14 +537,11 @@ public class CourtScreen extends Screen {
             if (title == null) continue;
             String holderId = String.valueOf(title.props.getOrDefault("holderCharacterId",
                     title.props.getOrDefault("politics.holder_character", "")));
-            Character holder = holderId.isBlank() ? null : s.reg.get(holderId);
-            String holderName = holder == null ? (holderId.isBlank() ? "Не назначен" : holderId) : holder.name;
+            String holderName = characterName(holderId, holderId.isBlank() ? "Не назначен" : holderId);
             String claims = String.valueOf(title.props.getOrDefault("politics.claimants", ""));
             List<String> claimantIds = claims.isBlank() ? List.of() : Arrays.asList(claims.split(";"));
-            String claimantNames = claimantIds.stream().map(id -> {
-                Character c = s.reg.get(id);
-                return c == null ? id : c.name + (c.house.isBlank() ? "" : " " + c.house);
-            }).limit(3).collect(java.util.stream.Collectors.joining(", "));
+            String claimantNames = claimantIds.stream().map(id -> characterNameAndHouse(id, id))
+                    .limit(3).collect(java.util.stream.Collectors.joining(", "));
             WFUi.rowBg(g, x + 4, y - 2, cw - 8, 19, title.id, false,
                     WFUi.over(mx, my, x + 4, y - 2, cw - 8, 19));
             String rank = title.tier >= 0 && title.tier < d().tiers.size() ? d().tiers.get(title.tier).name : "Титул";
@@ -506,11 +557,9 @@ public class CourtScreen extends Screen {
             Object lastHeir = title.props.get("succession.last_heir");
             Object lastYear = title.props.get("succession.last_year");
             if (lastHeir != null) {
-                Character successor = s.reg.get(String.valueOf(lastHeir));
-                Character predecessor = lastDeceased == null ? null : s.reg.get(String.valueOf(lastDeceased));
                 titleDetails.add("Последнее наследование: " + (lastYear == null ? "год неизвестен" : lastYear));
-                titleDetails.add("Предшественник: " + (predecessor == null ? String.valueOf(lastDeceased) : predecessor.name));
-                titleDetails.add("Наследник: " + (successor == null ? String.valueOf(lastHeir) : successor.name));
+                titleDetails.add("Предшественник: " + (lastDeceased == null ? "неизвестен" : characterName(String.valueOf(lastDeceased), String.valueOf(lastDeceased))));
+                titleDetails.add("Наследник: " + characterName(String.valueOf(lastHeir), String.valueOf(lastHeir)));
             }
             hit(x + 4, y - 2, cw - 8, 19, null, title.name, titleDetails);
             y += 21;
@@ -573,11 +622,15 @@ public class CourtScreen extends Screen {
 
     // ------------------------------------------------------------------ Козни
 
-    private List<Character> targets(Character ruler) {
-        List<Character> l = new ArrayList<>();
-        for (Council.Seat st : Council.seats(s.reg, s.defs, realm)) if (st.holder != null && st.holder != ruler) l.add(st.holder);
-        for (TitleData.Realm r : d().realmList()) { Character c = s.ruler(r.id); if (c != null && c != ruler && !r.id.equals(realm) && l.size() < 30) l.add(c); }
-        return l;
+    private List<String> targets(Character ruler) {
+        List<String> l = new ArrayList<>();
+        for (Council.Seat st : Council.seats(s.reg, s.defs, realm))
+            if (st.occupied() && (ruler == null || !st.holderId.equals(ruler.id))) l.add(st.holderId);
+        for (TitleData.Realm r : d().realmList()) {
+            Character c = s.ruler(r.id);
+            if (c != null && (ruler == null || !c.id.equals(ruler.id)) && !r.id.equals(realm) && l.size() < 30) l.add(c.id);
+        }
+        return l.stream().distinct().limit(30).toList();
     }
 
     private void schemes(GuiGraphics g, int x, int top, int cw, int h, int mx, int my, Character ruler) {
@@ -587,8 +640,8 @@ public class CourtScreen extends Screen {
         int ry = top + 20;
         for (Scheme sc : s.schemes.values()) {
             if (ruler == null || !sc.owner.equals(ruler.id)) continue;
-            Character t = s.reg.get(sc.target);
-            g.drawString(font, sc.kind.title + ": " + (t == null ? "?" : t.name), x + 8, ry, WFUi.TX);
+            String targetName = characterName(sc.target, "?");
+            g.drawString(font, sc.kind.title + ": " + targetName, x + 8, ry, WFUi.TX);
             WFUi.bar(g, x + 8, ry + 13, lw - 150, 5, sc.progress / sc.kind.days, WFUi.GOLD);
             g.drawString(font, "успех " + Math.round(s.schemeChance(sc) * 100) + "%  тайна " + Math.round(sc.secrecy * 100) + "%", x + lw - 136, ry + 11, WFUi.MUTED);
             final int id = sc.id;
@@ -607,23 +660,30 @@ public class CourtScreen extends Screen {
             hit(kx, top + 20, w, 14, () -> kind = k, kinds[i].title, List.of(kinds[i].days + " дней, базовый шанс " + Math.round(kinds[i].base * 100) + "%"));
             kx += w + 3;
         }
-        List<Character> ts = targets(ruler);
+        List<String> ts = targets(ruler);
         selTarget = Math.min(selTarget, Math.max(0, ts.size() - 1));
         int room = (h - 62) / 13, ty = top + 40;
         scroll = Math.max(0, Math.min(Math.max(0, ts.size() - room), scroll));
         for (int i = scroll; i < ts.size() && i < scroll + room; i++) {
-            Character t = ts.get(i);
-            WFUi.rowBg(g, rx + 3, ty - 1, rw - 6, 13, i, i == selTarget, WFUi.over(mx, my, rx + 3, ty - 1, rw - 6, 13));
-            String rn = s.realmOf(t).isEmpty() ? "" : realmName(s.realmOf(t));
-            g.drawString(font, font.plainSubstrByWidth(t.name + (rn.isEmpty() ? "" : "  ·  " + rn), rw - 20), rx + 8, ty + 2, i == selTarget ? WFUi.GOLD : WFUi.TX);
-            final int idx = i;
-            hit(rx + 3, ty - 1, rw - 6, 13, () -> selTarget = idx, t.name, traitTip(t));
+            String targetId = ts.get(i);
+            try (var lease = s.reg.acquire(targetId)) {
+                if (lease == null) continue;
+                Character t = lease.get();
+                WFUi.rowBg(g, rx + 3, ty - 1, rw - 6, 13, i, i == selTarget, WFUi.over(mx, my, rx + 3, ty - 1, rw - 6, 13));
+                String targetRealm = s.realmOf(t);
+                String rn = targetRealm.isEmpty() ? "" : realmName(targetRealm);
+                g.drawString(font, font.plainSubstrByWidth(t.name + (rn.isEmpty() ? "" : "  ·  " + rn), rw - 20), rx + 8, ty + 2, i == selTarget ? WFUi.GOLD : WFUi.TX);
+                final int idx = i;
+                hit(rx + 3, ty - 1, rw - 6, 13, () -> selTarget = idx, t.name, traitTip(t));
+            }
             ty += 13;
         }
-        boolean can = ruler != null && !ts.isEmpty();
-        Character tgt = can ? ts.get(selTarget) : null;
-        btn(g, rx + 8, top + h - 22, rw - 16, can ? "Начать: " + kinds[kind].title + " - " + tgt.name : "Нет цели", can, mx, my,
-                () -> cmd.accept("wfaction run scheme_start " + realm + " " + kinds[kind].name().toLowerCase() + "|" + tgt.id), "Не более двух козней; раскрытые козни портят мнение");
+        String targetId = ts.isEmpty() ? "" : ts.get(selTarget);
+        String targetName = characterName(targetId, "?");
+        boolean can = ruler != null && !targetId.isBlank();
+        final String selectedTargetId = targetId;
+        btn(g, rx + 8, top + h - 22, rw - 16, can ? "Начать: " + kinds[kind].title + " - " + targetName : "Нет цели", can, mx, my,
+                () -> cmd.accept("wfaction run scheme_start " + realm + " " + kinds[kind].name().toLowerCase() + "|" + selectedTargetId), "Не более двух козней; раскрытые козни портят мнение");
     }
 
     // ------------------------------------------------------------------ Браки
@@ -631,20 +691,29 @@ public class CourtScreen extends Screen {
     private int selMine, selPartner;
     private CourtSim marrySrc;
     private String marryKey = "";
-    private final List<Object[]> partners = new ArrayList<>();       // {Character, Marriages.Offer}
+    private final List<Object[]> partners = new ArrayList<>();       // {local UUID, Offer}
 
-    private void rebuildPartners(List<Character> own) {
+    private void rebuildPartners(List<String> own) {
         String key = selMine + "|" + own.size() + "|" + s.year();
         if (marrySrc == s && key.equals(marryKey)) return;
         marrySrc = s; marryKey = key; partners.clear();
         if (own.isEmpty()) return;
-        Character mine = own.get(Math.min(selMine, own.size() - 1));
+        String mineId = own.get(Math.min(selMine, own.size() - 1));
+        final String[] mineGender = {""};
+        try (var lease = s.reg.acquire(mineId)) {
+            if (lease != null) mineGender[0] = lease.get().gender;
+        }
+        if (mineGender[0].isEmpty()) return;
         for (TitleData.Realm r : d().realmList()) {
             if (r.id.equals(realm)) continue;
-            for (Character c : Marriages.candidates(s, r.id)) {
-                if (c.gender.equals(mine.gender)) continue;
-                Marriages.Offer o = Marriages.evaluate(s, mine.id, c.id);
-                partners.add(new Object[]{c, o});
+            for (String candidateId : Marriages.candidates(s, r.id)) {
+                boolean oppositeGender = false;
+                try (var lease = s.reg.acquire(candidateId)) {
+                    if (lease != null) oppositeGender = !lease.get().gender.equals(mineGender[0]);
+                }
+                if (!oppositeGender) continue;
+                Marriages.Offer offer = Marriages.evaluate(s, mineId, candidateId);
+                partners.add(new Object[]{candidateId, offer});
             }
         }
         partners.sort((a, b) -> {
@@ -658,7 +727,7 @@ public class CourtScreen extends Screen {
     private void marriages(GuiGraphics g, int x, int top, int cw, int h, int mx, int my) {
         int lw = 230, rx = x + lw + 8, rw = cw - lw - 8;
         int rgb = d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb;
-        List<Character> own = Marriages.candidates(s, realm);
+        List<String> own = Marriages.candidates(s, realm);
         if (own.size() > 8) own = own.subList(0, 8);
         selMine = Math.min(selMine, Math.max(0, own.size() - 1));
         rebuildPartners(own);
@@ -667,13 +736,17 @@ public class CourtScreen extends Screen {
         int ry = top + 20;
         if (own.isEmpty()) g.drawString(font, "Нет подходящих.", x + 8, ry, WFUi.MUTED);
         for (int i = 0; i < own.size(); i++) {
-            Character c = own.get(i);
-            WFUi.rowBg(g, x + 3, ry - 1, lw - 6, 28, i, i == selMine, WFUi.over(mx, my, x + 3, ry - 1, lw - 6, 28));
-            WFArt.bust(g, x + 6, ry, 20, 26, rgb, c.id, !"f".equals(c.gender), s.year() - c.birthYear, false);
-            g.drawString(font, font.plainSubstrByWidth(c.name, lw - 44), x + 32, ry + 3, i == selMine ? WFUi.GOLD : WFUi.TX);
-            g.drawString(font, (s.year() - c.birthYear) + " лет, " + ("f".equals(c.gender) ? "жен." : "муж."), x + 32, ry + 15, WFUi.MUTED);
-            final int idx = i;
-            hit(x + 3, ry - 1, lw - 6, 28, () -> { selMine = idx; selPartner = 0; }, c.name, traitTip(c));
+            String id = own.get(i);
+            try (var lease = s.reg.acquire(id)) {
+                if (lease == null) continue;
+                Character c = lease.get();
+                WFUi.rowBg(g, x + 3, ry - 1, lw - 6, 28, i, i == selMine, WFUi.over(mx, my, x + 3, ry - 1, lw - 6, 28));
+                WFArt.bust(g, x + 6, ry, 20, 26, rgb, c.id, !"f".equals(c.gender), s.year() - c.birthYear, false);
+                g.drawString(font, font.plainSubstrByWidth(c.name, lw - 44), x + 32, ry + 3, i == selMine ? WFUi.GOLD : WFUi.TX);
+                g.drawString(font, (s.year() - c.birthYear) + " лет, " + ("f".equals(c.gender) ? "жен." : "муж."), x + 32, ry + 15, WFUi.MUTED);
+                final int idx = i;
+                hit(x + 3, ry - 1, lw - 6, 28, () -> { selMine = idx; selPartner = 0; }, c.name, traitTip(c));
+            }
             ry += 29;
         }
         WFUi.bevel(g, rx, top, rw, h, true);
@@ -682,18 +755,22 @@ public class CourtScreen extends Screen {
         selPartner = Math.min(selPartner, Math.max(0, partners.size() - 1));
         scroll = Math.max(0, Math.min(Math.max(0, partners.size() - room), scroll));
         for (int i = scroll; i < partners.size() && i < scroll + room; i++) {
-            Character c = (Character) partners.get(i)[0];
-            Marriages.Offer o = (Marriages.Offer) partners.get(i)[1];
-            String pr = Marriages.family(s, c);
-            TitleData.Realm prr = d().realms.get(pr);
-            WFUi.rowBg(g, rx + 3, py - 1, rw - 6, 14, i, i == selPartner, WFUi.over(mx, my, rx + 3, py - 1, rw - 6, 14));
-            WFArt.shield(g, rx + 6, py, 9, 11, prr == null ? 0x888888 : prr.rgb, pr);
-            g.drawString(font, font.plainSubstrByWidth(c.name + "  ·  " + realmName(pr), rw - 90), rx + 20, py + 2, i == selPartner ? WFUi.GOLD : WFUi.TX);
-            String sc = !o.problems.isEmpty() ? "-" : (o.score >= 0 ? "+" : "") + o.score;
-            g.drawString(font, (s.year() - c.birthYear) + "л", rx + rw - 62, py + 2, WFUi.MUTED);
-            g.drawString(font, sc, rx + rw - 14 - font.width(sc), py + 2, !o.problems.isEmpty() ? WFUi.OFF : o.ok ? WFUi.GOOD : WFUi.BAD);
-            final int idx = i;
-            hit(rx + 3, py - 1, rw - 6, 14, () -> selPartner = idx, c.name, traitTip(c));
+            String candidateId = (String) partners.get(i)[0];
+            Marriages.Offer offer = (Marriages.Offer) partners.get(i)[1];
+            try (var lease = s.reg.acquire(candidateId)) {
+                if (lease == null) continue;
+                Character c = lease.get();
+                String candidateRealm = Marriages.family(s, candidateId);
+                TitleData.Realm candidateRealmData = d().realms.get(candidateRealm);
+                WFUi.rowBg(g, rx + 3, py - 1, rw - 6, 14, i, i == selPartner, WFUi.over(mx, my, rx + 3, py - 1, rw - 6, 14));
+                WFArt.shield(g, rx + 6, py, 9, 11, candidateRealmData == null ? 0x888888 : candidateRealmData.rgb, candidateRealm);
+                g.drawString(font, font.plainSubstrByWidth(c.name + "  ·  " + realmName(candidateRealm), rw - 90), rx + 20, py + 2, i == selPartner ? WFUi.GOLD : WFUi.TX);
+                String score = !offer.problems.isEmpty() ? "-" : (offer.score >= 0 ? "+" : "") + offer.score;
+                g.drawString(font, (s.year() - c.birthYear) + "л", rx + rw - 62, py + 2, WFUi.MUTED);
+                g.drawString(font, score, rx + rw - 14 - font.width(score), py + 2, !offer.problems.isEmpty() ? WFUi.OFF : offer.ok ? WFUi.GOOD : WFUi.BAD);
+                final int idx = i;
+                hit(rx + 3, py - 1, rw - 6, 14, () -> selPartner = idx, c.name, traitTip(c));
+            }
             py += 14;
         }
         if (partners.isEmpty()) g.drawString(font, "Партий не найдено.", rx + 8, top + 22, WFUi.MUTED);
@@ -701,19 +778,48 @@ public class CourtScreen extends Screen {
         int dy = top + h - 80;
         g.fill(rx + 4, dy - 4, rx + rw - 4, dy - 3, WFUi.EDGE);
         if (!partners.isEmpty() && !own.isEmpty()) {
-            Marriages.Offer o = (Marriages.Offer) partners.get(selPartner)[1];
-            Character c = (Character) partners.get(selPartner)[0], mine = own.get(selMine);
-            List<String> lines = o.problems.isEmpty() ? o.reasons : o.problems;
-            for (int i = 0; i < lines.size() && i < 4; i++) {
-                String ln = lines.get(i);
-                g.drawString(font, font.plainSubstrByWidth(ln, rw - 16), rx + 8, dy + i * 11, !o.problems.isEmpty() ? WFUi.BAD : ln.startsWith("-") ? WFUi.BAD : WFUi.GOOD);
+            Marriages.Offer offer = (Marriages.Offer) partners.get(selPartner)[1];
+            String candidateId = (String) partners.get(selPartner)[0];
+            String mineId = own.get(selMine);
+            String[] names = {"", ""};
+            try (var mineLease = s.reg.acquire(mineId);
+                 var candidateLease = s.reg.acquire(candidateId)) {
+                if (mineLease != null && candidateLease != null) {
+                    Character mine = mineLease.get(), candidate = candidateLease.get();
+                    List<String> lines = offer.problems.isEmpty() ? offer.reasons : offer.problems;
+                    for (int i = 0; i < lines.size() && i < 4; i++) {
+                        String line = lines.get(i);
+                        g.drawString(font, font.plainSubstrByWidth(line, rw - 16), rx + 8, dy + i * 11,
+                                !offer.problems.isEmpty() ? WFUi.BAD : line.startsWith("-") ? WFUi.BAD : WFUi.GOOD);
+                    }
+                    names[0] = mine.name; names[1] = candidate.name;
+                    btn(g, rx + 8, top + h - 22, rw - 16,
+                            "Предложить брак: " + names[0] + " и " + names[1], offer.ok, mx, my,
+                            () -> cmd.accept("wfaction run marriage_propose " + realm + " " + mineId + "|" + candidateId),
+                            "Правитель партии решает по мнению о вас, вашему канцлеру и разнице в возрасте");
+                }
             }
-            btn(g, rx + 8, top + h - 22, rw - 16, "Предложить брак: " + mine.name + " и " + c.name, o.ok, mx, my,
-                    () -> cmd.accept("wfaction run marriage_propose " + realm + " " + mine.id + "|" + c.id), "Правитель партии решает по мнению о вас, вашему канцлеру и разнице в возрасте");
         }
     }
 
     // ------------------------------------------------------------------ События
+
+    /** Read-only UI projection: copy display data while the Character is pinned. */
+    private String characterName(String id, String fallback) {
+        if (id == null || id.isBlank()) return fallback;
+        try (var lease = s.reg.acquire(id)) {
+            return lease == null ? fallback : lease.get().name;
+        }
+    }
+
+    private String characterNameAndHouse(String id, String fallback) {
+        if (id == null || id.isBlank()) return fallback;
+        try (var lease = s.reg.acquire(id)) {
+            if (lease == null) return fallback;
+            Character character = lease.get();
+            return character.name + (character.house.isBlank() ? "" : " " + character.house);
+        }
+    }
 
     private static String who(Object w) {
         return switch (String.valueOf(w)) { case "liege" -> "сюзерена"; case "vassals" -> "вассалов"; case "spouse" -> "супруга(и)"; case "council" -> "совета"; default -> String.valueOf(w); };
@@ -785,10 +891,19 @@ public class CourtScreen extends Screen {
         if (current == null) {
             g.drawString(font, "Регент не назначен. Двор должен выбрать совершеннолетнего советника.", x + 12, top + 68, WFUi.BAD);
         } else {
-            Character regent = s.reg.get(current.regent);
-            g.drawString(font, "Регент: " + (regent == null ? "не назначен" : regent.name), x + 12, top + 68,
-                    regent == null ? WFUi.BAD : WFUi.GOOD);
-            int support = regent == null ? 0 : s.regencyCouncilSupport(realm, regent);
+            String regentName = "не назначен";
+            int support = 0;
+            boolean hasRegent = false;
+            try (var regentLease = s.reg.acquire(current.regent)) {
+                if (regentLease != null) {
+                    Character regent = regentLease.get();
+                    regentName = regent.name;
+                    support = s.regencyCouncilSupport(realm, regent);
+                    hasRegent = true;
+                }
+            }
+            g.drawString(font, "Регент: " + regentName, x + 12, top + 68,
+                    hasRegent ? WFUi.GOOD : WFUi.BAD);
             g.drawString(font, "Поддержка совета: " + support + "/4"
                             + (support >= 3 ? " · устойчивая" : support <= 1 ? " · оспаривается" : " · шаткая"),
                     x + 12, top + 82, support >= 3 ? WFUi.GOOD : support <= 1 ? WFUi.BAD : WFUi.MUTED);
@@ -804,22 +919,26 @@ public class CourtScreen extends Screen {
                         "Совет может подтвердить регента или поддержать другого кандидата");
         }
         g.drawString(font, "КАНДИДАТЫ ИЗ СУЩЕСТВУЮЩЕГО ДВОРА", x + 12, top + 145, WFUi.GOLD_DIM);
-        List<Character> candidates = s.regencyCandidates(realm);
+        List<String> candidates = s.regencyCandidates(realm);
         int y = top + 161, row = 0;
-        for (Character candidate : candidates) {
+        for (String candidateId : candidates) {
             if (y > top + h - 22) break;
-            boolean selected = current != null && current.regent.equals(candidate.id);
-            WFUi.rowBg(g, x + 8, y - 2, cw - 16, 20, row++, selected, WFUi.over(mx, my, x + 8, y - 2, cw - 16, 20));
-            g.drawString(font, candidate.name + (candidate.house.isEmpty() ? "" : " · " + candidate.house),
-                    x + 16, y + 3, selected ? WFUi.GOLD : WFUi.TX);
-            g.drawString(font, (s.year() - candidate.birthYear) + " лет", x + cw - 145, y + 3, WFUi.MUTED);
-            int candidateSupport = s.regencyCouncilSupport(realm, candidate);
-            g.drawString(font, candidateSupport + "/4", x + cw - 112, y + 3,
-                    candidateSupport >= 3 ? WFUi.GOOD : candidateSupport <= 1 ? WFUi.BAD : WFUi.MUTED);
-            final String id = candidate.id;
-            btn(g, x + cw - 92, y, 78, selected ? "Назначен" : "Назначить",
-                    !selected, mx, my, () -> cmd.accept("wfaction run regency_appoint " + realm + " " + id),
-                    "Назначить этого придворного регентом");
+            try (var lease = s.reg.acquire(candidateId)) {
+                if (lease == null) continue;
+                Character candidate = lease.get();
+                boolean selected = current != null && current.regent.equals(candidate.id);
+                WFUi.rowBg(g, x + 8, y - 2, cw - 16, 20, row++, selected, WFUi.over(mx, my, x + 8, y - 2, cw - 16, 20));
+                g.drawString(font, candidate.name + (candidate.house.isEmpty() ? "" : " · " + candidate.house),
+                        x + 16, y + 3, selected ? WFUi.GOLD : WFUi.TX);
+                g.drawString(font, (s.year() - candidate.birthYear) + " лет", x + cw - 145, y + 3, WFUi.MUTED);
+                int candidateSupport = s.regencyCouncilSupport(realm, candidate);
+                g.drawString(font, candidateSupport + "/4", x + cw - 112, y + 3,
+                        candidateSupport >= 3 ? WFUi.GOOD : candidateSupport <= 1 ? WFUi.BAD : WFUi.MUTED);
+                final String id = candidate.id;
+                btn(g, x + cw - 92, y, 78, selected ? "Назначен" : "Назначить",
+                        !selected, mx, my, () -> cmd.accept("wfaction run regency_appoint " + realm + " " + id),
+                        "Назначить этого придворного регентом");
+            }
             y += 22;
         }
         if (candidates.isEmpty()) g.drawString(font, "Нет подходящих совершеннолетних придворных.", x + 16, y + 4, WFUi.MUTED);
@@ -845,17 +964,43 @@ public class CourtScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_court",mx,my,button)) return true;
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Hit hh = hits.get(i);
-                if (WFUi.over((int) mx, (int) my, hh.x, hh.y, hh.w, hh.h) && hh.run != null) { hh.run.run(); return true; }
+                int[] hb=WFUi.adjustHitBounds("wf_court",hh.x,hh.y,hh.w,hh.h);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && hh.run != null) { hh.run.run(); return true; }
             }
         }
         return super.mouseClicked(mx, my, button);
     }
 
     @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_court",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        float scale=uiScale();
+        if(WFUi.editorMouseDragged("wf_court",toUiX(mx,scale),toUiY(my,scale)))return true;
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
+    @Override
+    public boolean mouseReleased(double mx,double my,int button) {
+        if(WFUi.editorMouseReleased("wf_court"))return true;
+        return super.mouseReleased(mx,my,button);
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (tab == 2 && governanceTab == 2)
             governanceScroll = Math.max(0, governanceScroll - (int) Math.signum(d) * 2);
         else scroll = Math.max(0, scroll - (int) Math.signum(d) * 2);
