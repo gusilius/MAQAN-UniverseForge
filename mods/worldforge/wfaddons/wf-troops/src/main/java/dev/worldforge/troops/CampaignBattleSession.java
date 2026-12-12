@@ -636,6 +636,10 @@ public final class CampaignBattleSession {
                             || value < 0 || value > Integer.MAX_VALUE)
                         throw new IllegalArgumentException("invalid deployment wave cursor");
                     session.advanceDeploymentWaveCursor(0, (int) value);
+                } else if (Boolean.TRUE.equals(root.get("deploymentApplied"))) {
+                    // Backward compatibility: older snapshots only recorded a single
+                    // deploymentApplied bit, so their completed roster is already applied.
+                    session.advanceDeploymentWaveCursor(0, session.deploymentParticipantCount());
                 }
                 if (Boolean.TRUE.equals(root.get("deploymentApplied"))) session.markDeploymentApplied();
             }
