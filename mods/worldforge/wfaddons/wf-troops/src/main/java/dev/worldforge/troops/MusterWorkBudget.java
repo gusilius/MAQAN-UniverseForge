@@ -56,6 +56,15 @@ public final class MusterWorkBudget {
         return 12;
     }
 
+    /**
+     * Bounds journal entries inspected per operation, including entries waiting on
+     * unloaded chunks. Without this cap, an entirely unloaded 5,000-person plan could
+     * still scan its full roster on every server pass while consuming zero spawn budget.
+     */
+    public int maxScansPerOperation() {
+        return Math.max(16, Math.multiplyExact(maxParticipants, 4));
+    }
+
     public int remaining() {
         return Math.max(0, maxParticipants - consumed);
     }
