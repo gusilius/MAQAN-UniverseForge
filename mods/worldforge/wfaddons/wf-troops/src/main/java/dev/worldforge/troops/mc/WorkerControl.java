@@ -8,6 +8,7 @@ import dev.worldforge.settle.mc.SettleMod;
 import dev.worldforge.settle.mc.WFWorker;
 import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.Squads;
+import dev.worldforge.troops.FormationSlotAvailability;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
@@ -270,6 +271,10 @@ final class WorkerControl {
                 continue;
             }
             double[] destination = positions.get(slot);
+            if (!FormationSlotAvailability.usable(destination)) {
+                rejected++;
+                continue;
+            }
             try {
                 colony.s.holdFormationAt(body.workerId, destination[0] - colony.cx,
                         destination[1] - colony.cz);
