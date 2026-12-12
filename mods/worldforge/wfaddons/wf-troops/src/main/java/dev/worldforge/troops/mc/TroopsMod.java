@@ -2865,26 +2865,15 @@ public class TroopsMod {
                 for (FormationOrders.Participant participant : formation.participants) {
                     if (!(participant.entity() instanceof TroopEntity troop)) continue;
                     if (participant.squad() == null || !owner.equals(participant.squad().owner)) continue;
-                    troopGroups.computeIfAbsent(participant.squad(), ignored -> new ArrayList<>())
-                            .add(troop.getUUID().toString());
                     List<double[]> positions = formation.positions(participant.squad());
                     int slot = formation.slot(participant);
                     if (slot < 0 || slot >= positions.size())
                         return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
-                    double[] point = positions.get(slot);
-                    int bx = net.minecraft.util.Mth.floor(point[0]);
-                    int bz = net.minecraft.util.Mth.floor(point[1]);
-                    BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
-                    if (!isChunkLoaded(p.serverLevel(), sample))
-                        return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
-                    int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                    BlockPos feet = new BlockPos(bx, ty, bz);
-                    BlockPos floor = feet.below();
-                    if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
-                            || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
-                            || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
-                            || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
-                        return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
+                    // A blocked/unloaded slot rejects only its own participant. The
+                    // remaining members keep their canonical slot numbers and proceed.
+                    if (!dev.worldforge.troops.FormationSlotAvailability.usable(positions.get(slot))) continue;
+                    troopGroups.computeIfAbsent(participant.squad(), ignored -> new ArrayList<>())
+                            .add(troop.getUUID().toString());
                 }
 
                 ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
