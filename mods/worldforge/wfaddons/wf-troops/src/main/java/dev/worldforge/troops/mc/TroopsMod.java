@@ -1,6 +1,7 @@
 package dev.worldforge.troops.mc;
 
 import dev.worldforge.troops.MusterWorkBudget;
+import dev.worldforge.troops.MusterSpawnCursor;
 import dev.worldforge.troops.MusterOperationOrder;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -1816,7 +1817,7 @@ public class TroopsMod {
             // prefix must not be rescanned forever while later chunks are already available.
             List<MilitaryMusterLedger.Spawn> spawnPlan = operation.spawns();
             int spawnCount = spawnPlan.size();
-            int scanIndex = Math.floorMod(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
+            int scanIndex = MusterSpawnCursor.normalize(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
             int scanned = 0;
             while (scanned < spawnCount) {
                 if (budget.exhausted(System.nanoTime())) {
@@ -1824,7 +1825,7 @@ public class TroopsMod {
                     break;
                 }
                 MilitaryMusterLedger.Spawn spawn = spawnPlan.get(scanIndex);
-                scanIndex = (scanIndex + 1) % spawnCount;
+                scanIndex = MusterSpawnCursor.advance(scanIndex, spawnCount);
                 scanned++;
                 MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
                 if (LIVE.containsKey(spawn.entityId())) continue;
