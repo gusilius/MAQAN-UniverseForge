@@ -50,6 +50,13 @@ class MusterWorkBudgetTest {
     }
 
     @Test
+    void boundsUnloadedSpawnPlanScanningPerOperation() {
+        assertEquals(192, new MusterWorkBudget(48, 6_000, 100).maxScansPerOperation());
+        assertEquals(128, new MusterWorkBudget(32, 6_000, 100).maxScansPerOperation());
+        assertEquals(16, new MusterWorkBudget(4, 6_000, 100).maxScansPerOperation());
+    }
+
+    @Test
     void rejectsInvalidBudgets() {
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(0, 1, 0));
         assertThrows(IllegalArgumentException.class, () -> new MusterWorkBudget(1, 0, 0));
