@@ -3424,97 +3424,51 @@ public class TroopsMod {
     }
 
     private static void deployCampaignRuntime(CampaignRuntime runtime) {
-        ArmyEngine.TacticalEncounter encounter = runtime.ready().session().encounter();
-        double sideAX = runtime.field().sideA().stream().mapToDouble(CampaignBattleField.Position::x).average().orElse(runtime.field().centerX());
-        double sideAZ = runtime.field().sideA().stream().mapToDouble(CampaignBattleField.Position::z).average().orElse(runtime.field().centerZ());
-        double sideBX = runtime.field().sideB().stream().mapToDouble(CampaignBattleField.Position::x).average().orElse(runtime.field().centerX());
-        double sideBZ = runtime.field().sideB().stream().mapToDouble(CampaignBattleField.Position::z).average().orElse(runtime.field().centerZ());
-        Map<String, CampaignBattleField.Position> positions = runtime.ready().participantPositions();
-        for (CampaignBattleSession.ArmyState army : runtime.ready().session().armies()) {
-            // Position is deterministic and already validated against the loaded battlefield.
-            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                TroopEntity troop = runtime.troops().get(participant.entityId());
-                CampaignBattleField.Position position = positions.get(participant.entityId());
-                if (troop == null || position == null || !troop.isAlive())
-                    throw new IllegalStateException("Участник исчез во время развёртывания: " + participant.entityId());
-                troop.moveTo(position.x(), troop.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                        net.minecraft.util.Mth.floor(position.x()), net.minecraft.util.Mth.floor(position.z())),
-                        position.z(), army.sideA() ? (float) runtime.field().sideAYaw() : (float) runtime.field().sideBYaw(), 0);
-                troop.engage = TroopEntity.Engage.FULL;
-                troop.hasDest = true;
-                troop.destX = army.sideA() ? sideBX : sideAX;
-                troop.destZ = army.sideA() ? sideBZ : sideAZ;
-                troop.hasEngageAnchor = true;
-                troop.engageAnchorX = troop.destX;
-                troop.engageAnchorZ = troop.destZ;
-                troop.setInvulnerable(false);
-            }
-        }
-        for (CampaignBattleSession.FortParticipant participant : runtime.ready().session().fortParticipants()) {
-            TroopEntity troop = runtime.troops().get(participant.entityId());
-            CampaignBattleField.Position position = positions.get(participant.entityId());
-            if (troop == null || position == null || !troop.isAlive()
-                    || troop.fortId != participant.fortId() || !participant.realm().equals(troop.realm))
-                throw new IllegalStateException("Гарнизонный участник изменился во время развёртывания: "
-                        + participant.entityId());
-            troop.moveTo(position.x(), troop.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    net.minecraft.util.Mth.floor(position.x()), net.minecraft.util.Mth.floor(position.z())),
-                    position.z(), participant.sideA() ? (float) runtime.field().sideAYaw()
-                            : (float) runtime.field().sideBYaw(), 0);
-            troop.engage = TroopEntity.Engage.FULL;
-            troop.hasDest = true;
-            troop.destX = participant.sideA() ? sideBX : sideAX;
-            troop.destZ = participant.sideA() ? sideBZ : sideAZ;
-            troop.hasEngageAnchor = true;
-            troop.engageAnchorX = troop.destX;
-            troop.engageAnchorZ = troop.destZ;
-            troop.setInvulnerable(false);
-        }
-        runtime.ready().session().markDeploymentApplied();
+        // The first bounded wave is applied immediately; subsequent waves resume from
+        // the durable cursor in the server tick loop.
+        resumeCampaignDeployment(runtime.ready().session(), runtime.troops());
     }
 
     /** Replay the exact saved placement after a crash before deployment was acknowledged. */
+    /** Apply one bounded deployment wave; unloaded UUIDs remain virtual and keep their slots. */
     private static void resumeCampaignDeployment(CampaignBattleSession session, Map<String, TroopEntity> current) {
         if (session.deploymentApplied()) return;
         Map<String, CampaignBattleField.Position> positions = session.deploymentPositions();
-        Set<String> expected = new HashSet<>();
+        List<String> ordered = new ArrayList<>();
         for (CampaignBattleSession.ArmyState army : session.armies())
-            for (CampaignArmyProjection.Participant participant : army.projection().participants()) expected.add(participant.entityId());
-        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) expected.add(participant.entityId());
-        if (expected.isEmpty() && positions.isEmpty()) {
+            for (CampaignArmyProjection.Participant participant : army.projection().participants())
+                ordered.add(participant.entityId());
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            ordered.add(participant.entityId());
+        Collections.sort(ordered);
+        if (ordered.size() != session.deploymentParticipantCount() || positions.size() != ordered.size())
+            throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
+        if (ordered.isEmpty()) {
             session.markDeploymentApplied();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить пустое развёртывание");
             return;
         }
-        if (positions.isEmpty() || !positions.keySet().equals(expected))
-            throw new IllegalStateException("Сохранённый план развёртывания неполон; требуется ручная сверка");
 
-        // A physical UUID may now be virtualized because its saved deployment chunk is
-        // unloaded. Keep its planned slot in the formation centroid, but do not require
-        // a Minecraft body or load that chunk to replay the remaining physical deployment.
+        int cursor = session.deploymentWaveCursor();
+        List<String> wave = CampaignDeploymentWave.next(ordered, cursor, 48);
+        if (wave.isEmpty()) {
+            session.markDeploymentApplied();
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить завершение развёртывания");
+            return;
+        }
         Set<String> virtualized = session.virtualParticipants().stream()
                 .map(CampaignVirtualBattle.Participant::entityId)
-                .filter(expected::contains)
                 .collect(java.util.stream.Collectors.toSet());
-        Set<String> materializedExpected = new HashSet<>(expected);
-        materializedExpected.removeAll(virtualized);
-        if (!current.keySet().containsAll(materializedExpected))
-            throw new IllegalStateException("Ожидание загрузки материализованных участников перед восстановлением развёртывания");
-        if (materializedExpected.isEmpty()) {
-            session.markDeploymentApplied();
-            if (!saveDurably()) {
-                actionPersistenceBlocked = true;
-                throw new IllegalStateException("Не удалось сохранить подтверждение виртуального восстановления развёртывания");
-            }
-            return;
-        }
-        TroopEntity first = current.get(materializedExpected.iterator().next());
-        if (!(first.level() instanceof ServerLevel level)
-                || !level.dimension().location().toString().equals(session.deploymentDimension()))
-            throw new IllegalStateException("Измерение сохранённого развёртывания недоступно");
+        String dimension = session.deploymentDimension();
+        ServerLevel level = server == null ? null : server.getLevel(ResourceLocation.tryParse(dimension) == null
+                ? net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.withDefaultNamespace("overworld"))
+                : net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                ResourceLocation.tryParse(dimension)));
+        if (level == null) throw new IllegalStateException("Измерение сохранённого развёртывания недоступно");
+
         double ax = 0, az = 0, bx = 0, bz = 0;
         int ac = 0, bc = 0;
-        // Use all canonical planned slots, including virtualized participants, so the
-        // formation does not collapse toward whichever chunks happened to reload.
         for (CampaignBattleSession.ArmyState army : session.armies())
             for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
                 CampaignBattleField.Position p = positions.get(participant.entityId());
@@ -3526,23 +3480,36 @@ public class TroopsMod {
         }
         if (ac == 0 || bc == 0) throw new IllegalStateException("В плане развёртывания отсутствует одна из сторон");
         ax /= ac; az /= ac; bx /= bc; bz /= bc;
-        for (String id : materializedExpected) {
-            CampaignBattleField.Position p = positions.get(id);
-            if (!isChunkLoaded(level, BlockPos.containing(p.x(), 64, p.z())))
-                throw new IllegalStateException("Ожидание загрузки чанков материализованных участников");
+
+        for (String id : wave) {
+            if (virtualized.contains(id) || session.observations().containsKey(id)) continue;
+            TroopEntity troop = current.get(id);
+            CampaignBattleField.Position position = positions.get(id);
+            if (troop == null) {
+                if (!isChunkLoaded(level, BlockPos.containing(position.x(), 64, position.z()))) {
+                    CampaignArmyProjection.Participant participant = session.armies().stream()
+                            .flatMap(army -> army.projection().participants().stream())
+                            .filter(value -> value.entityId().equals(id)).findFirst().orElse(null);
+                    if (participant != null && !participant.characterId().isBlank())
+                        session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
+                                participant.troopUnitId(), 75, 75);
+                    continue;
+                }
+                throw new IllegalStateException("Физический UUID отсутствует в загруженном чанке: " + id);
+            }
+            boolean sideA = session.armies().stream().filter(army -> army.projection().participants().stream()
+                    .anyMatch(value -> value.entityId().equals(id))).findFirst()
+                    .map(CampaignBattleSession.ArmyState::sideA)
+                    .orElseGet(() -> session.fortParticipants().stream()
+                            .filter(value -> value.entityId().equals(id)).findFirst()
+                            .map(CampaignBattleSession.FortParticipant::sideA).orElseThrow());
+            restoreCampaignParticipant(troop, position, sideA, ax, az, bx, bz, level);
         }
-        for (CampaignBattleSession.ArmyState army : session.armies())
-            for (CampaignArmyProjection.Participant participant : army.projection().participants())
-                if (!virtualized.contains(participant.entityId()))
-                    restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
-                            army.sideA(), ax, az, bx, bz, level);
-        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
-            restoreCampaignParticipant(current.get(participant.entityId()), positions.get(participant.entityId()),
-                    participant.sideA(), ax, az, bx, bz, level);
-        session.markDeploymentApplied();
+        session.advanceDeploymentWaveCursor(cursor, CampaignDeploymentWave.nextCursor(cursor, wave.size()));
+        if (session.deploymentWaveCursor() == ordered.size()) session.markDeploymentApplied();
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
-            throw new IllegalStateException("Не удалось сохранить подтверждение восстановления развёртывания");
+            throw new IllegalStateException("Не удалось сохранить волну развёртывания кампании");
         }
     }
 
