@@ -30,6 +30,39 @@ class CampaignBattleSessionTest {
     }
 
     @Test
+    void deploymentWaveCursorPersistsAndCannotBeMarkedCompleteEarly() {
+        CampaignBattleSession original = session();
+        original.setDeploymentPlan("minecraft:overworld", Map.of(
+                "a1", new CampaignBattleField.Position(-10, 0),
+                "a2", new CampaignBattleField.Position(-12, 0),
+                "b1", new CampaignBattleField.Position(10, 0)));
+        original.advanceDeploymentWaveCursor(0, 2);
+        assertEquals(2, original.deploymentWaveCursor());
+        assertThrows(IllegalStateException.class, original::markDeploymentApplied);
+
+        CampaignBattleSession restored = CampaignBattleSession.fromJson(encounter(), original.toJson());
+        assertEquals(2, restored.deploymentWaveCursor());
+        restored.advanceDeploymentWaveCursor(2, 3);
+        restored.markDeploymentApplied();
+        assertTrue(restored.deploymentApplied());
+        assertEquals(3, CampaignBattleSession.fromJson(encounter(), restored.toJson())
+                .deploymentWaveCursor());
+    }
+
+    @Test
+    void deploymentWaveCursorRejectsSkippedOrRegressiveProgress() {
+        CampaignBattleSession session = session();
+        session.setDeploymentPlan("minecraft:overworld", Map.of(
+                "a1", new CampaignBattleField.Position(-10, 0),
+                "a2", new CampaignBattleField.Position(-12, 0),
+                "b1", new CampaignBattleField.Position(10, 0)));
+        assertThrows(IllegalStateException.class, () -> session.advanceDeploymentWaveCursor(1, 2));
+        assertThrows(IllegalStateException.class, () -> session.advanceDeploymentWaveCursor(0, 4));
+        session.advanceDeploymentWaveCursor(0, 1);
+        assertThrows(IllegalStateException.class, () -> session.advanceDeploymentWaveCursor(0, 2));
+    }
+
+    @Test
     void missingOrUnloadedParticipantsBlockResolution() {
         CampaignBattleSession session = session();
         session.observe("a1", CampaignBattleSession.Outcome.ALIVE);
