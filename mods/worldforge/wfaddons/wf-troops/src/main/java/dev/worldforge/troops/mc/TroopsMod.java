@@ -3481,36 +3481,57 @@ public class TroopsMod {
         if (ac == 0 || bc == 0) throw new IllegalStateException("В плане развёртывания отсутствует одна из сторон");
         ax /= ac; az /= ac; bx /= bc; bz /= bc;
 
+        int processedInWave = 0;
+        boolean blockedOnUnavailableBody = false;
+        Map<String, CampaignArmyProjection.Participant> physicalById = new HashMap<>();
+        Map<String, Boolean> sideById = new HashMap<>();
+        for (CampaignBattleSession.ArmyState army : session.armies())
+            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
+                physicalById.put(participant.entityId(), participant);
+                sideById.put(participant.entityId(), army.sideA());
+            }
+        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants())
+            sideById.put(participant.entityId(), participant.sideA());
+
         for (String id : wave) {
-            if (virtualized.contains(id) || session.observations().containsKey(id)) continue;
+            if (virtualized.contains(id) || session.observations().containsKey(id)) {
+                processedInWave++;
+                continue;
+            }
             TroopEntity troop = current.get(id);
             CampaignBattleField.Position position = positions.get(id);
             if (troop == null) {
                 if (!isChunkLoaded(level, BlockPos.containing(position.x(), 64, position.z()))) {
-                    CampaignArmyProjection.Participant participant = session.armies().stream()
-                            .flatMap(army -> army.projection().participants().stream())
-                            .filter(value -> value.entityId().equals(id)).findFirst().orElse(null);
-                    if (participant != null && !participant.characterId().isBlank())
-                        session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
-                                participant.troopUnitId(), 75, 75);
+                    CampaignArmyProjection.Participant participant = physicalById.get(id);
+                    if (participant == null || participant.characterId().isBlank()) {
+                        // A fort body or legacy participant without canonical Character
+                        // identity cannot be silently advanced past; retry this slot later.
+                        blockedOnUnavailableBody = true;
+                        break;
+                    }
+                    if (!session.virtualizeUnloadedPhysicalParticipant(id, participant.characterId(),
+                            participant.troopUnitId(), 75, 75)) {
+                        blockedOnUnavailableBody = true;
+                        break;
+                    }
+                    processedInWave++;
                     continue;
                 }
                 throw new IllegalStateException("Физический UUID отсутствует в загруженном чанке: " + id);
             }
-            boolean sideA = session.armies().stream().filter(army -> army.projection().participants().stream()
-                    .anyMatch(value -> value.entityId().equals(id))).findFirst()
-                    .map(CampaignBattleSession.ArmyState::sideA)
-                    .orElseGet(() -> session.fortParticipants().stream()
-                            .filter(value -> value.entityId().equals(id)).findFirst()
-                            .map(CampaignBattleSession.FortParticipant::sideA).orElseThrow());
+            Boolean sideA = sideById.get(id);
+            if (sideA == null) throw new IllegalStateException("Участник отсутствует в составе кампании: " + id);
             restoreCampaignParticipant(troop, position, sideA, ax, az, bx, bz, level);
+            processedInWave++;
         }
-        session.advanceDeploymentWaveCursor(cursor, CampaignDeploymentWave.nextCursor(cursor, wave.size()));
+        if (processedInWave == 0 && blockedOnUnavailableBody) return;
+        session.advanceDeploymentWaveCursor(cursor, CampaignDeploymentWave.nextCursor(cursor, processedInWave));
         if (session.deploymentWaveCursor() == ordered.size()) session.markDeploymentApplied();
         if (!saveDurably()) {
             actionPersistenceBlocked = true;
             throw new IllegalStateException("Не удалось сохранить волну развёртывания кампании");
         }
+        if (blockedOnUnavailableBody) return;
     }
 
     private static void restoreCampaignParticipant(TroopEntity troop, CampaignBattleField.Position position,
