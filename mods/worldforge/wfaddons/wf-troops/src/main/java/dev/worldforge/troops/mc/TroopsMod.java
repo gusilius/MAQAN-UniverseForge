@@ -234,6 +234,12 @@ public class TroopsMod {
     private static MusterWorkBudget musterWorkBudget;
     /** Last operation served; rotates the next pass so one large army cannot starve others. */
     private static String lastMusterOperationId = "";
+    /**
+     * Per-operation scan cursor. If the front of a large muster is waiting on unloaded
+     * chunks, later participants must still get a chance to materialize in loaded areas.
+     * This is only a performance hint; the durable muster journal remains authoritative.
+     */
+    private static final Map<String, Integer> MUSTER_SPAWN_CURSORS = new ConcurrentHashMap<>();
 
     public TroopsMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
@@ -382,6 +388,10 @@ public class TroopsMod {
             DEATHS.clear();
             TRANSITIONS.clear();
             MUSTERS.clear();
+            MUSTER_SPAWN_CURSORS.clear();
+            lastMusterOperationId = "";
+            musterWorkBudget = null;
+            musterBudgetTick = Integer.MIN_VALUE;
             RETURNED_BODIES_PENDING.clear();
             SUPPLY.clear();
             Path f = dir(server).resolve("wf_squads.json");
@@ -1802,13 +1812,22 @@ public class TroopsMod {
             boolean spawnedThisPass = false;
             int newlyMaterialized = 0;
             // One shared budget is passed through every pending operation in this server pass.
-            // Existing reconciled UUIDs do not consume slots or trigger world-wide entity lookup.
-            for (MilitaryMusterLedger.Spawn spawn : operation.spawns()) {
-                if (LIVE.containsKey(spawn.entityId())) continue;
+            // Rotate within a large operation as well as between operations: an unloaded
+            // prefix must not be rescanned forever while later chunks are already available.
+            List<MilitaryMusterLedger.Spawn> spawnPlan = operation.spawns();
+            int spawnCount = spawnPlan.size();
+            int scanIndex = Math.floorMod(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
+            int scanned = 0;
+            while (scanned < spawnCount) {
                 if (budget.exhausted(System.nanoTime())) {
                     budgetLimitReached = true;
                     break;
                 }
+                MilitaryMusterLedger.Spawn spawn = spawnPlan.get(scanIndex);
+                scanIndex = (scanIndex + 1) % spawnCount;
+                scanned++;
+                MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
+                if (LIVE.containsKey(spawn.entityId())) continue;
                 TroopEntity troop = null;
                 ServerLevel targetLevel = null;
                 UUID entityUuid = UUID.fromString(spawn.entityId());
@@ -1972,9 +1991,12 @@ public class TroopsMod {
             if (operation.phase() == MilitaryMusterLedger.Phase.ENTITIES_SPAWNED
                     && !advanceMuster(operation.id(), MilitaryMusterLedger.Phase.ENTITIES_SPAWNED,
                     MilitaryMusterLedger.Phase.COMMITTED)) return false;
+            MUSTER_SPAWN_CURSORS.remove(operation.id());
         }
-        return MUSTERS.get(operationId) != null
+        boolean committed = MUSTERS.get(operationId) != null
                 && MUSTERS.get(operationId).phase() == MilitaryMusterLedger.Phase.COMMITTED;
+        if (committed) MUSTER_SPAWN_CURSORS.remove(operationId);
+        return committed;
     }
 
     private static void processPendingMusters() {
