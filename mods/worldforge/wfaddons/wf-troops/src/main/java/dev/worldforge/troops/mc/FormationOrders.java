@@ -1,6 +1,7 @@
 package dev.worldforge.troops.mc;
 
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.FormationSlotAvailability;
 import dev.worldforge.troops.Squads;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
@@ -94,8 +95,7 @@ final class FormationOrders {
                 for (double[] point : desired) {
                     double[] usable = findUsablePosition(point, resolved);
                     // Keep the canonical slot index even if the world is temporarily
-                    // blocked; a null point is rejected by the command adapter rather
-                    // than compacting later participants into earlier slots.
+                    // blocked. Adapters skip this participant without compacting later slots.
                     resolved.add(usable);
                 }
                 return java.util.Collections.unmodifiableList(resolved);
@@ -132,10 +132,9 @@ final class FormationOrders {
                     }
                 }
             }
-            // Preserve the original slot as a last resort. The command's existing
-            // authoritative validation will reject the order if this position is unsafe;
-            // never return null because downstream adapters address positions by slot.
-            return new double[]{desired[0], desired[1]};
+            // No safe loaded cell exists in the bounded search area. Keep the slot
+            // index but mark only this physical destination unavailable.
+            return null;
         }
 
         private boolean anchorWasExplicit;
