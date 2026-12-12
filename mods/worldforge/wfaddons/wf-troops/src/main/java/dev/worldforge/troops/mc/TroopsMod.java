@@ -1819,7 +1819,8 @@ public class TroopsMod {
             int spawnCount = spawnPlan.size();
             int scanIndex = MusterSpawnCursor.normalize(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
             int scanned = 0;
-            while (scanned < spawnCount) {
+            int scanLimit = Math.min(spawnCount, budget.maxScansPerOperation());
+            while (scanned < scanLimit) {
                 if (budget.exhausted(System.nanoTime())) {
                     budgetLimitReached = true;
                     break;
@@ -1966,13 +1967,15 @@ public class TroopsMod {
                 }
                 return false;
             }
-            if (waitingForChunks) {
+            if (waitingForChunks || scanned < spawnCount) {
                 if (spawnedThisPass || newlyMaterialized > 0) {
                     if (!saveDurably() || !server.saveEverything(true, true, true)) {
                         actionPersistenceBlocked = true;
                         LOGGER.error("wf_troops: could not persist partial muster progress for {}", operation.id());
                     }
                 }
+                // A bounded scan pass is not completion: keep the journal non-terminal
+                // and revisit the remaining UUIDs on the next server pass.
                 return false;
             }
             if (!saveDurably()) {
