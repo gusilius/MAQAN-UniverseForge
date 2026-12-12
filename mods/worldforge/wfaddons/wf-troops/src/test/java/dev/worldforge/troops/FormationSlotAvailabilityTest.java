@@ -2,14 +2,14 @@ package dev.worldforge.troops;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class FormationSlotAvailabilityTest {
     @Test
     void unavailableSlotDoesNotCompactLaterRosterSlots() {
-        List<double[]> positions = List.of(
+        java.util.List<double[]> positions = Arrays.asList(
                 new double[]{10.5, 20.5},
                 null,
                 new double[]{14.5, 20.5});
