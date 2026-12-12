@@ -1830,8 +1830,9 @@ public class TroopsMod {
                     budgetLimitReached = true;
                     break;
                 }
-                MilitaryMusterLedger.Spawn spawn = spawnPlan.get(scanIndex);
-                scanIndex = MusterSpawnCursor.advance(scanIndex, spawnCount);
+                int currentSpawnIndex = scanIndex;
+                MilitaryMusterLedger.Spawn spawn = spawnPlan.get(currentSpawnIndex);
+                scanIndex = MusterSpawnCursor.advance(currentSpawnIndex, spawnCount);
                 scanned++;
                 MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
                 if (LIVE.containsKey(spawn.entityId())) continue;
@@ -1942,7 +1943,10 @@ public class TroopsMod {
                         if (binding == null || !PeopleMod.persistCharacter(binding.character(), server)) {
                             troop.deferCharacterBinding = true;
                             waitingForChunks = true;
-                            // Stop this wave until the canonical Character can be bound.
+                            // Retry this exact canonical UUID next pass; advancing past it
+                            // would leave a spawned-but-unbound participant permanently pending.
+                            scanIndex = currentSpawnIndex;
+                            MUSTER_SPAWN_CURSORS.put(operation.id(), scanIndex);
                             break;
                         }
                         if (!MUSTERS.recordCharacter(operation.id(), spawn.entityId(), binding.character().globalId)
