@@ -17,6 +17,7 @@ import dev.worldforge.troops.CampaignBattleDeployment;
 import dev.worldforge.troops.CampaignBattleField;
 import dev.worldforge.troops.CampaignBattleRosterSnapshot;
 import dev.worldforge.troops.CampaignBattleSession;
+import dev.worldforge.troops.CampaignDeploymentWave;
 import dev.worldforge.troops.CampaignVirtualBattle;
 import dev.worldforge.troops.CampaignDeathFinalizer;
 import dev.worldforge.mod.api.TreasuryApi;
