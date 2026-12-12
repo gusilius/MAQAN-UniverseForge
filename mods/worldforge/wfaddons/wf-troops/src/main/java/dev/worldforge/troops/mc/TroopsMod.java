@@ -3512,8 +3512,15 @@ public class TroopsMod {
             }
             TroopEntity troop = current.get(id);
             CampaignBattleField.Position position = positions.get(id);
+            boolean targetChunkLoaded = isChunkLoaded(level, BlockPos.containing(position.x(), 64, position.z()));
+            if (!targetChunkLoaded && troop != null) {
+                // Never move a loaded entity into an unloaded target chunk. Keep the
+                // cursor on this UUID until the battlefield area is naturally loaded.
+                blockedOnUnavailableBody = true;
+                break;
+            }
             if (troop == null) {
-                if (!isChunkLoaded(level, BlockPos.containing(position.x(), 64, position.z()))) {
+                if (!targetChunkLoaded) {
                     CampaignArmyProjection.Participant participant = physicalById.get(id);
                     if (participant == null || participant.characterId().isBlank()) {
                         // A fort body or legacy participant without canonical Character
