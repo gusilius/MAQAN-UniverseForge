@@ -3383,6 +3383,7 @@ public class TroopsMod {
             deployments.add(new CampaignBattleDeployment.ArmyDeployment(
                     state, dimension, physicalPositionsByArmy.getOrDefault(state.armyId(), List.of())));
         List<CampaignBattleDeployment.ArmyDeployment> positioned = new ArrayList<>();
+        Map<String, CampaignBattleField.Position> allPlannedPositions = new TreeMap<>();
         int sideAOffset = 0, sideBOffset = 0;
         for (CampaignBattleDeployment.ArmyDeployment deployment : deployments) {
             boolean sideA = deployment.army().sideA();
@@ -3394,19 +3395,30 @@ public class TroopsMod {
                 throw new IllegalStateException("Недостаточно позиций для всех физических участников армии");
             for (int i = 0; i < participants.size(); i++) {
                 CampaignBattleField.Position slot = slots.get(offset + i);
-                int x = net.minecraft.util.Mth.floor(slot.x()), z = net.minecraft.util.Mth.floor(slot.z());
-                BlockPos target = new BlockPos(x, battleLevel.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-                if (!isChunkLoaded(battleLevel, target))
-                    throw new IllegalStateException("Поле боя находится в незагруженном чанке; подойдите ближе к месту столкновения");
-                positions.add(new CampaignBattleDeployment.PhysicalPosition(
-                        participants.get(i).entityId(), dimension, slot.x(), slot.z()));
+                String id = participants.get(i).entityId();
+                allPlannedPositions.put(id, slot);
+                positions.add(new CampaignBattleDeployment.PhysicalPosition(id, dimension, slot.x(), slot.z()));
             }
             positioned.add(new CampaignBattleDeployment.ArmyDeployment(deployment.army(), dimension, positions));
             if (sideA) sideAOffset += participants.size(); else sideBOffset += participants.size();
         }
+        for (CampaignBattleDeployment.FortDeployment deployment : garrisons.deployments()) {
+            CampaignBattleSession.FortParticipant participant = deployment.participant();
+            allPlannedPositions.put(participant.entityId(),
+                    new CampaignBattleField.Position(participant.x(), participant.z()));
+        }
+        // Only the first bounded wave must be inside currently loaded chunks. Later
+        // canonical slots stay in the immutable deployment plan and wait for their
+        // chunks instead of forcing a full 10k-person battlefield to load at once.
+        List<String> initialWave = allPlannedPositions.keySet().stream().sorted().limit(48).toList();
+        for (String id : initialWave) {
+            CampaignBattleField.Position slot = allPlannedPositions.get(id);
+            BlockPos target = BlockPos.containing(slot.x(), 64, slot.z());
+            if (!isChunkLoaded(battleLevel, target))
+                throw new IllegalStateException("Первая волна развёртывания находится в незагруженном чанке; подойдите ближе к месту столкновения");
+        }
         CampaignBattleDeployment.Ready ready = CampaignBattleDeployment.prepare(encounter, field, positioned,
-                garrisons.deployments(),
-                position -> isChunkLoaded(battleLevel, BlockPos.containing(position.x(), 64, position.z())));
+                garrisons.deployments(), position -> true);
         // Strategic reserve manpower receives stable UUID/Character identities and is
         // resolved by the deterministic campaign simulator while physical entities fight.
         List<CampaignVirtualBattle.Participant> reserveVirtual = CampaignVirtualBattle.fromReserves(
