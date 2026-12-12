@@ -104,6 +104,8 @@ public final class CampaignBattleSession {
     /** Last persisted position of each materialized participant, updated while its entity is loaded. */
     private final Map<String, CampaignBattleField.Position> lastKnownPositions = new TreeMap<>();
     private boolean deploymentApplied;
+    /** Number of deterministic physical UUID slots durably processed during staged deployment. */
+    private int deploymentWaveCursor;
     /** Last durably applied virtual combat round; 0 means not started. */
     private int virtualCombatRound;
 
@@ -312,6 +314,16 @@ public final class CampaignBattleSession {
         lastKnownPositions.put(entityId, new CampaignBattleField.Position(x, z));
     }
     public synchronized boolean deploymentApplied() { return deploymentApplied; }
+    public synchronized int deploymentWaveCursor() { return deploymentWaveCursor; }
+    public synchronized int deploymentParticipantCount() {
+        return participantArmy.size() + fortParticipants.size();
+    }
+    public synchronized void advanceDeploymentWaveCursor(int expectedCursor, int nextCursor) {
+        if (deploymentApplied || expectedCursor != deploymentWaveCursor
+                || nextCursor < expectedCursor || nextCursor > deploymentParticipantCount())
+            throw new IllegalStateException("invalid campaign deployment wave cursor transition");
+        deploymentWaveCursor = nextCursor;
+    }
 
     public synchronized void setDeploymentPlan(String dimension, Map<String, CampaignBattleField.Position> positions) {
         if (deploymentApplied) throw new IllegalStateException("campaign deployment is already applied");
@@ -339,8 +351,9 @@ public final class CampaignBattleSession {
 
     public synchronized void markDeploymentApplied() {
         if (deploymentDimension.isBlank() || deploymentPositions.isEmpty()
-                && participantArmy.isEmpty() && fortParticipants.isEmpty() && virtualParticipants.isEmpty())
-            throw new IllegalStateException("campaign deployment plan has not been persisted");
+                && participantArmy.isEmpty() && fortParticipants.isEmpty() && virtualParticipants.isEmpty()
+                || deploymentWaveCursor != deploymentParticipantCount())
+            throw new IllegalStateException("campaign deployment waves are not fully persisted");
         deploymentApplied = true;
     }
 
@@ -617,6 +630,13 @@ public final class CampaignBattleSession {
                             new CampaignBattleField.Position(x.doubleValue(), z.doubleValue()));
                 }
                 session.setDeploymentPlan(dimension, positions);
+                if (root.get("deploymentWaveCursor") instanceof Number cursor) {
+                    double value = cursor.doubleValue();
+                    if (!Double.isFinite(value) || value != Math.rint(value)
+                            || value < 0 || value > Integer.MAX_VALUE)
+                        throw new IllegalArgumentException("invalid deployment wave cursor");
+                    session.advanceDeploymentWaveCursor(0, (int) value);
+                }
                 if (Boolean.TRUE.equals(root.get("deploymentApplied"))) session.markDeploymentApplied();
             }
         } else {
