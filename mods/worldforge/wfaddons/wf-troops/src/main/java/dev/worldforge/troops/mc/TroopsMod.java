@@ -1816,6 +1816,11 @@ public class TroopsMod {
             // Rotate within a large operation as well as between operations: an unloaded
             // prefix must not be rescanned forever while later chunks are already available.
             List<MilitaryMusterLedger.Spawn> spawnPlan = operation.spawns();
+            // The operation snapshot is immutable for this pass. Resolve Character IDs
+            // once instead of linearly rescanning all spawn records for every soldier.
+            Map<String, String> expectedCharacters = new HashMap<>();
+            for (MilitaryMusterLedger.Spawn planned : spawnPlan)
+                expectedCharacters.put(planned.entityId(), planned.characterGlobalId());
             int spawnCount = spawnPlan.size();
             int scanIndex = MusterSpawnCursor.normalize(MUSTER_SPAWN_CURSORS.getOrDefault(operation.id(), 0), spawnCount);
             int scanned = 0;
@@ -1920,9 +1925,7 @@ public class TroopsMod {
 
                 troop.setSquadId(spawn.squadId());
                 if (ModList.get().isLoaded("wf_people")) {
-                    String expectedCharacter = MUSTERS.get(operation.id()).spawns().stream()
-                            .filter(value -> value.entityId().equals(spawn.entityId()))
-                            .map(MilitaryMusterLedger.Spawn::characterGlobalId).findFirst().orElse("");
+                    String expectedCharacter = expectedCharacters.getOrDefault(spawn.entityId(), "");
                     if (!expectedCharacter.isBlank()) {
                         if (troop.characterId == null || troop.characterId.isBlank())
                             troop.setCharacterId(expectedCharacter);
