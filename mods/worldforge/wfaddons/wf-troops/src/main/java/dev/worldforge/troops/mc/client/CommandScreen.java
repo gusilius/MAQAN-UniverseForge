@@ -1132,19 +1132,21 @@ public final class CommandScreen extends Screen {
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
                 String[] pageFormationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
                 String label = formationCommandPage
-                        ? (slot < 9 ? "Строй: " + pageFormationNames[slot]
-                        : slot == 9 ? "← NPC" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
+                        ? (slot < 6 || slot == 8 ? "Строй: " + pageFormationNames[slot]
+                        : slot == 6 ? "← NPC" : slot == 7 ? "Основные →" : slot == 9 ? "Следующий строй"
+                        : slot == 10 ? "Поворот −15°" : "Поворот +15°")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
                         : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Военный набор"
                         : slot == 6 ? "← Отряды" : "Строи →")
                         : persistentSquadPage
-                        ? (slot == 7 ? "NPC →" : slot == 6 ? "Обновить отряды"
+                        ? (slot == 7 ? (hasShiftDown() ? "← Группы" : "NPC →") : slot == 6 ? "Обновить отряды"
                             : squadCard == null ? "Пусто" : "Отряд " + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
-                        ? (slot == 7 ? "Отряды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
-                        : commanderCommandPage ? abilityNames[i] : primaryNames[i];
+                        ? (slot == 7 ? (hasShiftDown() ? "← Командир" : "Отряды →") : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
+                        : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные" : abilityNames[i])
+                        : slot == 7 && hasShiftDown() ? "← Строи" : primaryNames[i];
                 boolean active = formationCommandPage && slot < 9
                         ? Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)]
                             == new Formations.Type[]{Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
@@ -1155,9 +1157,19 @@ public final class CommandScreen extends Screen {
                         : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
                     if (formationCommandPage) {
-                        if (slot < 9) setFormationSlot(slot);
-                        else if (slot == 9) { formationCommandPage = false; npcCommandPage = true; }
-                        else if (slot == 10) rotateSelectedFormation(-15.0D);
+                        if (slot < 6 || slot == 8) setFormationSlot(slot);
+                        else if (slot == 6) { formationCommandPage = false; npcCommandPage = true; }
+                        else if (slot == 7) {
+                            formationCommandPage = false;
+                            commanderCommandPage = false;
+                            controlGroupCommandPage = false;
+                            persistentSquadPage = false;
+                            npcCommandPage = false;
+                        } else if (slot == 9) {
+                            CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
+                            OrderPacket order = formationOrder(selectedFormationIds());
+                            if (order != null) CommandMode.send(order);
+                        } else if (slot == 10) rotateSelectedFormation(-15.0D);
                         else if (slot == 11) rotateSelectedFormation(15.0D);
                         return;
                     }
@@ -1851,7 +1863,9 @@ public final class CommandScreen extends Screen {
             case "Смена строя" -> "▦";
             case "Стойка" -> "⬟";
             case "Группы →", "Отряды →", "NPC →", "Строи →" -> "➜";
-            case "← Отряды", "← NPC" -> "←";
+            case "← Отряды", "← NPC", "← Группы", "← Командир", "← Основные", "← Строи" -> "←";
+            case "Основные →" -> "➜";
+            case "Следующий строй" -> "↻";
             case "Поворот −15°" -> "↶";
             case "Поворот +15°" -> "↷";
             case "Создать NPC" -> "✚";
