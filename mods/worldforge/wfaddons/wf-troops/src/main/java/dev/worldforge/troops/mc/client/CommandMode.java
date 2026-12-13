@@ -120,7 +120,15 @@ public final class CommandMode {
             GarrisonRecruitmentScreen.acceptActionResult(result.accepted(), result.message());
             return;
         }
-        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE || result.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
+        if (result.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
+            CampaignDeploymentScreen.acceptActionResult(result.accepted(), result.message());
+            CampaignManagementScreen.acceptActionResult(result.accepted(), result.message());
+            if (currentCommandView() == null && mc.screen != null
+                    && !(mc.screen instanceof CampaignDeploymentScreen))
+                mc.player.displayClientMessage(Component.literal(result.message()), true);
+            return;
+        }
+        if (result.action() == OrderPacket.CAMPAIGN_PRISONER_RELEASE) {
             CampaignManagementScreen.acceptActionResult(result.accepted(), result.message());
             if (currentCommandView() == null)
                 mc.player.displayClientMessage(Component.literal(result.message()), true);
