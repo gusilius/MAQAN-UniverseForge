@@ -111,10 +111,12 @@ public final class ArmyStaffScreen extends Screen {
                 .bounds(right + 8, rowY + 128, 190, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Назначить командира"), b -> appoint())
                 .bounds(right + 8, rowY + 152, 190, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Включить отряд в дивизию"), b -> assignSquad())
+                .bounds(right + 8, rowY + 176, 190, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить штаб"), b -> refresh())
-                .bounds(right + 8, rowY + 184, 190, 20).build());
+                .bounds(right + 8, rowY + 202, 190, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(right + 8, rowY + 210, 190, 20).build());
+                .bounds(right + 8, rowY + 226, 190, 20).build());
     }
 
     private void refresh() { ClientViews.command("wftroops staff"); }
@@ -132,6 +134,15 @@ public final class ArmyStaffScreen extends Screen {
             ClientViews.command("wftroops division create " + c.id + " " + quote(name));
         }
         message = "Команда отправлена серверу. Обновите штаб после подтверждения.";
+    }
+    private void assignSquad() {
+        DivisionRow d = division();
+        if (d == null || selectedSquad.isBlank()) {
+            message = "Выберите отряд и целевую дивизию.";
+            return;
+        }
+        ClientViews.command("wftroops division assign " + d.id + " " + selectedSquad);
+        message = "Перевод отряда отправлен серверу; права и принадлежность проверяются сервером.";
     }
     private void appoint() {
         String id = characterValue.trim();
