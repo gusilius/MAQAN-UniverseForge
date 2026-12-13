@@ -97,6 +97,7 @@ class CameraRigTest {
         assertEquals(56.0, rig.pitch, 0.03);
         assertEquals(58.0, rig.zoom, 0.03);
         rig.transitionTo(CameraRig.View.HYBRID);
+        for (int i = 0; i < 120; i++) rig.updateTransition(1.0 / 60.0);
         assertEquals(135.0, rig.yaw, 1.0e-9);
         assertEquals(18.0, rig.pitch, 0.03);
         assertEquals(150.0, rig.zoom, 0.03);
