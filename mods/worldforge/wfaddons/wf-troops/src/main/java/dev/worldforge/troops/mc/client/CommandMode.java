@@ -1005,6 +1005,12 @@ public final class CommandMode {
     static int selectedCommandIndividualCount() { return TYPED_SELECTION.individualIds().size(); }
     static Map<String, List<String>> selectedSquadMembers() { return TYPED_SELECTION.squads(); }
 
+    static void setSelection(List<String> ids) {
+        TYPED_SELECTION.replaceIndividuals(ids);
+        SEL.set(TYPED_SELECTION.entityIds());
+        CommandScreen.setSelectedSquad("");
+    }
+
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
 
     /** Friendly resident under the cursor, selected by the same physical ray as block commands. */
