@@ -9,7 +9,7 @@ public final class CameraRig {
         // Every camera keeps a genuinely strategic command horizon. The differences
         // reflect how much terrain and how many units are normally visible from each view.
         FREE("Total War", 28, 28, 768, 768, 192, true),
-        HYBRID("Совмещённый", 42, 34, 1536, 1536, 512, false),
+        HYBRID("Совмещённый", 42, 42, 1536, 1536, 512, false),
         TACTICS("Изометрия", 55, 24, 640, 640, 160, false),
         SKY("RTS", 68, 34, 512, 640, 144, false),
         TOP_DOWN("Сверху", 88, 36, 896, 896, 192, false),
