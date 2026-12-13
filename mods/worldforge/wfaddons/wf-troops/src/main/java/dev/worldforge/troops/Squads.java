@@ -591,13 +591,7 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
-        if (s.transientSelection && s.queue.isEmpty()) {
-            // Keep the temporary execution lease after arrival. Otherwise the
-            // permanent squad controller immediately retakes these bodies and
-            // pulls them back to the old formation, which looks like an order reset.
-            // The next canonical squad command explicitly reclaims this lease.
-            s.formationLocked = true;
-        }
+        if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
     }
 
     private static String jsonString(String value) {
