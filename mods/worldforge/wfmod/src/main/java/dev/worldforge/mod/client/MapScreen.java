@@ -1565,7 +1565,14 @@ public class MapScreen extends Screen {
         g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(heading));
         g.pose().scale(scale, scale, 1.0f);
 
-        int figures = size < 22 ? 1 : size < 31 ? 3 : size < 42 ? 5 : 7;
+        String formation = markerValue(marker.desc, "formation");
+        int figures = switch (formation) {
+            case "SCOUT_PATROL" -> 1;
+            case "DETACHMENT" -> 3;
+            case "BATTLE_GROUP" -> 5;
+            case "CORPS" -> 7;
+            default -> size < 22 ? 1 : size < 31 ? 3 : size < 42 ? 5 : 7;
+        };
         if (men > 0 && men < 12) figures = Math.min(figures, 1);
         int columns = figures <= 1 ? 1 : figures <= 3 ? 2 : 3;
         int rows = (figures + columns - 1) / columns;
@@ -1590,12 +1597,31 @@ public class MapScreen extends Screen {
             g.fill(px - 5, py, px - 4, py + 3, realmColor);
             g.fill(px + 5, py - 10, px + 6, py + 5, 0xFFD8C9A5);
         }
-        // Command standard is anchored to the centre and remains visible at all zooms.
+        // Distinct standards make patrols, detachments, battle groups and corps
+        // readable at every strategic zoom without materializing physical NPC bodies.
         g.fill(7, -15, 8, 6, 0xFFD8C9A5);
         int flagShift = moving ? phase : 0;
-        g.fill(8, -14, 15 + flagShift, -9, realmColor);
-        g.fill(8, -14, 15 + flagShift, -13, 0xFFFFD778);
-        g.fill(8, -9, 12, -7, 0xFFE0C995);
+        if ("SCOUT_PATROL".equals(formation)) {
+            g.fill(8, -14, 15 + flagShift, -8, 0xFF253C4A);
+            g.fill(9, -13, 14 + flagShift, -9, 0xFF8BD2C4);
+            g.fill(10, -12, 13 + flagShift, -10, 0xFF253C4A);
+        } else if ("DETACHMENT".equals(formation)) {
+            g.fill(8, -14, 15 + flagShift, -8, realmColor);
+            g.fill(8, -14, 15 + flagShift, -13, 0xFFFFD778);
+            g.fill(10, -11, 13, -9, 0xFFE0C995);
+        } else if ("BATTLE_GROUP".equals(formation)) {
+            g.fill(8, -14, 17 + flagShift, -9, realmColor);
+            g.fill(8, -14, 17 + flagShift, -13, 0xFFFFD778);
+            g.fill(12, -8, 16, -6, 0xFFE0C995);
+        } else if ("CORPS".equals(formation)) {
+            g.fill(8, -14, 17 + flagShift, -7, realmColor);
+            g.fill(8, -14, 17 + flagShift, -13, 0xFFFFD778);
+            g.fill(9, -12, 16 + flagShift, -11, 0xFFE0C995);
+        } else {
+            g.fill(8, -14, 15 + flagShift, -9, realmColor);
+            g.fill(8, -14, 15 + flagShift, -13, 0xFFFFD778);
+            g.fill(8, -9, 12, -7, 0xFFE0C995);
+        }
         g.pose().popPose();
     }
 
