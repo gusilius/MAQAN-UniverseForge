@@ -196,7 +196,9 @@ public class TroopsTest {
         sq.command(mix.id, Squads.Order.of(Squads.Kind.STOP), false);
         check(mix.current() != null && mix.current().kind() == Squads.Kind.STOP && sq.controlledMembers(s1).size() == 4, "стоп сохраняется до серверного исполнения");
         sq.completeCurrent(mix.id);
-        check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 6, "исполненный стоп завершает временный перехват и возвращает управление исходному отряду");
+        check(sq.get(mix.id) == null && sq.controlledMembers(s1).size() == 4
+                        && s1.detachedMembers.containsAll(List.of("a", "c")),
+                "частичный приказ оставляет бойцов на новой позиции и исключает возврат в старые слоты");
         check(sq.all().stream().noneMatch(s -> s.transientSelection), "временные выборки не попадают в публичный каталог постоянных отрядов");
         Squads.Squad reform = sq.commandUnits("p1", List.of("a", "b"),
                 new Squads.Order(Squads.Kind.REFORM, 30, 40, ""), false);
@@ -204,8 +206,12 @@ public class TroopsTest {
                         && sq.squadOf("a") == s1 && s1.members.size() == 6,
                 "перестроение является временным приказом без дробления постоянного отряда");
         sq.completeCurrent(reform.id);
-        check(sq.get(reform.id) == null && sq.controlledMembers(s1).size() == 6,
-                "после завершения перестроения временный контроль освобождается");
+        check(sq.get(reform.id) == null && sq.controlledMembers(s1).size() == 3
+                        && s1.detachedMembers.containsAll(List.of("a", "b", "c")),
+                "завершённое перестроение сохраняет новую позицию частично выбранных бойцов");
+        sq.command(s1.id, Squads.Order.move(50, 60), false);
+        check(s1.detachedMembers.isEmpty() && sq.controlledMembers(s1).size() == 6,
+                "новый общий приказ постоянному отряду возвращает всех бойцов под общий строй");
         Squads.Squad big = sq.create("p1", "Толпа", new ArrayList<>(java.util.stream.IntStream.range(0, 60).mapToObj(i -> "u" + i).toList()));
         check(big.members.size() == Squads.MAX_SIZE, "лимит отряда");
         sq.remove("u0");
@@ -226,6 +232,21 @@ public class TroopsTest {
         Squads sq2 = new Squads();
         sq2.fromJson(json);
         check(sq2.all().size() == sq.all().size() && sq2.get(s1.id).members.equals(s1.members), "сохранение/загрузка");
+        Squads detachedPersistence = new Squads();
+        Squads.Squad detachedSquad = detachedPersistence.create("owner", "Detached", List.of("d-a", "d-b", "d-c"));
+        Squads.Squad detachedOrder = detachedPersistence.commandUnits("owner", List.of("d-a"),
+                Squads.Order.move(9, 12), false);
+        detachedPersistence.completeCurrent(detachedOrder.id);
+        Squads detachedRestored = new Squads();
+        detachedRestored.fromJson(detachedPersistence.toJson());
+        Squads.Squad restoredDetached = detachedRestored.get(detachedSquad.id);
+        check(restoredDetached != null && restoredDetached.detachedMembers.contains("d-a")
+                        && detachedRestored.controlledMembers(restoredDetached).equals(List.of("d-b", "d-c")),
+                "частичный приказ сохраняет новое положение и detached-состояние после загрузки");
+        detachedRestored.command(restoredDetached.id, Squads.Order.move(20, 25), false);
+        check(restoredDetached.detachedMembers.isEmpty()
+                        && detachedRestored.controlledMembers(restoredDetached).size() == 3,
+                "общий приказ после загрузки снова собирает постоянный отряд");
         check(sq2.create("p1", "", List.of("zz")).id.compareTo("s") > 0 && sq2.get("s" + 99) == null, "счётчик продолжается");
         check(sq.viewJson("p1").startsWith("[{"), "view");
 
