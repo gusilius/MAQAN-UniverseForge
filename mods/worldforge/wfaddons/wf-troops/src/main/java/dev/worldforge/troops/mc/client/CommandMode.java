@@ -522,6 +522,13 @@ public final class CommandMode {
                     command.x(), command.z(), command.target(), command.queue(), operation));
         }
         List<String> individuals = TYPED_SELECTION.individualIds();
+        if (command.action() == OrderPacket.STANCE && !individuals.isEmpty()
+                && TYPED_SELECTION.squadIds().isEmpty()) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) mc.player.displayClientMessage(Component.literal(
+                    "Постоянная стойка задаётся отрядам; одиночные NPC остаются самостоятельными"), true);
+            return;
+        }
         if (!individuals.isEmpty()) {
             if (command.action() == OrderPacket.ORDER) {
                 send(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
