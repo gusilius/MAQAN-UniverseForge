@@ -36,6 +36,7 @@ public final class ArmyHierarchy {
         public final int armyId;
         public String name, commanderCharacterId = "";
         public final List<String> squadIds = new ArrayList<>();
+        public final List<String> divisionIds = new ArrayList<>();
 
         Corps(String id, ArmyRef armyRef, String name) {
             this.id = id;
@@ -46,11 +47,25 @@ public final class ArmyHierarchy {
     }
 
     private final Map<ArmyRef, ArmyNode> armies = new LinkedHashMap<>();
+    public static final class Division {
+        public final String id;
+        public final String corpsId;
+        public String name, commanderCharacterId = "";
+        public final List<String> squadIds = new ArrayList<>();
+        Division(String id, String corpsId, String name) {
+            this.id = id; this.corpsId = corpsId; this.name = name;
+        }
+    }
+
     private final Map<String, Corps> corps = new LinkedHashMap<>();
+    private final Map<String, Division> divisions = new LinkedHashMap<>();
     private int nextCorps = 1;
+    private int nextDivision = 1;
 
     public Collection<ArmyNode> armies() { return Collections.unmodifiableCollection(armies.values()); }
     public Collection<Corps> corps() { return Collections.unmodifiableCollection(corps.values()); }
+    public Collection<Division> divisions() { return Collections.unmodifiableCollection(divisions.values()); }
+    public Division division(String id) { return divisions.get(id); }
     public ArmyNode army(ArmyRef ref) { return ref == null ? null : armies.get(ref); }
 
     /**
@@ -69,6 +84,12 @@ public final class ArmyHierarchy {
     }
 
     public Corps corps(String id) { return corps.get(id); }
+
+    public Division divisionForSquad(String squadId) {
+        if (squadId == null) return null;
+        for (Division value : divisions.values()) if (value.squadIds.contains(squadId)) return value;
+        return null;
+    }
 
     public Corps corpsForSquad(String squadId) {
         if (squadId == null) return null;
@@ -128,6 +149,33 @@ public final class ArmyHierarchy {
         return createCorps(army.ref, name);
     }
 
+    public Division createDivision(String corpsId, String name) {
+        Corps parent = corps.get(corpsId);
+        if (parent == null) throw new IllegalArgumentException("No corps " + corpsId);
+        String id = "division-" + nextDivision++;
+        Division value = new Division(id, corpsId, safe(name, "Дивизия " + nextDivision));
+        divisions.put(id, value);
+        parent.divisionIds.add(id);
+        return value;
+    }
+
+    public boolean assignSquadToDivision(String divisionId, String squadId, Squads squads) {
+        Division target = divisions.get(divisionId);
+        if (target == null || !assignSquad(target.corpsId, squadId, squads)) return false;
+        for (Division value : divisions.values()) value.squadIds.remove(squadId);
+        target.squadIds.add(squadId);
+        return true;
+    }
+
+    public boolean appointDivisionCommander(String divisionId, String characterId) {
+        Division value = divisions.get(divisionId);
+        if (value == null) return false;
+        String id = safe(characterId, "");
+        if (!validCharacterId(id)) return false;
+        value.commanderCharacterId = id;
+        return true;
+    }
+
     public boolean assignSquad(String corpsId, String squadId, Squads squads) {
         Corps target = corps.get(corpsId);
         Squads.Squad squad = squads == null ? null : squads.get(squadId);
@@ -135,6 +183,7 @@ public final class ArmyHierarchy {
         ArmyNode army = armies.get(target.armyRef);
         if (army == null || !army.owner.equals(squad.owner)) return false;
         for (Corps value : corps.values()) value.squadIds.remove(squadId);
+        for (Division value : divisions.values()) value.squadIds.remove(squadId);
         target.squadIds.add(squadId);
         return true;
     }
@@ -166,11 +215,13 @@ public final class ArmyHierarchy {
     public void unassignSquad(String squadId) {
         if (squadId == null) return;
         for (Corps value : corps.values()) value.squadIds.remove(squadId);
+        for (Division value : divisions.values()) value.squadIds.remove(squadId);
     }
 
     public void pruneSquads(Squads squads) {
         if (squads == null) return;
         for (Corps value : corps.values()) value.squadIds.removeIf(id -> squads.get(id) == null);
+        for (Division value : divisions.values()) value.squadIds.removeIf(id -> squads.get(id) == null);
     }
 
     public record DispatchStats(int issued, int delegated, int missing) {}
@@ -257,8 +308,13 @@ public final class ArmyHierarchy {
                 "id", value.id, "worldId", value.armyRef.worldId().toString(),
                 "mapId", value.armyRef.mapId(), "army", value.armyId, "name", value.name,
                 "commander", value.commanderCharacterId, "squads", new ArrayList<>(value.squadIds)));
-        return Json.write(Map.of("format", "wf-army-hierarchy/2", "nextCorps", nextCorps,
-                "armies", savedArmies, "corps", savedCorps));
+        List<Object> savedDivisions = new ArrayList<>();
+        for (Division value : divisions.values()) savedDivisions.add(Map.of(
+                "id", value.id, "corps", value.corpsId, "name", value.name,
+                "commander", value.commanderCharacterId, "squads", new ArrayList<>(value.squadIds)));
+        return Json.write(Map.of("format", "wf-army-hierarchy/3", "nextCorps", nextCorps,
+                "nextDivision", nextDivision, "armies", savedArmies, "corps", savedCorps,
+                "divisions", savedDivisions));
     }
 
     public void fromJson(String json) {
@@ -283,13 +339,15 @@ public final class ArmyHierarchy {
         if (!(parsed instanceof Map<?, ?> root)) throw new IllegalArgumentException("Invalid army hierarchy save");
         String format = string(root.get("format"));
         boolean legacy = "wf-army-hierarchy/1".equals(format);
-        if (!legacy && !"wf-army-hierarchy/2".equals(format))
+        boolean hasDivisions = "wf-army-hierarchy/3".equals(format);
+        if (!legacy && !hasDivisions && !"wf-army-hierarchy/2".equals(format))
             throw new IllegalArgumentException("Invalid army hierarchy save format");
 
         Map<Integer, ArmyRef> legacyRefs = new HashMap<>();
         Map<ArmyRef, ArmyNode> stagedArmies = new LinkedHashMap<>();
         Map<String, Corps> stagedCorps = new LinkedHashMap<>();
-        int stagedNextCorps = 1;
+        Map<String, Division> stagedDivisions = new LinkedHashMap<>();
+        int stagedNextCorps = 1, stagedNextDivision = 1;
 
         if (root.get("armies") instanceof List<?> values) for (Object item : values) {
             if (!(item instanceof Map<?, ?> m)) throw new IllegalArgumentException("Invalid army hierarchy army entry");
@@ -346,15 +404,40 @@ public final class ArmyHierarchy {
                 stagedNextCorps = Math.max(stagedNextCorps, Math.addExact(Integer.parseInt(id.substring(6)), 1));
             } catch (RuntimeException ignored) { }
         }
+        if (hasDivisions && root.get("divisions") instanceof List<?> values) for (Object item : values) {
+            if (!(item instanceof Map<?, ?> m)) throw new IllegalArgumentException("Invalid army hierarchy division entry");
+            String id = string(m.get("id")), corpsId = string(m.get("corps"));
+            Corps parent = stagedCorps.get(corpsId);
+            if (id.isBlank() || stagedDivisions.containsKey(id) || parent == null)
+                throw new IllegalStateException("Invalid division identity or missing corps " + corpsId);
+            Division value = new Division(id, corpsId, safe(string(m.get("name")), id));
+            String commander = string(m.get("commander"));
+            if (validCharacterId(commander)) value.commanderCharacterId = commander;
+            if (m.get("squads") instanceof List<?> list)
+                for (Object squad : list) if (squad instanceof String squadId && !squadId.isBlank()
+                        && parent.squadIds.contains(squadId) && !value.squadIds.contains(squadId))
+                    value.squadIds.add(squadId);
+            stagedDivisions.put(id, value);
+            parent.divisionIds.add(id);
+            if (id.startsWith("division-")) try {
+                stagedNextDivision = Math.max(stagedNextDivision, Math.addExact(Integer.parseInt(id.substring(9)), 1));
+            } catch (RuntimeException ignored) { }
+        }
         if (root.get("nextCorps") instanceof Number n) stagedNextCorps = Math.max(stagedNextCorps, n.intValue());
+        if (root.get("nextDivision") instanceof Number n) stagedNextDivision = Math.max(stagedNextDivision, n.intValue());
 
         Set<String> seen = new HashSet<>();
         for (Corps value : stagedCorps.values()) value.squadIds.removeIf(id -> !seen.add(id));
+        Set<String> divisionSeen = new HashSet<>();
+        for (Division value : stagedDivisions.values()) value.squadIds.removeIf(id -> !divisionSeen.add(id));
         armies.clear();
         armies.putAll(stagedArmies);
         corps.clear();
         corps.putAll(stagedCorps);
+        divisions.clear();
+        divisions.putAll(stagedDivisions);
         nextCorps = Math.max(1, stagedNextCorps);
+        nextDivision = Math.max(1, stagedNextDivision);
     }
 
     private ArmyNode requireArmy(ArmyRef ref) {
