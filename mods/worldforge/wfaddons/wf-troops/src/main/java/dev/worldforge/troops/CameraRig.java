@@ -9,6 +9,7 @@ public final class CameraRig {
         // Every camera keeps a genuinely strategic command horizon. The differences
         // reflect how much terrain and how many units are normally visible from each view.
         FREE("Total War", 28, 28, 768, 768, 192, true),
+        HYBRID("Совмещённый", 42, 34, 1536, 1536, 512, false),
         TACTICS("Изометрия", 55, 24, 640, 640, 160, false),
         SKY("RTS", 68, 34, 512, 640, 144, false),
         TOP_DOWN("Сверху", 88, 36, 896, 896, 192, false),
@@ -37,11 +38,11 @@ public final class CameraRig {
         }
     }
 
-    public static final double MIN_ZOOM = 6, MAX_ZOOM = 96;
-    public static final double MIN_PITCH = 16, MAX_PITCH = 88;
+    public static final double MIN_ZOOM = 6, MAX_ZOOM = 192;
+    public static final double MIN_PITCH = 5, MAX_PITCH = 89;
     public static final double BASE_SPEED = 0.9, EDGE = 14;
     public static final double TERRAIN_CLEARANCE = 2.25;
-    public static final double MIN_HEIGHT = 8, MAX_HEIGHT = 256, HEIGHT_STEP = 4;
+    public static final double MIN_HEIGHT = 4, MAX_HEIGHT = 512, HEIGHT_STEP = 4;
     private final java.util.EnumMap<View, Double> heights = new java.util.EnumMap<>(View.class);
     private final java.util.EnumMap<View, Boolean> heightLocks = new java.util.EnumMap<>(View.class);
     /** Current view's vertical offset from the player's feet, in blocks. */
@@ -134,14 +135,16 @@ public final class CameraRig {
         if (!Double.isFinite(dYaw) || !Double.isFinite(dPitch)) return;
         yaw = (yaw + dYaw) % 360;
         if (yaw < 0) yaw += 360;
-        pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch + dPitch));
+        double minPitch = view == View.HYBRID ? 5.0D : 16.0D;
+        pitch = Math.max(minPitch, Math.min(MAX_PITCH, pitch + dPitch));
         targetPitch = pitch;
         transitioning = false;
     }
 
     public void setZoom(double distance) {
         if (!Double.isFinite(distance)) return;
-        zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, distance));
+        double maxZoom = view == View.HYBRID ? MAX_ZOOM : 96.0D;
+        zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, distance));
         targetZoom = zoom;
         transitioning = false;
     }
@@ -175,8 +178,8 @@ public final class CameraRig {
                 || !Double.isFinite(saved.fx()) || !Double.isFinite(saved.fz())
                 || !Double.isFinite(saved.yaw()) || !Double.isFinite(saved.pitch())
                 || !Double.isFinite(saved.zoom()) || !Double.isFinite(saved.leash())
-                || saved.zoom() < MIN_ZOOM || saved.zoom() > MAX_ZOOM
-                || saved.pitch() < MIN_PITCH || saved.pitch() > MAX_PITCH
+                || saved.zoom() < MIN_ZOOM || saved.zoom() > (saved.view() == View.HYBRID ? MAX_ZOOM : 96.0D)
+                || saved.pitch() < (saved.view() == View.HYBRID ? 5.0D : 16.0D) || saved.pitch() > MAX_PITCH
                 || saved.leash() < 8 || saved.leash() > 512) return false;
         view = saved.view();
         heightAbovePlayer = heightFor(view);
@@ -195,6 +198,7 @@ public final class CameraRig {
     private static double defaultHeight(View v) {
         return switch (v) {
             case FREE -> 28;
+            case HYBRID -> 72;
             case TACTICS -> 36;
             case SKY -> 52;
             case TOP_DOWN -> 88;
