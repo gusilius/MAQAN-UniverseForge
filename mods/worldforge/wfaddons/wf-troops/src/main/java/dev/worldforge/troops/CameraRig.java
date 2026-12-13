@@ -127,6 +127,7 @@ public final class CameraRig {
             case SKY -> View.TACTICS;
             case TACTICS -> View.FREE;
             case FREE -> View.TOP_DOWN;
+            case HYBRID -> View.SKY;
             case TOP_DOWN -> View.STRATEGIC;
             case STRATEGIC -> View.SKY;
         });
