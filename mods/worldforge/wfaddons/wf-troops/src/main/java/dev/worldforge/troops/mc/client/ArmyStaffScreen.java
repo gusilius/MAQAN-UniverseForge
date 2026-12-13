@@ -221,6 +221,15 @@ public final class ArmyStaffScreen extends Screen {
                     .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
             addRenderableWidget(Button.builder(Component.literal("Подключить выбранный отряд"),b->assignOperation())
                     .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
+            int half=Math.max(48,(rightW-30)/2);
+            addRenderableWidget(Button.builder(Component.literal("Сбор"),b->setOperationPhase("ASSEMBLING"))
+                    .bounds(rightX+12,by+48,half,18).build());
+            addRenderableWidget(Button.builder(Component.literal("Марш"),b->setOperationPhase("ADVANCING"))
+                    .bounds(rightX+18+half,by+48,half,18).build());
+            addRenderableWidget(Button.builder(Component.literal("Удерживать"),b->setOperationPhase("HOLDING"))
+                    .bounds(rightX+12,by+69,half,18).build());
+            addRenderableWidget(Button.builder(Component.literal("Завершить"),b->setOperationPhase("COMPLETED"))
+                    .bounds(rightX+18+half,by+69,half,18).build());
         } else if(tab==Tab.COMMAND) {
             addRenderableWidget(Button.builder(Component.literal("Создать корпус"),b->create("corps"))
                     .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
@@ -259,6 +268,12 @@ public final class ArmyStaffScreen extends Screen {
         if(op==null||squad==null){message="Выберите операцию и постоянный отряд.";return;}
         ClientViews.command("wftroops staffoperation assign "+op.id+" "+squad.id);
         message="Запрос включения отряда отправлен серверу.";
+    }
+    private void setOperationPhase(String phase) {
+        OperationRow op=operation();
+        if(op==null){message="Сначала выберите операцию.";return;}
+        ClientViews.command("wftroops staffoperation phase "+op.id+" "+phase);
+        message="Запрос изменения фазы операции отправлен серверу.";
     }
     private void create(String level) {
         String name=operationValue.trim();
@@ -438,7 +453,8 @@ public final class ArmyStaffScreen extends Screen {
             line(g,"Новая операция: DEFEND",x,y,0xFFE8C78B);y+=18;
             OperationRow op=operation();
             line(g,op==null?"Операция не выбрана":"Выбрана: "+op.id,x,y,0xFFE2E8EF);y+=20;
-            line(g,"Выбранный отряд: "+(selectedSquad().name()),x,y,0xFFB9C7D8);
+            SquadRow selected=selectedSquad();
+            line(g,"Выбранный отряд: "+(selected==null?"не выбран":selected.name()),x,y,0xFFB9C7D8);
         } else if(tab==Tab.COMMAND) {
             line(g,"Быстрые приказы",x,y,0xFFE8C78B);y+=18;
             line(g,"Марш / удержание / атака / отход",x,y,0xFFB9C7D8);
