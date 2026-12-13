@@ -293,6 +293,7 @@ class CampaignBattleSessionTest {
         assertEquals("minecraft:overworld", restored.deploymentDimension());
         assertEquals(positions, restored.deploymentPositions());
         assertFalse(restored.deploymentApplied());
+        restored.advanceDeploymentWaveCursor(0, restored.deploymentParticipantCount());
         restored.markDeploymentApplied();
         CampaignBattleSession applied = CampaignBattleSession.fromJson(encounter(), restored.toJson());
         assertTrue(applied.deploymentApplied());
@@ -434,6 +435,7 @@ class CampaignBattleSessionTest {
         session.setDeploymentPlan("minecraft:overworld", Map.of(
                 entityA, new CampaignBattleField.Position(10, 10),
                 entityB, new CampaignBattleField.Position(20, 20)));
+        session.advanceDeploymentWaveCursor(0, session.deploymentParticipantCount());
         session.markDeploymentApplied();
         session.applyVirtualOutcomes(Map.of(entityA, CampaignBattleSession.Outcome.ALIVE,
                 entityB, CampaignBattleSession.Outcome.DEAD));
