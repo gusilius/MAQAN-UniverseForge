@@ -3741,18 +3741,26 @@ public final class CommandScreen extends Screen {
             net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
             if(target!=null){
                 String coordinates=target.getX()+","+target.getY()+","+target.getZ();
-                if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString()))
+                boolean workOrderIssued = false;
+                if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString())) {
                     CommandMode.send(new OrderPacket(OrderPacket.PLAYER_BODY,List.of(minecraft.player.getUUID().toString()),
                             0,0,0,coordinates,false,OrderPacket.BODY_CHOP));
+                    workOrderIssued = true;
+                }
                 List<String> npcs=new ArrayList<>();
                 for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
                     if(entity instanceof LivingEntity living&&CommandMode.isOwnedNpcEntity(living)
                             &&CommandMode.selectable(minecraft,living)&&CommandMode.SEL.isSelected(entity.getUUID().toString()))
                         npcs.add(entity.getUUID().toString());
-                if(!npcs.isEmpty())CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK,npcs,0,0,0,coordinates,false,1));
-                minecraft.player.displayClientMessage(Component.literal("Приказ: рубить/добывать выбранным телам"),true);
+                if(!npcs.isEmpty()) {
+                    CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK,npcs,0,0,0,coordinates,false,1));
+                    workOrderIssued = true;
+                }
+                if(workOrderIssued) {
+                    minecraft.player.displayClientMessage(Component.literal("Приказ: рубить/добывать выбранным телам"),true);
+                    return true;
+                }
             }
-            return true;
         }
         if (key == GLFW.GLFW_KEY_B) { toggleBuild(); return true; }
         if (key == GLFW.GLFW_KEY_N) { toggleRecruit(); return true; }
@@ -3810,6 +3818,31 @@ public final class CommandScreen extends Screen {
         if (key == GLFW.GLFW_KEY_Q) { rotateSelectedFormation(-15.0D); return true; }
         if (key == GLFW.GLFW_KEY_E) { rotateSelectedFormation(15.0D); return true; }
         List<String> sel = CommandMode.selected();
+        if (key == GLFW.GLFW_KEY_A) {
+            Vec3 destination = CommandMode.groundAt(minecraft, worldX(mx), worldY(my));
+            if (destination == null) {
+                minecraft.player.displayClientMessage(Component.literal("Атака с продвижением: наведите курсор на землю"), true);
+            } else {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.ATTACK_MOVE.ordinal(),
+                        destination.x, destination.z, "", hasShiftDown(), 0));
+                minecraft.player.displayClientMessage(Component.literal("Атака с продвижением · точка назначена"), true);
+            }
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_T) {
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.RETREAT.ordinal(),
+                    0, 0, "", false, 0));
+            CommandMode.clearCommandRoutes(sel);
+            minecraft.player.displayClientMessage(Component.literal("Отступление приказано"), true);
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_J) {
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(),
+                    0, 0, "", false, 0));
+            CommandMode.clearCommandRoutes(sel);
+            minecraft.player.displayClientMessage(Component.literal("Удерживать позицию"), true);
+            return true;
+        }
         // Formation, stance, squad grouping and appointment are military-squad
         // operations. Never send a mixed NPC/worker/player selection to the troop-only
         // server adapter: that produced "no player-owned squads" for visible selections.
