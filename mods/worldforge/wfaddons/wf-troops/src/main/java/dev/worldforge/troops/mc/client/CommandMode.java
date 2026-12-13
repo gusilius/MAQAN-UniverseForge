@@ -1151,10 +1151,13 @@ public final class CommandMode {
             if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_D)) right += 1;
             if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_A)) right -= 1;
             double yaw = 0, pitch = 0;
-            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_Q) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT)) yaw -= 90 * dt;
-            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_E) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_RIGHT)) yaw += 90 * dt;
-            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_UP)) pitch -= 45 * dt;
-            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_DOWN)) pitch += 45 * dt;
+            double rotationRate = RIG.view == CameraRig.View.HYBRID ? 120.0D
+                    : RIG.view == CameraRig.View.FREE ? 105.0D : 75.0D;
+            double pitchRate = RIG.view == CameraRig.View.HYBRID ? 75.0D : 42.0D;
+            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_Q) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT)) yaw -= rotationRate * dt;
+            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_E) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_RIGHT)) yaw += rotationRate * dt;
+            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_UP)) pitch -= pitchRate * dt;
+            if (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_DOWN)) pitch += pitchRate * dt;
             if (yaw != 0 || pitch != 0) RIG.rotate(yaw, pitch);
             if (mc.isWindowActive() && !commandScreen.busyWithMouse()) {
                 double[] es = CameraRig.edgeScroll(commandScreen.mouseX(), commandScreen.mouseY(),
