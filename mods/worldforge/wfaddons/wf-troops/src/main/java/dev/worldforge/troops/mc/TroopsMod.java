@@ -4979,6 +4979,29 @@ public class TroopsMod {
                 for (Map.Entry<?, ?> entry : raw.entrySet())
                     if (entry.getKey() instanceof String key) view.put(key, entry.getValue());
                 view.put("armyKey", staffArmyKey(army.ref));
+                dev.worldforge.army.Army strategic = null;
+                if (ModList.get().isLoaded("wf_army")) {
+                    ArmyLink.Found found = ArmyLink.find(army.strategicArmyId, army.realm, map.name);
+                    if (found != null) strategic = found.army();
+                }
+                if (strategic != null) {
+                    view.put("formationKind", strategic.formationKind == null
+                            ? dev.worldforge.army.Army.FormationKind.ARMY.name() : strategic.formationKind.name());
+                    view.put("strategicMen", strategic.men());
+                    List<Object> roster = new ArrayList<>();
+                    for (Map.Entry<String, Integer> entry : strategic.units.entrySet()) {
+                        dev.worldforge.army.UnitType unit = ArmyMod.armies(map).types.get(entry.getKey());
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("id", entry.getKey()); row.put("count", entry.getValue());
+                        row.put("name", unit == null ? entry.getKey() : unit.name);
+                        roster.add(row);
+                    }
+                    view.put("strategicUnits", roster);
+                } else {
+                    view.put("formationKind", "ARMY");
+                    view.put("strategicMen", 0);
+                    view.put("strategicUnits", List.of());
+                }
                 owned.add(view);
             }
         }
