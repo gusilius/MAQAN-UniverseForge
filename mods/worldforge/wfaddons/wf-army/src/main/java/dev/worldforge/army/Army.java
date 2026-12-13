@@ -5,8 +5,19 @@ import java.util.*;
 
 /** Армия: отряды по типам, положение (баронство), путь и приказ. */
 public final class Army {
+    public enum FormationKind { ARMY, CORPS, BATTLE_GROUP, DETACHMENT, SCOUT_PATROL;
+        public static FormationKind parse(Object value) {
+            if (value == null) return ARMY;
+            if (!(value instanceof String text)) throw new IllegalArgumentException("Invalid army formation kind");
+            try { return valueOf(text); }
+            catch (IllegalArgumentException malformed) { throw new IllegalArgumentException("Unknown army formation kind: " + text, malformed); }
+        }
+    }
+
     public final int id;
     public final String realm;
+    /** Strategic display/organization scale; all kinds share the same canonical Army model. */
+    public FormationKind formationKind = FormationKind.ARMY;
     public String name, commander = "";
     /** Canonical People UUID; deliberately stores no Character object or registry reference. */
     public String commanderGlobalId = "";
