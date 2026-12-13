@@ -348,10 +348,15 @@ public final class CommandScreen extends Screen {
     private boolean npcCreateOpen;
     /** One shared authoring window switches between canonical people and troop squads. */
     private boolean creatorTroopsTab;
+    /** Built-in wf_people profession IDs; custom datapack IDs remain editable in the profession field. */
     private static final String[] QUICK_PROFESSIONS = {
-            "none","laborer","farmer","builder","lumberjack","miner","hunter","fisher",
-            "guard","archer","trainer","healer","merchant","smith","mage","administrator",
-            "scribe","rancher","shepherd","cook","alchemist","siege_engineer"
+            "none","laborer","farmer","builder","lumberjack","porter","sawyer","stonemason",
+            "rancher","shepherd","butcher","hunter","beekeeper","gardener","fisher","miller",
+            "baker","tanner","weaver","jeweler","armorer","weaponsmith","alchemist","herbalist",
+            "mage","priest","merchant","innkeeper","healer","sailor","shipwright","potter",
+            "mint_worker","foundryman","metallurgist","siege_engineer","stablehand","administrator",
+            "scribe","forester","trainer","miner","cook","salt_worker","brewer","smith","guard",
+            "archer","crossbowman","cavalryman","scout","engineer"
     };
     private String npcNameDraft = "Поселенец";
     private String npcProfessionDraft = "none";
