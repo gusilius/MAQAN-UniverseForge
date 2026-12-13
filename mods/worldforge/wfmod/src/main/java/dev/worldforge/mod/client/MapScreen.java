@@ -40,10 +40,17 @@ public class MapScreen extends Screen {
     private boolean militaryView;
     private boolean layerMenuOpen;
     private int layerMenuScroll;
-    public void setEmbeddedInMaqan(boolean embedded) { embeddedInMaqan = embedded; }
+    public void setEmbeddedInMaqan(boolean embedded) {
+        if (embeddedInMaqan != embedded) {
+            embeddedInMaqan = embedded;
+            fitted = false;
+        }
+    }
     private static final String[][] PROP_NAMES = {{"culture", "Культуры"}, {"religion", "Религии"}, {"faith", "Религии"}, {"race", "Народы"}, {"people", "Народы"}, {"house", "Дома"}, {"dynasty", "Династии"}, {"development", "Развитие"}, {"climate", "Климат"}};
     private double camX, camY, zoom;
     private boolean fitted;
+    /** Logical viewport dimensions used by the last fit; fullscreen/resolution changes invalidate it. */
+    private int fittedWidth = -1, fittedHeight = -1;
     private Object lastMapState;
     private double lastPublishedCenterX = Double.NaN;
     private double lastPublishedCenterZ = Double.NaN;
@@ -91,6 +98,9 @@ public class MapScreen extends Screen {
 
     @Override
     protected void init() {
+        // Screen.init is called again when Minecraft changes GUI scale, resolution
+        // or fullscreen state. Always rebuild the atlas transform for the new viewport.
+        fitted = false;
         slots.clear();
         List<String> modes = modes();
         int size = 28, gap = 3, sep = 8;
@@ -335,6 +345,8 @@ public class MapScreen extends Screen {
         zoom = viewport.zoom();
         camX = viewport.x();
         camY = viewport.y();
+        fittedWidth = width;
+        fittedHeight = height;
         fitted = true;
     }
 
@@ -399,7 +411,7 @@ public class MapScreen extends Screen {
             super.render(g, mx, my, pt);
             return;
         }
-        if (!fitted) fit();
+        if (!fitted || fittedWidth != width || fittedHeight != height) fit();
         double centerPixelX = (width * 0.5 - camX) / zoom;
         double centerPixelZ = (height * 0.5 - camY) / zoom;
         double mapBpp = bpp();
