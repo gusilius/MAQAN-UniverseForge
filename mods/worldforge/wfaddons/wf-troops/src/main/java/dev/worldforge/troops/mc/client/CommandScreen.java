@@ -1143,7 +1143,7 @@ public final class CommandScreen extends Screen {
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
-                        : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Военный набор"
+                        : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Создать боевой отряд"
                         : slot == 6 ? "← Отряды" : "Строи →")
                         : persistentSquadPage
                         ? (slot == 7 ? (hasShiftDown() ? "← Группы" : "NPC →") : slot == 6 ? "Обновить отряды"
@@ -1899,7 +1899,7 @@ public final class CommandScreen extends Screen {
             case "Выбрать NPC", "Выбрать NPC рядом", "Выбрать всех NPC" -> "♟";
             case "Создать смешанный отряд", "Отделить в отряд" -> "⚑";
             case "Военный набор" -> "⚔";
-            case "Команды →", "Отряды →", "Назад →" -> "←";
+            case "Команды →", "Назад →" -> "←";
             case "Обновить отряды" -> "↻";
             default -> b.label.startsWith("Группа ") ? b.label.substring("Группа ".length())
                     : b.label.startsWith("Отряд ") ? b.label.substring(0, Math.min(2, b.label.length())) : "";
