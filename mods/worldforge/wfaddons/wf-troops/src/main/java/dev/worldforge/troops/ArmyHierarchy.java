@@ -345,9 +345,13 @@ public final class ArmyHierarchy {
         for (String id : ids) {
             Squads.Squad squad = squads == null ? null : squads.get(id);
             if (squad == null || squad.transientSelection) {
-                cards.add(Map.of("id", id, "name", id, "n", 0, "formation", "",
-                        "stance", "", "order", "Отсутствует", "leader", "", "morale", 0,
-                        "routed", false, "x", 0, "z", 0));
+                Map<String, Object> missing = new LinkedHashMap<>();
+                missing.put("id", id); missing.put("name", id); missing.put("n", 0);
+                missing.put("formation", ""); missing.put("stance", "");
+                missing.put("order", "Отсутствует"); missing.put("leader", "");
+                missing.put("morale", 0); missing.put("routed", false);
+                missing.put("x", 0); missing.put("z", 0);
+                cards.add(missing);
                 continue;
             }
             Squads.Order order = squad.current();
