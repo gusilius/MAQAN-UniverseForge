@@ -81,6 +81,7 @@ public final class CommandMode {
     private static CommandScreen hostedCommandView;
     private static boolean radialSuppressed;
     static final UnitSelection SEL = new UnitSelection();
+    private static final CommandSelection TYPED_SELECTION = new CommandSelection();
     static final CameraRig RIG = new CameraRig();
     static double[] vp, invVp, invProjection, projection;
     static Vec3 cam = Vec3.ZERO;
@@ -148,25 +149,12 @@ public final class CommandMode {
         }
 
         if (result.action() == OrderPacket.SQUAD_SELECT) {
-            if (result.arg() == 1) {
-                List<String> next = new ArrayList<>(SEL.selected());
-                for (String id : result.ids()) {
-                    if (!next.remove(id) && next.size() < 200) next.add(id);
-                }
-                SEL.set(next);
-            } else if (result.arg() == 2) {
-                // Idempotent marquee expansion: repeated visible bodies from the
-                // same permanent squad must not toggle that squad off again.
-                List<String> next = new ArrayList<>(SEL.selected());
-                for (String id : result.ids()) if (!next.contains(id) && next.size() < 200) next.add(id);
-                SEL.set(next);
-            } else {
-                SEL.set(result.ids());
-            }
-            // Shift-click adds/removes a complete squad, so subsequent commands
-            // must target the whole current selection rather than only the last squad.
-            CommandScreen.setSelectedSquad(result.arg() == 0 ? result.target() : "");
-            mc.player.displayClientMessage(Component.literal(result.message()), true);
+            TYPED_SELECTION.applyResolved(result.target(), result.ids(), result.arg());
+            SEL.set(TYPED_SELECTION.entityIds());
+            // Mixed selection is command-scoped only. It never edits canonical roster membership.
+            CommandScreen.setSelectedSquad("");
+            mc.player.displayClientMessage(Component.literal(result.message()
+                    + " · объектов: " + TYPED_SELECTION.objectCount()), true);
             return;
         }
         boolean stop = result.action() == OrderPacket.ORDER
@@ -481,6 +469,12 @@ public final class CommandMode {
 
     static void send(OrderPacket p) {
         if (p == null) return;
+        if (RIG.view == CameraRig.View.HYBRID && !TYPED_SELECTION.isEmpty()
+                && (p.action() == OrderPacket.ORDER || p.action() == OrderPacket.FORMATION
+                || p.action() == OrderPacket.STANCE)) {
+            dispatchHybridSelection(p);
+            return;
+        }
         String squadId = CommandScreen.selectedPersistentSquadId();
         if (!squadId.isBlank()) {
             if (p.action() == OrderPacket.ORDER)
@@ -514,6 +508,27 @@ public final class CommandMode {
         }
         TroopsMod.NET.sendToServer(p);
     }
+    private static void dispatchHybridSelection(OrderPacket command) {
+        for (String squadId : TYPED_SELECTION.squadIds()) {
+            int operation = command.action() == OrderPacket.ORDER ? 0
+                    : command.action() == OrderPacket.FORMATION ? 1 : 2;
+            int kind = operation == 0 ? command.kind()
+                    : operation == 1 ? command.arg() : command.arg();
+            send(new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), kind,
+                    command.x(), command.z(), command.target(), command.queue(), operation));
+        }
+        List<String> individuals = TYPED_SELECTION.individualIds();
+        if (!individuals.isEmpty()) {
+            if (command.action() == OrderPacket.ORDER) {
+                send(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
+                        command.x(), command.z(), command.target(), command.queue(), 0));
+            } else if (command.action() == OrderPacket.FORMATION) {
+                send(new OrderPacket(OrderPacket.FORMATION, individuals, 0,
+                        command.x(), command.z(), command.target(), command.queue(), command.arg()));
+            }
+        }
+    }
+
     static void suppressRadialUntilRelease() { radialSuppressed = true; }
 
     private static boolean down(long window, int key) { return InputConstants.isKeyDown(window, key); }
@@ -902,7 +917,7 @@ public final class CommandMode {
                 && entityHit.getEntity() instanceof LivingEntity living && selectable(mc, living)
                 ? entityHit.getEntity().getUUID().toString() : null;
         if (id == null) {
-            if (!shift) { SEL.clear(); CommandScreen.setSelectedSquad(""); }
+            if (!shift) { TYPED_SELECTION.clear(); SEL.clear(); CommandScreen.setSelectedSquad(""); }
             return false;
         }
         boolean alt = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
@@ -920,13 +935,8 @@ public final class CommandMode {
 
     private static void selectIndividual(String id, boolean additive) {
         if (id == null || id.isBlank()) return;
-        if (additive) {
-            List<String> next = new ArrayList<>(SEL.selected());
-            if (!next.remove(id) && next.size() < 200) next.add(id);
-            SEL.set(next);
-        } else {
-            SEL.set(List.of(id));
-        }
+        TYPED_SELECTION.selectIndividual(id, additive);
+        SEL.set(TYPED_SELECTION.entityIds());
         CommandScreen.setSelectedSquad("");
     }
 
