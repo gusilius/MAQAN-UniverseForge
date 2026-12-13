@@ -48,7 +48,17 @@ final class PeopleCommands {
                                                 .executes(c -> spawnOwned(c.getSource(),
                                                         StringArgumentType.getString(c, "name"),
                                                         IntegerArgumentType.getInteger(c, "count"),
-                                                        StringArgumentType.getString(c, "profession")))))))
+                                                        StringArgumentType.getString(c, "profession")))
+                                                .then(Commands.argument("gender", StringArgumentType.word())
+                                                        .then(Commands.argument("culture", StringArgumentType.word())
+                                                                .then(Commands.argument("traits", StringArgumentType.word())
+                                                                        .executes(c -> spawnOwned(c.getSource(),
+                                                                                StringArgumentType.getString(c, "name"),
+                                                                                IntegerArgumentType.getInteger(c, "count"),
+                                                                                StringArgumentType.getString(c, "profession"),
+                                                                                StringArgumentType.getString(c, "gender"),
+                                                                                StringArgumentType.getString(c, "culture"),
+                                                                                StringArgumentType.getString(c, "traits"))))))))))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
@@ -67,6 +77,13 @@ final class PeopleCommands {
 
     /** Creates a canonical wf_people Character with the requested mod-defined profession and permanent player ownership. */
     private static int spawnOwned(CommandSourceStack source,String requestedName,int count,String requestedProfession) throws CommandSyntaxException {
+        return spawnOwned(source, requestedName, count, requestedProfession, "m", "none", "none");
+    }
+
+    /** Creates a fully configured canonical Character and its owned physical body. */
+    private static int spawnOwned(CommandSourceStack source, String requestedName, int count,
+                                  String requestedProfession, String requestedGender,
+                                  String requestedCulture, String requestedTraits) throws CommandSyntaxException {
         ServerPlayer player=source.getPlayerOrException();
         if(!player.isCreative()){
             source.sendFailure(Component.literal("Создание произвольных NPC доступно в творческом режиме."));
@@ -92,6 +109,15 @@ final class PeopleCommands {
                     + ". Проверьте определения профессий из датапаков."));
             return 0;
         }
+        String gender = requestedGender == null ? "m" : requestedGender.trim().toLowerCase(java.util.Locale.ROOT);
+        String culture = requestedCulture == null ? "none" : requestedCulture.trim();
+        String traits = requestedTraits == null ? "none" : requestedTraits.trim();
+        if (!java.util.Set.of("m", "f", "x").contains(gender)
+                || !culture.matches("[a-zA-Z0-9_.-]{1,48}")
+                || !traits.matches("[a-zA-Z0-9_.,-]{1,256}")) {
+            source.sendFailure(Component.literal("Пол: m/f/x; культура — ID до 48 символов; черты — ID через запятую."));
+            return 0;
+        }
         for(int i=0;i<count;i++){
             int ring=i/12;
             double angle=(i%12)*Math.PI/6.0+ring*0.37;
@@ -111,6 +137,14 @@ final class PeopleCommands {
             }
             String name=count==1?baseName:baseName+" "+(i+1);
             Character character=registry.create(name,"","","m",PeopleMod.YEAR);
+            character.gender = gender;
+            if (!culture.equalsIgnoreCase("none")) character.culture = culture;
+            if (!traits.equalsIgnoreCase("none")) {
+                for (String trait : traits.split(",")) {
+                    String normalized = trait.trim();
+                    if (!normalized.isEmpty()) character.traits.add(normalized);
+                }
+            }
             character.props.put("npc.owner_uuid",owner);
             character.props.put("npc.origin","creative_spawn");
             // A player-created command unit is an adult, canonical wf_people person.
