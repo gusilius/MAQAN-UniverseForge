@@ -4164,6 +4164,7 @@ public final class CommandScreen extends Screen {
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
             drawSelectedSquadMarker(g, w, h);
+            drawFormationDragPreview(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
                 // Hover is driven by one raycast result, just like a click. Never
                 // ask separate friendly/enemy/block pickers to reinterpret the pixel.
@@ -4390,6 +4391,102 @@ public final class CommandScreen extends Screen {
                     (int) center[0], (int) center[1] - 19, color);
             drawn++;
         }
+    }
+
+    /**
+     * Live Total-War deployment preview while RMB is held and dragged.
+     * The preview uses the same deterministic slot geometry and 1.6-block spacing
+     * as the authoritative server formation planner; it is only a client ghost,
+     * never a second order or a mutation of the squad roster.
+     */
+    private void drawFormationDragPreview(GuiGraphics g, int w, int h) {
+        if (!formationDrag || formationDragStart == null || minecraft == null
+                || minecraft.level == null || CommandMode.vp == null) return;
+        List<String> members = selectedFormationIds();
+        if (members.isEmpty()) return;
+
+        Vec3 end = formationDragEnd == null ? formationDragStart : formationDragEnd;
+        double dx = end.x - formationDragStart.x;
+        double dz = end.z - formationDragStart.z;
+        double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
+                : Formations.yawTo(formationDragStart.x, formationDragStart.z, end.x, end.z);
+        Formations.Type type = Formations.Type.values()[
+                Math.floorMod(CommandMode.formation, Formations.Type.values().length)];
+        List<Formations.Slot> slots = Formations.slots(type, members.size(), 1.6D);
+        List<double[]> worldSlots = Formations.place(slots, formationDragStart.x,
+                formationDragStart.z, yaw);
+        double[][] projected = new double[worldSlots.size()][];
+        final int shadow = 0xC8F5D47A;
+        final int outline = 0xFFF7D98C;
+
+        for (int i = 0; i < worldSlots.size(); i++) {
+            double[] slot = worldSlots.get(i);
+            int bx = net.minecraft.util.Mth.floor(slot[0]);
+            int bz = net.minecraft.util.Mth.floor(slot[1]);
+            double groundY = formationDragStart.y;
+            BlockPos sample = new BlockPos(bx, net.minecraft.util.Mth.floor(formationDragStart.y), bz);
+            // Never request an absent chunk merely to paint a deployment ghost.
+            if (minecraft.level.hasChunkAt(sample)) {
+                groundY = minecraft.level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        bx, bz);
+            }
+            double y = groundY + 0.045D;
+            projected[i] = projectWorld(slot[0] - CommandMode.cam.x,
+                    y - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
+            if (projected[i][2] <= 0) continue;
+
+            // A soft filled footprint plus a crisp perimeter reads as a unit shadow,
+            // not as another selection ring around the actual soldier.
+            g.fill((int) projected[i][0] - 3, (int) projected[i][1] - 2,
+                    (int) projected[i][0] + 4, (int) projected[i][1] + 3, shadow);
+            double px = Double.NaN, py = Double.NaN;
+            for (int edge = 0; edge <= 12; edge++) {
+                double angle = Math.PI * 2.0D * edge / 12.0D;
+                double[] point = projectWorld(slot[0] + Math.cos(angle) * 0.43D - CommandMode.cam.x,
+                        y - CommandMode.cam.y,
+                        slot[1] + Math.sin(angle) * 0.43D - CommandMode.cam.z, w, h);
+                if (point[2] > 0 && Double.isFinite(px))
+                    line(g, px, py, point[0], point[1], outline);
+                px = point[2] > 0 ? point[0] : Double.NaN;
+                py = point[2] > 0 ? point[1] : Double.NaN;
+            }
+        }
+
+        // Connect the members of each rank so the complete line/block/wedge is
+        // readable as one ghost formation from the strategic camera.
+        for (int i = 0; i < slots.size(); i++) {
+            for (int j = i + 1; j < slots.size(); j++) {
+                Formations.Slot a = slots.get(i), b = slots.get(j);
+                if (Math.abs(a.z() - b.z()) > 0.001D) continue;
+                if (projected[i][2] > 0 && projected[j][2] > 0)
+                    line(g, projected[i][0], projected[i][1],
+                            projected[j][0], projected[j][1], 0x8876D7A5);
+            }
+        }
+
+        double[] origin = projectWorld(formationDragStart.x - CommandMode.cam.x,
+                formationDragStart.y + 0.16D - CommandMode.cam.y,
+                formationDragStart.z - CommandMode.cam.z, w, h);
+        double[] tip = projectWorld(end.x - CommandMode.cam.x,
+                end.y + 0.16D - CommandMode.cam.y, end.z - CommandMode.cam.z, w, h);
+        if (origin[2] > 0 && tip[2] > 0 && Math.hypot(dx, dz) >= 0.75D) {
+            line(g, origin[0], origin[1], tip[0], tip[1], 0xFFFFE6A0);
+            double angle = Math.atan2(tip[1] - origin[1], tip[0] - origin[0]);
+            for (double side : new double[]{-0.55D, 0.55D}) {
+                double a = angle + Math.PI + side;
+                line(g, tip[0], tip[1], tip[0] + Math.cos(a) * 10.0D,
+                        tip[1] + Math.sin(a) * 10.0D, 0xFFFFE6A0);
+            }
+        }
+
+        String label = "ПРЕДПРОСМОТР СТРОЯ · " + members.size()
+                + " · " + type.title + " · " + Math.round(yaw) + "°";
+        int tx = (int) mx + 14, ty = (int) my + 14;
+        int tw = font.width(label) + 12;
+        g.fill(tx - 4, ty - 3, tx + tw, ty + 13, 0xDD101820);
+        g.renderOutline(tx - 4, ty - 3, tw + 4, 16, 0xFFE6C875);
+        g.drawString(font, label, tx + 2, ty, 0xFFFFE6A0, false);
     }
 
     /** One Total-War footprint per selected permanent squad, never one per member or per army. */
