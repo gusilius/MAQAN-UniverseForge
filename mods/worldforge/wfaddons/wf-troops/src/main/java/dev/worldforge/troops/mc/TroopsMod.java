@@ -4310,10 +4310,12 @@ public class TroopsMod {
                                                 .executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), StringArgumentType.getString(c, "realm")))))))
                 .then(Commands.literal("armyform")
                         .then(Commands.argument("name", StringArgumentType.word())
-                                .then(Commands.argument("composition", StringArgumentType.greedyString())
-                                        .executes(ctx -> formStrategicArmy(ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "name"),
-                                                StringArgumentType.getString(ctx, "composition"))))))
+                                .then(Commands.argument("requestId", StringArgumentType.word())
+                                        .then(Commands.argument("composition", StringArgumentType.greedyString())
+                                                .executes(ctx -> formStrategicArmy(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name"),
+                                                        StringArgumentType.getString(ctx, "requestId"),
+                                                        StringArgumentType.getString(ctx, "composition")))))))
                 .then(FortService.commands())
                 .then(Commands.literal("muster").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
@@ -5022,15 +5024,21 @@ public class TroopsMod {
      * ArmyEngine's replay-safe recruitment transaction; all entries coalesce at the same
      * capital into one map-visible army marker.
      */
-    private static int formStrategicArmy(CommandSourceStack source, String rawName, String rawComposition) {
+    private static int formStrategicArmy(CommandSourceStack source, String rawName, String requestId,
+                                         String rawComposition) {
         String actor = source.getEntity() instanceof ServerPlayer player
                 ? player.getUUID().toString() : source.getTextName();
+        if (requestId == null || !requestId.matches("[A-Fa-f0-9-]{32,36}")) {
+            source.sendFailure(Component.literal("Некорректный идентификатор формирования армии"));
+            return 0;
+        }
         return executeMilitaryCommand(source, "military.form_army", actor,
-                rawName + "|" + rawComposition,
-                () -> formStrategicArmyDirect(source, rawName, rawComposition));
+                rawName + "|" + rawComposition, "army-form:" + requestId,
+                () -> formStrategicArmyDirect(source, rawName, requestId, rawComposition));
     }
 
-    private static int formStrategicArmyDirect(CommandSourceStack source, String rawName, String rawComposition) {
+    private static int formStrategicArmyDirect(CommandSourceStack source, String rawName,
+                                               String requestId, String rawComposition) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception ex) { source.sendFailure(Component.literal("Только для игрока")); return 0; }
@@ -5089,7 +5097,7 @@ public class TroopsMod {
                 throw new IllegalArgumentException("Недостаточно золота: нужно " + Math.ceil(totalGold));
 
             String normalizedName = rawName.trim().replace('_', ' ');
-            String base = UUID.nameUUIDFromBytes((player.getUUID() + ":" + source.getServer().getTickCount()
+            String base = UUID.nameUUIDFromBytes((player.getUUID() + ":" + requestId.trim().toLowerCase(Locale.ROOT)
                     + ":" + normalizedName + ":" + rawComposition).getBytes(StandardCharsets.UTF_8)).toString();
             Map<String, String> recruitmentOperations = new LinkedHashMap<>();
             for (var entry : composition.entrySet()) {
