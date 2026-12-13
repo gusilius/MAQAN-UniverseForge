@@ -350,6 +350,7 @@ public final class CommandScreen extends Screen {
     private boolean creatorTroopsTab;
     private boolean creatorArmyTab;
     private String armyNameDraft = "Новая_армия";
+    private String armyRequestId = java.util.UUID.randomUUID().toString().replace("-", "");
     private final java.util.LinkedHashMap<String,Integer> armyComposition = new java.util.LinkedHashMap<>();
     private static final String[][] STRATEGIC_ARMY_TYPES = {
             {"levy","Ополчение"},{"spear","Копейщики"},{"archer","Лучники"},
@@ -1792,7 +1793,7 @@ public final class CommandScreen extends Screen {
                 .map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
         String name=armyNameDraft.trim().replace(' ','_');
         if(name.isBlank())name="Новая_армия";
-        minecraft.player.connection.sendCommand("wftroops armyform "+name+" "+composition);
+        minecraft.player.connection.sendCommand("wftroops armyform "+name+" "+armyRequestId+" "+composition);
         minecraft.player.displayClientMessage(Component.literal("Отправлен запрос формирования армии · "+armyCompositionTotal()+" бойцов"),true);
         npcCreateOpen=false;
     }
@@ -1827,7 +1828,7 @@ public final class CommandScreen extends Screen {
     private void armyCreatorClick(double px,double py){
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
         if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(creatorTabAt(px,x,w));return;}
-        if(py>=y+40&&py<y+61){npcCreateField="armyName";return;}
+        if(py>=y+40&&py<y+61){npcCreateField="armyName";armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");return;}
         int rowY=y+84,rowH=Math.max(23,Math.min(30,(h-142)/STRATEGIC_ARMY_TYPES.length));
         if(py>=rowY&&py<rowY+rowH*STRATEGIC_ARMY_TYPES.length){
             int row=(int)((py-rowY)/rowH);
@@ -4156,7 +4157,7 @@ public final class CommandScreen extends Screen {
             }
             if(key==GLFW.GLFW_KEY_BACKSPACE){
                 if(npcCreateField.equals("armyName")){
-                    if(!armyNameDraft.isEmpty())armyNameDraft=armyNameDraft.substring(0,armyNameDraft.length()-1);
+                    if(!armyNameDraft.isEmpty()){armyNameDraft=armyNameDraft.substring(0,armyNameDraft.length()-1);armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");}
                     return true;
                 }
                 switch(npcCreateField){
@@ -4375,6 +4376,7 @@ public final class CommandScreen extends Screen {
             if(creatorArmyTab&&npcCreateField.equals("armyName")){
                 if(armyNameDraft.length()<48&&(java.lang.Character.isLetterOrDigit(c)||c=='_'||c=='-'))
                     armyNameDraft+=c;
+                    armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");
                 return true;
             }
             boolean idChar=(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.');
