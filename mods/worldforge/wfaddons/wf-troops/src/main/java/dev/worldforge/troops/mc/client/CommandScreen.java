@@ -3175,7 +3175,8 @@ public final class CommandScreen extends Screen {
             if (picked != null) { picked = null; pendingOrderKind = null; return true; }
             // Total War mode: press at the formation center, drag to define its
             // facing, release to issue one server-authoritative formation order.
-            if (CommandMode.RIG.view.formationDrag && !overPanel(x, y)
+            boolean hybridFormationGesture = CommandMode.RIG.view == CameraRig.View.HYBRID && hasShiftDown();
+            if ((CommandMode.RIG.view.formationDrag || hybridFormationGesture) && !overPanel(x, y)
                     && !CommandMode.selected().isEmpty()) {
                 List<String> troops = selectedFormationIds();
                 Vec3 anchor = troops.isEmpty() ? null
@@ -4213,7 +4214,7 @@ public final class CommandScreen extends Screen {
             case HYBRID -> "СВОБОДА · юниты + отряды";
         };
         String hint = switch (CommandMode.RIG.view) {
-            case HYBRID -> "СКМ — вращение · Ctrl+колесо — высота · колесо — масштаб · Tab — режим";
+            case HYBRID -> "СКМ — вращение · Shift+ПКМ протянуть — строй · Ctrl+колесо — высота · колесо — масштаб";
             case FREE -> "ПКМ протянуть — направление строя · СКМ — обзор · Tab — режим";
             default -> "WASD / края — обзор · Q/E — поворот · Tab — режим";
         };
