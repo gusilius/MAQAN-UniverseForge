@@ -3209,9 +3209,16 @@ public class TroopsMod {
                     || !realm.equals(troop.realm) || !(troop.level() instanceof ServerLevel level)
                     || EditorManager.dataFor(level) != map || troop.engage == TroopEntity.Engage.FULL
                     || campaignParticipantEngaged(troop.getUUID().toString())) continue;
-            int slot = Math.floorMod(troop.getUUID().hashCode(), 16);
-            double angle = slot * (Math.PI * 2.0 / 16.0);
-            double radius = 2.5 + (slot % 3) * 1.5;
+            // Derive a stable, high-cardinality slot from the canonical entity UUID.
+            // A 16-slot modulo made every large army collapse into the same handful of
+            // coordinates; the hash-derived golden-angle scatter keeps loaded soldiers
+            // spatially separated without requiring the entire strategic roster to spawn.
+            long identity = troop.getUUID().getMostSignificantBits()
+                    ^ Long.rotateLeft(troop.getUUID().getLeastSignificantBits(), 23);
+            double unitAngle = (identity >>> 11) * 0x1.0p-53;
+            double unitRadius = ((identity >>> 37) & 0xFFFFL) / 65535.0;
+            double angle = unitAngle * Math.PI * 2.0;
+            double radius = 3.5 + Math.sqrt(unitRadius) * 14.0;
             double x = targetX + Math.cos(angle) * radius;
             double z = targetZ + Math.sin(angle) * radius;
             if (troop.distanceToSqr(x, troop.getY(), z) <= 9.0) {
