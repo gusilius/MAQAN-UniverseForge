@@ -526,6 +526,20 @@ public final class ArmyEngine {
      */
     public synchronized Army separateCompositionOnce(String requestId, int sourceArmyId, String realm,
                                                        String name, Map<String, Integer> composition) {
+        return separateCompositionOnceInternal(requestId, sourceArmyId, realm, name, composition, null);
+    }
+
+    /** Splits a real roster into a typed independent formation without creating duplicate manpower. */
+    public synchronized Army separateFormationOnce(String requestId, int sourceArmyId, String realm,
+                                                   String name, Army.FormationKind kind,
+                                                   Map<String, Integer> composition) {
+        if (kind == null) throw new TitleEditor.EditException("Не указан тип соединения");
+        return separateCompositionOnceInternal(requestId, sourceArmyId, realm, name, composition, kind);
+    }
+
+    private Army separateCompositionOnceInternal(String requestId, int sourceArmyId, String realm,
+                                                  String name, Map<String, Integer> composition,
+                                                  Army.FormationKind kind) {
         String operationId = armyActionKey(requestId);
         TreeMap<String, Integer> ordered = new TreeMap<>();
         if (composition == null || composition.isEmpty() || composition.size() > 32)
@@ -536,8 +550,11 @@ public final class ArmyEngine {
                 throw new TitleEditor.EditException("Некорректный состав новой армии");
             ordered.put(entry.getKey(), entry.getValue());
         }
-        String fingerprint = armyActionFingerprint("separate-composition", realm,
-                Integer.toString(sourceArmyId), name == null ? "" : name, Json.write(ordered));
+        String fingerprint = kind == null
+                ? armyActionFingerprint("separate-composition", realm, Integer.toString(sourceArmyId),
+                        name == null ? "" : name, Json.write(ordered))
+                : armyActionFingerprint("separate-formation", kind.name(), realm, Integer.toString(sourceArmyId),
+                        name == null ? "" : name, Json.write(ordered));
         String prior = priorArmyActionResult(operationId, fingerprint);
         if (prior != null) return army(Integer.parseInt(prior));
         requireReceiptCapacity();
@@ -552,6 +569,7 @@ public final class ArmyEngine {
         if (armyName.length() > 64 || armyName.indexOf('\n') >= 0 || armyName.indexOf('\r') >= 0)
             throw new TitleEditor.EditException("Название армии должно быть не длиннее 64 символов");
         Army formed = new Army(nextArmy++, realm, armyName, source.location);
+        formed.formationKind = kind == null ? Army.FormationKind.ARMY : kind;
         formed.martial = source.martial;
         for (var entry : ordered.entrySet()) {
             source.units.merge(entry.getKey(), -entry.getValue(), Integer::sum);
@@ -1893,6 +1911,7 @@ public final class ArmyEngine {
         for (Army a : armies.values()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", a.id); m.put("realm", a.realm); m.put("name", a.name);
+            m.put("formationKind", a.formationKind == null ? Army.FormationKind.ARMY.name() : a.formationKind.name());
             m.put("commander", a.commander); m.put("commanderGlobalId", a.commanderGlobalId == null ? "" : a.commanderGlobalId);
             m.put("martial", a.martial);
             m.put("loc", a.location); m.put("morale", a.morale); m.put("supply", a.supply); m.put("merc", a.mercenary); m.put("siege", a.siegeTitle);
@@ -2020,6 +2039,7 @@ public final class ArmyEngine {
         for (Object o : (List<Object>) root.get("armies")) {
             Map<String, Object> m = (Map<String, Object>) o;
             Army a = new Army(((Number) m.get("id")).intValue(), (String) m.get("realm"), (String) m.get("name"), ((Number) m.get("loc")).intValue());
+            a.formationKind = Army.FormationKind.parse(m.get("formationKind"));
             a.commander = (String) m.get("commander");
             Object commanderId = m.get("commanderGlobalId");
             if (commanderId != null && !(commanderId instanceof String))
