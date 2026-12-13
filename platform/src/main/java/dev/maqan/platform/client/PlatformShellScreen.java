@@ -306,6 +306,10 @@ public final class PlatformShellScreen extends Screen {
     private boolean immersiveRts() { return profile == Profile.RTS && commandCameraActive(); }
     /** Maps own the whole game viewport: sidebars and workspace chrome must not shrink or cover cartography. */
     private boolean immersiveMapWorkspace() {
+        // The Politics profile is map-first even during provider-view handoff.
+        // A transient missing selected key must never collapse cartography back
+        // into the ordinary docked workspace rectangle.
+        if (profile == Profile.POLITICS) return true;
         Screen view=activeView();
         if(view==null)return false;
         String name=view.getClass().getName();
@@ -554,6 +558,9 @@ public final class PlatformShellScreen extends Screen {
                 return;
             }
         }
+        // Reused views receive the same embedding contract as newly mounted views.
+        try { map.getClass().getMethod("setEmbeddedInMaqan", boolean.class).invoke(map, true); }
+        catch (ReflectiveOperationException ignored) { }
         selectedCapabilityId = "worldforge.realms.politics";
         initViewInContent(map);
     }
@@ -2153,7 +2160,10 @@ public final class PlatformShellScreen extends Screen {
         Profile target = profileForDomain(capability.domain());
         setProfile(target);
         selectedDomain = capability.domain();
-        selectedCapabilityId = capability.id();
+        // Generic WorldForge map and the Politics profile share one canonical view key.
+        selectedCapabilityId = "POLITICS".equals(capability.domain())
+                && ("worldforge.map".equals(capability.id()) || "worldforge.realms.politics".equals(capability.id()))
+                ? "worldforge.realms.politics" : capability.id();
         if ("TACTICAL".equals(capability.domain()) || "ARMY".equals(capability.domain()))
             WorkspaceMapState.setViewType(WorkspaceMapState.ViewType.RTS);
         if ("maqan.atlas.exploration".equals(capability.id())) {
