@@ -386,7 +386,7 @@ public final class CommandScreen extends Screen {
 
 
     private Squads.Kind pendingOrderKind;
-    private static final Map<Integer, List<String>> CONTROL_GROUPS = new HashMap<>();
+    private static final Map<Integer, CommandSelection.Snapshot> CONTROL_GROUPS = new HashMap<>();
     private final List<BuildGhost.Def> defs = new ArrayList<>();
     private record ConstructionGhost(int x, int y, int z, String block) {}
     private final List<ConstructionGhost> constructionGhosts = new ArrayList<>();
@@ -1498,25 +1498,36 @@ public final class CommandScreen extends Screen {
 
     private void handleControlGroup(int group) {
         if (hasControlDown()) {
-            CONTROL_GROUPS.put(group, List.copyOf(CommandMode.selected()));
+            CommandSelection.Snapshot snapshot = CommandMode.typedSelectionSnapshot();
+            CONTROL_GROUPS.put(group, snapshot);
             if (minecraft.player != null) minecraft.player.displayClientMessage(
-                    Component.literal("Группа " + (group == 9 ? "0" : group + 1) + " сохранена: " + CommandMode.selected().size()), true);
+                    Component.literal("Группа " + (group == 9 ? "0" : group + 1) + " сохранена: "
+                            + (snapshot.squads().size() + snapshot.individuals().size()) + " объектов"), true);
             return;
         }
-        List<String> stored = CONTROL_GROUPS.getOrDefault(group, List.of());
+        CommandSelection.Snapshot stored = CONTROL_GROUPS.get(group);
+        if (stored == null) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Контрольная группа не назначена"), true);
+            return;
+        }
         Set<String> loaded = new HashSet<>();
         if (minecraft.level != null) for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
             if (entity.isAlive()) loaded.add(entity.getUUID().toString());
-        // The controlled player body is not guaranteed to be returned by the
-        // render-entity iterator while the RTS camera is detached.
         if (minecraft.player != null && minecraft.player.isAlive())
             loaded.add(minecraft.player.getUUID().toString());
-        List<String> valid = stored.stream().filter(loaded::contains).toList();
-        leavePersistentSquadCommandScope();
-        CommandMode.SEL.set(valid);
+        Map<String, List<String>> validSquads = new LinkedHashMap<>();
+        stored.squads().forEach((id, members) -> {
+            List<String> validMembers = members.stream().filter(loaded::contains).toList();
+            if (!validMembers.isEmpty()) validSquads.put(id, validMembers);
+        });
+        List<String> validIndividuals = stored.individuals().stream().filter(loaded::contains).toList();
+        CommandMode.restoreTypedSelection(new CommandSelection.Snapshot(validSquads, validIndividuals));
         focusSelection();
         if (minecraft.player != null) minecraft.player.displayClientMessage(
-                Component.literal(valid.isEmpty() ? "Группа не назначена или юниты не загружены" : "Выбрана группа: " + valid.size()), true);
+                Component.literal(CommandMode.selectedCommandObjectCount() == 0
+                        ? "Объекты группы сейчас не загружены"
+                        : "Выбрана контрольная группа: " + CommandMode.selectedCommandObjectCount() + " объектов"), true);
     }
 
     private void openConceptPanel(String side, int index) {
@@ -1841,7 +1852,7 @@ public final class CommandScreen extends Screen {
                     && CommandMode.selectable(minecraft, living))
                 ids.add(entity.getUUID().toString());
         leavePersistentSquadCommandScope();
-        CommandMode.SEL.set(ids);
+        CommandMode.setSelection(ids);
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty() ? "В загруженной области нет доступных NPC" : "Выбрано NPC: " + ids.size()), true);
     }
@@ -1867,7 +1878,7 @@ public final class CommandScreen extends Screen {
     private void selectPlayerBody(){
         if(minecraft.player==null)return;
         leavePersistentSquadCommandScope();
-        CommandMode.SEL.set(List.of(minecraft.player.getUUID().toString()));
+        CommandMode.setSelection(List.of(minecraft.player.getUUID().toString()));
         minecraft.player.displayClientMessage(Component.literal("Выбрано ваше тело. ПКМ — движение/атака, X — добыча, Ctrl+ПКМ — строительство."),true);
     }
 
@@ -1887,7 +1898,7 @@ public final class CommandScreen extends Screen {
             if(entity instanceof LivingEntity living&&CommandMode.isWorkerEntity(living)
                     &&CommandMode.selectable(minecraft,living))ids.add(entity.getUUID().toString());
         leavePersistentSquadCommandScope();
-        CommandMode.SEL.set(ids);
+        CommandMode.setSelection(ids);
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty()?"В загруженной области нет доступных рабочих":"Выбрано рабочих: "+ids.size()),true);
     }
@@ -1898,7 +1909,7 @@ public final class CommandScreen extends Screen {
             if(entity instanceof TroopEntity troop&&CommandMode.selectable(minecraft,troop))
                 ids.add(troop.getUUID().toString());
         leavePersistentSquadCommandScope();
-        CommandMode.SEL.set(ids);
+        CommandMode.setSelection(ids);
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty()?"В загруженной области нет доступных войск":"Выбрано бойцов: "+ids.size()),true);
     }
@@ -2670,7 +2681,7 @@ public final class CommandScreen extends Screen {
             if (entity != null) {
                 focusedUnitId = ids.get(index);
                 leavePersistentSquadCommandScope();
-                CommandMode.SEL.set(List.of(ids.get(index)));
+                CommandMode.setSelection(List.of(ids.get(index)));
                 CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
             }
         }
@@ -3434,7 +3445,7 @@ public final class CommandScreen extends Screen {
                 if (CommandMode.wholeSquadSelection()
                         || CommandMode.RIG.view == CameraRig.View.HYBRID) {
                     if (!shift) {
-                        CommandMode.SEL.clear();
+                        CommandMode.clearTypedCommandSelection();
                         CommandMode.clearTypedCommandSelection();
                     }
                     // Total War and Hybrid resolve each intersected body server-side.
@@ -4065,7 +4076,7 @@ public final class CommandScreen extends Screen {
             ids.add(entity.getUUID().toString());
             if (ids.size() >= 200) break;
         }
-        CommandMode.SEL.set(ids);
+        CommandMode.setSelection(ids);
         focusSelection();
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
                 currentGroupOnly ? "Выделена армия/поселение: " + ids.size() : "Все подконтрольные: " + ids.size()), true);
