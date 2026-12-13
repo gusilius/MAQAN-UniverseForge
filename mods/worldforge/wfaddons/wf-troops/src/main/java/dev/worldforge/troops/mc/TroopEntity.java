@@ -247,6 +247,7 @@ public class TroopEntity extends PathfinderMob {
         getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(Math.max(32, u.sight() + 8));
         setHealth((float) (u.hp() * TroopProgression.healthMultiplier(veteran)));
         equip(EquipmentSlot.MAINHAND, u.weapon());
+        equip(EquipmentSlot.OFFHAND, u.offhand());
         equip(EquipmentSlot.HEAD, u.head());
         equip(EquipmentSlot.CHEST, u.chest());
         equip(EquipmentSlot.LEGS, u.legs());
