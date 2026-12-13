@@ -232,22 +232,29 @@ public final class ArmyStaffScreen extends Screen {
             if (!chosen) continue;
             for (int ci = 0; ci < a.corps.size(); ci++) {
                 CorpsRow c = a.corps.get(ci);
-                row(g, x + 22, py, 360, "▸ " + c.name + "  · " + c.squads.size() + " отр.", ci == corpsIndex && selectedLevel == 1, mx, my);
+                int corpsCount = c.squads.stream().mapToInt(SquadRow::count).sum();
+                row(g, x + 22, py, 360, "▸ " + c.name + " · " + c.squads.size() + " отр. / " + corpsCount + " чел.",
+                        ci == corpsIndex && selectedLevel == 1, mx, my);
                 py += 14;
                 if (ci != corpsIndex) continue;
                 for (int di = 0; di < c.divisions.size(); di++) {
                     DivisionRow d = c.divisions.get(di);
-                    row(g, x + 38, py, 342, "▪ " + d.name + "  · " + d.squads.size() + " отр.", di == divisionIndex && selectedLevel == 2, mx, my);
+                    int divisionCount = d.squads.stream().mapToInt(SquadRow::count).sum();
+                    row(g, x + 38, py, 342, "▪ " + d.name + " · " + d.squads.size() + " отр. / " + divisionCount + " чел.",
+                            di == divisionIndex && selectedLevel == 2, mx, my);
                     py += 13;
                     if (di != divisionIndex) continue;
                     for (SquadRow squad : d.squads) {
-                        row(g, x + 55, py, 325, "• " + squad.name, selectedSquad.equals(squad.id), mx, my);
+                        String readiness = squad.routed ? " · МАРШРУТ" : " · " + Math.round(squad.morale * 100) + "%";
+                        row(g, x + 55, py, 325, "• " + squad.name + " · " + squad.count + readiness,
+                                selectedSquad.equals(squad.id), mx, my);
                         py += 12;
                     }
                 }
                 for (SquadRow squad : c.squads) {
                     if (c.divisions.stream().anyMatch(d -> d.squads.stream().anyMatch(s -> s.id.equals(squad.id)))) continue;
-                    row(g, x + 38, py, 342, "• " + squad.name + "  (без дивизии)", false, mx, my);
+                    row(g, x + 38, py, 342, "• " + squad.name + " · " + squad.count + " (резерв корпуса)",
+                            selectedSquad.equals(squad.id), mx, my);
                     py += 12;
                 }
             }
