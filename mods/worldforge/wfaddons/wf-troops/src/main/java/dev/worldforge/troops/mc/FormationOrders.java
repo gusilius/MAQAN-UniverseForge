@@ -103,38 +103,7 @@ final class FormationOrders {
         }
 
         private double[] findUsablePosition(double[] desired, List<double[]> reserved) {
-            if (desired == null || desired.length < 2) return null;
-            int baseX = net.minecraft.util.Mth.floor(desired[0]);
-            int baseZ = net.minecraft.util.Mth.floor(desired[1]);
-            // Search only loaded chunks and a bounded radius. Never force-load terrain
-            // while issuing a formation order.
-            for (int radius = 0; radius <= 4; radius++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    for (int dx = -radius; dx <= radius; dx++) {
-                        if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
-                        int x = baseX + dx, z = baseZ + dz;
-                        BlockPos probe = new BlockPos(x, level.getMinBuildHeight() + 1, z);
-                        if (!level.hasChunkAt(probe)) continue;
-                        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-                        if (y <= level.getMinBuildHeight() || y >= level.getMaxBuildHeight() - 2) continue;
-                        BlockPos feet = new BlockPos(x, y, z), floor = feet.below();
-                        if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)
-                                || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-                                || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
-                            continue;
-                        boolean overlaps = false;
-                        for (double[] other : reserved) {
-                            if (other == null) continue;
-                            double ox = other[0] - (x + 0.5D), oz = other[1] - (z + 0.5D);
-                            if (ox * ox + oz * oz < 1.0D) { overlaps = true; break; }
-                        }
-                        if (!overlaps) return new double[]{x + 0.5D, z + 0.5D};
-                    }
-                }
-            }
-            // No safe loaded cell exists in the bounded search area. Keep the slot
-            // index but mark only this physical destination unavailable.
-            return null;
+            return FormationSlotAvailability.resolve(level, desired, reserved);
         }
 
         private boolean anchorWasExplicit;
