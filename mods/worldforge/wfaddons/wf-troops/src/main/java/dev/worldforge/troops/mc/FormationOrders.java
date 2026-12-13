@@ -89,7 +89,7 @@ final class FormationOrders {
             return positionCache.computeIfAbsent(squad, key -> {
                 double[] center = destinationCenter(key);
                 List<double[]> desired = Formations.place(
-                        Formations.slots(type, formationSize(key), 1.6D),
+                        Formations.slots(type, formationSize(key), 1.7D),
                         center[0], center[1], yaw);
                 List<double[]> resolved = new ArrayList<>(desired.size());
                 for (double[] point : desired) {
