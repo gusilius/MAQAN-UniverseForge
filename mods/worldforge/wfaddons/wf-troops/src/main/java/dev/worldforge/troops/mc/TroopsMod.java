@@ -4967,11 +4967,52 @@ public class TroopsMod {
                 owned.add(view);
             }
         }
+        // Never send the global dossier to a client. Project only this player's army keys
+        // and the intelligence inboxes for realms represented by those owned armies.
+        java.util.Set<String> ownedKeys = new java.util.HashSet<>();
+        java.util.Set<String> ownedRealms = new java.util.HashSet<>();
+        java.util.Set<String> ownedSupplyPrefixes = new java.util.HashSet<>();
+        for (ArmyHierarchy.ArmyNode army : HIERARCHY.armies()) {
+            if (army == null || !player.getUUID().toString().equals(army.owner)
+                    || !map.name.equals(army.ref.mapId())) continue;
+            ownedKeys.add(staffArmyKey(army.ref));
+            if (army.realm != null && !army.realm.isBlank()) ownedRealms.add(army.realm);
+            ownedSupplyPrefixes.add(WorldForgeMod.worldId() + ":" + map.name + ":" + army.realm + ":" + army.strategicArmyId + ":");
+        }
+        Map<String, Object> staffView = (Map<String, Object>) dev.worldforge.mod.Json.parse(STAFF.toJson());
+        for (String field : List.of("appointments", "operations", "intelligence")) {
+            Object rawRows = staffView.get(field);
+            if (!(rawRows instanceof List<?> rows)) continue;
+            List<Object> visible = new ArrayList<>();
+            for (Object raw : rows) {
+                if (!(raw instanceof Map<?, ?> row)) continue;
+                boolean allowed = switch (field) {
+                    case "appointments" -> ownedKeys.contains(String.valueOf(row.get("army")));
+                    case "operations" -> ownedKeys.contains(String.valueOf(row.get("army")))
+                            && player.getUUID().toString().equals(String.valueOf(row.get("owner")));
+                    case "intelligence" -> ownedRealms.contains(String.valueOf(row.get("realm")))
+                            && row.get("expires") instanceof Number expiry && expiry.longValue() >= staffWorldDay(src);
+                    default -> false;
+                };
+                if (allowed) visible.add(raw);
+            }
+            staffView.put(field, visible);
+        }
+        Map<String, Object> supplyView = (Map<String, Object>) dev.worldforge.mod.Json.parse(SUPPLY.toJson());
+        Object rawSupply = supplyView.get("states");
+        if (rawSupply instanceof List<?> rows) {
+            List<Object> visible = new ArrayList<>();
+            for (Object raw : rows) if (raw instanceof Map<?, ?> row) {
+                String id = String.valueOf(row.get("id"));
+                if (ownedSupplyPrefixes.stream().anyMatch(id::startsWith)) visible.add(raw);
+            }
+            supplyView.put("states", visible);
+        }
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("mapId", map.name);
         payload.put("armies", owned);
-        payload.put("staff", dev.worldforge.mod.Json.parse(STAFF.toJson()));
-        payload.put("supply", dev.worldforge.mod.Json.parse(SUPPLY.toJson()));
+        payload.put("staff", staffView);
+        payload.put("supply", supplyView);
         WFNet.sendView(player, "wf_troops:army_staff", dev.worldforge.mod.Json.write(payload));
         return owned.size();
     }
