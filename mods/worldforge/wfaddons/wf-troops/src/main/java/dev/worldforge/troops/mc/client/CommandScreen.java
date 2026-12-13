@@ -349,7 +349,12 @@ public final class CommandScreen extends Screen {
     /** One shared authoring window switches between canonical people and troop squads. */
     private boolean creatorTroopsTab;
     private boolean creatorArmyTab;
-    private String armyNameDraft = "Новая армия";
+    private String armyNameDraft = "Новая_армия";
+    private final java.util.LinkedHashMap<String,Integer> armyComposition = new java.util.LinkedHashMap<>();
+    private static final String[][] STRATEGIC_ARMY_TYPES = {
+            {"levy","Ополчение"},{"spear","Копейщики"},{"archer","Лучники"},
+            {"cavalry","Конница"},{"knight","Рыцари"},{"siege","Осадные машины"}
+    };
     /** Built-in wf_people profession IDs; custom datapack IDs remain editable in the profession field. */
     private static final String[] QUICK_PROFESSIONS = {
             "none","laborer","farmer","builder","lumberjack","porter","sawyer","stonemason",
@@ -1775,6 +1780,72 @@ public final class CommandScreen extends Screen {
         if(py<y+24)npcCreateOpen=false;
     }
 
+    private int armyCompositionTotal(){
+        return armyComposition.values().stream().mapToInt(Integer::intValue).sum();
+    }
+    private void submitStrategicArmy(){
+        if(minecraft.player==null||minecraft.player.connection==null)return;
+        if(armyComposition.isEmpty()){
+            minecraft.player.displayClientMessage(Component.literal("Добавьте хотя бы один тип войск."),true);return;
+        }
+        String composition=armyComposition.entrySet().stream()
+                .map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
+        String name=armyNameDraft.trim().replace(' ','_');
+        if(name.isBlank())name="Новая_армия";
+        minecraft.player.connection.sendCommand("wftroops armyform "+name+" "+composition);
+        minecraft.player.displayClientMessage(Component.literal("Отправлен запрос формирования армии · "+armyCompositionTotal()+" бойцов"),true);
+        npcCreateOpen=false;
+    }
+    private void drawArmyCreatorPanel(GuiGraphics g,int mouseX,int mouseY){
+        int x=panelX(),y=panelY(),w=panelW(),h=panelH();
+        drawConceptWindow(g,"tools");
+        if(!embeddedInMaqan){g.fill(x,y,x+w,y+h,0xE8101721);g.renderOutline(x,y,w,h,0xFF536D83);}
+        g.drawString(font,"СОЗДАНИЕ · АРМИЯ",x+30,y+7,0xFFFFD88B,false);
+        drawCreatorTabs(g,x,y,w,2);
+        g.drawString(font,"Название армии · нажмите поле и введите",x+9,y+27,0xFFB9C6D4,false);
+        g.fill(x+8,y+40,x+w-8,y+60,0xFF111923);
+        g.renderOutline(x+8,y+40,w-16,20,npcCreateField.equals("armyName")?0xFFE6C875:0xFF536D83);
+        g.drawString(font,font.plainSubstrByWidth(armyNameDraft,w-28),x+13,y+46,0xFFE7EDF5,false);
+        g.drawString(font,"СОСТАВ · стратегические типы войск",x+9,y+69,0xFFFFD88B,false);
+        int total=armyCompositionTotal(), rowY=y+84;
+        int rowH=Math.max(23,Math.min(30,(h-142)/STRATEGIC_ARMY_TYPES.length));
+        for(String[] type:STRATEGIC_ARMY_TYPES){
+            int count=armyComposition.getOrDefault(type[0],0);
+            boolean hover=mouseX>=x+7&&mouseX<x+w-7&&mouseY>=rowY&&mouseY<rowY+rowH-2;
+            if(hover||count>0)g.fill(x+7,rowY,x+w-7,rowY+rowH-2,count>0?0x665B7045:0x443B5063);
+            g.drawString(font,type[1],x+12,rowY+4,0xFFE3E8EF,false);
+            String amount=count==0?"—":String.valueOf(count);
+            g.drawString(font,amount,x+w-68-font.width(amount),rowY+4,count>0?0xFFBCE6A0:0xFF8F9EAD,false);
+            g.drawString(font,"−",x+w-48,rowY+4,0xFFE6D7B8,false);
+            g.drawString(font,"+",x+w-22,rowY+4,0xFFE6D7B8,false);
+            rowY+=rowH;
+        }
+        g.drawString(font,"Итого: "+total+" бойцов · состав будет одной армией",x+9,y+h-34,0xFF9EC7B3,false);
+        g.fill(x+8,y+h-22,x+w-8,y+h-5,0xFF315A46);
+        g.drawCenteredString(font,"СФОРМИРОВАТЬ АРМИЮ · "+total,x+w/2,y+h-18,0xFFE9F4E9);
+    }
+    private void armyCreatorClick(double px,double py){
+        int x=panelX(),y=panelY(),w=panelW(),h=panelH();
+        if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(creatorTabAt(px,x,w));return;}
+        if(py>=y+40&&py<y+61){npcCreateField="armyName";return;}
+        int rowY=y+84,rowH=Math.max(23,Math.min(30,(h-142)/STRATEGIC_ARMY_TYPES.length));
+        if(py>=rowY&&py<rowY+rowH*STRATEGIC_ARMY_TYPES.length){
+            int row=(int)((py-rowY)/rowH);
+            if(row<0||row>=STRATEGIC_ARMY_TYPES.length)return;
+            String id=STRATEGIC_ARMY_TYPES[row][0];
+            int current=armyComposition.getOrDefault(id,0);
+            if(px>=x+w-55&&px<x+w-31){
+                if(current>0)armyComposition.put(id,Math.max(0,current-10));
+            }else if(px>=x+w-31){
+                if(current<100000)armyComposition.put(id,Math.min(100000,current+10));
+            }else if(current==0)armyComposition.put(id,10);
+            else armyComposition.remove(id);
+            if(armyComposition.getOrDefault(id,0)<=0)armyComposition.remove(id);
+            return;
+        }
+        if(py>=y+h-24)submitStrategicArmy();
+    }
+
     private void drawNpcField(GuiGraphics g,int x,int y,int w,String label,int offset,String field,String value) {
         int fy=y+offset;
         g.drawString(font,label,x+9,fy-10,0xFFB9C6D4,false);
@@ -2564,7 +2635,7 @@ public final class CommandScreen extends Screen {
     private void toggleRecruit(){
         // The old military entry point now opens the shared creator directly.
         // NPC and troop authoring remain one window with two tabs.
-        switchCreatorTab(true);
+        switchCreatorTab(1);
         picked=null;
     }
 
@@ -2638,7 +2709,7 @@ public final class CommandScreen extends Screen {
     }
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
-        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(creatorTabAt(x,px,w));return;}
+        if(y<py+24&&creatorTabHit(px,x,w)){switchCreatorTab(creatorTabAt(px,x,w));return;}
         if(y>=py+20&&y<py+39){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
@@ -3361,8 +3432,9 @@ public final class CommandScreen extends Screen {
                 pressedDockAt = System.currentTimeMillis();
                 b.run().run(); return true;
             }
+            if (npcCreateOpen && creatorArmyTab && inNpcCreatePanel(x,y)) { armyCreatorClick(x,y); return true; }
             if (npcCreateOpen && creatorTroopsTab && inRecruitPanel(x,y)) { recruitPanelClick(x,y); return true; }
-            if (npcCreateOpen && inNpcCreatePanel(x,y)) { npcCreatorClick(x,y); return true; }
+            if (npcCreateOpen && !creatorTroopsTab && !creatorArmyTab && inNpcCreatePanel(x,y)) { npcCreatorClick(x,y); return true; }
             if (npcAuthoringButtonHit(x,y)) { toggleNpcCreator(); return true; }
             if (inspectAt(x,y)) return true;
             if (!embeddedInMaqan) {
@@ -4078,6 +4150,10 @@ public final class CommandScreen extends Screen {
                 return true;
             }
             if(key==GLFW.GLFW_KEY_BACKSPACE){
+                if(npcCreateField.equals("armyName")){
+                    if(!armyNameDraft.isEmpty())armyNameDraft=armyNameDraft.substring(0,armyNameDraft.length()-1);
+                    return true;
+                }
                 switch(npcCreateField){
                     case "name" -> {if(!npcNameDraft.isEmpty())npcNameDraft=npcNameDraft.substring(0,npcNameDraft.length()-1);}
                     case "profession" -> {if(!npcProfessionDraft.isEmpty())npcProfessionDraft=npcProfessionDraft.substring(0,npcProfessionDraft.length()-1);}
@@ -4291,6 +4367,11 @@ public final class CommandScreen extends Screen {
     @Override public boolean keyReleased(int key, int scan, int mods) { return true; }
     @Override public boolean charTyped(char c, int mods) {
         if(npcCreateOpen&&!java.lang.Character.isISOControl(c)){
+            if(creatorArmyTab&&npcCreateField.equals("armyName")){
+                if(armyNameDraft.length()<48&&(java.lang.Character.isLetterOrDigit(c)||c=='_'||c=='-'))
+                    armyNameDraft+=c;
+                return true;
+            }
             boolean idChar=(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.');
             switch(npcCreateField){
                 case "name" -> {if(npcNameDraft.length()<64&&(java.lang.Character.isLetterOrDigit(c)||java.lang.Character.isWhitespace(c)||c=='_'||c=='-'||c=='\''))npcNameDraft+=c;}
@@ -4481,7 +4562,8 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
         if (recruitOpen || (npcCreateOpen&&creatorTroopsTab)) drawRecruitPanel(g,mxi,myi);
-        if (npcCreateOpen&&!creatorTroopsTab) drawNpcCreatorPanel(g,mxi,myi);
+        if (npcCreateOpen&&creatorArmyTab) drawArmyCreatorPanel(g,mxi,myi);
+        if (npcCreateOpen&&!creatorTroopsTab&&!creatorArmyTab) drawNpcCreatorPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
         drawControlProfileBadge(g);
         if (embeddedInMaqan) drawMiniMap(g);
