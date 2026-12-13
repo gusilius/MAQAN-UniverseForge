@@ -25,6 +25,7 @@ import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.mod.economy.TreasuryLedger;
 import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.EditorManager;
+import dev.worldforge.mod.WFNet;
 import dev.worldforge.mod.AtomicFileBatch;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
@@ -4396,6 +4397,8 @@ public class TroopsMod {
                 .then(Commands.literal("hierarchy")
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
                                 .executes(ctx -> showHierarchy(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "army")))))
+                .then(Commands.literal("staff")
+                        .executes(ctx -> openArmyStaff(ctx.getSource())))
                 .then(Commands.literal("division")
                         .then(Commands.literal("create")
                                 .then(Commands.argument("corps", StringArgumentType.word())
@@ -4873,6 +4876,25 @@ public class TroopsMod {
         } catch (RuntimeException ex) {
             src.sendFailure(Component.literal(ex.getMessage())); return 0;
         }
+    }
+
+    private static int openArmyStaff(CommandSourceStack src) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Штаб доступен только игроку")); return 0; }
+        syncArmyHierarchy();
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        if (map == null) { src.sendFailure(Component.literal("На этой карте нет политической модели армий")); return 0; }
+        List<Object> owned = new ArrayList<>();
+        for (ArmyHierarchy.ArmyNode army : HIERARCHY.armies()) {
+            if (army == null || !player.getUUID().toString().equals(army.owner)
+                    || !map.name.equals(army.ref.mapId())) continue;
+            Object view = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref));
+            if (view instanceof Map<?, ?>) owned.add(view);
+        }
+        String payload = dev.worldforge.mod.Json.write(Map.of("mapId", map.name, "armies", owned));
+        WFNet.sendView(player, "wf_troops:army_staff", payload);
+        return owned.size();
     }
 
     private static int showHierarchy(CommandSourceStack src, int armyId) {
