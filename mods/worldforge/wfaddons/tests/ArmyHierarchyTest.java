@@ -48,9 +48,9 @@ public final class ArmyHierarchyTest {
         check(hierarchy.army(northRef) != hierarchy.army(southRef)
                         && hierarchy.armies().size() == 2,
                 "same map-local army ID remains independent across maps and WorldIds");
-        check(hierarchy.assignSquad(vanguard.id, first.id, squads)
+        check(hierarchy.corpsForSquad(first.id) == vanguard
                         && hierarchy.assignSquad(reserve.id, second.id, squads),
-                "army contains corps and corps contain canonical RTS squads");
+                "army contains corps and corps contain canonical RTS squads without erasing division assignment");
         check(hierarchy.appointArmyCommander(northRef, "c17")
                         && hierarchy.appointCorpsCommander(vanguard.id, "c18"),
                 "army and corps commanders use canonical Character IDs");
