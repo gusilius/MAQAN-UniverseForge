@@ -880,20 +880,29 @@ public final class ArmyEngine {
                     }
                     a.location = a.path.remove(0);
                     byLocation.computeIfAbsent(a.location, ignored -> new ArrayList<>()).add(a);
-                    ArmyMovementBridge movementBridge = armyMovementBridge;
-                    if (movementBridge != null) {
-                        try {
-                            movementBridge.moved(a.id, a.realm, a.location);
-                        } catch (RuntimeException failure) {
-                            throw new IllegalStateException("Physical army march synchronization failed for army "
-                                    + a.id + " at barony " + a.location, failure);
-                        }
-                    }
-                    if (hostileArmyAt(a, byLocation)) {
+                    boolean encounteredHostile = hostileArmyAt(a, byLocation);
+                    if (encounteredHostile) {
+                        // Stop the strategic route before publishing the physical target:
+                        // the real troops converge on the encounter barony, never march
+                        // through it toward a node behind the opposing army.
                         a.path.clear();
                         a.lastEvent = "встретила врага в " + title(a.location);
-                        break;
                     }
+                    ArmyMovementBridge movementBridge = armyMovementBridge;
+                    if (movementBridge != null) {
+                        // Keep physical troops moving along the same authoritative route.
+                        // While the token is between baronies, its next route node is the
+                        // current marching target; once stopped/engaged, converge on the
+                        // current barony instead.
+                        int physicalTarget = a.moving() ? a.path.get(0) : a.location;
+                        try {
+                            movementBridge.moved(a.id, a.realm, physicalTarget);
+                        } catch (RuntimeException failure) {
+                            throw new IllegalStateException("Physical army march synchronization failed for army "
+                                    + a.id + " toward barony " + physicalTarget, failure);
+                        }
+                    }
+                    if (encounteredHostile) break;
                 }
                 if (!a.moving()) { a.moveAcc = 0; if (a.lastEvent.startsWith("идёт")) a.lastEvent = "прибыла в " + title(a.location); }
             } else a.morale = Math.min(1.0, a.morale + 0.02);
