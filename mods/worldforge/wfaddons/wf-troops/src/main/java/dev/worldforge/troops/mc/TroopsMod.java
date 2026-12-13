@@ -26,6 +26,7 @@ import dev.worldforge.mod.economy.TreasuryLedger;
 import dev.worldforge.mod.MapData;
 import dev.worldforge.mod.EditorManager;
 import dev.worldforge.mod.WFNet;
+import dev.worldforge.mod.client.ClientViews;
 import dev.worldforge.mod.AtomicFileBatch;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
@@ -66,6 +67,9 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
@@ -248,6 +252,9 @@ public class TroopsMod {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         IEventBus bus = modEventBus;
         ENTITIES.register(bus);
+        bus.addListener((FMLClientSetupEvent event) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                () -> () -> ClientViews.register("wf_troops:army_staff",
+                        dev.worldforge.troops.mc.client.ArmyStaffScreen::open)));
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
         bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
             NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
