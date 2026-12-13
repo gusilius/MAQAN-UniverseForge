@@ -760,9 +760,12 @@ public final class CommandScreen extends Screen {
     private int zoomSliderX() { return width / 2 - 100; }
     private int zoomSliderY() { return height - 25; }
     private static final int ZOOM_SLIDER_W = 200;
+    private static double activeCameraMaxZoom() {
+        return CommandMode.RIG.view == CameraRig.View.HYBRID ? CameraRig.MAX_ZOOM : 96.0D;
+    }
     private void setZoomFromMouse(double x) {
         double t = Math.max(0, Math.min(1, (x - zoomSliderX()) / ZOOM_SLIDER_W));
-        CommandMode.RIG.setZoom(CameraRig.MIN_ZOOM + t * (CameraRig.MAX_ZOOM - CameraRig.MIN_ZOOM));
+        CommandMode.RIG.setZoom(CameraRig.MIN_ZOOM + t * (activeCameraMaxZoom() - CameraRig.MIN_ZOOM));
     }
     private int heightWidgetX() { return Math.max(4, width - 174); }
     private int heightWidgetY() { return height - 54; }
@@ -810,7 +813,8 @@ public final class CommandScreen extends Screen {
     }
     private void drawZoomSlider(GuiGraphics g) {
         int x = zoomSliderX(), y = zoomSliderY();
-        double t = (CommandMode.RIG.zoom - CameraRig.MIN_ZOOM) / (CameraRig.MAX_ZOOM - CameraRig.MIN_ZOOM);
+        double t = (CommandMode.RIG.zoom - CameraRig.MIN_ZOOM)
+                / (activeCameraMaxZoom() - CameraRig.MIN_ZOOM);
         int knob = x + (int) Math.round(t * ZOOM_SLIDER_W);
         g.fill(x - 8, y - 10, x + ZOOM_SLIDER_W + 8, y + 11, 0xB910121A);
         g.drawString(font, "КАМЕРА", x - 7, y - 8, 0xFF9CCCFF, false);
