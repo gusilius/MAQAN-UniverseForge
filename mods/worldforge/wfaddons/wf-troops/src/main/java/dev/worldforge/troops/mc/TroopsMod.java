@@ -4406,6 +4406,20 @@ public class TroopsMod {
                                 .executes(ctx -> showHierarchy(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "army")))))
                 .then(Commands.literal("staff")
                         .executes(ctx -> openArmyStaff(ctx.getSource())))
+                .then(Commands.literal("stafforder")
+                        .then(Commands.argument("level", StringArgumentType.word())
+                                .then(Commands.argument("id", StringArgumentType.word())
+                                        .then(Commands.argument("kind", StringArgumentType.word())
+                                                .then(Commands.argument("x", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                        .then(Commands.argument("z", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                                .then(Commands.argument("queue", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                                                                        .executes(ctx -> staffOrder(ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "level"),
+                                                                                StringArgumentType.getString(ctx, "id"),
+                                                                                StringArgumentType.getString(ctx, "kind"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "x"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "z"),
+                                                                                com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "queue"))))))))))
                 .then(Commands.literal("division")
                         .then(Commands.literal("create")
                                 .then(Commands.argument("corps", StringArgumentType.word())
@@ -4896,12 +4910,55 @@ public class TroopsMod {
         for (ArmyHierarchy.ArmyNode army : HIERARCHY.armies()) {
             if (army == null || !player.getUUID().toString().equals(army.owner)
                     || !map.name.equals(army.ref.mapId())) continue;
-            Object view = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref));
+            Object view = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref, SQUADS));
             if (view instanceof Map<?, ?>) owned.add(view);
         }
         String payload = dev.worldforge.mod.Json.write(Map.of("mapId", map.name, "armies", owned));
         WFNet.sendView(player, "wf_troops:army_staff", payload);
         return owned.size();
+    }
+
+    private static int staffOrder(CommandSourceStack src, String level, String id, String kind,
+                                   double x, double z, boolean queue) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        syncArmyHierarchy();
+        Squads.Order order;
+        try { order = parseArmyOrder(kind, x, z); }
+        catch (IllegalArgumentException ex) { src.sendFailure(Component.literal(ex.getMessage())); return 0; }
+        ArmyHierarchy.DispatchStats stats;
+        if ("army".equalsIgnoreCase(level)) {
+            ArmyRef ref = armyRef(player.serverLevel(), Integer.parseInt(id));
+            ArmyHierarchy.ArmyNode army = ref == null ? null : HIERARCHY.army(ref);
+            if (army == null || !player.getUUID().toString().equals(army.owner)) {
+                src.sendFailure(Component.literal("Армия не найдена или нет прав")); return 0;
+            }
+            for (String corpsId : army.corpsIds) {
+                ArmyHierarchy.Corps corps = HIERARCHY.corps(corpsId);
+                if (corps != null) for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+            }
+            stats = HIERARCHY.commandArmy(ref, SQUADS, order, queue, DELEGATION);
+        } else if ("corps".equalsIgnoreCase(level)) {
+            ArmyHierarchy.Corps corps = HIERARCHY.corps(id);
+            ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+            if (army == null || !player.getUUID().toString().equals(army.owner)) {
+                src.sendFailure(Component.literal("Корпус не найден или нет прав")); return 0;
+            }
+            for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+            stats = HIERARCHY.commandCorps(id, SQUADS, order, queue, DELEGATION);
+        } else if ("division".equalsIgnoreCase(level)) {
+            ArmyHierarchy.Division division = ownedDivision(player, id);
+            if (division == null) { src.sendFailure(Component.literal("Дивизия не найдена или нет прав")); return 0; }
+            for (String squadId : division.squadIds) DELEGATION.reclaim(squadId);
+            stats = HIERARCHY.commandDivision(id, SQUADS, order, queue, DELEGATION);
+        } else {
+            src.sendFailure(Component.literal("Неизвестный уровень штаба")); return 0;
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("Приказ штаба: передано " + stats.issued()
+                + ", делегировано " + stats.delegated() + ", отсутствует " + stats.missing()), false);
+        return stats.issued() + stats.delegated();
     }
 
     private static int showHierarchy(CommandSourceStack src, int armyId) {
