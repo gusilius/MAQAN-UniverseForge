@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Full-screen campaign command room. All displayed state is a projection of the canonical
@@ -39,10 +40,11 @@ public final class ArmyStaffScreen extends Screen {
     private record IntelRow(String id, String title, String summary, String kind, String source,
                             double confidence, long created, long expires) {}
     private record SupplyRow(String id, double readiness, double rations, double consumed, double shortageDays) {}
+    private record FormationTypeRow(String id, String name) {}
 
     private enum Tab {
         OVERVIEW("Обзор"), COMMAND("Командование"), STAFF("Штаб"), SUPPLY("Снабжение"),
-        OPERATIONS("Операции"), INTEL("Разведка"), HISTORY("История");
+        OPERATIONS("Операции"), FORMATIONS("Формирования"), INTEL("Разведка"), HISTORY("История");
         final String title;
         Tab(String title) { this.title = title; }
     }
@@ -52,13 +54,17 @@ public final class ArmyStaffScreen extends Screen {
     private final List<OperationRow> operations = new ArrayList<>();
     private final List<IntelRow> intelligence = new ArrayList<>();
     private final List<SupplyRow> supplies = new ArrayList<>();
+    private final List<FormationTypeRow> formationTypes = new ArrayList<>();
     private int armyIndex, corpsIndex, divisionIndex, scroll;
     private int selectedLevel = 0;
     private String selectedSquad = "", selectedOperation = "", selectedIntel = "";
     private Tab tab = Tab.OVERVIEW;
     private String selectedOffice = "CHIEF_OF_STAFF";
-    private EditBox characterBox, operationBox, xBox, zBox;
+    private EditBox characterBox, operationBox, xBox, zBox, formationNameBox, formationCountBox;
     private String characterValue = "", operationValue = "operation-1", xValue = "0", zValue = "0";
+    private String formationName = "Новый дозор", formationCount = "8";
+    private int formationTypeIndex;
+    private dev.worldforge.army.Army.FormationKind formationKind = dev.worldforge.army.Army.FormationKind.SCOUT_PATROL;
     private String message = "Выберите армию или соединение слева.";
     private int leftX, leftW, centerX, centerW, rightX, rightW, panelY, panelH;
     private static final String[] OFFICES = {"CHIEF_OF_STAFF","QUARTERMASTER","INTELLIGENCE","SURGEON",
@@ -128,6 +134,12 @@ public final class ArmyStaffScreen extends Screen {
                         string(m.get("kind")), string(m.get("source")), decimal(m.get("confidence"), 0),
                         number(m.get("created")), number(m.get("expires"))));
             }
+            if (root.get("formationTypes") instanceof List<?> types) for (Object raw : types) {
+                if (raw instanceof Map<?, ?> type) {
+                    String id = string(type.get("id")), name = string(type.get("name"));
+                    if (!id.isBlank()) formationTypes.add(new FormationTypeRow(id, name.isBlank() ? id : name));
+                }
+            }
             if (root.get("supply") instanceof Map<?, ?> supply
                     && supply.get("states") instanceof List<?> rows) for (Object raw : rows) {
                 if (!(raw instanceof Map<?, ?> m)) continue;
@@ -190,16 +202,25 @@ public final class ArmyStaffScreen extends Screen {
     private void rebuild() {
         clearWidgets(); geometry();
         int y=panelY+panelH-142;
-        characterBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Character globalId"));
-        characterBox.setMaxLength(64); characterBox.setValue(characterValue);
-        characterBox.setResponder(v->characterValue=v); addRenderableWidget(characterBox);
-        operationBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("ID операции"));
-        operationBox.setMaxLength(96); operationBox.setValue(operationValue);
-        operationBox.setResponder(v->operationValue=v); addRenderableWidget(operationBox);
-        xBox=new EditBox(font,rightX+12,y+56,Math.max(60,(rightW-32)/2),20,Component.literal("X"));
-        xBox.setMaxLength(16); xBox.setValue(xValue); xBox.setResponder(v->xValue=v); addRenderableWidget(xBox);
-        zBox=new EditBox(font,rightX+20+Math.max(60,(rightW-32)/2),y+56,Math.max(60,(rightW-32)/2),20,Component.literal("Z"));
-        zBox.setMaxLength(16); zBox.setValue(zValue); zBox.setResponder(v->zValue=v); addRenderableWidget(zBox);
+        if(tab==Tab.FORMATIONS) {
+            formationNameBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Название соединения"));
+            formationNameBox.setMaxLength(64); formationNameBox.setValue(formationName);
+            formationNameBox.setResponder(v->formationName=v); addRenderableWidget(formationNameBox);
+            formationCountBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("Численность"));
+            formationCountBox.setMaxLength(7); formationCountBox.setValue(formationCount);
+            formationCountBox.setResponder(v->formationCount=v); addRenderableWidget(formationCountBox);
+        } else {
+            characterBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Character globalId"));
+            characterBox.setMaxLength(64); characterBox.setValue(characterValue);
+            characterBox.setResponder(v->characterValue=v); addRenderableWidget(characterBox);
+            operationBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("ID операции"));
+            operationBox.setMaxLength(96); operationBox.setValue(operationValue);
+            operationBox.setResponder(v->operationValue=v); addRenderableWidget(operationBox);
+            xBox=new EditBox(font,rightX+12,y+56,Math.max(60,(rightW-32)/2),20,Component.literal("X"));
+            xBox.setMaxLength(16); xBox.setValue(xValue); xBox.setResponder(v->xValue=v); addRenderableWidget(xBox);
+            zBox=new EditBox(font,rightX+20+Math.max(60,(rightW-32)/2),y+56,Math.max(60,(rightW-32)/2),20,Component.literal("Z"));
+            zBox.setMaxLength(16); zBox.setValue(zValue); zBox.setResponder(v->zValue=v); addRenderableWidget(zBox);
+        }
 
         int tabY=panelY+44, tabW=Math.max(66,(width-24)/Tab.values().length);
         for(Tab value:Tab.values()) {
@@ -235,9 +256,61 @@ public final class ArmyStaffScreen extends Screen {
                     .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
             addRenderableWidget(Button.builder(Component.literal("Создать дивизию"),b->create("division"))
                     .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
+        } else if(tab==Tab.FORMATIONS) {
+            addRenderableWidget(Button.builder(Component.literal("Тип: "+formationKindTitle()),b->cycleFormationKind())
+                    .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
+            addRenderableWidget(Button.builder(Component.literal("Войска: "+selectedFormationTypeName()),b->cycleFormationUnit())
+                    .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
+            addRenderableWidget(Button.builder(Component.literal("Сформировать из выбранной армии"),b->createFormation())
+                    .bounds(rightX+12,by+48,Math.max(100,rightW-24),22).build());
         }
         addRenderableWidget(Button.builder(Component.literal("Закрыть"),b->onClose())
                 .bounds(width-104,40,92,18).build());
+    }
+
+    private String formationKindTitle() {
+        return switch(formationKind) {
+            case SCOUT_PATROL -> "Разведывательный дозор";
+            case DETACHMENT -> "Отдельный отряд";
+            case BATTLE_GROUP -> "Боевая группа";
+            case CORPS -> "Корпус";
+            default -> "Армия";
+        };
+    }
+    private String selectedFormationTypeName() {
+        return formationTypes.isEmpty() ? "Нет типов войск"
+                : formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size())).name();
+    }
+    private void cycleFormationKind() {
+        dev.worldforge.army.Army.FormationKind[] choices = {
+                dev.worldforge.army.Army.FormationKind.SCOUT_PATROL,
+                dev.worldforge.army.Army.FormationKind.DETACHMENT,
+                dev.worldforge.army.Army.FormationKind.BATTLE_GROUP,
+                dev.worldforge.army.Army.FormationKind.CORPS
+        };
+        int index=0;for(int i=0;i<choices.length;i++)if(choices[i]==formationKind)index=i;
+        formationKind=choices[(index+1)%choices.length];rebuild();
+    }
+    private void cycleFormationUnit() {
+        if(!formationTypes.isEmpty())formationTypeIndex=(formationTypeIndex+1)%formationTypes.size();
+        rebuild();
+    }
+    private void createFormation() {
+        ArmyRow source=army();
+        if(source==null){message="Выберите исходную армию слева.";return;}
+        if(formationTypes.isEmpty()){message="Каталог типов войск не получен от сервера.";return;}
+        try {
+            int count=Integer.parseInt(formationCount.trim());
+            FormationTypeRow type=formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size()));
+            if(count<=0)throw new NumberFormatException();
+            String name=formationName.trim();
+            if(name.isBlank())throw new IllegalArgumentException();
+            String request=UUID.randomUUID().toString();
+            ClientViews.command("wftroops staffformation create "+source.id+" "+formationKind.name()
+                    +" "+type.id()+" "+count+" "+request+" "+name);
+            message="Формирование отправлено серверу. Состав будет отделён от исходной армии без дублирования.";
+        } catch(NumberFormatException invalid) { message="Введите положительную численность."; }
+        catch(IllegalArgumentException invalid) { message="Введите название соединения."; }
     }
 
     private String officeTitle() {
@@ -378,6 +451,22 @@ public final class ArmyStaffScreen extends Screen {
                 for(CorpsRow cr:a.corps){line(g,"Корпус: "+cr.name+"  ·  командир "+shortId(cr.commander),x,y,0xFFE0E7EF);y+=16;
                     for(DivisionRow dr:cr.divisions){line(g,"    Дивизия: "+dr.name+"  ·  "+dr.squads.size()+" отрядов",x,y,0xFFB9C7D8);y+=15;}}
             }
+            case FORMATIONS -> {
+                line(g,"СОЗДАНИЕ НОВОГО СОЕДИНЕНИЯ",x,y,0xFFFFD993);y+=24;
+                line(g,"Формирование отделяется от выбранной армии.",x,y,0xFFE2E8EF);y+=18;
+                line(g,"Численность вычитается из исходного состава,",x,y,0xFFB9C7D8);y+=16;
+                line(g,"новое соединение получает собственный стратегический ID.",x,y,0xFFB9C7D8);y+=26;
+                line(g,"Тип соединения: "+formationKindTitle(),x,y,0xFFFFD58B);y+=20;
+                line(g,"Тип войск: "+selectedFormationTypeName(),x,y,0xFFE2E8EF);y+=20;
+                line(g,"Исходное соединение: "+(a==null?"не выбрано":a.name),x,y,0xFFB9C7D8);y+=20;
+                if(formationKind==dev.worldforge.army.Army.FormationKind.SCOUT_PATROL)
+                    line(g,"Назначение: наблюдение, дозор и разведка маршрутов.",x,y,0xFF9FC8D9);
+                else if(formationKind==dev.worldforge.army.Army.FormationKind.DETACHMENT)
+                    line(g,"Назначение: отдельная тактическая задача.",x,y,0xFF9FC8D9);
+                else if(formationKind==dev.worldforge.army.Army.FormationKind.BATTLE_GROUP)
+                    line(g,"Назначение: временное объединение нескольких отрядов.",x,y,0xFF9FC8D9);
+                else line(g,"Назначение: постоянное крупное соединение.",x,y,0xFF9FC8D9);
+            }
             case COMMAND -> {
                 line(g,"ПРИКАЗЫ И ПОДЧИНЕНИЕ",x,y,0xFFFFD993);y+=24;
                 line(g,"Выбранный уровень: "+(selectedLevel==0&&a!=null?a.name:selectedLevel==1&&c!=null?c.name:selectedLevel==2&&d!=null?d.name:squad==null?"—":squad.name),x,y,0xFFE2E8EF);y+=20;
@@ -448,7 +537,14 @@ public final class ArmyStaffScreen extends Screen {
         line(g,"Character globalId",x,fieldY-12,0xFFB9C7D8);
         line(g,"ID операции",x,fieldY+16,0xFFB9C7D8);
         line(g,"Координаты цели",x,fieldY+44,0xFFB9C7D8);
-        if(tab==Tab.STAFF) {
+        if(tab==Tab.FORMATIONS) {
+            line(g,"Новое название",x,y,0xFFE8C78B);y+=18;
+            line(g,formationName,x,y,0xFFE2E8EF);y+=22;
+            line(g,"Численность",x,y,0xFFE8C78B);y+=18;
+            line(g,formationCount,x,y,0xFFE2E8EF);y+=22;
+            line(g,"Тип: "+formationKindTitle(),x,y,0xFFB9C7D8);y+=18;
+            line(g,"Состав: "+selectedFormationTypeName(),x,y,0xFFB9C7D8);
+        } else if(tab==Tab.STAFF) {
             line(g,"Назначение должности",x,y,0xFFE8C78B);y+=18;
             line(g,officeTitle(),x,y,0xFFE2E8EF);
         } else if(tab==Tab.OPERATIONS) {
