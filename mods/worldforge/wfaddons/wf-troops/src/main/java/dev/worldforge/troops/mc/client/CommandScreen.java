@@ -2804,9 +2804,24 @@ public final class CommandScreen extends Screen {
     }
 
     /** Render live unit models, then the ornamental frame and readable health/name overlays. */
+    private void drawHybridSelectionSummary(GuiGraphics g) {
+        if (CommandMode.RIG.view != CameraRig.View.HYBRID) return;
+        int[] first = unitSlotBounds(0);
+        int squads = CommandMode.selectedCommandSquadCount();
+        int individuals = CommandMode.selectedCommandIndividualCount();
+        int objects = squads + individuals;
+        String label = "ОБЪЕКТЫ " + objects + "  ·  ОТРЯДЫ " + squads + "  ·  ОДИНОЧНЫЕ " + individuals;
+        int x = first[0];
+        int y = Math.max(3, first[1] - 15);
+        int width = font.width(label);
+        g.fill(x - 3, y - 2, x + width + 3, y + 10, 0xB910141D);
+        g.drawString(font, label, x, y, 0xFFFFD98A, false);
+    }
+
     private void drawUnitInspector(GuiGraphics g) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen || npcCreateOpen) return;
+        drawHybridSelectionSummary(g);
         int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
             String id = ids.get(i);
@@ -3445,7 +3460,6 @@ public final class CommandScreen extends Screen {
                 if (CommandMode.wholeSquadSelection()
                         || CommandMode.RIG.view == CameraRig.View.HYBRID) {
                     if (!shift) {
-                        CommandMode.clearTypedCommandSelection();
                         CommandMode.clearTypedCommandSelection();
                     }
                     // Total War and Hybrid resolve each intersected body server-side.
@@ -4380,14 +4394,23 @@ public final class CommandScreen extends Screen {
      * marquee selections or transient control groups.
      */
     private void drawSelectedSquadMarker(GuiGraphics g, int w, int h) {
+        if (!showUnitOverlays || minecraft == null || minecraft.level == null) return;
+        Map<String, List<String>> typedSquads = CommandMode.selectedSquadMembers();
+        if (CommandMode.RIG.view == CameraRig.View.HYBRID && !typedSquads.isEmpty()) {
+            for (Map.Entry<String, List<String>> entry : typedSquads.entrySet())
+                drawSquadContour(g, w, h, entry.getKey(), new HashSet<>(entry.getValue()));
+            return;
+        }
         String squadId = selectedPersistentSquadId;
-        if (!showUnitOverlays || squadId == null || squadId.isBlank()
-                || CommandMode.selected().isEmpty() || minecraft == null || minecraft.level == null) return;
+        if (squadId == null || squadId.isBlank() || CommandMode.selected().isEmpty()) return;
+        drawSquadContour(g, w, h, squadId, new HashSet<>(CommandMode.selected()));
+    }
+
+    private void drawSquadContour(GuiGraphics g, int w, int h, String squadId, Set<String> memberIds) {
         List<LivingEntity> members = new ArrayList<>();
-        Set<String> selected = new HashSet<>(CommandMode.selected());
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && living.isAlive()
-                    && selected.contains(entity.getUUID().toString())) members.add(living);
+                    && memberIds.contains(entity.getUUID().toString())) members.add(living);
         }
         if (members.isEmpty()) return;
         double cx = 0.0D, cz = 0.0D, ground = 0.0D;
