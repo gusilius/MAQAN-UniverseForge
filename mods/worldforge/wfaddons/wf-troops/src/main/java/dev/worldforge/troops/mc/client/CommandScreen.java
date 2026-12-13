@@ -3233,8 +3233,8 @@ public final class CommandScreen extends Screen {
             }
             return handleRightClickOrder(x, y);
         }
-
-
+        return true;
+    }
 
     /** Execute the ordinary RTS context order after a short RMB click (or an entity click). */
     private boolean handleRightClickOrder(double x, double y) {
