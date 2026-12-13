@@ -3772,49 +3772,11 @@ public class TroopsMod {
                             troop.setCampaignSupportDamageMultiplier(participant.sideA() ? supportA : supportB);
                     }
 
-                    // Re-assert the battle command from the durable session every tick. Entity NBT
-                    // is not the command journal; this also restores pursuit after a server restart.
-                    double centerAX = 0, centerAZ = 0, centerBX = 0, centerBZ = 0;
-                    int aliveA = 0, aliveB = 0;
-                    for (CampaignBattleSession.ArmyState army : session.armies())
-                        for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                            TroopEntity troop = current.get(participant.entityId());
-                            if (troop == null || !troop.isAlive()) continue;
-                            if (army.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
-                            else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
-                        }
-                    for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
-                        TroopEntity troop = current.get(participant.entityId());
-                        if (troop == null || !troop.isAlive()) continue;
-                        if (participant.sideA()) { centerAX += troop.getX(); centerAZ += troop.getZ(); aliveA++; }
-                        else { centerBX += troop.getX(); centerBZ += troop.getZ(); aliveB++; }
-                    }
-                    if (aliveA > 0 && aliveB > 0) {
-                        centerAX /= aliveA; centerAZ /= aliveA; centerBX /= aliveB; centerBZ /= aliveB;
-                        for (CampaignBattleSession.ArmyState army : session.armies())
-                            for (CampaignArmyProjection.Participant participant : army.projection().participants()) {
-                                TroopEntity troop = current.get(participant.entityId());
-                                if (troop == null || !troop.isAlive()) continue;
-                                troop.engage = TroopEntity.Engage.FULL;
-                                troop.hasDest = true;
-                                troop.destX = army.sideA() ? centerBX : centerAX;
-                                troop.destZ = army.sideA() ? centerBZ : centerAZ;
-                                troop.hasEngageAnchor = true;
-                                troop.engageAnchorX = troop.destX;
-                                troop.engageAnchorZ = troop.destZ;
-                            }
-                        for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
-                            TroopEntity troop = current.get(participant.entityId());
-                            if (troop == null || !troop.isAlive()) continue;
-                            troop.engage = TroopEntity.Engage.FULL;
-                            troop.hasDest = true;
-                            troop.destX = participant.sideA() ? centerBX : centerAX;
-                            troop.destZ = participant.sideA() ? centerBZ : centerAZ;
-                            troop.hasEngageAnchor = true;
-                            troop.engageAnchorX = troop.destX;
-                            troop.engageAnchorZ = troop.destZ;
-                        }
-                    }
+                    // Deployment assigns the initial attack-move once. Do not overwrite
+                    // live RTS orders here: the previous per-tick centroid command erased
+                    // player-issued move, hold, retreat and formation orders every 10 ticks.
+                    // Entity NBT keeps the current command across chunk unload/reload; the
+                    // immutable deployment plan remains the recovery source for unplaced waves.
                     boolean sideAEliminated = true, sideBEliminated = true;
                     for (CampaignBattleSession.FortParticipant participant : session.fortParticipants()) {
                         String id = participant.entityId();
