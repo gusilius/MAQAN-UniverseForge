@@ -1732,7 +1732,8 @@ public final class CommandScreen extends Screen {
             if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
                 g.renderTooltip(font, Component.literal(persistentSquadPage && b.label.startsWith("Отряд ")
                     ? b.label + " · " + persistentSquadCards.stream().filter(card -> b.label.contains(card.name()))
-                        .findFirst().map(card -> card.count() + " участников · " + card.formation() + " · " + card.order()
+                        .findFirst().map(card -> card.count() + " участников · " + card.formation()
+                                + " · " + card.stance() + " · " + card.order()
                                 + (card.leader().isBlank() ? "" : " · командир " + card.leader())).orElse("")
                     : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
@@ -1893,13 +1894,20 @@ public final class CommandScreen extends Screen {
     }
 
     private void cycleSelectedStance(){
-        List<String> troops = selectedTroopIds();
-        if(troops.isEmpty()) {
-            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Стойка доступна только для военных отрядов"),true);
+        // A selected permanent mixed squad is addressed by its canonical squad ID
+        // in CommandMode.send(). Do not require a loaded TroopEntity here: a squad
+        // containing only Characters/workers (or whose soldiers are unloaded) still
+        // owns one server-authoritative stance for its complete roster.
+        boolean permanentSquadSelected = !selectedPersistentSquadId.isBlank();
+        List<String> recipients = permanentSquadSelected ? selectedFormationIds() : selectedTroopIds();
+        if(recipients.isEmpty()) {
+            if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
+                    permanentSquadSelected ? "В выбранном отряде нет загруженных участников"
+                            : "Стойка доступна только для военных отрядов"),true);
             return;
         }
         CommandMode.stance=(CommandMode.stance+1)%Squads.Stance.values().length;
-        CommandMode.send(new OrderPacket(OrderPacket.STANCE,troops,0,0,0,"",false,CommandMode.stance));
+        CommandMode.send(new OrderPacket(OrderPacket.STANCE,recipients,0,0,0,"",false,CommandMode.stance));
     }
 
     private Object themeCall(String method, Class<?>[] signature, Object... args) {
