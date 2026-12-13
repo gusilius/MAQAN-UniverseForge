@@ -978,6 +978,14 @@ public final class CommandMode {
         return active && RIG.view == CameraRig.View.FREE;
     }
 
+    static void clearTypedCommandSelection() {
+        TYPED_SELECTION.clear();
+        SEL.clear();
+        CommandScreen.setSelectedSquad("");
+    }
+
+    static int selectedCommandObjectCount() { return TYPED_SELECTION.objectCount(); }
+
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
 
     /** Friendly resident under the cursor, selected by the same physical ray as block commands. */
