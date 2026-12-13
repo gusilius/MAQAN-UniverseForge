@@ -280,6 +280,14 @@ public final class WorldObjectVisualCatalog extends SimplePreparableReloadListen
         add(result, "caravan", "mobile-object", "caravan", "Караван", 27, "minecraft:chest", List.of("caravan"), true);
         add(result, "army", "army", "army", "Армия · стандарт", 34, "minecraft:shield",
                 List.of("army", "commander", "corps", "unit"), true);
+        add(result, "army-scout-patrol", "army", "scout", "Разведывательный дозор", 25,
+                "minecraft:spyglass", List.of("army"), false);
+        add(result, "army-detachment", "army", "detachment", "Отдельный отряд", 29,
+                "minecraft:iron_sword", List.of("army"), false);
+        add(result, "army-battle-group", "army", "battle-group", "Боевая группа", 34,
+                "minecraft:white_banner", List.of("army"), false);
+        add(result, "army-corps", "army", "corps", "Корпус", 39,
+                "minecraft:shield", List.of("army"), false);
         add(result, "other", "world-object", "other", "Другой объект", 26, "minecraft:compass", List.of(), true);
         return Collections.unmodifiableMap(result);
     }
