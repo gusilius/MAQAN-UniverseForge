@@ -549,7 +549,7 @@ public final class ArmyEngine {
                 throw new TitleEditor.EditException("В исходном соединении не хватает " + types.get(entry.getKey()).name);
         String armyName = name == null ? "" : name.trim();
         if (armyName.isEmpty()) armyName = "Армия " + nextArmy;
-        if (armyName.length() > 64 || armyName.indexOf('\\n') >= 0 || armyName.indexOf('\\r') >= 0)
+        if (armyName.length() > 64 || armyName.indexOf('\n') >= 0 || armyName.indexOf('\r') >= 0)
             throw new TitleEditor.EditException("Название армии должно быть не длиннее 64 символов");
         Army formed = new Army(nextArmy++, realm, armyName, source.location);
         formed.martial = source.martial;
