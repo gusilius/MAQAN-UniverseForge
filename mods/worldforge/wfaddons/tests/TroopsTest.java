@@ -15,7 +15,7 @@ public class TroopsTest {
     public static void main(String[] a) throws Exception {
         TroopDefs d = new TroopDefs();
         d.load(Files.readString(Path.of("wf-troops/src/main/resources/data/wf_troops/wf_troops/units.json")));
-        check(d.units.size() == 23, "23 боевых архетипа " + d.units.size());
+        check(d.units.size() == 31, "31 боевой архетип, включая восемь новых специализированных подразделений: " + d.units.size());
         check(d.recruitmentBuildings.size() == d.units.size()
                 && d.units.values().stream().allMatch(u -> !d.recruitmentCost(u).isEmpty()),
                 "каждый архетип имеет здание создания и стоимость снабжения");
