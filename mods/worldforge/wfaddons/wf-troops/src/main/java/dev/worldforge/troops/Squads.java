@@ -343,10 +343,18 @@ public final class Squads {
         return result;
     }
 
-    private void finishTransient(Squad squad) {
-        if (squad == null || !squad.transientSelection) return;
-        for (String member : squad.members) transientByMember.remove(member, squad.id);
-        squads.remove(squad.id);
+    private void reclaimTransientMembers(Squad canonical) {
+        if (canonical == null || canonical.transientSelection) return;
+        for (String member : new ArrayList<>(canonical.members)) {
+            String overlayId = transientByMember.remove(member);
+            Squad overlay = overlayId == null ? null : squads.get(overlayId);
+            if (overlay == null || !overlay.transientSelection) continue;
+            overlay.members.remove(member);
+            overlay.roster.remove(new MemberRef(MemberKind.TROOP, member));
+            overlay.formationSlots.remove("TROOP:" + member);
+            overlay.formationSlots.remove(member);
+            if (overlay.members.isEmpty()) squads.remove(overlay.id);
+        }
     }
 
     /** Убирает солдата из его отряда (смерть, роспуск). Пустой отряд исчезает. */
@@ -366,6 +374,10 @@ public final class Squads {
     public void command(String squadId, Order o, boolean queue) {
         Squad s = squads.get(squadId);
         if (s == null) return;
+        // A new order to the canonical permanent squad reclaims any temporary
+        // execution overlays created by partial RTS selection. Membership and
+        // formation slots stay canonical; only the temporary control lease ends.
+        if (!s.transientSelection) reclaimTransientMembers(s);
         if (o.kind() == Kind.STOP) { s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o); return; }
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
@@ -579,7 +591,13 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
-        if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
+        if (s.transientSelection && s.queue.isEmpty()) {
+            // Keep the temporary execution lease after arrival. Otherwise the
+            // permanent squad controller immediately retakes these bodies and
+            // pulls them back to the old formation, which looks like an order reset.
+            // The next canonical squad command explicitly reclaims this lease.
+            s.formationLocked = true;
+        }
     }
 
     private static String jsonString(String value) {
