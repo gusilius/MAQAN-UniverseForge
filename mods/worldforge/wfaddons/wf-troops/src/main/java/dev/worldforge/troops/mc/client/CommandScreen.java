@@ -357,6 +357,8 @@ public final class CommandScreen extends Screen {
     private int npcCreateCount = 1;
     private int recruitCount=1;
     private String selectedRecruitType="";
+    /** Multi-archetype queue; each entry becomes its own persistent specialized squad. */
+    private final java.util.LinkedHashMap<String,Integer> recruitBatch=new java.util.LinkedHashMap<>();
     private int recruitScroll;
     private record RecruitOption(String id,String name,String role,int cost,double upkeep,
                                  String building,Map<String,Integer> supply,String description) {}
@@ -2530,8 +2532,9 @@ public final class CommandScreen extends Screen {
             g.renderOutline(x,y,w,h,0xFF536D83);
         }
         g.drawString(font,"ВОЕННЫЙ НАБОР",x+30,y+7,0xFFFFD88B,false);
+        int selectedCount=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
         g.drawString(font,"−",x+w-70,y+7,0xFFE6D7B8,false);
-        g.drawString(font,String.valueOf(recruitCount),x+w-50,y+7,0xFFFFFFFF,false);
+        g.drawString(font,String.valueOf(selectedCount),x+w-50,y+7,0xFFFFFFFF,false);
         g.drawString(font,"+",x+w-25,y+7,0xFFE6D7B8,false);
         g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий режим · без зданий и ресурсов"
@@ -2542,19 +2545,28 @@ public final class CommandScreen extends Screen {
         for(int optionIndex=recruitScroll;optionIndex<recruitOptions.size()&&shown<visibleRows;optionIndex++){
             RecruitOption option=recruitOptions.get(optionIndex);
             boolean active=option.id().equals(selectedRecruitType);
+            boolean queued=recruitBatch.containsKey(option.id());
             boolean hover=mouseX>=x+5&&mouseX<x+w-5&&mouseY>=rowY&&mouseY<rowY+22;
-            if(active||hover)g.fill(x+5,rowY,x+w-5,rowY+21,active?0x664C778D:0x443B5063);
+            if(active||queued||hover)g.fill(x+5,rowY,x+w-5,rowY+21,
+                    queued?0x665B7045:active?0x664C778D:0x443B5063);
             String title=font.plainSubstrByWidth(option.name(),w-86);
             g.drawString(font,title,x+10,rowY+3,active?0xFFFFE4A5:0xFFE3E8EF,false);
-            String meta=option.building()+" · "+option.cost()+" зол.";
+            String meta=recruitRoleName(option.role())+" · "+option.cost()+" зол.";
             g.drawString(font,font.plainSubstrByWidth(meta,w-86),x+10,rowY+12,0xFF93A6B8,false);
-            if(active)g.drawString(font,"◆",x+w-19,rowY+6,0xFFFFD36A,false);
+            String queuedCount=queued?"×"+recruitBatch.get(option.id()):"";
+            if(!queuedCount.isEmpty())g.drawString(font,queuedCount,x+w-35,rowY+6,0xFFBCE6A0,false);
+            else if(active)g.drawString(font,"◆",x+w-19,rowY+6,0xFFFFD36A,false);
             rowY+=23;shown++;
         }
         if(recruitOptions.isEmpty())
             g.drawString(font,buildError.isBlank()?"Получение списка войск…":buildError,x+8,y+54,0xFFFFB77A,false);
         RecruitOption selected=recruitOptions.stream().filter(o->o.id().equals(selectedRecruitType)).findFirst().orElse(null);
-        if(selected!=null){
+        int batchMen=recruitBatch.values().stream().mapToInt(Integer::intValue).sum();
+        if(!recruitBatch.isEmpty()){
+            g.drawString(font,"Очередь: "+recruitBatch.size()+" типов · "+batchMen+" бойцов",x+8,y+h-31,0xFF9EC7B3,false);
+            g.fill(x+8,y+h-20,x+w-8,y+h-5,0xFF315A46);
+            g.drawCenteredString(font,"СОЗДАТЬ ОТРЯДЫ · "+batchMen,x+w/2,y+h-17,0xFFE9F4E9);
+        } else if(selected!=null){
             String supply=selected.supply().entrySet().stream().map(e->e.getKey()+" "+e.getValue()*recruitCount)
                     .collect(java.util.stream.Collectors.joining(" · "));
             g.drawString(font,font.plainSubstrByWidth("Снабжение: "+supply,w-16),x+8,y+h-31,0xFF9EC7B3,false);
@@ -2562,11 +2574,25 @@ public final class CommandScreen extends Screen {
             g.drawCenteredString(font,"НАНЯТЬ "+recruitCount+" · "+selected.id(),x+w/2,y+h-17,0xFFE9F4E9);
         }
     }
+    private static String recruitRoleName(String role){
+        return switch(role){
+            case "ranged" -> "Стрелки";
+            case "cavalry" -> "Конница";
+            case "support" -> "Поддержка";
+            case "siege" -> "Осадные";
+            default -> "Пехота";
+        };
+    }
     private void recruitPanelClick(double x,double y){
-        int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=recruitPanelH();
+        int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
         if(y<py+19){
-            if(x>=px+w-80&&x<px+w-54)recruitCount=Math.max(1,recruitCount-1);
-            else if(x>=px+w-36&&x<px+w-8)recruitCount=Math.min(minecraft.player!=null&&minecraft.player.isCreative()?1000:Squads.MAX_SIZE,recruitCount+1);
+            int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
+            int next=current;
+            if(x>=px+w-80&&x<px+w-54)next=Math.max(1,current-1);
+            else if(x>=px+w-36&&x<px+w-8)next=Math.min(minecraft.player!=null&&minecraft.player.isCreative()?1000:Squads.MAX_SIZE,current+1);
+            else return;
+            recruitCount=next;
+            if(recruitBatch.containsKey(selectedRecruitType))recruitBatch.put(selectedRecruitType,next);
             return;
         }
         if(y>=py+39&&y<py+h-34){
@@ -2574,15 +2600,26 @@ public final class CommandScreen extends Screen {
             int visibleRows=Math.max(1,(h-39-34)/23);
             if(row>=0&&row<visibleRows){
                 int index=recruitScroll+row;
-                if(index>=0&&index<recruitOptions.size())selectedRecruitType=recruitOptions.get(index).id();
+                if(index>=0&&index<recruitOptions.size()){
+                    selectedRecruitType=recruitOptions.get(index).id();
+                    if(recruitBatch.containsKey(selectedRecruitType))recruitBatch.remove(selectedRecruitType);
+                    else recruitBatch.put(selectedRecruitType,recruitCount);
+                }
             }
             return;
         }
         if(y>=py+h-22){
-            RecruitOption selected=recruitOptions.stream().filter(o->o.id().equals(selectedRecruitType)).findFirst().orElse(null);
-            if(selected==null)return;
-            if(minecraft.player!=null)minecraft.player.connection.sendCommand(
-                    "wftroops raise "+selected.id()+" "+recruitCount);
+            if(minecraft.player==null||minecraft.player.connection==null)return;
+            if(!recruitBatch.isEmpty()){
+                // Every archetype is validated independently by the server-side raise transaction.
+                for(var entry:recruitBatch.entrySet())
+                    minecraft.player.connection.sendCommand("wftroops raise "+entry.getKey()+" "+entry.getValue());
+                recruitBatch.clear();
+            } else {
+                RecruitOption chosen=recruitOptions.stream().filter(o->o.id().equals(selectedRecruitType)).findFirst().orElse(null);
+                if(chosen==null)return;
+                minecraft.player.connection.sendCommand("wftroops raise "+chosen.id()+" "+recruitCount);
+            }
             recruitOpen=false;
         }
     }
