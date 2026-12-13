@@ -154,7 +154,7 @@ public final class ArmyStaffScreen extends Screen {
         }
         message = "Назначение отправлено серверу; личность и государство проверяются сервером.";
     }
-    private static String quote(String value) { return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""; }
+    private static String quote(String value) { return value; }
 
     @Override public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
