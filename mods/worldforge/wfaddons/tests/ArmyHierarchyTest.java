@@ -28,6 +28,11 @@ public final class ArmyHierarchyTest {
         hierarchy.ensureArmy(southRef, "Вторая армия", "player", "realm-south");
         ArmyHierarchy.Corps vanguard = hierarchy.defaultCorps(northRef);
         ArmyHierarchy.Corps reserve = hierarchy.createCorps(southRef, "Резервный корпус");
+        ArmyHierarchy.Division division = hierarchy.createDivision(vanguard.id, "1-я пехотная дивизия");
+        check(hierarchy.assignSquadToDivision(division.id, first.id, squads)
+                        && hierarchy.appointDivisionCommander(division.id, "c19")
+                        && hierarchy.divisionForSquad(first.id) == division,
+                "corps contains persistent divisions with canonical commanders and subordinate squads");
         check(hierarchy.army(northRef) != hierarchy.army(southRef)
                         && hierarchy.armies().size() == 2,
                 "same map-local army ID remains independent across maps and WorldIds");
@@ -52,7 +57,11 @@ public final class ArmyHierarchyTest {
         check(restored.army(northRef) != null && restored.army(southRef) != null
                         && restored.corps(vanguard.id) != null
                         && restored.corps(reserve.id).squadIds.contains(second.id)
-                        && restored.corpsForSquad(second.id).id.equals(reserve.id),
+                        && restored.corpsForSquad(second.id).id.equals(reserve.id)
+                        && restored.division(division.id) != null
+                        && restored.division(division.id).squadIds.contains(first.id)
+                        && restored.divisionForSquad(first.id).id.equals(division.id)
+                        && "c19".equals(restored.division(division.id).commanderCharacterId),
                 "world/map-scoped army hierarchy and custom squad membership survive save/reload");
         check(restored.army(42) == null,
                 "legacy numeric army lookup fails closed when map-local IDs are ambiguous");
