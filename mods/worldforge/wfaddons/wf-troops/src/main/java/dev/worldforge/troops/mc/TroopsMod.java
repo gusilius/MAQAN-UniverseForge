@@ -4308,6 +4308,12 @@ public class TroopsMod {
                                 .then(Commands.argument("n", IntegerArgumentType.integer(1, 1000)).executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), ""))
                                         .then(Commands.argument("realm", StringArgumentType.word()).requires(s -> s.hasPermission(2))
                                                 .executes(c -> raise(c.getSource(), StringArgumentType.getString(c, "type"), IntegerArgumentType.getInteger(c, "n"), StringArgumentType.getString(c, "realm")))))))
+                .then(Commands.literal("armyform")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .then(Commands.argument("composition", StringArgumentType.greedyString())
+                                        .executes(ctx -> formStrategicArmy(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "name"),
+                                                StringArgumentType.getString(ctx, "composition"))))))
                 .then(FortService.commands())
                 .then(Commands.literal("muster").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
@@ -5011,6 +5017,101 @@ public class TroopsMod {
     }
 
     /** Наём только из завершённого и укомплектованного профильного здания; списывает снабжение поселения и золото игрока/казны. */
+    /**
+     * Creates one durable strategic army from a batch composition. Each roster entry uses
+     * ArmyEngine's replay-safe recruitment transaction; all entries coalesce at the same
+     * capital into one map-visible army marker.
+     */
+    private static int formStrategicArmy(CommandSourceStack source, String rawName, String rawComposition) {
+        String actor = source.getEntity() instanceof ServerPlayer player
+                ? player.getUUID().toString() : source.getTextName();
+        return executeMilitaryCommand(source, "military.form_army", actor,
+                rawName + "|" + rawComposition,
+                () -> formStrategicArmyDirect(source, rawName, rawComposition));
+    }
+
+    private static int formStrategicArmyDirect(CommandSourceStack source, String rawName, String rawComposition) {
+        ServerPlayer player;
+        try { player = source.getPlayerOrException(); }
+        catch (Exception ex) { source.sendFailure(Component.literal("Только для игрока")); return 0; }
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        if (map == null || map.titles == null || !ModList.get().isLoaded("wf_army")) {
+            source.sendFailure(Component.literal("Стратегическая карта или wf_army недоступны"));
+            return 0;
+        }
+        if (rawName == null || rawName.isBlank() || rawName.length() > 48
+                || !rawName.matches("[A-Za-zА-Яа-яЁё0-9_-]{1,48}")) {
+            source.sendFailure(Component.literal("Название армии: 1–48 букв, цифр, дефисов или подчёркиваний"));
+            return 0;
+        }
+        String realm = playerRealm(source, map);
+        if (realm.isBlank()) {
+            source.sendFailure(Component.literal("Вы должны находиться на территории государства, чтобы сформировать его армию"));
+            return 0;
+        }
+        ArmyEngine engine = ArmyMod.armies(map);
+        if (!engine.war.authority.may(player.getUUID().toString(), player.hasPermissions(2), realm, "army")) {
+            source.sendFailure(Component.literal("Нет полномочий формировать армию этого государства"));
+            return 0;
+        }
+        Map<String, Integer> composition = new LinkedHashMap<>();
+        try {
+            if (rawComposition == null || rawComposition.isBlank() || rawComposition.length() > 512)
+                throw new IllegalArgumentException("Пустой или слишком большой состав армии");
+            for (String token : rawComposition.split(",")) {
+                String[] pair = token.trim().split(":", 2);
+                if (pair.length != 2 || !pair[0].matches("[a-z0-9_.:-]{1,64}"))
+                    throw new IllegalArgumentException("Формат состава: spear:200,archer:100");
+                int count = Integer.parseInt(pair[1]);
+                if (count <= 0 || count > 1_000_000 || !engine.types.containsKey(pair[0]))
+                    throw new IllegalArgumentException("Неизвестный тип или недопустимая численность: " + pair[0]);
+                if (composition.putIfAbsent(pair[0], count) != null)
+                    throw new IllegalArgumentException("Тип войск указан дважды: " + pair[0]);
+            }
+            if (composition.isEmpty() || composition.size() > 12)
+                throw new IllegalArgumentException("В армии должно быть от 1 до 12 типов войск");
+            long totalMen = 0;
+            double totalGold = 0;
+            long levyMen = 0;
+            for (var entry : composition.entrySet()) {
+                dev.worldforge.army.UnitType unit = engine.types.get(entry.getKey());
+                totalMen = Math.addExact(totalMen, entry.getValue());
+                totalGold += engine.cost(entry.getKey(), entry.getValue(), false);
+                if (unit.levy) levyMen = Math.addExact(levyMen, entry.getValue());
+            }
+            if (totalMen <= 0 || totalMen > 1_000_000)
+                throw new IllegalArgumentException("Общая численность армии должна быть не более 1 000 000");
+            if (engine.capital(realm) <= 0)
+                throw new IllegalArgumentException("У государства нет столицы для размещения армии");
+            if (engine.pool(realm) + 1e-9 < levyMen)
+                throw new IllegalArgumentException("Недостаточно запаса людей: нужно " + levyMen);
+            if (engine.gold(realm) + 1e-9 < totalGold)
+                throw new IllegalArgumentException("Недостаточно золота: нужно " + Math.ceil(totalGold));
+
+            String normalizedName = rawName.trim().replace('_', ' ');
+            String base = UUID.nameUUIDFromBytes((player.getUUID() + ":" + source.getServer().getTickCount()
+                    + ":" + normalizedName + ":" + rawComposition).getBytes(StandardCharsets.UTF_8)).toString();
+            dev.worldforge.army.Army army = null;
+            for (var entry : composition.entrySet()) {
+                String requestId = UUID.nameUUIDFromBytes((base + ":" + entry.getKey())
+                        .getBytes(StandardCharsets.UTF_8)).toString();
+                army = engine.recruitWithPersistence(requestId, "raise", realm, entry.getKey(), entry.getValue());
+            }
+            if (army == null) throw new IllegalStateException("Стратегическая армия не была создана");
+            army.name = normalizedName;
+            if (!ArmyMod.persistNow(source.getServer()))
+                throw new IllegalStateException("Не удалось сохранить имя и состав стратегической армии");
+            final dev.worldforge.army.Army formed = army;
+            source.sendSuccess(() -> Component.literal("Сформирована армия «" + formed.name + "» · #"
+                    + formed.id + " · " + formed.men() + " бойцов · " + engine.title(formed.location)
+                    + ". Модель армии появится на стратегической карте."), false);
+            return 1;
+        } catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Не удалось сформировать армию: " + failure.getMessage()));
+            return 0;
+        }
+    }
+
     private static int raise(CommandSourceStack src, String type, int n, String realm) {
         return executeMilitaryCommand(src, "military.raise", type, n + "|" + realm, () -> raiseDirect(src, type, n, realm));
     }
