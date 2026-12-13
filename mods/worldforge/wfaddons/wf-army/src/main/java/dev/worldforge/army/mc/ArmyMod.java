@@ -317,6 +317,21 @@ public class ArmyMod {
         if (e.phase != TickEvent.Phase.END) return;
         ticks++;
         try {
+            // The strategic AI must distinguish player realms from autonomous realms.
+            // Refresh this from actual players in this map; never infer player control
+            // from the presence of an army or a temporary test scenario.
+            for (MapData map : WorldForgeMod.loadedMaps().values()) {
+                if (map == null || map.titles == null) continue;
+                ArmyEngine engine = armies(map);
+                engine.humans.clear();
+                for (net.minecraft.server.level.ServerPlayer player : e.getServer().getPlayerList().getPlayers()) {
+                    if (EditorManager.dataFor(player.serverLevel()) != map) continue;
+                    var province = map.provinceAt(player.getX(), player.getZ());
+                    var realm = province == null ? null : map.titles.realmOf(province);
+                    if (realm != null && realm.id != null && !realm.id.isBlank())
+                        engine.humans.add(realm.id);
+                }
+            }
             if (ticks % STEP == 0) for (MapData m : WorldForgeMod.loadedMaps().values()) if (m.titles != null) armies(m);
             if (ticks % SAVE_EVERY == 0) saveAll(e.getServer());
         } catch (Exception ex) { LOGGER.error("wf_army: ошибка тика: {}", ex.toString()); }
