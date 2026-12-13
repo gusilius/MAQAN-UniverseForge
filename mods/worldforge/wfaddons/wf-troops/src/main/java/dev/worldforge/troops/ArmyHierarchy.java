@@ -176,6 +176,27 @@ public final class ArmyHierarchy {
         return true;
     }
 
+    public boolean clearDivisionCommander(String divisionId) {
+        Division value = divisions.get(divisionId);
+        if (value == null) return false;
+        value.commanderCharacterId = "";
+        return true;
+    }
+
+    public boolean clearArmyCommander(ArmyRef ref) {
+        ArmyNode value = armies.get(ref);
+        if (value == null) return false;
+        value.commanderCharacterId = "";
+        return true;
+    }
+
+    public boolean clearCorpsCommander(String corpsId) {
+        Corps value = corps.get(corpsId);
+        if (value == null) return false;
+        value.commanderCharacterId = "";
+        return true;
+    }
+
     public boolean assignSquad(String corpsId, String squadId, Squads squads) {
         Corps target = corps.get(corpsId);
         Squads.Squad squad = squads == null ? null : squads.get(squadId);
@@ -250,6 +271,20 @@ public final class ArmyHierarchy {
         return army == null ? 0 : commandArmy(army.ref, squads, order, queue);
     }
 
+    public int commandDivision(String divisionId, Squads squads, Squads.Order order, boolean queue) {
+        return commandDivision(divisionId, squads, order, queue, null).issued();
+    }
+
+    public DispatchStats commandDivision(String divisionId, Squads squads, Squads.Order order, boolean queue,
+                                         CommandDelegation delegation) {
+        Division child = divisions.get(divisionId);
+        if (child == null || squads == null || order == null) return new DispatchStats(0, 0, 0);
+        Corps parent = corps.get(child.corpsId);
+        ArmyNode army = parent == null ? null : armies.get(parent.armyRef);
+        return army == null ? new DispatchStats(0, 0, 0)
+                : commandSquads(child.squadIds, army.owner, squads, order, queue, delegation);
+    }
+
     public int commandCorps(String corpsId, Squads squads, Squads.Order order, boolean queue) {
         return commandCorps(corpsId, squads, order, queue, null).issued();
     }
@@ -283,8 +318,17 @@ public final class ArmyHierarchy {
         for (String id : army.corpsIds) {
             Corps corps = this.corps.get(id);
             if (corps == null || !corps.armyRef.equals(ref)) continue;
+            List<Object> savedDivisions = new ArrayList<>();
+            for (String divisionId : corps.divisionIds) {
+                Division division = this.divisions.get(divisionId);
+                if (division == null || !division.corpsId.equals(corps.id)) continue;
+                savedDivisions.add(Map.of("id", division.id, "name", division.name,
+                        "commander", division.commanderCharacterId,
+                        "squads", new ArrayList<>(division.squadIds)));
+            }
             children.add(Map.of("id", corps.id, "name", corps.name,
-                    "commander", corps.commanderCharacterId, "squads", new ArrayList<>(corps.squadIds)));
+                    "commander", corps.commanderCharacterId, "squads", new ArrayList<>(corps.squadIds),
+                    "divisions", savedDivisions));
         }
         return Json.write(Map.of("worldId", ref.worldId().toString(), "mapId", ref.mapId(),
                 "armyId", army.strategicArmyId, "name", army.name, "realm", army.realm,
