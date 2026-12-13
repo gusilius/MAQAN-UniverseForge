@@ -309,8 +309,13 @@ public final class CommandScreen extends Screen {
         selectedPersistentSquadId = squadId == null ? "" : squadId;
     }
 
-    private void requestPersistentSquads() {
+    private static void requestPersistentSquads() {
         CommandMode.send(new OrderPacket(OrderPacket.SQUAD_LIST, List.of(), 0, 0, 0, "", false, 0));
+    }
+
+    /** Refresh the visible squad catalogue after a successful create/split operation. */
+    public static void refreshPersistentSquads() {
+        requestPersistentSquads();
     }
 
     private void selectPersistentSquad(int index) {
@@ -1096,13 +1101,12 @@ public final class CommandScreen extends Screen {
             int[] slotX = {958,1005,1052,1099};
             int[] slotY = {628,672,716};
             String[] primaryNames = {"Атака","Стоп","Оборона","Движение",
-                    "Строить","Ремонт","","+",
+                    "Строить","Ремонт","Создать отряд","+",
                     "Кирка","Лопата","Топор","Молот"};
             String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
                     "Следовать","Отступить","Создать / объединить отряд","Группы →",
                     "Одиночный строй","Линия","Клин","Каре"};
             for (int i = 0; i < 12; i++) {
-                if (i == 6 && !commanderCommandPage && !controlGroupCommandPage) continue; // Reserved for permanent squad creation on the command pages.
                 final int slot = i;
                 int group = slot <= 5 ? slot : slot - 2;
                 List<SquadCard> cards = persistentSquadCards;
@@ -1133,7 +1137,7 @@ public final class CommandScreen extends Screen {
                     if (persistentSquadPage) {
                         if (slot == 6) requestPersistentSquads();
                         else selectPersistentSquad(group);
-                    } else if (slot == 6 && (commanderCommandPage || controlGroupCommandPage)) createOrMergeSquad();
+                    } else if (slot == 6 && !persistentSquadPage) createOrMergeSquad();
                     else if (controlGroupCommandPage) handleControlGroup(group);
                     else if (commanderCommandPage) runCommanderCardAction(slot);
                     else runLiveCommandCardAction(slot);
@@ -4077,6 +4081,7 @@ public final class CommandScreen extends Screen {
             drawTaken(g, w, h);
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
+            drawSelectedSquadMarker(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
                 // Hover is driven by one raycast result, just like a click. Never
                 // ask separate friendly/enemy/block pickers to reinterpret the pixel.
@@ -4273,6 +4278,70 @@ public final class CommandScreen extends Screen {
                     (int) center[0], (int) center[1] - 19, color);
             drawn++;
         }
+    }
+
+    /**
+     * Total War squad footprint: a second, larger ground contour groups the
+     * individually-ringed members into one permanent formation. It is shown
+     * only for a server-confirmed whole-squad selection, never for Warcraft
+     * marquee selections or transient control groups.
+     */
+    private void drawSelectedSquadMarker(GuiGraphics g, int w, int h) {
+        String squadId = selectedPersistentSquadId;
+        if (!showUnitOverlays || squadId == null || squadId.isBlank()
+                || CommandMode.selected().isEmpty() || minecraft == null || minecraft.level == null) return;
+        List<LivingEntity> members = new ArrayList<>();
+        Set<String> selected = new HashSet<>(CommandMode.selected());
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity living && living.isAlive()
+                    && selected.contains(entity.getUUID().toString())) members.add(living);
+        }
+        if (members.isEmpty()) return;
+        double cx = 0.0D, cz = 0.0D, ground = 0.0D;
+        for (LivingEntity member : members) {
+            cx += member.getX();
+            cz += member.getZ();
+            ground += member.getY() + 0.06D;
+        }
+        cx /= members.size();
+        cz /= members.size();
+        ground /= members.size();
+        double radius = 1.6D;
+        for (LivingEntity member : members)
+            radius = Math.max(radius, Math.hypot(member.getX() - cx, member.getZ() - cz)
+                    + Math.max(0.45D, member.getBbWidth() * 0.55D) + 0.9D);
+        radius = Math.min(36.0D, radius);
+        int color = 0xFFFFD36B;
+        double[] center = projectWorld(cx - CommandMode.cam.x, ground - CommandMode.cam.y,
+                cz - CommandMode.cam.z, w, h);
+        if (center[2] <= 0) return;
+        double previousX = Double.NaN, previousY = Double.NaN;
+        for (int i = 0; i <= 64; i++) {
+            double angle = Math.PI * 2.0D * i / 64.0D;
+            double[] point = projectWorld(cx + Math.cos(angle) * radius - CommandMode.cam.x,
+                    ground - CommandMode.cam.y,
+                    cz + Math.sin(angle) * radius - CommandMode.cam.z, w, h);
+            if (point[2] <= 0) {
+                previousX = Double.NaN;
+                previousY = Double.NaN;
+                continue;
+            }
+            if (i > 0 && Double.isFinite(previousX) && Double.isFinite(previousY)) {
+                line(g, previousX, previousY, point[0], point[1], 0xAA101820);
+                line(g, previousX, previousY, point[0], point[1], color);
+            }
+            previousX = point[0];
+            previousY = point[1];
+        }
+        SquadCard card = persistentSquadCards.stream()
+                .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+        String label = (card == null ? "ОТРЯД" : card.name())
+                + " · " + members.size() + (card == null ? "" : " / " + card.count());
+        int labelY = (int) Math.round(center[1] - Math.min(42.0D, radius * 1.2D) - 12.0D);
+        int labelWidth = font.width(label);
+        int labelX = (int) Math.round(center[0] - labelWidth * 0.5D);
+        g.fill(labelX - 4, labelY - 2, labelX + labelWidth + 4, labelY + 10, 0xB910141D);
+        g.drawCenteredString(font, label, (int) Math.round(center[0]), labelY, color);
     }
 
     /** Draw routes for every commanded unit; selection only changes route emphasis. */
