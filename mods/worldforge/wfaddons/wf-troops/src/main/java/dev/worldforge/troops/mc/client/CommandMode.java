@@ -151,8 +151,12 @@ public final class CommandMode {
         if (result.action() == OrderPacket.SQUAD_SELECT) {
             TYPED_SELECTION.applyResolved(result.target(), result.ids(), result.arg());
             SEL.set(TYPED_SELECTION.entityIds());
-            // Mixed selection is command-scoped only. It never edits canonical roster membership.
-            CommandScreen.setSelectedSquad("");
+            // Keep the selected permanent squad as the active Total-War command scope.
+            // Hybrid can contain several squad objects, so its typed selection remains
+            // authoritative and must not collapse to the last clicked squad.
+            CommandScreen.setSelectedSquad(RIG.view == CameraRig.View.FREE
+                    && TYPED_SELECTION.squadIds().size() == 1
+                    ? TYPED_SELECTION.squadIds().get(0) : "");
             mc.player.displayClientMessage(Component.literal(result.message()
                     + " · объектов: " + TYPED_SELECTION.objectCount()), true);
             return;
