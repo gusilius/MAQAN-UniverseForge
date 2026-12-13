@@ -1210,6 +1210,60 @@ public final class CommandScreen extends Screen {
                         + "° · позиции отрядов сохранены"), true);
     }
 
+    /** Compute a finite retreat rally point away from nearby visible hostiles. */
+    private void retreatSelected(List<String> ids) {
+        if (minecraft == null || minecraft.level == null || minecraft.player == null || ids.isEmpty()) return;
+        Set<String> selected = new HashSet<>(ids);
+        double cx = 0.0D, cz = 0.0D;
+        int members = 0;
+        float fallbackYaw = CommandMode.RIG.yaw;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!selected.contains(entity.getUUID().toString()) || !entity.isAlive()) continue;
+            cx += entity.getX();
+            cz += entity.getZ();
+            if (members == 0) fallbackYaw = entity.getYRot();
+            members++;
+        }
+        if (members == 0) return;
+        cx /= members;
+        cz /= members;
+        double threatX = 0.0D, threatZ = 0.0D;
+        int threats = 0;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!(entity instanceof LivingEntity living) || !living.isAlive()
+                    || selected.contains(entity.getUUID().toString())
+                    || CommandMode.selectable(minecraft, living)
+                    || !(living instanceof net.minecraft.world.entity.monster.Enemy)) continue;
+            double dx = entity.getX() - cx, dz = entity.getZ() - cz;
+            if (dx * dx + dz * dz > 48.0D * 48.0D) continue;
+            threatX += entity.getX();
+            threatZ += entity.getZ();
+            threats++;
+        }
+        double awayX, awayZ;
+        if (threats > 0) {
+            awayX = cx - threatX / threats;
+            awayZ = cz - threatZ / threats;
+        } else {
+            double radians = Math.toRadians(fallbackYaw);
+            awayX = -Math.sin(radians);
+            awayZ = Math.cos(radians);
+        }
+        double length = Math.hypot(awayX, awayZ);
+        if (length < 0.001D) {
+            double radians = Math.toRadians(fallbackYaw);
+            awayX = -Math.sin(radians);
+            awayZ = Math.cos(radians);
+            length = 1.0D;
+        }
+        double destinationX = cx + awayX / length * 36.0D;
+        double destinationZ = cz + awayZ / length * 36.0D;
+        CommandMode.send(new OrderPacket(OrderPacket.ORDER, ids, Squads.Kind.RETREAT.ordinal(),
+                destinationX, destinationZ, "", false, 0));
+        CommandMode.clearCommandRoutes(ids);
+        minecraft.player.displayClientMessage(Component.literal("Отступление · точка сбора назначена"), true);
+    }
+
     private void setFormationSlot(int slot) {
         if (CommandMode.selected().isEmpty()) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
@@ -3830,13 +3884,10 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_T) {
-            CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.RETREAT.ordinal(),
-                    0, 0, "", false, 0));
-            CommandMode.clearCommandRoutes(sel);
-            minecraft.player.displayClientMessage(Component.literal("Отступление приказано"), true);
+            retreatSelected(sel);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_J) {
+        if (key == GLFW.GLFW_KEY_X || key == GLFW.GLFW_KEY_J) {
             CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(),
                     0, 0, "", false, 0));
             CommandMode.clearCommandRoutes(sel);
