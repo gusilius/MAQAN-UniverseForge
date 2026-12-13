@@ -356,7 +356,7 @@ public final class CommandScreen extends Screen {
             "mage","priest","merchant","innkeeper","healer","sailor","shipwright","potter",
             "mint_worker","foundryman","metallurgist","siege_engineer","stablehand","administrator",
             "scribe","forester","trainer","miner","cook","salt_worker","brewer","smith","guard",
-            "archer","crossbowman","cavalryman","scout","engineer"
+
     };
     private String npcNameDraft = "Поселенец";
     private String npcProfessionDraft = "none";
