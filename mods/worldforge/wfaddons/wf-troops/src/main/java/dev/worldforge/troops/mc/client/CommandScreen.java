@@ -4142,7 +4142,12 @@ public final class CommandScreen extends Screen {
         }
         if (npcCreateOpen) {
             if(key==GLFW.GLFW_KEY_ESCAPE){npcCreateOpen=false;return true;}
-            if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){submitNpcCreation();return true;}
+            if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){
+                if(creatorArmyTab)submitStrategicArmy();
+                else if(creatorTroopsTab)recruitPanelClick(panelX()+panelW()/2,panelY()+panelH()-8);
+                else submitNpcCreation();
+                return true;
+            }
             if(key==GLFW.GLFW_KEY_TAB){
                 String[] fields={"name","profession","gender","culture","traits","age","origin"};
                 int at=java.util.Arrays.asList(fields).indexOf(npcCreateField);
