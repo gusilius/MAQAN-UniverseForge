@@ -365,8 +365,10 @@ public final class CommandScreen extends Screen {
     private int workOverlay = 2;    private boolean workPaletteOpen;
     /** The '+' command-card slot switches between unit orders and commander abilities. */
     private boolean commanderCommandPage;
-    /** Third Ork command-card page exposes all ten selectable control groups. */
+    /** Third command-card page exposes selectable permanent squads. */
     private boolean controlGroupCommandPage;
+    /** Fourth command-card page exposes NPC creation and mixed-squad authoring. */
+    private boolean npcCommandPage;
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
     private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
@@ -1125,8 +1127,13 @@ public final class CommandScreen extends Screen {
                 List<SquadCard> cards = persistentSquadCards;
                 SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
-                String label = persistentSquadPage
-                        ? (slot == 7 ? "Назад →" : slot == 6 ? "Обновить отряды"
+                String label = npcCommandPage
+                        ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC"
+                        : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
+                        : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Военный набор"
+                        : slot == 6 ? "← Отряды" : "Готово →")
+                        : persistentSquadPage
+                        ? (slot == 7 ? "NPC →" : slot == 6 ? "Обновить отряды"
                             : squadCard == null ? "Пусто" : "Отряд " + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
                         ? (slot == 7 ? "Отряды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
@@ -1135,9 +1142,26 @@ public final class CommandScreen extends Screen {
                         ? squadCard.id().equals(selectedPersistentSquadId)
                         : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
+                    if (npcCommandPage) {
+                        switch (slot) {
+                            case 0 -> { conceptLeftPanel = 5; toggleNpcCreator(); }
+                            case 1, 2 -> selectAllNpcs();
+                            case 3 -> createOrMergeSquad();
+                            case 4 -> {
+                                if (minecraft.options.keyShift.isDown()) createOrMergeSquad();
+                                else if (minecraft.player != null) minecraft.player.displayClientMessage(
+                                        Component.literal("Выберите участников и удерживайте Shift для отделения в новый отряд"), true);
+                            }
+                            case 5 -> toggleRecruit();
+                            case 6 -> { npcCommandPage = false; persistentSquadPage = true; requestPersistentSquads(); }
+                            case 7 -> { npcCommandPage = false; persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; }
+                            default -> { }
+                        }
+                        return;
+                    }
                     if (slot == 7) {
                         if (persistentSquadPage) {
-                            persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false;
+                            persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; npcCommandPage = true;
                         } else if (controlGroupCommandPage) {
                             persistentSquadPage = true; requestPersistentSquads();
                         } else if (commanderCommandPage) {
@@ -1150,9 +1174,11 @@ public final class CommandScreen extends Screen {
                     if (persistentSquadPage) {
                         if (slot == 6) requestPersistentSquads();
                         else selectPersistentSquad(group);
-                    } else if (slot == 6 && !persistentSquadPage) createOrMergeSquad();
-                    else if (controlGroupCommandPage) handleControlGroup(group);
+                    } else if (controlGroupCommandPage && slot == 6) {
+                        createOrMergeSquad();
+                    } else if (controlGroupCommandPage) handleControlGroup(group);
                     else if (commanderCommandPage) runCommanderCardAction(slot);
+                    else if (slot == 6) createOrMergeSquad();
                     else runLiveCommandCardAction(slot);
                 };
                 out.add(dockHotspot(label,"commands",i,active,action,
@@ -1799,7 +1825,12 @@ public final class CommandScreen extends Screen {
             case "Командир: приказ" -> "★";
             case "Смена строя" -> "▦";
             case "Стойка" -> "⬟";
-            case "Группы →" -> "▦";
+            case "Группы →", "Отряды →", "NPC →", "Готово →" -> "➜";
+            case "← Отряды" -> "←";
+            case "Создать NPC" -> "✚";
+            case "Выбрать NPC", "Выбрать всех NPC" -> "♟";
+            case "Создать смешанный отряд", "Отделить в отряд" -> "⚑";
+            case "Военный набор" -> "⚔";
             case "Команды →", "Отряды →", "Назад →" -> "←";
             case "Обновить отряды" -> "↻";
             default -> b.label.startsWith("Группа ") ? b.label.substring("Группа ".length())
