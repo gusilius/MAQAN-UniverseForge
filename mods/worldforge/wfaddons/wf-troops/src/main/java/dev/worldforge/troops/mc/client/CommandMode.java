@@ -1141,6 +1141,7 @@ public final class CommandMode {
         invProjection = null;
         persistCamera(mc);
         lastView = RIG.view;
+        TYPED_SELECTION.clear();
         SEL.clear();
         CommandScreen hosted = hostedCommandView;
         boolean inShell = isHostedCommandViewActive(mc);
@@ -1171,6 +1172,7 @@ public final class CommandMode {
         persistCamera(mc);
         cameraPositionInitialized = false;
         lastView = RIG.view;
+        TYPED_SELECTION.clear();
         SEL.clear();
         hostedCommandView = null;
         camEntity = null;
@@ -1345,7 +1347,7 @@ public final class CommandMode {
             active = false; firstPersonCommand = false; camEntity = null; renderedCameraValid = false;
             invProjection = null;
             cameraPositionInitialized = false;
-            hostedCommandView = null; SEL.clear();
+            hostedCommandView = null; TYPED_SELECTION.clear(); SEL.clear();
             COMMAND_ROUTES.clear(); COMMAND_ROUTE_ISSUED.clear();
         }
 
