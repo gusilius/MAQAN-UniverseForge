@@ -1129,7 +1129,7 @@ public final class CommandScreen extends Screen {
                 SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
                 String label = npcCommandPage
-                        ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC"
+                        ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
                         : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Военный набор"
                         : slot == 6 ? "← Отряды" : "Готово →")
@@ -1146,7 +1146,8 @@ public final class CommandScreen extends Screen {
                     if (npcCommandPage) {
                         switch (slot) {
                             case 0 -> { conceptLeftPanel = 5; toggleNpcCreator(); }
-                            case 1, 2 -> selectAllNpcs();
+                            case 1 -> selectNearbyNpcs();
+                            case 2 -> selectAllNpcs();
                             case 3 -> createOrMergeSquad();
                             case 4 -> {
                                 if (minecraft.options.keyShift.isDown()) createOrMergeSquad();
@@ -1829,7 +1830,7 @@ public final class CommandScreen extends Screen {
             case "Группы →", "Отряды →", "NPC →", "Готово →" -> "➜";
             case "← Отряды" -> "←";
             case "Создать NPC" -> "✚";
-            case "Выбрать NPC", "Выбрать всех NPC" -> "♟";
+            case "Выбрать NPC", "Выбрать NPC рядом", "Выбрать всех NPC" -> "♟";
             case "Создать смешанный отряд", "Отделить в отряд" -> "⚑";
             case "Военный набор" -> "⚔";
             case "Команды →", "Отряды →", "Назад →" -> "←";
@@ -1877,6 +1878,26 @@ public final class CommandScreen extends Screen {
                     && CommandMode.SEL.isSelected(entity.getUUID().toString()))
                 ids.add(entity.getUUID().toString());
         return ids;
+    }
+
+    /** Selects only owned NPC bodies in the immediate command area. */
+    private void selectNearbyNpcs() {
+        if (minecraft.player == null || minecraft.level == null) return;
+        List<String> ids = new ArrayList<>();
+        double radiusSqr = 48.0D * 48.0D;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!(entity instanceof LivingEntity living) || !living.isAlive()
+                    || !CommandMode.isOwnedNpcEntity(living)
+                    || !CommandMode.selectable(minecraft, living)
+                    || entity.distanceToSqr(minecraft.player) > radiusSqr) continue;
+            ids.add(entity.getUUID().toString());
+            if (ids.size() >= 200) break;
+        }
+        leavePersistentSquadCommandScope();
+        CommandMode.setSelection(ids);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                ids.isEmpty() ? "В радиусе 48 блоков нет подконтрольных NPC"
+                        : "Выбрано NPC рядом: " + ids.size()), true);
     }
 
     private void selectAllNpcs() {
