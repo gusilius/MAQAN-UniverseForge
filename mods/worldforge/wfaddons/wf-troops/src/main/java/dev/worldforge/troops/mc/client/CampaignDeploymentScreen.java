@@ -16,6 +16,8 @@ public final class CampaignDeploymentScreen extends Screen {
     private final Screen parent;
     private Formations.Type formation = Formations.Type.BLOCK;
     private String status = "Выберите построение перед началом боя";
+    private boolean submitting;
+    private static CampaignDeploymentScreen current;
 
     public CampaignDeploymentScreen(String encounterId, Screen parent) {
         super(Component.literal("MAQAN · Развёртывание армии"));
@@ -26,6 +28,7 @@ public final class CampaignDeploymentScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override protected void init() {
+        current = this;
         int panel = Math.min(440, width - 24);
         int left = (width - panel) / 2;
         int top = Math.max(24, (height - 220) / 2);
@@ -48,16 +51,28 @@ public final class CampaignDeploymentScreen extends Screen {
         }
         addRenderableWidget(Button.builder(Component.literal("Назад"), b -> minecraft.setScreen(parent))
                 .bounds(left + 12, top + 174, 100, 24).build());
-        addRenderableWidget(Button.builder(Component.literal("Начать сражение"), b -> begin())
+        addRenderableWidget(Button.builder(Component.literal(submitting ? "Ожидание сервера…" : "Начать сражение"), b -> begin())
                 .bounds(left + panel - 154, top + 174, 142, 24).build());
     }
 
     private void begin() {
-        if (minecraft == null || minecraft.player == null) return;
+        if (minecraft == null || minecraft.player == null || submitting) return;
+        submitting = true;
+        status = "Формация отправлена. Ожидаем подтверждение сервера…";
         CommandMode.send(new OrderPacket(OrderPacket.CAMPAIGN_BATTLE_CHOOSE, List.of(), 0,
                 0, 0, encounterId, false, formation.ordinal(), UUID.randomUUID().toString()));
-        status = "Формация отправлена. Сервер готовит поле боя…";
-        minecraft.setScreen(parent);
+        rebuildWidgets();
+    }
+
+    /** The deployment window remains open until the authoritative server receipt arrives. */
+    public static void acceptActionResult(boolean accepted, String message) {
+        CampaignDeploymentScreen screen = current;
+        if (screen == null) return;
+        screen.submitting = false;
+        screen.status = message == null || message.isBlank()
+                ? (accepted ? "Сражение подготовлено" : "Сервер отклонил развёртывание") : message;
+        if (accepted && screen.minecraft != null) screen.minecraft.setScreen(screen.parent);
+        else screen.rebuildWidgets();
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -74,5 +89,8 @@ public final class CampaignDeploymentScreen extends Screen {
         super.render(g, mouseX, mouseY, partialTick);
     }
 
-    @Override public void onClose() { if (minecraft != null) minecraft.setScreen(parent); }
+    @Override public void onClose() {
+        if (current == this) current = null;
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
 }
