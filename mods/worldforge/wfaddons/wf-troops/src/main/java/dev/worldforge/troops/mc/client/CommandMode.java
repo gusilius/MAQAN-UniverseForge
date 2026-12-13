@@ -570,7 +570,9 @@ public final class CommandMode {
             boolean shift = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                     || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
             String id = target.getUUID().toString();
-            if (wholeSquadSelection()) {
+            if (wholeSquadSelection() || (RIG.view == CameraRig.View.HYBRID
+                    && (down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
+                    || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_ALT)))) {
                 send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
                         "unit:" + id, false, shift ? 1 : 0));
             } else {
@@ -903,8 +905,10 @@ public final class CommandMode {
             if (!shift) { SEL.clear(); CommandScreen.setSelectedSquad(""); }
             return false;
         }
-        if (wholeSquadSelection()) {
-            // Total War mode resolves the clicked member to its complete persistent squad.
+        boolean alt = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
+                || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_ALT);
+        if (wholeSquadSelection() || (RIG.view == CameraRig.View.HYBRID && alt)) {
+            // Total War always selects the permanent roster; Hybrid exposes the same action as Alt-click.
             send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
                     "unit:" + id, false, shift ? 1 : 0));
         } else {
