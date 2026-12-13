@@ -3157,9 +3157,34 @@ public class TroopsMod {
             CAMPAIGN_MARCH_BRIDGES.put(map.name, marchBridge);
             ArmyEngine.TacticalBattleBridge bridge = encounter -> {
                 CampaignBattleDecision prior = coordinator.decision(encounter.id());
-                coordinator.offer(encounter);
+                CampaignBattleDecision decision = coordinator.offer(encounter);
                 if (prior == null && !saveDurably())
                     throw new IllegalStateException("campaign encounter offer could not be durably saved");
+
+                // AI-only wars continue without waiting for a player who cannot make
+                // this encounter decision. Player-controlled realms still receive the
+                // normal ATTACK / AUTO_RESOLVE / RETREAT choice in the campaign UI.
+                boolean sideAHasPlayer = encounter.sideARealms().values().stream().anyMatch(engine.humans::contains);
+                boolean sideBHasPlayer = encounter.sideBRealms().values().stream().anyMatch(engine.humans::contains);
+                if (!sideAHasPlayer && !sideBHasPlayer && !decision.completed()) {
+                    if (decision.choice() == null) {
+                        coordinator.choose(encounter.id(), CampaignBattleDecision.Choice.AUTO_RESOLVE);
+                        if (!saveDurably())
+                            throw new IllegalStateException("AI battle decision could not be durably saved");
+                    } else if (decision.choice() != CampaignBattleDecision.Choice.AUTO_RESOLVE) {
+                        throw new IllegalStateException("AI-only encounter has a conflicting persisted player decision");
+                    }
+                    if (engine.campaignBattle(encounter.id()) == null)
+                        engine.resolveTacticalBattleAutomatically(encounter);
+                    if (!ArmyMod.persistActionMutation())
+                        throw new IllegalStateException("AI battle result could not be durably saved");
+                    coordinator.complete(encounter.id());
+                    if (!saveDurably())
+                        throw new IllegalStateException("AI battle completion receipt could not be durably saved");
+                    coordinator.purgeCompleted();
+                    if (!saveDurably())
+                        throw new IllegalStateException("AI battle cleanup receipt could not be durably saved");
+                }
                 return true;
             };
             engine.installTacticalBattleBridge(bridge);
