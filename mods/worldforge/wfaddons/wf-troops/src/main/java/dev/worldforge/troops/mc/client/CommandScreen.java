@@ -358,6 +358,8 @@ public final class CommandScreen extends Screen {
     private boolean workAreaDrag;
     /** Total-War right-drag: ground anchor to facing vector for physical unit formation. */
     private boolean formationDrag;
+    private boolean formationDragMoved;
+    private double formationDragMouseX, formationDragMouseY;
     private Vec3 formationDragStart, formationDragEnd;
     private int workMode = -1;
     private int workOverlay = 2;    private boolean workPaletteOpen;
@@ -3209,148 +3211,158 @@ public final class CommandScreen extends Screen {
         }
         if (button == 1) {
             if (picked != null) { picked = null; pendingOrderKind = null; return true; }
-            // Total War mode: press at the formation center, drag to define its
-            // facing, release to issue one server-authoritative formation order.
+            // A short RMB click remains the normal RTS order. Only a real hold+drag
+            // becomes a Total-War deployment gesture and previews a formation ghost.
             boolean hybridFormationGesture = CommandMode.RIG.view == CameraRig.View.HYBRID && hasShiftDown();
-            if ((CommandMode.RIG.view.formationDrag || hybridFormationGesture) && !overPanel(x, y)
-                    && !CommandMode.selected().isEmpty()) {
-                List<String> troops = selectedFormationIds();
-                Vec3 anchor = troops.isEmpty() ? null
-                        : CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            if ((CommandMode.RIG.view.formationDrag || hybridFormationGesture)
+                    && !overPanel(x, y) && !CommandMode.selected().isEmpty()) {
+                CommandMode.CursorDebug gesturePick =
+                        CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+                boolean hitEntity = gesturePick != null
+                        && gesturePick.target() instanceof net.minecraft.world.phys.EntityHitResult;
+                Vec3 anchor = hitEntity ? null : CommandMode.groundAt(minecraft, worldX(x), worldY(y));
                 if (anchor != null) {
                     formationDrag = true;
+                    formationDragMoved = false;
+                    formationDragMouseX = x;
+                    formationDragMouseY = y;
                     formationDragStart = anchor;
                     formationDragEnd = anchor;
                     return true;
                 }
             }
-            if (overPanel(x, y)) return true;
-            if(ctrl&&minecraft.player!=null&&!CommandMode.SEL.selected().isEmpty()){
-                net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(x),worldY(y));
-                if(target!=null){
-                    String coordinates=target.getX()+","+target.getY()+","+target.getZ();
-                    if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString()))
-                        CommandMode.send(new OrderPacket(OrderPacket.PLAYER_BODY,List.of(minecraft.player.getUUID().toString()),
-                                0,0,0,coordinates,false,OrderPacket.BODY_BUILD));
-                    List<String> npcs=new ArrayList<>();
-                    for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
-                        if(entity instanceof LivingEntity living&&CommandMode.isOwnedNpcEntity(living)
-                                &&CommandMode.selectable(minecraft,living)&&CommandMode.SEL.isSelected(entity.getUUID().toString()))
-                            npcs.add(entity.getUUID().toString());
-                    if(!npcs.isEmpty())CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK,npcs,0,0,0,coordinates,false,2));
-                    minecraft.player.displayClientMessage(Component.literal("Приказ: построить из имеющихся блоков"),true);
-                    return true;
-                }
-            }
-            CommandMode.CursorDebug clickPick =
-                    CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
-            net.minecraft.world.phys.HitResult cursorHit =
-                    clickPick == null ? null : clickPick.target();
-            LivingEntity resident = CommandMode.SEL.selected().isEmpty()
-                    && cursorHit instanceof net.minecraft.world.phys.EntityHitResult residentHit
-                    && residentHit.getEntity() instanceof LivingEntity living
-                    && CommandMode.isWorkerEntity(living) ? living : null;
-            if (resident != null && minecraft.player != null) {
-                minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
+            return handleRightClickOrder(x, y);
+        }
+
+
+
+    /** Execute the ordinary RTS context order after a short RMB click (or an entity click). */
+    private boolean handleRightClickOrder(double x, double y) {
+        boolean shift = hasShiftDown(), ctrl = hasControlDown();
+        if (overPanel(x, y)) return true;
+        if(ctrl&&minecraft.player!=null&&!CommandMode.SEL.selected().isEmpty()){
+            net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(x),worldY(y));
+            if(target!=null){
+                String coordinates=target.getX()+","+target.getY()+","+target.getZ();
+                if(CommandMode.SEL.isSelected(minecraft.player.getUUID().toString()))
+                    CommandMode.send(new OrderPacket(OrderPacket.PLAYER_BODY,List.of(minecraft.player.getUUID().toString()),
+                            0,0,0,coordinates,false,OrderPacket.BODY_BUILD));
+                List<String> npcs=new ArrayList<>();
+                for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
+                    if(entity instanceof LivingEntity living&&CommandMode.isOwnedNpcEntity(living)
+                            &&CommandMode.selectable(minecraft,living)&&CommandMode.SEL.isSelected(entity.getUUID().toString()))
+                        npcs.add(entity.getUUID().toString());
+                if(!npcs.isEmpty())CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK,npcs,0,0,0,coordinates,false,2));
+                minecraft.player.displayClientMessage(Component.literal("Приказ: построить из имеющихся блоков"),true);
                 return true;
             }
-            if (CommandMode.SEL.selected().isEmpty()) {
-                if (minecraft.player != null)
-                    minecraft.player.displayClientMessage(Component.literal("Приказ не отправлен: сначала выделите своё подразделение (ЛКМ или рамкой)"), true);
-                return true;
-            }
-            TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
-                    CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
-            // Reuse the resolved cursor hit for target classification and the order.
-            LivingEntity cursorEntity = cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
-                    && entityHit.getEntity() instanceof LivingEntity living ? living : null;
-            LivingEntity friendlyTarget = cursorEntity != null
-                    && CommandMode.selectable(minecraft, cursorEntity) ? cursorEntity : null;
-            LivingEntity hostileTarget = cursorEntity != null && friendlyTarget == null
-                    ? cursorEntity : null;
-            if (friendlyTarget != null && !CommandMode.selected().isEmpty()
-                    && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())) {
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
-                        Squads.Kind.FOLLOW.ordinal(), friendlyTarget.getX(), friendlyTarget.getZ(),
-                        friendlyTarget.getUUID().toString(), shift, 0));
-                CommandMode.recordMoveOrders(CommandMode.selected(), friendlyTarget.position(), shift);
-                if (minecraft.player != null) minecraft.player.displayClientMessage(
-                        Component.literal("Приказ: следовать за выбранным союзником"), true);
-                return true;
-            }
-            if (hostileTarget != null && !CommandMode.selected().isEmpty()) {
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
-                        Squads.Kind.ATTACK.ordinal(), 0, 0, hostileTarget.getUUID().toString(), shift, 0));
-                CommandMode.recordMoveOrders(CommandMode.selected(), hostileTarget.position(), shift);
-                if (minecraft.player != null) minecraft.player.displayClientMessage(
-                        Component.literal("Приказ: атаковать выбранную цель"), true);
-                return true;
-            }
-            BlockPos exactBlock = cursorHit instanceof net.minecraft.world.phys.BlockHitResult blockHit
-                    && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
-                    ? blockHit.getBlockPos() : null;
-            List<String> contextWorkers = selectedWorkerIds();
-            List<String> contextNpcs = selectedNpcIds();
-            int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
-            if (contextMode >= 0 && (workMode < 0 || workMode == 0) && !ctrl && pendingOrderKind == null) {
-                boolean dispatched = false;
-                if (!contextWorkers.isEmpty()) {
-                    sendContextualWork(exactBlock, contextMode);
-                    dispatched = true;
-                }
-                // WFNpc bodies use their direct block-work adapter; settlement workers
-                // receive the area order above. Both target the same cursor-resolved tree.
-                if (contextMode == 0 && !contextNpcs.isEmpty()) {
-                    String target = exactBlock.getX() + "," + exactBlock.getY() + "," + exactBlock.getZ();
-                    CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK, contextNpcs,
-                            0, 0, 0, target, false, 1));
-                    if (minecraft.player != null) minecraft.player.displayClientMessage(
-                            Component.literal("Приказ NPC: постепенно срубить выбранное дерево"), true);
-                    dispatched = true;
-                }
-                if (dispatched) {
-                    pendingOrderKind = null;
-                    return true;
-                }
-            }
-            LivingEntity foe = hostileTarget;
-            Vec3 g = foe == null && exactBlock == null
-                    ? (clickPick == null ? null : clickPick.point())
-                    : (exactBlock != null ? new Vec3(exactBlock.getX() + 0.5D,
-                            exactBlock.getY() + 0.5D, exactBlock.getZ() + 0.5D) : null);
-            if (foe != null) {
-                Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
-                        0, 0, foe.getUUID().toString(), shift, 0));
-                if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
-                else CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
-            } else if (g != null) {
-                // The single ORDER packet is routed by the server to workers and troops independently.
-                Squads.Kind selectedOrder = pendingOrderKind == null
-                        ? (ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE) : pendingOrderKind;
-                if (selectedOrder == Squads.Kind.ATTACK) selectedOrder = Squads.Kind.ATTACK_MOVE;
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(), g.x, g.z, "", shift, 0));
-                if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
-                else if (selectedOrder == Squads.Kind.MOVE || selectedOrder == Squads.Kind.ATTACK_MOVE
-                        || selectedOrder == Squads.Kind.PATROL)
-                    CommandMode.recordMoveOrders(CommandMode.selected(), g, shift);
-                CommandMode.marker = g;
-                CommandMode.markerUntil = System.currentTimeMillis() + 1500;
-            } else if (minecraft.player != null) {
-                TroopsMod.LOGGER.warn("RTS right-click produced no target: view={}, camera={}, inverseMatrix={}, selected={}",
-                        CommandMode.RIG.view, CommandMode.cam, CommandMode.invVp != null,
-                        CommandMode.selected().size());
-                minecraft.player.displayClientMessage(Component.literal(
-                        CommandMode.invVp == null
-                                ? "Приказ не отправлен: матрица камеры отсутствует; проверьте лог RTS cursor"
-                                : "Приказ не отправлен: луч камеры не пересёк цель"), true);
-            }
-            pendingOrderKind = null;
+        }
+        CommandMode.CursorDebug clickPick =
+                CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+        net.minecraft.world.phys.HitResult cursorHit =
+                clickPick == null ? null : clickPick.target();
+        LivingEntity resident = CommandMode.SEL.selected().isEmpty()
+                && cursorHit instanceof net.minecraft.world.phys.EntityHitResult residentHit
+                && residentHit.getEntity() instanceof LivingEntity living
+                && CommandMode.isWorkerEntity(living) ? living : null;
+        if (resident != null && minecraft.player != null) {
+            minecraft.player.connection.sendCommand("wfresident open " + resident.getUUID());
             return true;
         }
+        if (CommandMode.SEL.selected().isEmpty()) {
+            if (minecraft.player != null)
+                minecraft.player.displayClientMessage(Component.literal("Приказ не отправлен: сначала выделите своё подразделение (ЛКМ или рамкой)"), true);
+            return true;
+        }
+        TroopsMod.LOGGER.debug("RTS right-click input: view={}, local=({}, {}), viewport=({}, {}), selected={}",
+                CommandMode.RIG.view, x, y, worldX(x), worldY(y), CommandMode.selected().size());
+        // Reuse the resolved cursor hit for target classification and the order.
+        LivingEntity cursorEntity = cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity living ? living : null;
+        LivingEntity friendlyTarget = cursorEntity != null
+                && CommandMode.selectable(minecraft, cursorEntity) ? cursorEntity : null;
+        LivingEntity hostileTarget = cursorEntity != null && friendlyTarget == null
+                ? cursorEntity : null;
+        if (friendlyTarget != null && !CommandMode.selected().isEmpty()
+                && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())) {
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
+                    Squads.Kind.FOLLOW.ordinal(), friendlyTarget.getX(), friendlyTarget.getZ(),
+                    friendlyTarget.getUUID().toString(), shift, 0));
+            CommandMode.recordMoveOrders(CommandMode.selected(), friendlyTarget.position(), shift);
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Приказ: следовать за выбранным союзником"), true);
+            return true;
+        }
+        if (hostileTarget != null && !CommandMode.selected().isEmpty()) {
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
+                    Squads.Kind.ATTACK.ordinal(), 0, 0, hostileTarget.getUUID().toString(), shift, 0));
+            CommandMode.recordMoveOrders(CommandMode.selected(), hostileTarget.position(), shift);
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Приказ: атаковать выбранную цель"), true);
+            return true;
+        }
+        BlockPos exactBlock = cursorHit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                ? blockHit.getBlockPos() : null;
+        List<String> contextWorkers = selectedWorkerIds();
+        List<String> contextNpcs = selectedNpcIds();
+        int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
+        if (contextMode >= 0 && (workMode < 0 || workMode == 0) && !ctrl && pendingOrderKind == null) {
+            boolean dispatched = false;
+            if (!contextWorkers.isEmpty()) {
+                sendContextualWork(exactBlock, contextMode);
+                dispatched = true;
+            }
+            // WFNpc bodies use their direct block-work adapter; settlement workers
+            // receive the area order above. Both target the same cursor-resolved tree.
+            if (contextMode == 0 && !contextNpcs.isEmpty()) {
+                String target = exactBlock.getX() + "," + exactBlock.getY() + "," + exactBlock.getZ();
+                CommandMode.send(new OrderPacket(OrderPacket.NPC_TASK, contextNpcs,
+                        0, 0, 0, target, false, 1));
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Приказ NPC: постепенно срубить выбранное дерево"), true);
+                dispatched = true;
+            }
+            if (dispatched) {
+                pendingOrderKind = null;
+                return true;
+            }
+        }
+        LivingEntity foe = hostileTarget;
+        Vec3 g = foe == null && exactBlock == null
+                ? (clickPick == null ? null : clickPick.point())
+                : (exactBlock != null ? new Vec3(exactBlock.getX() + 0.5D,
+                        exactBlock.getY() + 0.5D, exactBlock.getZ() + 0.5D) : null);
+        if (foe != null) {
+            Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
+                    0, 0, foe.getUUID().toString(), shift, 0));
+            if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
+            else CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
+        } else if (g != null) {
+            // The single ORDER packet is routed by the server to workers and troops independently.
+            Squads.Kind selectedOrder = pendingOrderKind == null
+                    ? (ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE) : pendingOrderKind;
+            if (selectedOrder == Squads.Kind.ATTACK) selectedOrder = Squads.Kind.ATTACK_MOVE;
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(), g.x, g.z, "", shift, 0));
+            if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
+            else if (selectedOrder == Squads.Kind.MOVE || selectedOrder == Squads.Kind.ATTACK_MOVE
+                    || selectedOrder == Squads.Kind.PATROL)
+                CommandMode.recordMoveOrders(CommandMode.selected(), g, shift);
+            CommandMode.marker = g;
+            CommandMode.markerUntil = System.currentTimeMillis() + 1500;
+        } else if (minecraft.player != null) {
+            TroopsMod.LOGGER.warn("RTS right-click produced no target: view={}, camera={}, inverseMatrix={}, selected={}",
+                    CommandMode.RIG.view, CommandMode.cam, CommandMode.invVp != null,
+                    CommandMode.selected().size());
+            minecraft.player.displayClientMessage(Component.literal(
+                    CommandMode.invVp == null
+                            ? "Приказ не отправлен: матрица камеры отсутствует; проверьте лог RTS cursor"
+                            : "Приказ не отправлен: луч камеры не пересёк цель"), true);
+        }
+        pendingOrderKind = null;
         return true;
     }
-
     private void panelClick(double x, double y) {
         int px = panelX() + 6, cy = panelY() + 40;
         List<String> cats = categories();
@@ -3392,9 +3404,11 @@ public final class CommandScreen extends Screen {
         }
         if (button == 1 && formationDrag) {
             formationDrag = false;
+            boolean deployFormation = formationDragMoved;
+            formationDragMoved = false;
             Vec3 end = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
-            if (formationDragStart != null && end != null) {
+            if (deployFormation && formationDragStart != null && end != null) {
                 double dx = end.x - formationDragStart.x, dz = end.z - formationDragStart.z;
                 double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
                         : dev.worldforge.troops.Formations.yawTo(
@@ -3407,6 +3421,7 @@ public final class CommandScreen extends Screen {
             }
             formationDragStart = null;
             formationDragEnd = null;
+            if (!deployFormation) return handleRightClickOrder(x, y);
             return true;
         }
         if (button == 2) midDrag = false;
@@ -3724,6 +3739,7 @@ public final class CommandScreen extends Screen {
         }
         if(layoutEditorOpen)return true;
         if (button == 1 && formationDrag) {
+            formationDragMoved |= Math.hypot(x - formationDragMouseX, y - formationDragMouseY) >= 6.0D;
             formationDragEnd = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
             if (formationDragEnd == null) formationDragEnd = formationDragStart;
             return true;
@@ -4400,7 +4416,7 @@ public final class CommandScreen extends Screen {
      * never a second order or a mutation of the squad roster.
      */
     private void drawFormationDragPreview(GuiGraphics g, int w, int h) {
-        if (!formationDrag || formationDragStart == null || minecraft == null
+        if (!formationDrag || !formationDragMoved || formationDragStart == null || minecraft == null
                 || minecraft.level == null || CommandMode.vp == null) return;
         List<String> members = selectedFormationIds();
         if (members.isEmpty()) return;
