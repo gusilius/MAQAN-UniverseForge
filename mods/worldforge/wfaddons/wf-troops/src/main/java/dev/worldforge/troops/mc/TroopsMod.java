@@ -4396,6 +4396,42 @@ public class TroopsMod {
                 .then(Commands.literal("hierarchy")
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
                                 .executes(ctx -> showHierarchy(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "army")))))
+                .then(Commands.literal("division")
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("corps", StringArgumentType.word())
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                .executes(ctx -> createDivision(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "corps"),
+                                                        StringArgumentType.getString(ctx, "name"))))))
+                        .then(Commands.literal("assign")
+                                .then(Commands.argument("division", StringArgumentType.word())
+                                        .then(Commands.argument("squad", StringArgumentType.word())
+                                                .executes(ctx -> assignSquadToDivision(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "division"),
+                                                        StringArgumentType.getString(ctx, "squad"))))))
+                        .then(Commands.literal("order")
+                                .then(Commands.argument("division", StringArgumentType.word())
+                                        .then(Commands.argument("kind", StringArgumentType.word())
+                                                .then(Commands.argument("x", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                        .then(Commands.argument("z", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                                .executes(ctx -> orderDivision(ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "division"),
+                                                                        StringArgumentType.getString(ctx, "kind"),
+                                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "x"),
+                                                                        com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "z"), false))
+                                                                .then(Commands.argument("queue", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                                                                        .executes(ctx -> orderDivision(ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "division"),
+                                                                                StringArgumentType.getString(ctx, "kind"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "x"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "z"),
+                                                                                com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "queue"))))))))))
+                        .then(Commands.literal("commander")
+                                .then(Commands.argument("division", StringArgumentType.word())
+                                        .then(Commands.argument("character", StringArgumentType.word())
+                                                .executes(ctx -> appointDivisionCommander(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "division"),
+                                                        StringArgumentType.getString(ctx, "character"))))))
                 .then(Commands.literal("commander")
                         .then(Commands.literal("army")
                                 .then(Commands.argument("army", IntegerArgumentType.integer(1))
@@ -4622,6 +4658,106 @@ public class TroopsMod {
                 return 0;
             }
         });
+    }
+
+    private static ArmyHierarchy.Division ownedDivision(ServerPlayer player, String divisionId) {
+        ArmyHierarchy.Division division = HIERARCHY.division(divisionId);
+        ArmyHierarchy.Corps corps = division == null ? null : HIERARCHY.corps(division.corpsId);
+        ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+        return army != null && player.getUUID().toString().equals(army.owner) ? division : null;
+    }
+
+    private static int createDivision(CommandSourceStack src, String corpsId, String name) {
+        return executeMilitaryCommand(src, "military.create_division", corpsId, name,
+                () -> createDivisionDirect(src, corpsId, name));
+    }
+
+    private static int createDivisionDirect(CommandSourceStack src, String corpsId, String name) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyHierarchy.Corps corps = HIERARCHY.corps(corpsId);
+        ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+        if (army == null || !player.getUUID().toString().equals(army.owner)) {
+            src.sendFailure(Component.literal("Корпус не найден или принадлежит другому игроку")); return 0;
+        }
+        ArmyHierarchy.Division division = HIERARCHY.createDivision(corpsId, name);
+        if (!saveDurably()) {
+            src.sendFailure(Component.literal("Дивизия создана в памяти, но сохранение не подтверждено; проверьте штаб"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Создана дивизия «" + division.name + "» в корпусе «" + corps.name + "»"), false);
+        return 1;
+    }
+
+    private static int assignSquadToDivision(CommandSourceStack src, String divisionId, String squadId) {
+        return executeMilitaryCommand(src, "military.assign_squad_to_division", divisionId, squadId,
+                () -> assignSquadToDivisionDirect(src, divisionId, squadId));
+    }
+
+    private static int assignSquadToDivisionDirect(CommandSourceStack src, String divisionId, String squadId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyHierarchy.Division division = ownedDivision(player, divisionId);
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (division == null || squad == null || !player.getUUID().toString().equals(squad.owner)
+                || !HIERARCHY.assignSquadToDivision(divisionId, squadId, SQUADS)) {
+            src.sendFailure(Component.literal("Дивизия или отряд не найдены, либо нет прав на управление")); return 0;
+        }
+        if (!saveDurably()) {
+            src.sendFailure(Component.literal("Назначение сделано в памяти, но сохранение не подтверждено")); return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Отряд «" + squad.name + "» назначен в дивизию «" + division.name + "»"), false);
+        return 1;
+    }
+
+    private static int orderDivision(CommandSourceStack src, String divisionId, String kind, double x, double z, boolean queue) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyHierarchy.Division division = ownedDivision(player, divisionId);
+        if (division == null) { src.sendFailure(Component.literal("Дивизия не найдена или нет прав")); return 0; }
+        Squads.Order order;
+        try { order = parseArmyOrder(kind, x, z); }
+        catch (IllegalArgumentException ex) { src.sendFailure(Component.literal(ex.getMessage())); return 0; }
+        ArmyHierarchy.DispatchStats stats = HIERARCHY.commandDivision(divisionId, SQUADS, order, queue, DELEGATION);
+        save();
+        src.sendSuccess(() -> Component.literal("Приказ дивизии «" + division.name + "»: отрядов " + stats.issued()
+                + ", передано делегатам " + stats.delegated() + ", отсутствует " + stats.missing()), false);
+        return stats.issued() + stats.delegated();
+    }
+
+    private static int appointDivisionCommander(CommandSourceStack src, String divisionId, String characterId) {
+        return executeMilitaryCommand(src, "military.appoint_division_commander", divisionId, characterId,
+                () -> appointDivisionCommanderDirect(src, divisionId, characterId));
+    }
+
+    private static int appointDivisionCommanderDirect(CommandSourceStack src, String divisionId, String characterId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyHierarchy.Division division = ownedDivision(player, divisionId);
+        ArmyHierarchy.Corps corps = division == null ? null : HIERARCHY.corps(division.corpsId);
+        ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+        if (army == null || !ModList.get().isLoaded("wf_people")) {
+            src.sendFailure(Component.literal("Дивизия не найдена либо wf_people недоступен")); return 0;
+        }
+        try (PersonBinding binding = findArmyCharacter(army, characterId)) {
+            if (binding == null) {
+                src.sendFailure(Component.literal("Живой канонический персонаж государства армии не найден")); return 0;
+            }
+            Character character = binding.character();
+            if (!HIERARCHY.appointDivisionCommander(divisionId, character.globalId)) {
+                src.sendFailure(Component.literal("Не удалось назначить командира дивизии")); return 0;
+            }
+            if (!saveDurably()) {
+                src.sendFailure(Component.literal("Назначение сделано в памяти, но сохранение не подтверждено")); return 0;
+            }
+            String name = character.name;
+            src.sendSuccess(() -> Component.literal("Командир дивизии «" + division.name + "»: " + name), false);
+            return 1;
+        }
     }
 
     private static int createCorps(CommandSourceStack src, int armyId, String name) {
