@@ -5088,9 +5088,6 @@ public class TroopsMod {
         final dev.worldforge.army.Army.FormationKind kind;
         try { kind = dev.worldforge.army.Army.FormationKind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
         catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестный тип соединения")); return 0; }
-        if (kind == dev.worldforge.army.Army.FormationKind.ARMY) {
-            src.sendFailure(Component.literal("Новое соединение должно быть дозором, отрядом, боевой группой или корпусом")); return 0;
-        }
         try {
             ArmyEngine engine = ArmyMod.armies(map);
             if (!engine.types.containsKey(unitType)) throw new IllegalArgumentException("Неизвестный тип войск: " + unitType);
