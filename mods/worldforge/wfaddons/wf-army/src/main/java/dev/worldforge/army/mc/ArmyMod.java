@@ -85,7 +85,16 @@ public class ArmyMod {
                 marker.id = "wf_army:" + map.name + ":" + army.id;
                 marker.name = army.name == null || army.name.isBlank() ? "Армия " + army.id : army.name;
                 marker.type = "army";
-                // Reuse the existing army marker/model. While travelling, interpolate its
+                dev.worldforge.army.Army.FormationKind formationKind = army.formationKind == null
+                        ? dev.worldforge.army.Army.FormationKind.ARMY : army.formationKind;
+                marker.visualProfile = switch (formationKind) {
+                    case SCOUT_PATROL -> "worldforge:army-scout-patrol";
+                    case DETACHMENT -> "worldforge:army-detachment";
+                    case BATTLE_GROUP -> "worldforge:army-battle-group";
+                    case CORPS -> "worldforge:army-corps";
+                    default -> "worldforge:army";
+                };
+                // Reuse the canonical strategic marker and interpolate its position while travelling.
                 // map position between the current barony and the next route node.
                 marker.x = location.capX;
                 marker.z = location.capZ;
@@ -102,6 +111,7 @@ public class ArmyMod {
                 String commanderName = army.commander == null || army.commander.isBlank()
                         ? leader == null ? "" : leader.displayName() : army.commander;
                 marker.desc = "armyId=" + army.id + ";men=" + army.men()
+                        + ";formation=" + formationKind.name()
                         + ";realm=" + (army.realm == null ? "" : army.realm)
                         + ";commander=" + (commanderName == null ? "" : commanderName)
                         + ";commanderId=" + (army.commanderGlobalId == null ? "" : army.commanderGlobalId)
