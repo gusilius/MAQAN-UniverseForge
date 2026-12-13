@@ -1842,6 +1842,7 @@ public final class CommandScreen extends Screen {
             }else if(current==0)armyComposition.put(id,10);
             else armyComposition.remove(id);
             if(armyComposition.getOrDefault(id,0)<=0)armyComposition.remove(id);
+            armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");
             return;
         }
         if(py>=y+h-24)submitStrategicArmy();
@@ -4374,9 +4375,10 @@ public final class CommandScreen extends Screen {
     @Override public boolean charTyped(char c, int mods) {
         if(npcCreateOpen&&!java.lang.Character.isISOControl(c)){
             if(creatorArmyTab&&npcCreateField.equals("armyName")){
-                if(armyNameDraft.length()<48&&(java.lang.Character.isLetterOrDigit(c)||c=='_'||c=='-'))
+                if(armyNameDraft.length()<48&&(java.lang.Character.isLetterOrDigit(c)||c=='_'||c=='-')){
                     armyNameDraft+=c;
                     armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");
+                }
                 return true;
             }
             boolean idChar=(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.');
