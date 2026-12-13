@@ -513,18 +513,28 @@ public final class CommandMode {
         TroopsMod.NET.sendToServer(p);
     }
     private static void dispatchHybridSelection(OrderPacket command) {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 selectionCenter = command.action() == OrderPacket.FORMATION
+                ? centerOfSelection(mc, TYPED_SELECTION.entityIds()) : null;
         for (String squadId : TYPED_SELECTION.squadIds()) {
             int operation = command.action() == OrderPacket.ORDER ? 0
                     : command.action() == OrderPacket.FORMATION ? 1 : 2;
-            int kind = operation == 0 ? command.kind()
-                    : operation == 1 ? command.arg() : command.arg();
+            int kind = operation == 0 ? command.kind() : command.arg();
+            double x = command.x(), z = command.z();
+            if (operation == 1 && selectionCenter != null) {
+                Vec3 squadCenter = centerOfSelection(mc,
+                        TYPED_SELECTION.squads().getOrDefault(squadId, List.of()));
+                if (squadCenter != null) {
+                    x += squadCenter.x - selectionCenter.x;
+                    z += squadCenter.z - selectionCenter.z;
+                }
+            }
             send(new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), kind,
-                    command.x(), command.z(), command.target(), command.queue(), operation));
+                    x, z, command.target(), command.queue(), operation));
         }
         List<String> individuals = TYPED_SELECTION.individualIds();
         if (command.action() == OrderPacket.STANCE && !individuals.isEmpty()
                 && TYPED_SELECTION.squadIds().isEmpty()) {
-            Minecraft mc = Minecraft.getInstance();
             if (mc.player != null) mc.player.displayClientMessage(Component.literal(
                     "Постоянная стойка задаётся отрядам; одиночные NPC остаются самостоятельными"), true);
             return;
@@ -534,10 +544,34 @@ public final class CommandMode {
                 sendDirect(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
                         command.x(), command.z(), command.target(), command.queue(), 0));
             } else if (command.action() == OrderPacket.FORMATION) {
+                double x = command.x(), z = command.z();
+                if (selectionCenter != null) {
+                    Vec3 individualCenter = centerOfSelection(mc, individuals);
+                    if (individualCenter != null) {
+                        x += individualCenter.x - selectionCenter.x;
+                        z += individualCenter.z - selectionCenter.z;
+                    }
+                }
                 sendDirect(new OrderPacket(OrderPacket.FORMATION, individuals, 0,
-                        command.x(), command.z(), command.target(), command.queue(), command.arg()));
+                        x, z, command.target(), command.queue(), command.arg()));
             }
         }
+    }
+
+    /** Mean position of currently materialized members; absent strategic participants are never loaded. */
+    private static Vec3 centerOfSelection(Minecraft mc, List<String> ids) {
+        if (mc == null || mc.level == null || ids == null || ids.isEmpty()) return null;
+        double x = 0.0D, y = 0.0D, z = 0.0D;
+        int count = 0;
+        for (String id : ids) {
+            net.minecraft.world.entity.Entity entity = entityByUuid(mc, id);
+            if (entity == null || !entity.isAlive() || entity.level() != mc.level) continue;
+            x += entity.getX();
+            y += entity.getY();
+            z += entity.getZ();
+            count++;
+        }
+        return count == 0 ? null : new Vec3(x / count, y / count, z / count);
     }
 
     /**
