@@ -2571,12 +2571,12 @@ public final class CommandScreen extends Screen {
         g.drawString(font,"СОЗДАНИЕ · ОТРЯДЫ",x+30,y+7,0xFFFFD88B,false);
         drawCreatorTabs(g,x,y,w,true);
         int selectedCount=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
-        g.drawString(font,"−",x+w-70,y+7,0xFFE6D7B8,false);
-        g.drawString(font,String.valueOf(selectedCount),x+w-50,y+7,0xFFFFFFFF,false);
-        g.drawString(font,"+",x+w-25,y+7,0xFFE6D7B8,false);
-        g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
+        g.drawString(font,font.plainSubstrByWidth(minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий режим · без зданий и ресурсов"
-                :"Готовое здание + инструктор · склад + золото",x+8,y+22,0xFF9EAFC0,false);
+                :"Здание + инструктор · склад + золото",w-104),x+8,y+23,0xFF9EAFC0,false);
+        g.drawString(font,"−",x+w-78,y+23,0xFFE6D7B8,false);
+        g.drawString(font,String.valueOf(selectedCount),x+w-52,y+23,0xFFFFFFFF,false);
+        g.drawString(font,"+",x+w-24,y+23,0xFFE6D7B8,false);
         int rowY=y+39,shown=0;
         int visibleRows=Math.max(1,(h-39-34)/23);
         recruitScroll=Math.max(0,Math.min(recruitScroll,Math.max(0,recruitOptions.size()-visibleRows)));
@@ -2624,11 +2624,11 @@ public final class CommandScreen extends Screen {
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
         if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(px>=x+w-75);return;}
-        if(y<py+19){
+        if(y>=py+20&&y<py+39){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
-            if(x>=px+w-80&&x<px+w-54)next=Math.max(1,current-1);
-            else if(x>=px+w-36&&x<px+w-8)next=Math.min(minecraft.player!=null&&minecraft.player.isCreative()?1000:Squads.MAX_SIZE,current+1);
+            if(x>=px+w-86&&x<px+w-62)next=Math.max(1,current-1);
+            else if(x>=px+w-42&&x<px+w-10)next=Math.min(minecraft.player!=null&&minecraft.player.isCreative()?1000:Squads.MAX_SIZE,current+1);
             else return;
             recruitCount=next;
             if(recruitBatch.containsKey(selectedRecruitType))recruitBatch.put(selectedRecruitType,next);
