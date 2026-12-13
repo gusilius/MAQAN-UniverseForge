@@ -4349,9 +4349,18 @@ public final class CommandScreen extends Screen {
     /** Selection rings are projected around actual entities, not detached screen-space icons. */
     private void drawSelectedUnitMarkers(GuiGraphics g, int w, int h) {
         if (!showUnitOverlays) return;
+        Set<String> squadMembers = new HashSet<>();
+        if (CommandMode.RIG.view == CameraRig.View.HYBRID) {
+            CommandMode.selectedSquadMembers().values().forEach(squadMembers::addAll);
+        } else if (!selectedPersistentSquadId.isBlank()) {
+            // In Total-War view the server selection represents the selected
+            // permanent squad; its members are represented by one formation frame.
+            squadMembers.addAll(CommandMode.selected());
+        }
         int drawn = 0;
         for (String id : CommandMode.selected()) {
             if (drawn >= 64) break;
+            if (squadMembers.contains(id)) continue;
             net.minecraft.world.entity.Entity entity = selectedEntity(id);
             if (!(entity instanceof LivingEntity living) || !living.isAlive()) continue;
             double radius = Math.max(0.42D, living.getBbWidth() * 0.72D);
@@ -4361,23 +4370,19 @@ public final class CommandScreen extends Screen {
             if (center[2] <= 0) continue;
             int color = entity instanceof TroopEntity ? 0xFFFFD36B
                     : CommandMode.isWorkerEntity(living) ? 0xFF8BE28B : 0xFF69D7FF;
-            // One restrained, thin ground ring; avoid the heavy double halo.
-            {
-                double ringRadius = radius * 1.08D;
-                int ringColor = (color & 0x00FFFFFF) | 0x77000000;
-                double px = Double.NaN, py = Double.NaN;
-                for (int i = 0; i <= 32; i++) {
-                    double angle = Math.PI * 2.0D * i / 32.0D;
-                    double[] point = projectWorld(living.getX() + Math.cos(angle) * ringRadius - CommandMode.cam.x,
-                            y - CommandMode.cam.y,
-                            living.getZ() + Math.sin(angle) * ringRadius - CommandMode.cam.z, w, h);
-                    if (point[2] <= 0) { px = Double.NaN; py = Double.NaN; continue; }
-                    if (i > 0 && Double.isFinite(px) && Double.isFinite(py))
-                        line(g, px, py, point[0], point[1], ringColor);
-                    px = point[0]; py = point[1];
-                }
+            double ringRadius = radius * 1.08D;
+            int ringColor = (color & 0x00FFFFFF) | 0x77000000;
+            double px = Double.NaN, py = Double.NaN;
+            for (int i = 0; i <= 32; i++) {
+                double angle = Math.PI * 2.0D * i / 32.0D;
+                double[] point = projectWorld(living.getX() + Math.cos(angle) * ringRadius - CommandMode.cam.x,
+                        y - CommandMode.cam.y,
+                        living.getZ() + Math.sin(angle) * ringRadius - CommandMode.cam.z, w, h);
+                if (point[2] <= 0) { px = Double.NaN; py = Double.NaN; continue; }
+                if (i > 0 && Double.isFinite(px) && Double.isFinite(py))
+                    line(g, px, py, point[0], point[1], ringColor);
+                px = point[0]; py = point[1];
             }
-
             String label = living.getDisplayName().getString();
             g.drawCenteredString(font, font.plainSubstrByWidth(label, 112),
                     (int) center[0], (int) center[1] - 18, 0xFF101820);
@@ -4387,23 +4392,49 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /**
-     * Total War squad footprint: a second, larger ground contour groups the
-     * individually-ringed members into one permanent formation. It is shown
-     * only for a server-confirmed whole-squad selection, never for Warcraft
-     * marquee selections or transient control groups.
-     */
+    /** One Total-War footprint per selected permanent squad, never one per member or per army. */
     private void drawSelectedSquadMarker(GuiGraphics g, int w, int h) {
         if (!showUnitOverlays || minecraft == null || minecraft.level == null) return;
-        Map<String, List<String>> typedSquads = CommandMode.selectedSquadMembers();
-        if (CommandMode.RIG.view == CameraRig.View.HYBRID && !typedSquads.isEmpty()) {
-            for (Map.Entry<String, List<String>> entry : typedSquads.entrySet())
+        if (CommandMode.RIG.view == CameraRig.View.HYBRID) {
+            for (Map.Entry<String, List<String>> entry : CommandMode.selectedSquadMembers().entrySet())
                 drawSquadContour(g, w, h, entry.getKey(), new HashSet<>(entry.getValue()));
             return;
         }
         String squadId = selectedPersistentSquadId;
         if (squadId == null || squadId.isBlank() || CommandMode.selected().isEmpty()) return;
         drawSquadContour(g, w, h, squadId, new HashSet<>(CommandMode.selected()));
+    }
+
+    private record SquadGroundPoint(double x, double z) {}
+
+    private static double squadCross(SquadGroundPoint origin, SquadGroundPoint a, SquadGroundPoint b) {
+        return (a.x() - origin.x()) * (b.z() - origin.z())
+                - (a.z() - origin.z()) * (b.x() - origin.x());
+    }
+
+    private static List<SquadGroundPoint> squadHull(List<SquadGroundPoint> points) {
+        List<SquadGroundPoint> sorted = points.stream()
+                .distinct()
+                .sorted(Comparator.comparingDouble(SquadGroundPoint::x)
+                        .thenComparingDouble(SquadGroundPoint::z)).toList();
+        if (sorted.size() <= 2) return sorted;
+        List<SquadGroundPoint> lower = new ArrayList<>();
+        for (SquadGroundPoint point : sorted) {
+            while (lower.size() >= 2 && squadCross(lower.get(lower.size() - 2),
+                    lower.get(lower.size() - 1), point) <= 0) lower.remove(lower.size() - 1);
+            lower.add(point);
+        }
+        List<SquadGroundPoint> upper = new ArrayList<>();
+        for (int i = sorted.size() - 1; i >= 0; i--) {
+            SquadGroundPoint point = sorted.get(i);
+            while (upper.size() >= 2 && squadCross(upper.get(upper.size() - 2),
+                    upper.get(upper.size() - 1), point) <= 0) upper.remove(upper.size() - 1);
+            upper.add(point);
+        }
+        lower.remove(lower.size() - 1);
+        upper.remove(upper.size() - 1);
+        lower.addAll(upper);
+        return lower;
     }
 
     private void drawSquadContour(GuiGraphics g, int w, int h, String squadId, Set<String> memberIds) {
@@ -4414,35 +4445,37 @@ public final class CommandScreen extends Screen {
         }
         if (members.isEmpty()) return;
         double cx = 0.0D, cz = 0.0D, ground = 0.0D;
+        List<SquadGroundPoint> footprint = new ArrayList<>(members.size() * 4);
         for (LivingEntity member : members) {
             cx += member.getX();
             cz += member.getZ();
             ground += member.getY() + 0.06D;
+            double half = Math.max(0.42D, member.getBbWidth() * 0.55D) + 0.48D;
+            footprint.add(new SquadGroundPoint(member.getX() - half, member.getZ() - half));
+            footprint.add(new SquadGroundPoint(member.getX() - half, member.getZ() + half));
+            footprint.add(new SquadGroundPoint(member.getX() + half, member.getZ() - half));
+            footprint.add(new SquadGroundPoint(member.getX() + half, member.getZ() + half));
         }
         cx /= members.size();
         cz /= members.size();
         ground /= members.size();
-        double radius = 1.6D;
-        for (LivingEntity member : members)
-            radius = Math.max(radius, Math.hypot(member.getX() - cx, member.getZ() - cz)
-                    + Math.max(0.45D, member.getBbWidth() * 0.55D) + 0.9D);
-        radius = Math.min(36.0D, radius);
+        List<SquadGroundPoint> hull = squadHull(footprint);
+        if (hull.isEmpty()) return;
         int color = 0xFFFFD36B;
         double[] center = projectWorld(cx - CommandMode.cam.x, ground - CommandMode.cam.y,
                 cz - CommandMode.cam.z, w, h);
         if (center[2] <= 0) return;
         double previousX = Double.NaN, previousY = Double.NaN;
-        for (int i = 0; i <= 64; i++) {
-            double angle = Math.PI * 2.0D * i / 64.0D;
-            double[] point = projectWorld(cx + Math.cos(angle) * radius - CommandMode.cam.x,
-                    ground - CommandMode.cam.y,
-                    cz + Math.sin(angle) * radius - CommandMode.cam.z, w, h);
+        for (int i = 0; i <= hull.size(); i++) {
+            SquadGroundPoint vertex = hull.get(i % hull.size());
+            double[] point = projectWorld(vertex.x() - CommandMode.cam.x, ground - CommandMode.cam.y,
+                    vertex.z() - CommandMode.cam.z, w, h);
             if (point[2] <= 0) {
                 previousX = Double.NaN;
                 previousY = Double.NaN;
                 continue;
             }
-            if (i > 0 && Double.isFinite(previousX) && Double.isFinite(previousY)) {
+            if (Double.isFinite(previousX) && Double.isFinite(previousY)) {
                 line(g, previousX, previousY, point[0], point[1], 0xAA101820);
                 line(g, previousX, previousY, point[0], point[1], color);
             }
@@ -4453,7 +4486,7 @@ public final class CommandScreen extends Screen {
                 .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
         String label = (card == null ? "ОТРЯД" : card.name())
                 + " · " + members.size() + (card == null ? "" : " / " + card.count());
-        int labelY = (int) Math.round(center[1] - Math.min(42.0D, radius * 1.2D) - 12.0D);
+        int labelY = (int) Math.round(center[1] - 14.0D);
         int labelWidth = font.width(label);
         int labelX = (int) Math.round(center[0] - labelWidth * 0.5D);
         g.fill(labelX - 4, labelY - 2, labelX + labelWidth + 4, labelY + 10, 0xB910141D);
