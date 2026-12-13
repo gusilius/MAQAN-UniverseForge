@@ -2,6 +2,7 @@ package dev.worldforge.troops.mc.client;
 
 import dev.worldforge.mod.Json;
 import dev.worldforge.troops.mc.OrderPacket;
+import dev.worldforge.troops.Formations;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -73,7 +74,7 @@ public final class CampaignManagementScreen extends Screen {
                 boolean canResumeAttack = Boolean.TRUE.equals(row.get("canResumeAttack"));
                 int x = left + panelWidth - 244;
                 addRenderableWidget(Button.builder(Component.literal(canResumeAttack ? "Продолжить" : "Атака"),
-                                b -> choose(id, 0))
+                                b -> openDeployment(id))
                         .bounds(x, y + 2, 72, 22).build()).active = canChoose || canResumeAttack;
                 addRenderableWidget(Button.builder(Component.literal("Авторасчёт"), b -> choose(id, 1))
                         .bounds(x + 76, y + 2, 92, 22).build()).active = canChoose;
@@ -126,6 +127,11 @@ public final class CampaignManagementScreen extends Screen {
     private void openRecruitment(String fortId) {
         if (minecraft == null) return;
         minecraft.setScreen(new GarrisonRecruitmentScreen(this, fortId));
+    }
+
+    private void openDeployment(String encounter) {
+        if (minecraft == null) return;
+        minecraft.setScreen(new CampaignDeploymentScreen(encounter, this));
     }
 
     private void choose(String encounter, int choice) {
