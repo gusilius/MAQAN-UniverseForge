@@ -11,6 +11,7 @@ import dev.worldforge.mod.api.ActionResult;
 import dev.worldforge.army.ArmyEngine;
 import dev.worldforge.army.mc.ArmyMod;
 import dev.worldforge.troops.CampaignBattleCoordinator;
+import dev.worldforge.troops.ArmyStaffLedger;
 import dev.worldforge.troops.CampaignBattleDecision;
 import dev.worldforge.troops.CampaignArmyProjection;
 import dev.worldforge.troops.CampaignBattleDeployment;
@@ -119,6 +120,8 @@ public class TroopsMod {
     public static volatile TroopDefs DEFS = load(null);
     public static final Squads SQUADS = new Squads();
     public static final ArmyHierarchy HIERARCHY = new ArmyHierarchy();
+    /** Shared persistent staff, operations and intelligence dossier for the existing army hierarchy. */
+    public static final ArmyStaffLedger STAFF = new ArmyStaffLedger();
     /** Per-squad delegation policy; player-direct remains the default for legacy saves. */
     public static final dev.worldforge.troops.CommandDelegation DELEGATION = new dev.worldforge.troops.CommandDelegation();
     public static final Forts FORTS = new Forts();
@@ -404,6 +407,9 @@ public class TroopsMod {
             musterBudgetTick = Integer.MIN_VALUE;
             RETURNED_BODIES_PENDING.clear();
             SUPPLY.clear();
+            STAFF.clear();
+            Path staffFile = dir(server).resolve("wf_army_staff.json");
+            if (Files.exists(staffFile)) STAFF.fromJson(Files.readString(staffFile));
             Path f = dir(server).resolve("wf_squads.json");
             if (Files.exists(f)) SQUADS.fromJson(Files.readString(f));
             Path hf = dir(server).resolve("wf_army_hierarchy.json");
@@ -482,6 +488,7 @@ public class TroopsMod {
             snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_army_staff.json"), STAFF.toJson().getBytes(StandardCharsets.UTF_8));
             for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
                 snapshots.put(root.resolve("wf_campaign_battles_" + safeMapFile(entry.getKey()) + ".json"),
                         entry.getValue().toJson().getBytes(StandardCharsets.UTF_8));
