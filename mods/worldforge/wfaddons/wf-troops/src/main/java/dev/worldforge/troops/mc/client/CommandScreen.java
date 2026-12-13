@@ -1103,8 +1103,8 @@ public final class CommandScreen extends Screen {
             String[] primaryNames = {"Атака","Стоп","Оборона","Движение",
                     "Строить","Ремонт","Создать отряд","+",
                     "Кирка","Лопата","Топор","Молот"};
-            String[] abilityNames = {"Командир: приказ","Смена строя","Стойка","Патруль",
-                    "Следовать","Отступить","Создать / объединить отряд","Группы →",
+            String[] abilityNames = {"Атака с приказом","Смена строя","Стойка","Патруль",
+                    "Следовать","Отступить","Назначить командира","Группы →",
                     "Одиночный строй","Линия","Клин","Каре"};
             for (int i = 0; i < 12; i++) {
                 final int slot = i;
@@ -1400,13 +1400,28 @@ public final class CommandScreen extends Screen {
             case 3 -> armOrder(Squads.Kind.PATROL);
             case 4 -> sendSelectedOrder(Squads.Kind.FOLLOW);
             case 5 -> sendSelectedOrder(Squads.Kind.RETREAT);
-            case 6 -> createOrMergeSquad();
+            case 6 -> appointSelectedLeader(false);
             case 8 -> setFormationSlot(0);
             case 9 -> setFormationSlot(2);
             case 10 -> setFormationSlot(4);
             case 11 -> setFormationSlot(3);
             default -> { }
         }
+    }
+
+    /** UI action mirrors V / Ctrl+V and uses the existing canonical APPOINT server path. */
+    private void appointSelectedLeader(boolean remove) {
+        List<String> members = selectedFormationIds().stream()
+                .filter(id -> minecraft.player == null || !minecraft.player.getUUID().toString().equals(id))
+                .distinct().toList();
+        if (members.isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                    "Выберите солдата или NPC из постоянного отряда"), true);
+            return;
+        }
+        CommandMode.send(new OrderPacket(OrderPacket.APPOINT, members, 0, 0, 0, "", false, remove ? -1 : 1));
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                remove ? "Снятие командира отправлено" : "Назначение командира отправлено"), true);
     }
 
     private void createOrMergeSquad() {
@@ -3933,18 +3948,18 @@ public final class CommandScreen extends Screen {
                 if (order != null) CommandMode.send(order);
             }
             case GLFW.GLFW_KEY_M -> {
-                if (troopSelection.isEmpty()) {
-                    minecraft.player.displayClientMessage(Component.literal("Стойка доступна только для военных отрядов"), true);
+                List<String> stanceRecipients = !selectedPersistentSquadId.isBlank()
+                        ? commandableFormationSelection : troopSelection;
+                if (stanceRecipients.isEmpty()) {
+                    minecraft.player.displayClientMessage(Component.literal(
+                            "Стойка доступна для военных подразделений и выбранных постоянных отрядов"), true);
                     return true;
                 }
                 CommandMode.stance = (CommandMode.stance + 1) % Squads.Stance.values().length;
-                CommandMode.send(new OrderPacket(OrderPacket.STANCE, troopSelection, 0, 0, 0, "", false, CommandMode.stance));
+                CommandMode.send(new OrderPacket(OrderPacket.STANCE, stanceRecipients, 0, 0, 0, "", false, CommandMode.stance));
             }
             case GLFW.GLFW_KEY_F -> createOrMergeSquad();
-            case GLFW.GLFW_KEY_V -> {
-                if (commandableFormationSelection.isEmpty()) minecraft.player.displayClientMessage(Component.literal("Выберите солдата или NPC из постоянного отряда"), true);
-                else CommandMode.send(new OrderPacket(OrderPacket.APPOINT, commandableFormationSelection, 0, 0, 0, "", false, ctrl ? -1 : 1));
-            }
+            case GLFW.GLFW_KEY_V -> appointSelectedLeader(ctrl);
             case GLFW.GLFW_KEY_P -> {
                 if(!overPanel(mx,my)){
                     Vec3 patrol=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
