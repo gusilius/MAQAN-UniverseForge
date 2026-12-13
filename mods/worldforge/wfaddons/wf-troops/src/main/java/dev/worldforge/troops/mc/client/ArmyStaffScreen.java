@@ -31,7 +31,9 @@ public final class ArmyStaffScreen extends Screen {
     }
     private static final class ArmyRow {
         int id;
-        String key, name, realm, commander;
+        String key, name, realm, commander, formationKind = "ARMY";
+        int strategicMen;
+        final List<String> strategicRoster = new ArrayList<>();
         final List<CorpsRow> corps = new ArrayList<>();
     }
     private record Appointment(String army, String office, String character, long day) {}
@@ -93,6 +95,12 @@ public final class ArmyStaffScreen extends Screen {
                 army.name = string(map.get("name"));
                 army.realm = string(map.get("realm"));
                 army.commander = string(map.get("commander"));
+                army.formationKind = string(map.get("formationKind"));
+                army.strategicMen = integer(map.get("strategicMen"));
+                if (map.get("strategicUnits") instanceof List<?> strategicRows) for (Object rawUnit : strategicRows) {
+                    if (rawUnit instanceof Map<?, ?> unit)
+                        army.strategicRoster.add(string(unit.get("name")) + " × " + integer(unit.get("count")));
+                }
                 if (map.get("corps") instanceof List<?> corpsRows) for (Object rawCorps : corpsRows) {
                     if (!(rawCorps instanceof Map<?, ?> cm)) continue;
                     CorpsRow corps = new CorpsRow();
@@ -268,6 +276,16 @@ public final class ArmyStaffScreen extends Screen {
                 .bounds(width-104,40,92,18).build());
     }
 
+    private static String formationKindTitle(String value) {
+        return switch(value==null?"":value) {
+            case "SCOUT_PATROL" -> "Разведывательный дозор";
+            case "DETACHMENT" -> "Отдельный отряд";
+            case "BATTLE_GROUP" -> "Боевая группа";
+            case "CORPS" -> "Корпус";
+            case "ARMY" -> "Армия";
+            default -> "Соединение";
+        };
+    }
     private String formationKindTitle() {
         return switch(formationKind) {
             case SCOUT_PATROL -> "Разведывательный дозор";
@@ -402,7 +420,9 @@ public final class ArmyStaffScreen extends Screen {
         int y=panelY+106-scroll, bottom=panelY+panelH-30;
         for(int ai=0;ai<armies.size();ai++) {
             ArmyRow a=armies.get(ai);
-            if(y>=panelY+98&&y<bottom) treeRow(g,leftX+8,y,leftW-16,"▣  "+a.name+"  ·  "+a.realm,ai==armyIndex&&selectedLevel==0);
+            String formationLabel=formationKindTitle(a.formationKind);
+            String rowLabel="▣  "+a.name+"  ·  "+formationLabel+"  ·  "+a.strategicMen;
+            if(y>=panelY+98&&y<bottom) treeRow(g,leftX+8,y,leftW-16,rowLabel,ai==armyIndex&&selectedLevel==0);
             y+=19; if(ai!=armyIndex)continue;
             for(int ci=0;ci<a.corps.size();ci++) {
                 CorpsRow c=a.corps.get(ci);
@@ -439,8 +459,10 @@ public final class ArmyStaffScreen extends Screen {
         switch(tab) {
             case OVERVIEW -> {
                 if(a==null){line(g,"Стратегическая армия не выбрана.",x,y,0xFFBEC9D5);break;}
-                line(g,a.name+"  /  "+a.realm,x,y,0xFFFFD993);y+=22;
+                line(g,a.name+"  /  "+a.realm+"  ·  "+formationKindTitle(a.formationKind),x,y,0xFFFFD993);y+=22;
                 line(g,"Командующий: "+shortId(a.commander),x,y,0xFFE2E8EF);y+=17;
+                line(g,"Стратегическая численность: "+a.strategicMen,x,y,0xFFE2E8EF);y+=18;
+                for(String entry:a.strategicRoster){line(g,entry,x+8,y,0xFFB9C7D8);y+=15;}
                 int squads=0,soldiers=0,broken=0;
                 for(CorpsRow cr:a.corps){for(SquadRow sr:cr.squads){squads++;soldiers+=sr.count;if(sr.routed)broken++;}
                     for(DivisionRow dr:cr.divisions)for(SquadRow sr:dr.squads){squads++;soldiers+=sr.count;if(sr.routed)broken++;}}
