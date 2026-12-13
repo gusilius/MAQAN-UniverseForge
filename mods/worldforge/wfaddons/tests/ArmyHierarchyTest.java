@@ -81,6 +81,10 @@ public final class ArmyHierarchyTest {
         check(view.contains("\"divisions\"") && view.contains(division.id)
                         && view.contains("\"commander\":\"c19\""),
                 "staff hierarchy view exposes division membership and commander, not only persisted JSON");
+        String liveView = restored.viewJson(northRef, squads);
+        check(liveView.contains("\"formation\"") && liveView.contains("\"morale\"")
+                        && liveView.contains(first.id) && liveView.contains("\"order\""),
+                "staff projection enriches hierarchy with canonical squad readiness and orders");
         ArmyHierarchy foreignWorld = new ArmyHierarchy();
         foreignWorld.ensureArmy(otherWorldRef, "Армия другого мира", "player", "realm-north");
         boolean rejectedForeignWorld = false;
