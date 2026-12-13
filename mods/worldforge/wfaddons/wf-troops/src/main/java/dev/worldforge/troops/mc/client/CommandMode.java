@@ -469,6 +469,10 @@ public final class CommandMode {
 
     static void send(OrderPacket p) {
         if (p == null) return;
+        if (RIG.view == CameraRig.View.HYBRID
+                && !TYPED_SELECTION.entityIds().equals(selected())) {
+            TYPED_SELECTION.replaceIndividuals(selected());
+        }
         if (RIG.view == CameraRig.View.HYBRID && !TYPED_SELECTION.isEmpty()
                 && (p.action() == OrderPacket.ORDER || p.action() == OrderPacket.FORMATION
                 || p.action() == OrderPacket.STANCE)) {
@@ -985,6 +989,18 @@ public final class CommandMode {
     }
 
     static int selectedCommandObjectCount() { return TYPED_SELECTION.objectCount(); }
+    static CommandSelection.Snapshot typedSelectionSnapshot() {
+        if (RIG.view != CameraRig.View.HYBRID || !TYPED_SELECTION.entityIds().equals(selected()))
+            return new CommandSelection.Snapshot(Map.of(), selected());
+        return TYPED_SELECTION.snapshot();
+    }
+
+    static void restoreTypedSelection(CommandSelection.Snapshot snapshot) {
+        TYPED_SELECTION.restore(snapshot);
+        SEL.set(TYPED_SELECTION.entityIds());
+        CommandScreen.setSelectedSquad("");
+    }
+
     static int selectedCommandSquadCount() { return TYPED_SELECTION.squadIds().size(); }
     static int selectedCommandIndividualCount() { return TYPED_SELECTION.individualIds().size(); }
     static Map<String, List<String>> selectedSquadMembers() { return TYPED_SELECTION.squads(); }
