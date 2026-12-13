@@ -1177,6 +1177,39 @@ public final class CommandScreen extends Screen {
                 Double.toString(CommandMode.RIG.yaw), true, CommandMode.formation);
     }
 
+    /**
+     * Rotate the currently selected mixed formation in place, Total War style.
+     * The server reuses the canonical squad slots; only the facing changes.
+     */
+    private void rotateSelectedFormation(double degrees) {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty() || minecraft.level == null) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Выберите подразделение для поворота строя"), true);
+            return;
+        }
+        Set<String> wanted = new HashSet<>(ids);
+        double x = 0.0D, z = 0.0D;
+        float facing = 0.0F;
+        int count = 0;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (!entity.isAlive() || !wanted.contains(entity.getUUID().toString())) continue;
+            x += entity.getX();
+            z += entity.getZ();
+            if (count == 0) facing = entity.getYRot();
+            count++;
+        }
+        if (count == 0) return;
+        x /= count;
+        z /= count;
+        double yaw = net.minecraft.util.Mth.wrapDegrees(facing + degrees);
+        CommandMode.send(new OrderPacket(OrderPacket.FORMATION, ids, 0, x, z,
+                Double.toString(yaw), true, CommandMode.formation));
+        if (minecraft.player != null) minecraft.player.displayClientMessage(
+                Component.literal("Строй повёрнут на " + (degrees > 0 ? "+" : "") + Math.round(degrees)
+                        + "° · позиции отрядов сохранены"), true);
+    }
+
     private void setFormationSlot(int slot) {
         if (CommandMode.selected().isEmpty()) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Сначала выделите подразделение"), true);
@@ -3772,6 +3805,10 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (CommandMode.SEL.selected().isEmpty()) return true;
+        // Q/E rotate the selected formation without changing its center or
+        // canonical member slots. Right-drag remains available for free facing.
+        if (key == GLFW.GLFW_KEY_Q) { rotateSelectedFormation(-15.0D); return true; }
+        if (key == GLFW.GLFW_KEY_E) { rotateSelectedFormation(15.0D); return true; }
         List<String> sel = CommandMode.selected();
         // Formation, stance, squad grouping and appointment are military-squad
         // operations. Never send a mixed NPC/worker/player selection to the troop-only
