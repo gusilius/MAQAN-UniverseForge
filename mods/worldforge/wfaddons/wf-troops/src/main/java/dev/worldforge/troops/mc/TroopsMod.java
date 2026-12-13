@@ -5101,10 +5101,10 @@ public class TroopsMod {
                     + ":" + normalizedName + ":" + rawComposition).getBytes(StandardCharsets.UTF_8)).toString();
             Map<String, String> recruitmentOperations = new LinkedHashMap<>();
             for (var entry : composition.entrySet()) {
-                String requestId = UUID.nameUUIDFromBytes((base + ":" + entry.getKey())
+                String recruitmentRequestId = UUID.nameUUIDFromBytes((base + ":" + entry.getKey())
                         .getBytes(StandardCharsets.UTF_8)).toString();
                 recruitmentOperations.put(entry.getKey(),
-                        engine.stageRecruitment(requestId, "raise", realm, entry.getKey(), entry.getValue()));
+                        engine.stageRecruitment(recruitmentRequestId, "raise", realm, entry.getKey(), entry.getValue()));
             }
             // Persist every recruitment intent before any roster or treasury mutation.
             if (!ArmyMod.persistNow(source.getServer()))
