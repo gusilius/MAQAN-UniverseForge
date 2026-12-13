@@ -1152,7 +1152,7 @@ public final class CommandScreen extends Screen {
                         ? (slot == 7 ? (hasShiftDown() ? "← Командир" : "Отряды →") : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные" : abilityNames[i])
                         : slot == 7 && hasShiftDown() ? "← Строи" : primaryNames[i];
-                boolean active = formationCommandPage && slot < 9
+                boolean active = formationCommandPage && (slot < 6 || slot == 8)
                         ? Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)]
                             == new Formations.Type[]{Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
