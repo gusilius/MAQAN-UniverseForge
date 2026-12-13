@@ -379,7 +379,7 @@ public final class ArmyEngine {
         int capital = capital(realm);
         if (capital == 0) throw new TitleEditor.EditException("У государства нет земель");
         double amount = cost(type, n, "hire".equals(kind));
-        if ("raise".equals(kind) && pool(realm) + 1e-9 < n)
+        if ("raise".equals(kind) && unit.levy && pool(realm) + 1e-9 < n)
             throw new TitleEditor.EditException("Не хватает людей в ополчении: " + (int) pool(realm) + " из " + n);
         if (gold(realm) + 1e-9 < amount)
             throw new TitleEditor.EditException("Не хватает золота: " + (int) gold(realm) + " из " + Math.ceil(amount));
@@ -406,7 +406,7 @@ public final class ArmyEngine {
         if (unit == null) throw new TitleEditor.EditException("Тип армии больше не существует: " + pending.type());
         boolean mercenary = "hire".equals(pending.kind());
         double amount = cost(pending.type(), pending.count(), mercenary);
-        if (!mercenary && pool(pending.realm()) + 1e-9 < pending.count())
+        if (!mercenary && unit.levy && pool(pending.realm()) + 1e-9 < pending.count())
             throw new TitleEditor.EditException("После подготовки приказа изменился запас ополчения");
         int capital = capital(pending.realm());
         if (capital == 0) throw new TitleEditor.EditException("У государства больше нет земель для размещения армии");
@@ -417,7 +417,7 @@ public final class ArmyEngine {
                 "army-action-treasury:" + pending.operationId()))
             throw new TitleEditor.EditException("Казна отклонила оплату набора армии");
 
-        if (!mercenary) pool.put(pending.realm(), pool(pending.realm()) - pending.count());
+        if (!mercenary && unit.levy) pool.put(pending.realm(), pool(pending.realm()) - pending.count());
         Army army = armyAt(pending.realm(), capital, mercenary);
         army.add(pending.type(), pending.count());
         rememberArmyAction(pending.operationId(), pending.fingerprint(), Integer.toString(army.id));
