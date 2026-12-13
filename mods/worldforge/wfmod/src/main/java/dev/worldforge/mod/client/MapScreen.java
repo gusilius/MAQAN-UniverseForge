@@ -1170,8 +1170,9 @@ public class MapScreen extends Screen {
         if ("army".equals(marker.type)) {
             int men = markerInt(marker.desc, "men");
             String commander = markerValue(marker.desc, "commander");
-            lines.add(Component.literal("Полевая армия · " + men + " бойцов").withStyle(ChatFormatting.GRAY));
-            if (!commander.isBlank()) lines.add(Component.literal("Полководец: " + commander).withStyle(ChatFormatting.GRAY));
+            String formation = markerValue(marker.desc, "formation");
+            lines.add(Component.literal(formationTitle(formation) + " · " + men + " бойцов").withStyle(ChatFormatting.GRAY));
+            if (!commander.isBlank()) lines.add(Component.literal("Командир: " + commander).withStyle(ChatFormatting.GRAY));
             lines.add(Component.literal(markerValue(marker.desc, "moving").equals("true") ? "В движении" : "На позиции")
                     .withStyle(ChatFormatting.DARK_GRAY));
         } else {
@@ -1247,7 +1248,9 @@ public class MapScreen extends Screen {
         int textW = cardW - 61;
         String name = font.plainSubstrByWidth(marker.name, textW);
         g.drawString(font, name, textX, y + 10, 0xFFFFD778, false);
-        String category = marker.type == null ? "world-object" : marker.type.toUpperCase(java.util.Locale.ROOT);
+        String category = "army".equals(marker.type)
+                ? formationTitle(markerValue(marker.desc, "formation"))
+                : marker.type == null ? "world-object" : marker.type.toUpperCase(java.util.Locale.ROOT);
         g.drawString(font, category, textX, y + 23, 0xFF9EADBF, false);
         g.drawString(font, "X " + marker.x + "  Z " + marker.z, textX, y + 36, 0xFFCBD3DE, false);
 
@@ -1255,7 +1258,8 @@ public class MapScreen extends Screen {
         if ("army".equals(marker.type)) {
             int men = markerInt(marker.desc, "men");
             String commander = markerValue(marker.desc, "commander");
-            detail = men + " бойцов" + (commander.isBlank() ? "" : " · " + commander);
+            detail = formationTitle(markerValue(marker.desc, "formation")) + " · " + men + " бойцов"
+                    + (commander.isBlank() ? "" : " · " + commander);
         } else {
             int population = markerInt(marker.desc, "population");
             int buildings = markerInt(marker.desc, "buildings");
@@ -1287,6 +1291,16 @@ public class MapScreen extends Screen {
                     x + 8, y + 74, 0xFF9EADBF, false);
         else
             g.drawString(font, "Выбрано · клик по карте — сменить", x + 8, y + 74, 0xFF77869A, false);
+    }
+
+    private static String formationTitle(String formation) {
+        return switch (formation == null ? "" : formation) {
+            case "SCOUT_PATROL" -> "Разведывательный дозор";
+            case "DETACHMENT" -> "Отдельный отряд";
+            case "BATTLE_GROUP" -> "Боевая группа";
+            case "CORPS" -> "Корпус";
+            default -> "Полевая армия";
+        };
     }
 
     private static String markerValue(String description, String key) {
