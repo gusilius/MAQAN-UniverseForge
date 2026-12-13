@@ -274,7 +274,7 @@ public final class ArmyStaffScreen extends Screen {
             case DETACHMENT -> "Отдельный отряд";
             case BATTLE_GROUP -> "Боевая группа";
             case CORPS -> "Корпус";
-            default -> "Армия";
+            case ARMY -> "Самостоятельная армия";
         };
     }
     private String selectedFormationTypeName() {
@@ -286,7 +286,8 @@ public final class ArmyStaffScreen extends Screen {
                 dev.worldforge.army.Army.FormationKind.SCOUT_PATROL,
                 dev.worldforge.army.Army.FormationKind.DETACHMENT,
                 dev.worldforge.army.Army.FormationKind.BATTLE_GROUP,
-                dev.worldforge.army.Army.FormationKind.CORPS
+                dev.worldforge.army.Army.FormationKind.CORPS,
+                dev.worldforge.army.Army.FormationKind.ARMY
         };
         int index=0;for(int i=0;i<choices.length;i++)if(choices[i]==formationKind)index=i;
         formationKind=choices[(index+1)%choices.length];rebuild();
@@ -308,6 +309,7 @@ public final class ArmyStaffScreen extends Screen {
             String request=UUID.randomUUID().toString();
             ClientViews.command("wftroops staffformation create "+source.id+" "+formationKind.name()
                     +" "+type.id()+" "+count+" "+request+" "+name);
+            ClientViews.command("wftroops staff");
             message="Формирование отправлено серверу. Состав будет отделён от исходной армии без дублирования.";
         } catch(NumberFormatException invalid) { message="Введите положительную численность."; }
         catch(IllegalArgumentException invalid) { message="Введите название соединения."; }
