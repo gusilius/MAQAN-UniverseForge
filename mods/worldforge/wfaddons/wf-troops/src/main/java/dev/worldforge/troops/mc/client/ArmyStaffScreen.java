@@ -60,9 +60,9 @@ public final class ArmyStaffScreen extends Screen {
     private String selectedSquad = "", selectedOperation = "", selectedIntel = "";
     private Tab tab = Tab.OVERVIEW;
     private String selectedOffice = "CHIEF_OF_STAFF";
-    private EditBox characterBox, operationBox, xBox, zBox, formationNameBox, formationCountBox;
+    private EditBox characterBox, operationBox, xBox, zBox, formationNameBox, formationCompositionBox;
     private String characterValue = "", operationValue = "operation-1", xValue = "0", zValue = "0";
-    private String formationName = "Новый дозор", formationCount = "8";
+    private String formationName = "Новый дозор", formationComposition = "spear:8,archer:4";
     private int formationTypeIndex;
     private dev.worldforge.army.Army.FormationKind formationKind = dev.worldforge.army.Army.FormationKind.SCOUT_PATROL;
     private String message = "Выберите армию или соединение слева.";
@@ -206,9 +206,9 @@ public final class ArmyStaffScreen extends Screen {
             formationNameBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Название соединения"));
             formationNameBox.setMaxLength(64); formationNameBox.setValue(formationName);
             formationNameBox.setResponder(v->formationName=v); addRenderableWidget(formationNameBox);
-            formationCountBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("Численность"));
-            formationCountBox.setMaxLength(7); formationCountBox.setValue(formationCount);
-            formationCountBox.setResponder(v->formationCount=v); addRenderableWidget(formationCountBox);
+            formationCompositionBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("Состав type:count,type:count"));
+            formationCompositionBox.setMaxLength(512); formationCompositionBox.setValue(formationComposition);
+            formationCompositionBox.setResponder(v->formationComposition=v); addRenderableWidget(formationCompositionBox);
         } else {
             characterBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Character globalId"));
             characterBox.setMaxLength(64); characterBox.setValue(characterValue);
@@ -301,18 +301,15 @@ public final class ArmyStaffScreen extends Screen {
         if(source==null){message="Выберите исходную армию слева.";return;}
         if(formationTypes.isEmpty()){message="Каталог типов войск не получен от сервера.";return;}
         try {
-            int count=Integer.parseInt(formationCount.trim());
-            FormationTypeRow type=formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size()));
-            if(count<=0)throw new NumberFormatException();
+            String composition=formationComposition.trim();
             String name=formationName.trim();
-            if(name.isBlank())throw new IllegalArgumentException();
+            if(name.isBlank()||composition.isBlank()||composition.contains(" "))throw new IllegalArgumentException();
             String request=UUID.randomUUID().toString();
-            ClientViews.command("wftroops staffformation create "+source.id+" "+formationKind.name()
-                    +" "+type.id()+" "+count+" "+request+" "+name);
+            ClientViews.command("wftroops staffformationmix create "+source.id+" "+formationKind.name()
+                    +" "+request+" "+composition+" "+name);
             ClientViews.command("wftroops staff");
-            message="Формирование отправлено серверу. Состав будет отделён от исходной армии без дублирования.";
-        } catch(NumberFormatException invalid) { message="Введите положительную численность."; }
-        catch(IllegalArgumentException invalid) { message="Введите название соединения."; }
+            message="Формирование отправлено серверу. Смешанный состав будет отделён от исходной армии без дублирования.";
+        } catch(IllegalArgumentException invalid) { message="Проверьте название и состав: spear:8,archer:4."; }
     }
 
     private String officeTitle() {
@@ -542,10 +539,10 @@ public final class ArmyStaffScreen extends Screen {
         if(tab==Tab.FORMATIONS) {
             line(g,"Новое название",x,y,0xFFE8C78B);y+=18;
             line(g,formationName,x,y,0xFFE2E8EF);y+=22;
-            line(g,"Численность",x,y,0xFFE8C78B);y+=18;
-            line(g,formationCount,x,y,0xFFE2E8EF);y+=22;
+            line(g,"Состав соединения",x,y,0xFFE8C78B);y+=18;
+            line(g,formationComposition,x,y,0xFFE2E8EF);y+=22;
             line(g,"Тип: "+formationKindTitle(),x,y,0xFFB9C7D8);y+=18;
-            line(g,"Состав: "+selectedFormationTypeName(),x,y,0xFFB9C7D8);
+            line(g,"Формат: type:count,type:count",x,y,0xFFB9C7D8);
         } else if(tab==Tab.STAFF) {
             line(g,"Назначение должности",x,y,0xFFE8C78B);y+=18;
             line(g,officeTitle(),x,y,0xFFE2E8EF);
