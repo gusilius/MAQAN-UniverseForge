@@ -2542,13 +2542,9 @@ public final class CommandScreen extends Screen {
     }
 
     private void toggleRecruit(){
-        recruitOpen=!recruitOpen;
-        if(recruitOpen){
-            buildOpen=false;
-            npcCreateOpen=false;
-            conceptRightPanel=3;
-            if(recruitOptions.isEmpty())requestBuilds();
-        }
+        // The old military entry point now opens the shared creator directly.
+        // NPC and troop authoring remain one window with two tabs.
+        switchCreatorTab(true);
         picked=null;
     }
 
@@ -2622,7 +2618,7 @@ public final class CommandScreen extends Screen {
     }
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
-        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(px<px+w-75?false:true);return;}
+        if(y<py+24&&creatorTabHit(px,px,w)){switchCreatorTab(px>=px+w-75);return;}
         if(y<py+19){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
