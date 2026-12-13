@@ -39,12 +39,15 @@ public final class CameraRig {
     }
 
     public static final double MIN_ZOOM = 6, MAX_ZOOM = 192;
-    public static final double MIN_PITCH = 5, MAX_PITCH = 89;
+    public static final double MIN_PITCH = 16, MAX_PITCH = 88;
+    public static final double HYBRID_MIN_PITCH = 5, HYBRID_MAX_PITCH = 89;
     public static final double BASE_SPEED = 0.9, EDGE = 14;
     public static final double TERRAIN_CLEARANCE = 2.25;
     public static final double MIN_HEIGHT = 4, MAX_HEIGHT = 512, HEIGHT_STEP = 4;
     private final java.util.EnumMap<View, Double> heights = new java.util.EnumMap<>(View.class);
     private final java.util.EnumMap<View, Boolean> heightLocks = new java.util.EnumMap<>(View.class);
+    private record CameraPose(double yaw, double pitch, double zoom) {}
+    private final java.util.EnumMap<View, CameraPose> cameraPoses = new java.util.EnumMap<>(View.class);
     /** Current view's vertical offset from the player's feet, in blocks. */
     public double heightAbovePlayer = 68;
 
@@ -68,23 +71,42 @@ public final class CameraRig {
 
     public void setView(View v) {
         if (v == null) return;
+        if (view != v) rememberCameraPose();
         view = v;
         heightAbovePlayer = heightFor(v);
-        pitch = v.pitch;
-        setZoom(v.zoom);
-        targetPitch = pitch;
-        targetZoom = zoom;
-        transitioning = false;
+        applyCameraPose(v, false);
     }
 
     /** Begin a damped camera-preset transition without teleporting the camera boom. */
     public void transitionTo(View v) {
-        if (v == null) return;
+        if (v == null || v == view) return;
+        rememberCameraPose();
         view = v;
         heightAbovePlayer = heightFor(v);
-        targetPitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, v.pitch));
-        targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.zoom));
-        transitioning = true;
+        applyCameraPose(v, true);
+    }
+
+    private void rememberCameraPose() {
+        cameraPoses.put(view, new CameraPose(yaw, pitch, zoom));
+    }
+
+    private void applyCameraPose(View target, boolean animate) {
+        CameraPose saved = cameraPoses.get(target);
+        yaw = saved == null ? yaw : saved.yaw();
+        double nextPitch = saved == null ? target.pitch : saved.pitch();
+        double nextZoom = saved == null ? target.zoom : saved.zoom();
+        double minPitch = target == View.HYBRID ? HYBRID_MIN_PITCH : MIN_PITCH;
+        double maxPitch = target == View.HYBRID ? HYBRID_MAX_PITCH : MAX_PITCH;
+        double maxZoom = target == View.HYBRID ? MAX_ZOOM : 96.0D;
+        targetPitch = Math.max(minPitch, Math.min(maxPitch, nextPitch));
+        targetZoom = Math.max(MIN_ZOOM, Math.min(maxZoom, nextZoom));
+        if (animate) {
+            transitioning = true;
+        } else {
+            pitch = targetPitch;
+            zoom = targetZoom;
+            transitioning = false;
+        }
     }
 
     /** Frame-rate independent easing for pitch and boom length. */
@@ -104,8 +126,7 @@ public final class CameraRig {
         transitionTo(switch (view) {
             case SKY -> View.TACTICS;
             case TACTICS -> View.FREE;
-            case FREE -> View.HYBRID;
-            case HYBRID -> View.SKY;
+            case FREE -> View.TOP_DOWN;
             case TOP_DOWN -> View.STRATEGIC;
             case STRATEGIC -> View.SKY;
         });
@@ -136,16 +157,19 @@ public final class CameraRig {
         if (!Double.isFinite(dYaw) || !Double.isFinite(dPitch)) return;
         yaw = (yaw + dYaw) % 360;
         if (yaw < 0) yaw += 360;
-        double minPitch = view == View.HYBRID ? 5.0D : 16.0D;
-        pitch = Math.max(minPitch, Math.min(MAX_PITCH, pitch + dPitch));
+        double minPitch = view == View.HYBRID ? HYBRID_MIN_PITCH : MIN_PITCH;
+        double maxPitch = view == View.HYBRID ? HYBRID_MAX_PITCH : MAX_PITCH;
+        pitch = Math.max(minPitch, Math.min(maxPitch, pitch + dPitch));
         targetPitch = pitch;
         transitioning = false;
+        rememberCameraPose();
     }
 
     public void setZoom(double distance) {
         if (!Double.isFinite(distance)) return;
         double maxZoom = view == View.HYBRID ? MAX_ZOOM : 96.0D;
         zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, distance));
+        rememberCameraPose();
         targetZoom = zoom;
         transitioning = false;
     }
@@ -180,7 +204,8 @@ public final class CameraRig {
                 || !Double.isFinite(saved.yaw()) || !Double.isFinite(saved.pitch())
                 || !Double.isFinite(saved.zoom()) || !Double.isFinite(saved.leash())
                 || saved.zoom() < MIN_ZOOM || saved.zoom() > (saved.view() == View.HYBRID ? MAX_ZOOM : 96.0D)
-                || saved.pitch() < (saved.view() == View.HYBRID ? 5.0D : 16.0D) || saved.pitch() > MAX_PITCH
+                || saved.pitch() < (saved.view() == View.HYBRID ? HYBRID_MIN_PITCH : MIN_PITCH)
+                || saved.pitch() > (saved.view() == View.HYBRID ? HYBRID_MAX_PITCH : MAX_PITCH)
                 || saved.leash() < 8 || saved.leash() > 512) return false;
         view = saved.view();
         heightAbovePlayer = heightFor(view);
@@ -193,6 +218,7 @@ public final class CameraRig {
         targetPitch = pitch;
         targetZoom = zoom;
         transitioning = false;
+        rememberCameraPose();
         return true;
     }
 
