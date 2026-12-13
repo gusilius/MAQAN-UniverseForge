@@ -11,7 +11,7 @@ import java.util.*;
  */
 public final class TroopDefs {
     public record Unit(String id, String name, String role, double hp, double dmg, double range, double speed, double armor, double sight,
-                       int cost, double upkeep, String weapon, String head, String chest, String legs, String feet, String desc, double aura, double heal, double siege) {}
+                       int cost, double upkeep, String weapon, String offhand, String head, String chest, String legs, String feet, String desc, double aura, double heal, double siege) {}
 
     public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege");
     public final Map<String, Unit> units = new LinkedHashMap<>();
@@ -83,7 +83,7 @@ public final class TroopDefs {
         recruitmentCosts.remove(id);
         units.put(id, new Unit(id, str(u.get("name"), id), str(u.get("role"), "melee"), dbl(u.get("hp"), 20), dbl(u.get("dmg"), 3), dbl(u.get("range"), 2), dbl(u.get("speed"), 1),
                 dbl(u.get("armor"), 0), dbl(u.get("sight"), 24), (int) dbl(u.get("cost"), 10), dbl(u.get("upkeep"), 0.2),
-                str(u.get("weapon"), ""), str(u.get("head"), ""), str(u.get("chest"), ""), str(u.get("legs"), ""), str(u.get("feet"), ""), str(u.get("desc"), ""), dbl(u.get("aura"), 0), dbl(u.get("heal"), 0), dbl(u.get("siege"), 0)));
+                str(u.get("weapon"), ""), str(u.get("offhand"), ""), str(u.get("head"), ""), str(u.get("chest"), ""), str(u.get("legs"), ""), str(u.get("feet"), ""), str(u.get("desc"), ""), dbl(u.get("aura"), 0), dbl(u.get("heal"), 0), dbl(u.get("siege"), 0)));
         String building = str(u.get("recruitment_building"), "");
         if (!building.isEmpty()) recruitmentBuildings.put(id, building);
         if (u.get("recruitment_cost") instanceof Map<?, ?> raw) {
