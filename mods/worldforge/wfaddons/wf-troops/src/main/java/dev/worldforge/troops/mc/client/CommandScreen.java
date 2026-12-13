@@ -348,6 +348,8 @@ public final class CommandScreen extends Screen {
     private boolean npcCreateOpen;
     /** One shared authoring window switches between canonical people and troop squads. */
     private boolean creatorTroopsTab;
+    private boolean creatorArmyTab;
+    private String armyNameDraft = "Новая армия";
     /** Built-in wf_people profession IDs; custom datapack IDs remain editable in the profession field. */
     private static final String[] QUICK_PROFESSIONS = {
             "none","laborer","farmer","builder","lumberjack","porter","sawyer","stonemason",
@@ -1693,17 +1695,18 @@ public final class CommandScreen extends Screen {
     private void toggleNpcCreator() {
         npcCreateOpen=!npcCreateOpen;
         if(npcCreateOpen){
-            buildOpen=false;recruitOpen=false;creatorTroopsTab=false;
+            buildOpen=false;recruitOpen=false;creatorTroopsTab=false;creatorArmyTab=false;
             picked=null;conceptRightPanel=3;npcCreateField="name";
             if(recruitOptions.isEmpty())requestBuilds();
         }
     }
-    private void switchCreatorTab(boolean troops) {
-        creatorTroopsTab=troops;
+    private void switchCreatorTab(int tab) {
+        creatorTroopsTab=tab==1;
+        creatorArmyTab=tab==2;
         npcCreateOpen=true;
         recruitOpen=false;
         buildOpen=false;
-        if(troops&&recruitOptions.isEmpty())requestBuilds();
+        if(tab>0&&recruitOptions.isEmpty())requestBuilds();
     }
 
     private boolean inNpcCreatePanel(double px,double py) {
@@ -1744,7 +1747,7 @@ public final class CommandScreen extends Screen {
 
     private void npcCreatorClick(double px,double py) {
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
-        if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(px>=x+w-75);return;}
+        if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(creatorTabAt(px,x,w));return;}
         if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
         if(py>=y+28&&py<y+50){npcCreateField="name";return;}
         if(py>=y+62&&py<y+84){npcCreateField="profession";return;}
@@ -1780,20 +1783,27 @@ public final class CommandScreen extends Screen {
         g.drawString(font,font.plainSubstrByWidth(value,w-28),x+13,fy+6,0xFFE7EDF5,false);
     }
 
-    private boolean creatorTabHit(double px,int x,int w){return px>=x+w-120&&px<x+w-30;}
-    private void drawCreatorTabs(GuiGraphics g,int x,int y,int w,boolean troops){
+    private boolean creatorTabHit(double px,int x,int w){return px>=x+w-120&&px<x+w-18;}
+    private int creatorTabAt(double px,int x,int w){
+        int offset=(int)px-(x+w-120);
+        return offset<34?0:offset<68?1:2;
+    }
+    private void drawCreatorTabs(GuiGraphics g,int x,int y,int w,int active){
         int left=x+w-120, top=y+4;
-        g.fill(left,top,left+43,top+16,troops?0xFF263747:0xFF49613F);
-        g.fill(left+47,top,left+90,top+16,troops?0xFF49613F:0xFF263747);
-        g.drawCenteredString(font,"NPC",left+21,top+4,troops?0xFFB9C6D4:0xFFFFFFFF);
-        g.drawCenteredString(font,"ОТРЯДЫ",left+68,top+4,troops?0xFFFFFFFF:0xFFB9C6D4);
+        String[] labels={"NPC","ОТР","АРМ"};
+        for(int i=0;i<labels.length;i++){
+            int bx=left+i*34; boolean selected=i==active;
+            g.fill(bx,top,bx+31,top+16,selected?0xFF49613F:0xFF263747);
+            g.renderOutline(bx,top,31,16,selected?0xFFB9D58C:0xFF536D83);
+            g.drawCenteredString(font,labels[i],bx+15,top+4,selected?0xFFFFFFFF:0xFFB9C6D4);
+        }
     }
     private void drawNpcCreatorPanel(GuiGraphics g,int mouseX,int mouseY) {
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
         drawConceptWindow(g,"tools");
         if(!embeddedInMaqan){g.fill(x,y,x+w,y+h,0xE8101721);g.renderOutline(x,y,w,h,0xFF536D83);}
         g.drawString(font,"СОЗДАНИЕ · ЖИТЕЛИ",x+30,y+7,0xFFFFD88B,false);
-        drawCreatorTabs(g,x,y,w,false);
+        drawCreatorTabs(g,x,y,w,creatorArmyTab?2:creatorTroopsTab?1:0);
         g.drawString(font,"×",x+w-18,y+7,0xFFE6D7B8,false);
         g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий редактор · Character + физическое тело"
@@ -2574,7 +2584,7 @@ public final class CommandScreen extends Screen {
             g.renderOutline(x,y,w,h,0xFF536D83);
         }
         g.drawString(font,"СОЗДАНИЕ · ОТРЯДЫ",x+30,y+7,0xFFFFD88B,false);
-        drawCreatorTabs(g,x,y,w,true);
+        drawCreatorTabs(g,x,y,w,creatorArmyTab?2:1);
         int selectedCount=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
         g.drawString(font,font.plainSubstrByWidth(minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий режим · без зданий и ресурсов"
@@ -2628,7 +2638,7 @@ public final class CommandScreen extends Screen {
     }
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
-        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(px>=x+w-75);return;}
+        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(creatorTabAt(x,px,w));return;}
         if(y>=py+20&&y<py+39){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
