@@ -4461,6 +4461,19 @@ public class TroopsMod {
                                                                                         IntegerArgumentType.getInteger(ctx, "count"),
                                                                                         StringArgumentType.getString(ctx, "request"),
                                                                                         StringArgumentType.getString(ctx, "name")))))))))))
+                .then(Commands.literal("staffformationmix")
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("source", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("kind", StringArgumentType.word())
+                                                .then(Commands.argument("request", StringArgumentType.word())
+                                                        .then(Commands.argument("composition", StringArgumentType.word())
+                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                                        .executes(ctx -> createStaffFormationComposition(ctx.getSource(),
+                                                                                IntegerArgumentType.getInteger(ctx, "source"),
+                                                                                StringArgumentType.getString(ctx, "kind"),
+                                                                                StringArgumentType.getString(ctx, "request"),
+                                                                                StringArgumentType.getString(ctx, "composition"),
+                                                                                StringArgumentType.getString(ctx, "name"))))))))))
                 .then(Commands.literal("stafforder")
                         .then(Commands.argument("level", StringArgumentType.word())
                                 .then(Commands.argument("id", StringArgumentType.word())
@@ -5144,6 +5157,66 @@ public class TroopsMod {
             case CORPS -> "корпус";
             default -> "армия";
         };
+    }
+
+    private static int createStaffFormationComposition(CommandSourceStack src, int sourceArmyId,
+                                                               String kindName, String requestId,
+                                                               String compositionText, String name) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        if (actionsBlocked()) { src.sendFailure(Component.literal("Военные сохранения заблокированы до восстановления")); return 0; }
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        if (map == null || map.titles == null || !ModList.get().isLoaded("wf_army")) {
+            src.sendFailure(Component.literal("Стратегическая карта или модуль армий недоступны")); return 0;
+        }
+        syncArmyHierarchy();
+        ArmyRef sourceRef = armyRef(map, sourceArmyId);
+        ArmyHierarchy.ArmyNode sourceNode = sourceRef == null ? null : HIERARCHY.army(sourceRef);
+        if (sourceNode == null || !player.getUUID().toString().equals(sourceNode.owner)) {
+            src.sendFailure(Component.literal("Исходное соединение не найдено или принадлежит другому игроку")); return 0;
+        }
+        final dev.worldforge.army.Army.FormationKind kind;
+        try { kind = dev.worldforge.army.Army.FormationKind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
+        catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестный тип соединения")); return 0; }
+        try {
+            ArmyEngine engine = ArmyMod.armies(map);
+            dev.worldforge.army.Army source = engine.army(sourceArmyId);
+            Map<String, Integer> composition = new LinkedHashMap<>();
+            int total = 0;
+            for (String part : compositionText.split(",")) {
+                String[] pair = part.split(":", 2);
+                if (pair.length != 2 || !engine.types.containsKey(pair[0]))
+                    throw new IllegalArgumentException("Состав задаётся как type:count,type:count; неизвестный тип " + part);
+                int amount;
+                try { amount = Integer.parseInt(pair[1]); }
+                catch (NumberFormatException malformed) { throw new IllegalArgumentException("Некорректная численность в " + part); }
+                if (amount <= 0 || amount > 100000 || composition.putIfAbsent(pair[0], amount) != null)
+                    throw new IllegalArgumentException("Численность должна быть положительной, типы нельзя повторять");
+                if (source.count(pair[0]) < amount)
+                    throw new IllegalArgumentException("В исходном соединении не хватает " + engine.types.get(pair[0]).name);
+                if (total > 100000 - amount) throw new IllegalArgumentException("Состав соединения превышает 100000 бойцов");
+                total += amount;
+            }
+            if (composition.isEmpty() || composition.size() > 32)
+                throw new IllegalArgumentException("Укажите от 1 до 32 типов войск");
+            dev.worldforge.army.Army formed = engine.separateFormationOnce(requestId, sourceArmyId,
+                    source.realm, name, kind, composition);
+            ArmyRef formedRef = armyRef(map, formed.id);
+            ArmyHierarchy.ArmyNode node = HIERARCHY.ensureArmy(formedRef, formed.name,
+                    player.getUUID().toString(), formed.realm);
+            HIERARCHY.defaultCorps(node.ref);
+            if (!saveDurably()) {
+                src.sendFailure(Component.literal("Соединение создано в памяти, но общий checkpoint не подтверждён; новые приказы заблокированы"));
+                return 0;
+            }
+            src.sendSuccess(() -> Component.literal("Создано соединение «" + formed.name + "» · "
+                    + formationKindTitle(kind) + " · " + formed.men() + " бойцов"), false);
+            return 1;
+        } catch (RuntimeException failure) {
+            src.sendFailure(Component.literal("Не удалось создать соединение: " + failure.getMessage()));
+            return 0;
+        }
     }
 
     private static int createStaffOperation(CommandSourceStack src, int armyId, String operationId,
