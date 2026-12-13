@@ -1190,19 +1190,17 @@ public final class CommandScreen extends Screen {
         }
         Set<String> wanted = new HashSet<>(ids);
         double x = 0.0D, z = 0.0D;
-        float facing = 0.0F;
         int count = 0;
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (!entity.isAlive() || !wanted.contains(entity.getUUID().toString())) continue;
             x += entity.getX();
             z += entity.getZ();
-            if (count == 0) facing = entity.getYRot();
             count++;
         }
         if (count == 0) return;
         x /= count;
         z /= count;
-        double yaw = net.minecraft.util.Mth.wrapDegrees(facing + degrees);
+        double yaw = net.minecraft.util.Mth.wrapDegrees(CommandMode.RIG.yaw + degrees);
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, ids, 0, x, z,
                 Double.toString(yaw), true, CommandMode.formation));
         if (minecraft.player != null) minecraft.player.displayClientMessage(
@@ -1216,12 +1214,10 @@ public final class CommandScreen extends Screen {
         Set<String> selected = new HashSet<>(ids);
         double cx = 0.0D, cz = 0.0D;
         int members = 0;
-        float fallbackYaw = CommandMode.RIG.yaw;
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
             if (!selected.contains(entity.getUUID().toString()) || !entity.isAlive()) continue;
             cx += entity.getX();
             cz += entity.getZ();
-            if (members == 0) fallbackYaw = entity.getYRot();
             members++;
         }
         if (members == 0) return;
