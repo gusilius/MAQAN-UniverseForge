@@ -3431,9 +3431,15 @@ public final class CommandScreen extends Screen {
                 // Marquee selection composes temporary RTS units with persistent squads.
                 leavePersistentSquadCommandScope();
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
-                if (CommandMode.wholeSquadSelection()) {
-                    if (!shift) CommandMode.SEL.clear();
-                    // A Total War marquee expands every intersected permanent squad.
+                if (CommandMode.wholeSquadSelection()
+                        || CommandMode.RIG.view == CameraRig.View.HYBRID) {
+                    if (!shift) {
+                        CommandMode.SEL.clear();
+                        CommandMode.clearTypedCommandSelection();
+                    }
+                    // Total War and Hybrid resolve each intersected body server-side.
+                    // In Hybrid, squad members expand to one persistent squad object while
+                    // standalone bodies remain individual command recipients.
                     // Server responses use arg=2 (idempotent union), so a squad with
                     // several visible members is never accidentally toggled off.
                     Set<String> requested = new LinkedHashSet<>();
