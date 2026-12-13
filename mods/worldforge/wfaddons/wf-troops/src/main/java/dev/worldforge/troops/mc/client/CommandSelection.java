@@ -62,9 +62,7 @@ final class CommandSelection {
         }
         if (containingSquad != null) {
             squads.remove(containingSquad);
-            for (String member : containingMembers) {
-                if (!id.equals(member) && entityCount() < 200) individuals.add(member);
-            }
+            individuals.add(id);
             return;
         }
 
