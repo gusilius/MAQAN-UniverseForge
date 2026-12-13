@@ -3095,6 +3095,10 @@ public final class CommandScreen extends Screen {
         }
 
         boolean shift = hasShiftDown(), ctrl = hasControlDown();
+        if (button == 0 && x >= 10 && x <= 390 && y >= 10 && y <= 47) {
+            CommandMode.cycleControlProfile(minecraft);
+            return true;
+        }
         if (!embeddedInMaqan && clickHeightWidget(x, y)) return true;
 
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
@@ -3695,7 +3699,11 @@ public final class CommandScreen extends Screen {
                 CommandMode.RIG.pan(-dy * 0.01, -dx * 0.01, 1.0 / 60.0, false);
                 CommandMode.RIG.clamp(minecraft.player.getX(), minecraft.player.getZ());
             } else {
-                CommandMode.RIG.rotate(dx * 0.35, dy * 0.25);
+                double orbitSensitivity = CommandMode.RIG.view == CameraRig.View.HYBRID ? 0.52D
+                        : CommandMode.RIG.view == CameraRig.View.FREE ? 0.40D : 0.30D;
+                double tiltSensitivity = CommandMode.RIG.view == CameraRig.View.HYBRID ? 0.38D
+                        : CommandMode.RIG.view == CameraRig.View.FREE ? 0.28D : 0.22D;
+                CommandMode.RIG.rotate(dx * orbitSensitivity, dy * tiltSensitivity);
             }
         }
         if (button == 0 && zoomDragging) setZoomFromMouse(x);
@@ -4214,9 +4222,9 @@ public final class CommandScreen extends Screen {
             case HYBRID -> "СВОБОДА · юниты + отряды";
         };
         String hint = switch (CommandMode.RIG.view) {
-            case HYBRID -> "СКМ — вращение · Shift+ПКМ протянуть — строй · Ctrl+колесо — высота · колесо — масштаб";
-            case FREE -> "ПКМ протянуть — направление строя · СКМ — обзор · Tab — режим";
-            default -> "WASD / края — обзор · Q/E — поворот · Tab — режим";
+            case HYBRID -> "Клик по плашке / Tab — профиль · СКМ — вращение · Shift+ПКМ — строй · Ctrl+колесо — высота";
+            case FREE -> "Клик по плашке / Tab — профиль · ПКМ протянуть — строй · СКМ — обзор";
+            default -> "Клик по плашке / Tab — профиль · WASD / края — обзор · Q/E — поворот";
         };
         int x = 10, y = 10;
         int width = Math.max(font.width(profile), Math.max(font.width(camera), font.width(hint))) + 18;
