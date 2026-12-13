@@ -1763,6 +1763,11 @@ public final class CommandScreen extends Screen {
             else if(px>=x+w-24)npcCreateCount=Math.min(100,npcCreateCount+1);
             return;
         }
+        if(py>=y+293&&py<y+322){
+            int at=java.util.Arrays.asList(QUICK_PROFESSIONS).indexOf(npcProfessionDraft);
+            npcProfessionDraft=QUICK_PROFESSIONS[(Math.max(0,at)+1)%QUICK_PROFESSIONS.length];
+            npcCreateField="profession";return;
+        }
         if(py>=y+h-25){submitNpcCreation();return;}
         if(py<y+24)npcCreateOpen=false;
     }
