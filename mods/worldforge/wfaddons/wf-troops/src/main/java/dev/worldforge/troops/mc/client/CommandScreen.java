@@ -370,6 +370,8 @@ public final class CommandScreen extends Screen {
     private boolean controlGroupCommandPage;
     /** Fourth command-card page exposes NPC creation and mixed-squad authoring. */
     private boolean npcCommandPage;
+    /** Fifth command-card page exposes all formation presets and facing controls. */
+    private boolean formationCommandPage;
     private BlockPos cachedTreeOrigin;
     private TreeBounds cachedTreeBounds;
     private final java.util.LinkedHashMap<Long, TreeBounds> treeBoundsCache = new java.util.LinkedHashMap<>();
@@ -1128,21 +1130,37 @@ public final class CommandScreen extends Screen {
                 List<SquadCard> cards = persistentSquadCards;
                 SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
-                String label = npcCommandPage
+                String[] formationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
+                String label = formationCommandPage
+                        ? (slot < 9 ? "Строй: " + formationNames[slot]
+                        : slot == 9 ? "← NPC" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
+                        : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
                         : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Военный набор"
-                        : slot == 6 ? "← Отряды" : "Готово →")
+                        : slot == 6 ? "← Отряды" : "Строи →")
                         : persistentSquadPage
                         ? (slot == 7 ? "NPC →" : slot == 6 ? "Обновить отряды"
                             : squadCard == null ? "Пусто" : "Отряд " + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
                         ? (slot == 7 ? "Отряды →" : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? abilityNames[i] : primaryNames[i];
-                boolean active = persistentSquadPage && squadCard != null
+                boolean active = formationCommandPage && slot < 9
+                        ? Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)]
+                            == new Formations.Type[]{Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
+                                Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
+                                Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK}[slot]
+                        : persistentSquadPage && squadCard != null
                         ? squadCard.id().equals(selectedPersistentSquadId)
                         : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
+                    if (formationCommandPage) {
+                        if (slot < 9) setFormationSlot(slot);
+                        else if (slot == 9) { formationCommandPage = false; npcCommandPage = true; }
+                        else if (slot == 10) rotateSelectedFormation(-15.0D);
+                        else if (slot == 11) rotateSelectedFormation(15.0D);
+                        return;
+                    }
                     if (npcCommandPage) {
                         switch (slot) {
                             case 0 -> { conceptLeftPanel = 5; toggleNpcCreator(); }
@@ -1156,20 +1174,25 @@ public final class CommandScreen extends Screen {
                             }
                             case 5 -> toggleRecruit();
                             case 6 -> { npcCommandPage = false; persistentSquadPage = true; requestPersistentSquads(); }
-                            case 7 -> { npcCommandPage = false; persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; }
+                            case 7 -> { npcCommandPage = false; formationCommandPage = true; }
                             default -> { }
                         }
                         return;
                     }
                     if (slot == 7) {
+                        boolean backwards = hasShiftDown();
                         if (persistentSquadPage) {
-                            persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; npcCommandPage = true;
+                            if (backwards) { persistentSquadPage = false; controlGroupCommandPage = true; }
+                            else { persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; npcCommandPage = true; }
                         } else if (controlGroupCommandPage) {
-                            persistentSquadPage = true; requestPersistentSquads();
+                            if (backwards) { controlGroupCommandPage = false; commanderCommandPage = true; }
+                            else { persistentSquadPage = true; requestPersistentSquads(); }
                         } else if (commanderCommandPage) {
-                            controlGroupCommandPage = true;
+                            if (backwards) commanderCommandPage = false;
+                            else controlGroupCommandPage = true;
                         } else {
-                            commanderCommandPage = true;
+                            if (backwards) { formationCommandPage = true; npcCommandPage = false; }
+                            else commanderCommandPage = true;
                         }
                         return;
                     }
@@ -1827,8 +1850,10 @@ public final class CommandScreen extends Screen {
             case "Командир: приказ" -> "★";
             case "Смена строя" -> "▦";
             case "Стойка" -> "⬟";
-            case "Группы →", "Отряды →", "NPC →", "Готово →" -> "➜";
-            case "← Отряды" -> "←";
+            case "Группы →", "Отряды →", "NPC →", "Строи →" -> "➜";
+            case "← Отряды", "← NPC" -> "←";
+            case "Поворот −15°" -> "↶";
+            case "Поворот +15°" -> "↷";
             case "Создать NPC" -> "✚";
             case "Выбрать NPC", "Выбрать NPC рядом", "Выбрать всех NPC" -> "♟";
             case "Создать смешанный отряд", "Отделить в отряд" -> "⚑";
