@@ -518,6 +518,55 @@ public final class ArmyEngine {
         return army;
     }
 
+
+    /**
+     * Detaches the exact newly recruited composition into its own strategic army.
+     * Recruitment receipts remain attached to the source roster, while this stable
+     * operation receipt makes the resulting army identity replay-safe.
+     */
+    public synchronized Army separateCompositionOnce(String requestId, int sourceArmyId, String realm,
+                                                       String name, Map<String, Integer> composition) {
+        String operationId = armyActionKey(requestId);
+        TreeMap<String, Integer> ordered = new TreeMap<>();
+        if (composition == null || composition.isEmpty() || composition.size() > 32)
+            throw new TitleEditor.EditException("Состав новой армии пуст или слишком велик");
+        for (var entry : composition.entrySet()) {
+            if (entry.getKey() == null || !types.containsKey(entry.getKey())
+                    || entry.getValue() == null || entry.getValue() <= 0)
+                throw new TitleEditor.EditException("Некорректный состав новой армии");
+            ordered.put(entry.getKey(), entry.getValue());
+        }
+        String fingerprint = armyActionFingerprint("separate-composition", realm,
+                Integer.toString(sourceArmyId), name == null ? "" : name, Json.write(ordered));
+        String prior = priorArmyActionResult(operationId, fingerprint);
+        if (prior != null) return army(Integer.parseInt(prior));
+        requireReceiptCapacity();
+        Army source = army(sourceArmyId);
+        if (!Objects.equals(source.realm, realm) || source.moving() || source.siegeTitle != 0)
+            throw new TitleEditor.EditException("Исходная армия изменила государство, движется или участвует в осаде");
+        for (var entry : ordered.entrySet())
+            if (source.count(entry.getKey()) < entry.getValue())
+                throw new TitleEditor.EditException("В исходном соединении не хватает " + types.get(entry.getKey()).name);
+        String armyName = name == null ? "" : name.trim();
+        if (armyName.isEmpty()) armyName = "Армия " + nextArmy;
+        if (armyName.length() > 64 || armyName.indexOf('\\n') >= 0 || armyName.indexOf('\\r') >= 0)
+            throw new TitleEditor.EditException("Название армии должно быть не длиннее 64 символов");
+        Army formed = new Army(nextArmy++, realm, armyName, source.location);
+        formed.martial = source.martial;
+        for (var entry : ordered.entrySet()) {
+            source.units.merge(entry.getKey(), -entry.getValue(), Integer::sum);
+            if (source.count(entry.getKey()) <= 0) source.units.remove(entry.getKey());
+            formed.add(entry.getKey(), entry.getValue());
+        }
+        armies.put(formed.id, formed);
+        rememberArmyAction(operationId, fingerprint, Integer.toString(formed.id));
+        invalidate();
+        PersistenceBridge bridge = persistenceBridge;
+        if (bridge == null || bridge.actionsBlocked() || !bridge.persist() || bridge.actionsBlocked())
+            throw new TitleEditor.EditException("Новая армия сформирована в памяти, но checkpoint не подтверждён");
+        return formed;
+    }
+
     public Army army(int id) { Army a = armies.get(id); if (a == null) throw new TitleEditor.EditException("Нет армии " + id); return a; }
 
     /**
