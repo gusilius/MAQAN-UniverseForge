@@ -348,6 +348,9 @@ public final class CommandScreen extends Screen {
     private boolean npcCreateOpen;
     private String npcNameDraft = "Поселенец";
     private String npcProfessionDraft = "none";
+    private String npcGenderDraft = "m";
+    private String npcCultureDraft = "none";
+    private String npcTraitsDraft = "none";
     private String npcCreateField = "name";
     private int npcCreateCount = 1;
     private int recruitCount=1;
@@ -1692,13 +1695,19 @@ public final class CommandScreen extends Screen {
             return;
         }
         String name=npcNameDraft.trim(), profession=npcProfessionDraft.trim().toLowerCase(Locale.ROOT);
-        if(name.isBlank()||name.length()>64||!profession.matches("[a-z0-9_.-]{1,48}")){
-            minecraft.player.displayClientMessage(Component.literal("Проверьте имя (1–64 символа) и ID профессии. Для списка: /wfpeople professions"),true);
+        String gender=npcGenderDraft.trim().toLowerCase(Locale.ROOT);
+        String culture=npcCultureDraft.trim().toLowerCase(Locale.ROOT);
+        String traits=npcTraitsDraft.trim().toLowerCase(Locale.ROOT);
+        if(name.isBlank()||name.length()>64||!profession.matches("[a-z0-9_.-]{1,48}")
+                || !java.util.Set.of("m","f","x").contains(gender)
+                || !culture.matches("[a-z0-9_.-]{1,48}")
+                || !traits.matches("[a-z0-9_.,-]{1,256}")){
+            minecraft.player.displayClientMessage(Component.literal("Проверьте имя, профессию, пол m/f/x, культуру и ID черт через запятую."),true);
             return;
         }
         String escaped=name.replace("\\","\\\\").replace("\"","\\\"");
-        minecraft.player.connection.sendCommand("wfpeople create \""+escaped+"\" "+profession+" "+npcCreateCount);
-        minecraft.player.displayClientMessage(Component.literal("Отправлен запрос создания NPC: "+name+" · "+profession+" · "+npcCreateCount),true);
+        minecraft.player.connection.sendCommand("wfpeople create \""+escaped+"\" "+profession+" "+npcCreateCount+" "+gender+" "+culture+" "+traits);
+        minecraft.player.displayClientMessage(Component.literal("Запрос NPC: "+name+" · "+profession+" · "+gender+" · "+culture+" · "+npcCreateCount),true);
         npcCreateOpen=false;
     }
 
@@ -1707,13 +1716,24 @@ public final class CommandScreen extends Screen {
         if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
         if(py>=y+28&&py<y+50){npcCreateField="name";return;}
         if(py>=y+62&&py<y+84){npcCreateField="profession";return;}
-        if(py>=y+96&&py<y+118){
+        if(py>=y+96&&py<y+118){npcCreateField="gender";return;}
+        if(py>=y+130&&py<y+152){npcCreateField="culture";return;}
+        if(py>=y+164&&py<y+186){npcCreateField="traits";return;}
+        if(py>=y+198&&py<y+220){
             if(px>=x+w-108&&px<x+w-78)npcCreateCount=Math.max(1,npcCreateCount-1);
             else if(px>=x+w-24)npcCreateCount=Math.min(100,npcCreateCount+1);
             return;
         }
         if(py>=y+h-25){submitNpcCreation();return;}
         if(py<y+24)npcCreateOpen=false;
+    }
+
+    private void drawNpcField(GuiGraphics g,int x,int y,int w,String label,int offset,String field,String value) {
+        int fy=y+offset;
+        g.drawString(font,label,x+9,fy-10,0xFFB9C6D4,false);
+        g.fill(x+8,fy,x+w-8,fy+19,0xFF111923);
+        g.renderOutline(x+8,fy,w-16,19,field.equals(npcCreateField)?0xFFE6C875:0xFF536D83);
+        g.drawString(font,font.plainSubstrByWidth(value,w-28),x+13,fy+6,0xFFE7EDF5,false);
     }
 
     private void drawNpcCreatorPanel(GuiGraphics g,int mouseX,int mouseY) {
@@ -1725,21 +1745,18 @@ public final class CommandScreen extends Screen {
         g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий редактор · Character + физическое тело"
                 :"Требуется творческий режим",x+8,y+20,0xFF9EAFC0,false);
-        int nameY=y+28, professionY=y+62, countY=y+96;
-        g.drawString(font,"Имя персонажа",x+9,nameY-10,0xFFB9C6D4,false);
-        g.fill(x+8,nameY,x+w-8,nameY+19,0xFF111923);
-        g.renderOutline(x+8,nameY,w-16,19,"name".equals(npcCreateField)?0xFFE6C875:0xFF536D83);
-        g.drawString(font,font.plainSubstrByWidth(npcNameDraft,w-28),x+13,nameY+6,0xFFE7EDF5,false);
-        g.drawString(font,"ID профессии",x+9,professionY-10,0xFFB9C6D4,false);
-        g.fill(x+8,professionY,x+w-8,professionY+19,0xFF111923);
-        g.renderOutline(x+8,professionY,w-16,19,"profession".equals(npcCreateField)?0xFFE6C875:0xFF536D83);
-        g.drawString(font,font.plainSubstrByWidth(npcProfessionDraft,w-28),x+13,professionY+6,0xFFE7EDF5,false);
+        drawNpcField(g,x,y,w,"Имя персонажа",28,"name",npcNameDraft);
+        drawNpcField(g,x,y,w,"ID профессии",62,"profession",npcProfessionDraft);
+        drawNpcField(g,x,y,w,"Пол (m / f / x)",96,"gender",npcGenderDraft);
+        drawNpcField(g,x,y,w,"ID культуры",130,"culture",npcCultureDraft);
+        drawNpcField(g,x,y,w,"Черты через запятую",164,"traits",npcTraitsDraft);
+        int countY=y+198;
         g.drawString(font,"Количество",x+9,countY+5,0xFFB9C6D4,false);
         g.fill(x+w-104,countY,x+w-82,countY+20,0xFF263747);g.drawCenteredString(font,"−",x+w-93,countY+6,0xFFE7EDF5);
         g.drawCenteredString(font,Integer.toString(npcCreateCount),x+w-52,countY+6,0xFFE7EDF5);
         g.fill(x+w-22,countY,x+w,countY+20,0xFF263747);g.drawCenteredString(font,"+",x+w-11,countY+6,0xFFE7EDF5);
         g.drawString(font,"Профессии: /wfpeople professions",x+9,countY+27,0xFF8F9EAD,false);
-        g.drawString(font,"Создаётся запись Character и привязанное тело NPC",x+9,countY+40,0xFF8F9EAD,false);
+        g.drawString(font,"Культура и черты сохраняются в Character",x+9,countY+40,0xFF8F9EAD,false);
         int by=y+h-24;
         g.fill(x+8,by,x+w-8,by+18,0xFF315A46);g.renderOutline(x+8,by,w-16,18,0xFF8FBF91);
         g.drawCenteredString(font,"СОЗДАТЬ "+npcCreateCount+" NPC",x+w/2,by+5,0xFFE9F4E9);
@@ -3952,10 +3969,21 @@ public final class CommandScreen extends Screen {
         if (npcCreateOpen) {
             if(key==GLFW.GLFW_KEY_ESCAPE){npcCreateOpen=false;return true;}
             if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER){submitNpcCreation();return true;}
-            if(key==GLFW.GLFW_KEY_TAB){npcCreateField="name".equals(npcCreateField)?"profession":"name";return true;}
+            if(key==GLFW.GLFW_KEY_TAB){
+                String[] fields={"name","profession","gender","culture","traits"};
+                int at=java.util.Arrays.asList(fields).indexOf(npcCreateField);
+                npcCreateField=fields[(at+1)%fields.length];
+                return true;
+            }
             if(key==GLFW.GLFW_KEY_BACKSPACE){
-                if("name".equals(npcCreateField)&&!npcNameDraft.isEmpty())npcNameDraft=npcNameDraft.substring(0,npcNameDraft.length()-1);
-                else if("profession".equals(npcCreateField)&&!npcProfessionDraft.isEmpty())npcProfessionDraft=npcProfessionDraft.substring(0,npcProfessionDraft.length()-1);
+                switch(npcCreateField){
+                    case "name" -> {if(!npcNameDraft.isEmpty())npcNameDraft=npcNameDraft.substring(0,npcNameDraft.length()-1);}
+                    case "profession" -> {if(!npcProfessionDraft.isEmpty())npcProfessionDraft=npcProfessionDraft.substring(0,npcProfessionDraft.length()-1);}
+                    case "gender" -> {if(!npcGenderDraft.isEmpty())npcGenderDraft=npcGenderDraft.substring(0,npcGenderDraft.length()-1);}
+                    case "culture" -> {if(!npcCultureDraft.isEmpty())npcCultureDraft=npcCultureDraft.substring(0,npcCultureDraft.length()-1);}
+                    case "traits" -> {if(!npcTraitsDraft.isEmpty())npcTraitsDraft=npcTraitsDraft.substring(0,npcTraitsDraft.length()-1);}
+                    default -> { }
+                }
             }
             return true;
         }
@@ -4159,12 +4187,15 @@ public final class CommandScreen extends Screen {
     @Override public boolean keyReleased(int key, int scan, int mods) { return true; }
     @Override public boolean charTyped(char c, int mods) {
         if(npcCreateOpen&&!java.lang.Character.isISOControl(c)){
-            if("name".equals(npcCreateField)&&npcNameDraft.length()<64
-                    &&(java.lang.Character.isLetterOrDigit(c)||java.lang.Character.isWhitespace(c)||c=='_'||c=='-'||c=='\''))
-                npcNameDraft+=c;
-            else if("profession".equals(npcCreateField)&&npcProfessionDraft.length()<48
-                    &&(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'))
-                npcProfessionDraft+=java.lang.Character.toLowerCase(c);
+            boolean idChar=(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.');
+            switch(npcCreateField){
+                case "name" -> {if(npcNameDraft.length()<64&&(java.lang.Character.isLetterOrDigit(c)||java.lang.Character.isWhitespace(c)||c=='_'||c=='-'||c=='\''))npcNameDraft+=c;}
+                case "profession" -> {if(npcProfessionDraft.length()<48&&idChar)npcProfessionDraft+=java.lang.Character.toLowerCase(c);}
+                case "gender" -> {if(npcGenderDraft.length()<1&&(c=='m'||c=='f'||c=='x'||c=='M'||c=='F'||c=='X'))npcGenderDraft+=java.lang.Character.toLowerCase(c);}
+                case "culture" -> {if(npcCultureDraft.length()<48&&idChar)npcCultureDraft+=java.lang.Character.toLowerCase(c);}
+                case "traits" -> {if(npcTraitsDraft.length()<256&&(idChar||c==','))npcTraitsDraft+=java.lang.Character.toLowerCase(c);}
+                default -> { }
+            }
             return true;
         }
         return true;
