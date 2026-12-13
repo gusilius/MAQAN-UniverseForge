@@ -6,6 +6,7 @@ import dev.worldforge.troops.CommanderTactics;
 import dev.worldforge.troops.Morale;
 import dev.worldforge.troops.Leadership;
 import dev.worldforge.troops.Squads;
+import dev.worldforge.troops.FormationSlotAvailability;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 
@@ -105,9 +106,10 @@ final class TroopController {
                         if (!far) yaw = s.yaw; else s.yaw = yaw;
                     }
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
-                            o.x(), o.z(), yaw);
+                            o.x(), o.z(), yaw, alive.get(0).level());
                     List<double[]> arrivalTargets = new ArrayList<>(alive.size());
                     List<double[]> arrivalPositions = new ArrayList<>(alive.size());
+                    boolean allSlotsAvailable = true;
                     // Advance in assigned ranks; engage threats that reach the line without
                     // making every soldier abandon its slot to chase the same target.
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
@@ -121,6 +123,12 @@ final class TroopController {
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
                         double[] w = world.get(slot);
+                        if (!FormationSlotAvailability.usable(w)) {
+                            allSlotsAvailable = false;
+                            t.hasDest = false;
+                            t.getNavigation().stop();
+                            continue;
+                        }
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw;
                         t.forced = null;
                         t.engage = eng;
@@ -134,7 +142,7 @@ final class TroopController {
                     }
                     // Each member must reach its own assigned slot. Averages can hide
                     // blocked stragglers and let the formation unlock prematurely.
-                    if (Formations.allArrived(arrivalTargets, arrivalPositions, reform ? 1.25 : 1.5)) {
+                    if (allSlotsAvailable && Formations.allArrived(arrivalTargets, arrivalPositions, reform ? 1.25 : 1.5)) {
                         if (reform || o.kind() == Squads.Kind.ATTACK_MOVE) {
                             // Keep the battle-line anchor after reaching the destination.
                             // Attack-move transitions into a held formation, never a chase.
@@ -153,12 +161,15 @@ final class TroopController {
                     double[] destination = new double[]{o.x(), o.z()};
                     double yaw = Formations.yawTo(cx, cz, destination[0], destination[1]);
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
-                            destination[0], destination[1], yaw);
+                            destination[0], destination[1], yaw, alive.get(0).level());
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
                         double[] point = world.get(slot);
+                        if (!FormationSlotAvailability.usable(point)) {
+                            t.hasDest = false; t.getNavigation().stop(); continue;
+                        }
                         t.hasDest = true; t.destX = point[0]; t.destZ = point[1];
                         t.destYaw = yaw; t.forced = null; t.engage = TroopEntity.Engage.NONE;
                     }
@@ -182,12 +193,14 @@ final class TroopController {
                     if (target == null) { TroopsMod.SQUADS.completeCurrent(s.id); break; }
                     double yaw = target.getYRot() + 180;
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
-                            target.getX(), target.getZ(), yaw);
+                            target.getX(), target.getZ(), yaw, alive.get(0).level());
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
                         if (slot < 0 || slot >= world.size()) slot = i % world.size();
-                        t.hasDest = true; t.destX = world.get(slot)[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = world.get(slot)[1] - Math.cos(Math.toRadians(yaw)) * 3;
+                        double[] point = world.get(slot);
+                        if (!FormationSlotAvailability.usable(point)) { t.hasDest = false; t.getNavigation().stop(); continue; }
+                        t.hasDest = true; t.destX = point[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = point[1] - Math.cos(Math.toRadians(yaw)) * 3;
                         t.destYaw = Double.NaN; t.forced = null; t.engage = defaultEngage;
                     }
                 }
@@ -242,12 +255,17 @@ final class TroopController {
     private static void holdFormation(Squads.Squad squad, List<TroopEntity> alive,
                                       double cx, double cz) {
         double yaw = squad.yaw;
-        List<double[]> world = stableWorldSlots(squad, Math.max(1, squad.formationSlots.size()), cx, cz, yaw);
+        List<double[]> world = stableWorldSlots(squad, Math.max(1, squad.formationSlots.size()), cx, cz, yaw, alive.get(0).level());
         for (int i = 0; i < alive.size(); i++) {
             TroopEntity troop = alive.get(i);
             int slot = TroopsMod.SQUADS.formationSlot(squad.id, new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString()));
             if (slot < 0 || slot >= world.size()) slot = i % world.size();
             double[] point = world.get(slot);
+            if (!FormationSlotAvailability.usable(point)) {
+                troop.hasDest = false;
+                troop.getNavigation().stop();
+                continue;
+            }
             troop.hasDest = true;
             troop.destX = point[0];
             troop.destZ = point[1];
@@ -265,12 +283,22 @@ final class TroopController {
 
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
     private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
-                                                     double cx, double cz, double yaw) {
+                                                     double cx, double cz, double yaw,
+                                                     net.minecraft.world.level.LevelReader level) {
         int highestAssignedSlot = squad.formationSlots.values().stream()
                 .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(-1);
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
                 Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
-        return Formations.place(Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
+        List<double[]> desired = Formations.place(
+                Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
+        List<double[]> resolved = new ArrayList<>(java.util.Collections.nCopies(desired.size(), null));
+        List<double[]> reserved = new ArrayList<>();
+        for (int i = 0; i < desired.size(); i++) {
+            double[] safe = FormationSlotAvailability.resolve(level, desired.get(i), reserved);
+            resolved.set(i, safe);
+            if (safe != null) reserved.add(safe);
+        }
+        return resolved;
     }
 
     private record SquadFrame(Squads.Squad squad, List<TroopEntity> alive,
