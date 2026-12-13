@@ -5026,6 +5026,15 @@ public class TroopsMod {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("mapId", map.name);
         payload.put("armies", owned);
+        List<Object> formationTypes = new ArrayList<>();
+        if (ModList.get().isLoaded("wf_army")) {
+            for (dev.worldforge.army.UnitType type : ArmyMod.armies(map).types.values()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", type.id); row.put("name", type.name);
+                formationTypes.add(row);
+            }
+        }
+        payload.put("formationTypes", formationTypes);
         payload.put("staff", staffView);
         payload.put("supply", supplyView);
         WFNet.sendView(player, "wf_troops:army_staff", dev.worldforge.mod.Json.write(payload));
