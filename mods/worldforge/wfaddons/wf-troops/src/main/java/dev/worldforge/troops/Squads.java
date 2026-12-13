@@ -29,6 +29,8 @@ public final class Squads {
         public final List<String> members = new ArrayList<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         public final Map<String, Integer> formationSlots = new LinkedHashMap<>();
+        /** Members temporarily ordered outside their permanent formation; persisted until a squad-wide order. */
+        public final Set<String> detachedMembers = new LinkedHashSet<>();
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
         public final List<MemberRef> roster = new ArrayList<>();
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
@@ -339,12 +341,14 @@ public final class Squads {
         if (squad == null) return List.of();
         if (squad.transientSelection) return List.copyOf(squad.members);
         List<String> result = new ArrayList<>(squad.members.size());
-        for (String member : squad.members) if (!transientByMember.containsKey(member)) result.add(member);
+        for (String member : squad.members)
+            if (!transientByMember.containsKey(member) && !squad.detachedMembers.contains(member)) result.add(member);
         return result;
     }
 
     private void reclaimTransientMembers(Squad canonical) {
         if (canonical == null || canonical.transientSelection) return;
+        canonical.detachedMembers.clear();
         for (String member : new ArrayList<>(canonical.members)) {
             String overlayId = transientByMember.remove(member);
             Squad overlay = overlayId == null ? null : squads.get(overlayId);
@@ -365,6 +369,7 @@ public final class Squads {
         Squad s = squadOf(unit);
         if (s == null) return;
         s.members.remove(unit);
+        s.detachedMembers.remove(unit);
         s.roster.remove(new MemberRef(MemberKind.TROOP, unit));
         s.formationSlots.remove("TROOP:" + unit);
         s.formationSlots.remove(unit);
@@ -577,6 +582,21 @@ public final class Squads {
     }
     public void disband(String id) { Squad squad = squads.remove(id); if (squad != null && squad.transientSelection) for (String member : squad.members) transientByMember.remove(member, squad.id); }
 
+    /**
+     * Ends a temporary partial-selection controller without sending its members
+     * back to stale canonical slots. The members stay in their permanent roster,
+     * but the permanent controller ignores them until the next squad-wide order.
+     */
+    private void finishTransient(Squad overlay) {
+        if (overlay == null || !overlay.transientSelection) return;
+        for (String member : new ArrayList<>(overlay.members)) {
+            transientByMember.remove(member, overlay.id);
+            Squad canonical = squadOf(member);
+            if (canonical != null) canonical.detachedMembers.add(member);
+        }
+        squads.remove(overlay.id);
+    }
+
     /** Шаг приказа: подтвердить выполнение (достигли точки / цель мертва) и перейти к следующему. */
     public void completeCurrent(String squadId) {
         Squad s = squads.get(squadId);
@@ -682,6 +702,15 @@ public final class Squads {
                         .append(",\"slot\":").append(slot.getValue()).append('}');
             }
             b.append(']')
+                    .append(",\"detachedMembers\":[");
+            boolean firstDetached = true;
+            for (String member : s.detachedMembers) {
+                if (member == null || member.isBlank() || !s.members.contains(member)) continue;
+                if (!firstDetached) b.append(',');
+                firstDetached = false;
+                b.append(jsonString(member));
+            }
+            b.append(']')
                     .append(",\"stance\":").append(jsonString(s.stance.name()))
                     .append(",\"initial\":").append(Math.max(s.members.size(), s.initial))
                     .append(",\"morale\":").append(Double.isFinite(s.morale) ? Math.max(0, Math.min(1, s.morale)) : 1.0)
@@ -765,6 +794,10 @@ public final class Squads {
                     if (slot < 0 || slot >= MAX_SIZE || !usedSlots.add(slot)) continue;
                     s.formationSlots.put(memberId, slot);
                 }
+            }
+            if (e.get("detachedMembers") instanceof List<?> detached) {
+                for (Object rawMember : detached)
+                    if (rawMember instanceof String member && !member.isBlank()) s.detachedMembers.add(member);
             }
             try { s.stance = Stance.valueOf(String.valueOf(e.get("stance"))); } catch (RuntimeException ignored) {}
             s.cx = finiteNumber(e.get("cx"), 0);
