@@ -5102,9 +5102,15 @@ public class TroopsMod {
             if (!ArmyMod.persistNow(source.getServer()))
                 throw new IllegalStateException("Не удалось сохранить имя и состав стратегической армии");
             final dev.worldforge.army.Army formed = army;
+            ArmyRef ref = armyRef(map, formed.id);
+            if (ref == null) throw new IllegalStateException("Не удалось определить устойчивую ссылку армии");
+            ArmyHierarchy.ArmyNode hierarchyArmy = HIERARCHY.ensureArmy(ref, formed.name,
+                    player.getUUID().toString(), realm);
+            HIERARCHY.defaultCorps(ref);
+            if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить армейскую иерархию");
             source.sendSuccess(() -> Component.literal("Сформирована армия «" + formed.name + "» · #"
                     + formed.id + " · " + formed.men() + " бойцов · " + engine.title(formed.location)
-                    + ". Модель армии появится на стратегической карте."), false);
+                    + " · корпус назначен. Модель армии отображается на стратегической карте."), false);
             return 1;
         } catch (RuntimeException failure) {
             source.sendFailure(Component.literal("Не удалось сформировать армию: " + failure.getMessage()));
