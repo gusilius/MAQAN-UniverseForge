@@ -346,6 +346,13 @@ public final class CommandScreen extends Screen {
     private boolean buildOpen;
     private boolean recruitOpen;
     private boolean npcCreateOpen;
+    /** One shared authoring window switches between canonical people and troop squads. */
+    private boolean creatorTroopsTab;
+    private static final String[] QUICK_PROFESSIONS = {
+            "none","laborer","farmer","builder","lumberjack","miner","hunter","fisher",
+            "guard","archer","trainer","healer","merchant","smith","mage","administrator",
+            "scribe","rancher","shepherd","cook","alchemist","siege_engineer"
+    };
     private String npcNameDraft = "Поселенец";
     private String npcProfessionDraft = "none";
     private String npcGenderDraft = "m";
@@ -1680,7 +1687,18 @@ public final class CommandScreen extends Screen {
 
     private void toggleNpcCreator() {
         npcCreateOpen=!npcCreateOpen;
-        if(npcCreateOpen){buildOpen=false;recruitOpen=false;picked=null;conceptRightPanel=3;npcCreateField="name";}
+        if(npcCreateOpen){
+            buildOpen=false;recruitOpen=false;creatorTroopsTab=false;
+            picked=null;conceptRightPanel=3;npcCreateField="name";
+            if(recruitOptions.isEmpty())requestBuilds();
+        }
+    }
+    private void switchCreatorTab(boolean troops) {
+        creatorTroopsTab=troops;
+        npcCreateOpen=true;
+        recruitOpen=false;
+        buildOpen=false;
+        if(troops&&recruitOptions.isEmpty())requestBuilds();
     }
 
     private boolean inNpcCreatePanel(double px,double py) {
@@ -1721,9 +1739,15 @@ public final class CommandScreen extends Screen {
 
     private void npcCreatorClick(double px,double py) {
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
+        if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(px>=x+w-75);return;}
         if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
         if(py>=y+28&&py<y+50){npcCreateField="name";return;}
         if(py>=y+62&&py<y+84){npcCreateField="profession";return;}
+        if(py>=y+293&&py<y+322){
+            int at=java.util.Arrays.asList(QUICK_PROFESSIONS).indexOf(npcProfessionDraft);
+            npcProfessionDraft=QUICK_PROFESSIONS[(Math.max(0,at)+1)%QUICK_PROFESSIONS.length];
+            npcCreateField="profession";return;
+        }
         if(py>=y+96&&py<y+118){npcCreateField="gender";return;}
         if(py>=y+130&&py<y+152){npcCreateField="culture";return;}
         if(py>=y+164&&py<y+186){npcCreateField="traits";return;}
@@ -1746,17 +1770,26 @@ public final class CommandScreen extends Screen {
         g.drawString(font,font.plainSubstrByWidth(value,w-28),x+13,fy+6,0xFFE7EDF5,false);
     }
 
+    private boolean creatorTabHit(double px,int x,int w){return px>=x+w-120&&px<x+w-30;}
+    private void drawCreatorTabs(GuiGraphics g,int x,int y,int w,boolean troops){
+        int left=x+w-120, top=y+4;
+        g.fill(left,top,left+43,top+16,troops?0xFF263747:0xFF49613F);
+        g.fill(left+47,top,left+90,top+16,troops?0xFF49613F:0xFF263747);
+        g.drawCenteredString(font,"NPC",left+21,top+4,troops?0xFFB9C6D4:0xFFFFFFFF);
+        g.drawCenteredString(font,"ОТРЯДЫ",left+68,top+4,troops?0xFFFFFFFF:0xFFB9C6D4);
+    }
     private void drawNpcCreatorPanel(GuiGraphics g,int mouseX,int mouseY) {
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
         drawConceptWindow(g,"tools");
         if(!embeddedInMaqan){g.fill(x,y,x+w,y+h,0xE8101721);g.renderOutline(x,y,w,h,0xFF536D83);}
-        g.drawString(font,"СОЗДАНИЕ NPC",x+30,y+7,0xFFFFD88B,false);
+        g.drawString(font,"СОЗДАНИЕ · ЖИТЕЛИ",x+30,y+7,0xFFFFD88B,false);
+        drawCreatorTabs(g,x,y,w,false);
         g.drawString(font,"×",x+w-18,y+7,0xFFE6D7B8,false);
         g.drawString(font,minecraft.player!=null&&minecraft.player.isCreative()
                 ?"Творческий редактор · Character + физическое тело"
                 :"Требуется творческий режим",x+8,y+20,0xFF9EAFC0,false);
         drawNpcField(g,x,y,w,"Имя персонажа",28,"name",npcNameDraft);
-        drawNpcField(g,x,y,w,"ID профессии",62,"profession",npcProfessionDraft);
+        drawNpcField(g,x,y,w,"Профессия · ID из каталога или свой",62,"profession",npcProfessionDraft);
         drawNpcField(g,x,y,w,"Пол (m / f / x)",96,"gender",npcGenderDraft);
         drawNpcField(g,x,y,w,"ID культуры",130,"culture",npcCultureDraft);
         drawNpcField(g,x,y,w,"Черты через запятую",164,"traits",npcTraitsDraft);
@@ -1767,8 +1800,10 @@ public final class CommandScreen extends Screen {
         g.fill(x+w-104,countY,x+w-82,countY+20,0xFF263747);g.drawCenteredString(font,"−",x+w-93,countY+6,0xFFE7EDF5);
         g.drawCenteredString(font,Integer.toString(npcCreateCount),x+w-52,countY+6,0xFFE7EDF5);
         g.fill(x+w-22,countY,x+w,countY+20,0xFF263747);g.drawCenteredString(font,"+",x+w-11,countY+6,0xFFE7EDF5);
-        g.drawString(font,"Профессии: /wfpeople professions",x+9,countY+27,0xFF8F9EAD,false);
-        g.drawString(font,"Все поля сохраняются в каноническом Character",x+9,countY+40,0xFF8F9EAD,false);
+        g.drawString(font,"Быстрый выбор профессии  ◀ / ▶",x+9,countY+27,0xFFB9C6D4,false);
+        String quick=QUICK_PROFESSIONS[Math.max(0,java.util.Arrays.asList(QUICK_PROFESSIONS).indexOf(npcProfessionDraft))];
+        g.drawString(font,font.plainSubstrByWidth("Каталог: "+quick+" · клик — следующая",w-18),x+9,countY+40,0xFF8F9EAD,false);
+        g.drawString(font,"Можно вводить любой ID из /wfpeople professions",x+9,countY+53,0xFF8F9EAD,false);
         int by=y+h-24;
         g.fill(x+8,by,x+w-8,by+18,0xFF315A46);g.renderOutline(x+8,by,w-16,18,0xFF8FBF91);
         g.drawCenteredString(font,"СОЗДАТЬ "+npcCreateCount+" NPC",x+w/2,by+5,0xFFE9F4E9);
@@ -2521,7 +2556,8 @@ public final class CommandScreen extends Screen {
     private int recruitPanelY(){return panelY();}
     private int recruitPanelH(){return panelH();}
     private boolean inRecruitPanel(double x,double y){
-        return recruitOpen&&x>=recruitPanelX()&&x<recruitPanelX()+panelW()
+        return (recruitOpen||(npcCreateOpen&&creatorTroopsTab))
+                &&x>=recruitPanelX()&&x<recruitPanelX()+panelW()
                 &&y>=recruitPanelY()&&y<recruitPanelY()+recruitPanelH();
     }
     private void drawRecruitPanel(GuiGraphics g,int mouseX,int mouseY){
@@ -2531,7 +2567,8 @@ public final class CommandScreen extends Screen {
             g.fill(x,y,x+w,y+h,0xE8101721);
             g.renderOutline(x,y,w,h,0xFF536D83);
         }
-        g.drawString(font,"ВОЕННЫЙ НАБОР",x+30,y+7,0xFFFFD88B,false);
+        g.drawString(font,"СОЗДАНИЕ · ОТРЯДЫ",x+30,y+7,0xFFFFD88B,false);
+        drawCreatorTabs(g,x,y,w,true);
         int selectedCount=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
         g.drawString(font,"−",x+w-70,y+7,0xFFE6D7B8,false);
         g.drawString(font,String.valueOf(selectedCount),x+w-50,y+7,0xFFFFFFFF,false);
@@ -2585,6 +2622,7 @@ public final class CommandScreen extends Screen {
     }
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
+        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(px<px+w-75?false:true);return;}
         if(y<py+19){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
@@ -3307,6 +3345,7 @@ public final class CommandScreen extends Screen {
                 pressedDockAt = System.currentTimeMillis();
                 b.run().run(); return true;
             }
+            if (npcCreateOpen && creatorTroopsTab && inRecruitPanel(x,y)) { recruitPanelClick(x,y); return true; }
             if (npcCreateOpen && inNpcCreatePanel(x,y)) { npcCreatorClick(x,y); return true; }
             if (npcAuthoringButtonHit(x,y)) { toggleNpcCreator(); return true; }
             if (inspectAt(x,y)) return true;
@@ -4425,8 +4464,8 @@ public final class CommandScreen extends Screen {
         if (!embeddedInMaqan) drawZoomSlider(g);
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
-        if (recruitOpen) drawRecruitPanel(g,mxi,myi);
-        if (npcCreateOpen) drawNpcCreatorPanel(g,mxi,myi);
+        if (recruitOpen || (npcCreateOpen&&creatorTroopsTab)) drawRecruitPanel(g,mxi,myi);
+        if (npcCreateOpen&&!creatorTroopsTab) drawNpcCreatorPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
         drawControlProfileBadge(g);
         if (embeddedInMaqan) drawMiniMap(g);
