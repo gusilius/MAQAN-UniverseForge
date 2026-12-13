@@ -312,6 +312,11 @@ public final class ArmyHierarchy {
     }
 
     public String viewJson(ArmyRef ref) {
+        return viewJson(ref, null);
+    }
+
+    /** Owner-scoped staff projection enriched from the canonical live squad registry. */
+    public String viewJson(ArmyRef ref, Squads squads) {
         ArmyNode army = armies.get(ref);
         if (army == null) return "{}";
         List<Object> children = new ArrayList<>();
@@ -324,15 +329,43 @@ public final class ArmyHierarchy {
                 if (division == null || !division.corpsId.equals(corps.id)) continue;
                 savedDivisions.add(Map.of("id", division.id, "name", division.name,
                         "commander", division.commanderCharacterId,
-                        "squads", new ArrayList<>(division.squadIds)));
+                        "squads", squadCards(division.squadIds, squads)));
             }
             children.add(Map.of("id", corps.id, "name", corps.name,
-                    "commander", corps.commanderCharacterId, "squads", new ArrayList<>(corps.squadIds),
+                    "commander", corps.commanderCharacterId, "squads", squadCards(corps.squadIds, squads),
                     "divisions", savedDivisions));
         }
         return Json.write(Map.of("worldId", ref.worldId().toString(), "mapId", ref.mapId(),
                 "armyId", army.strategicArmyId, "name", army.name, "realm", army.realm,
                 "commander", army.commanderCharacterId, "corps", children));
+    }
+
+    private static List<Object> squadCards(Collection<String> ids, Squads squads) {
+        List<Object> cards = new ArrayList<>();
+        for (String id : ids) {
+            Squads.Squad squad = squads == null ? null : squads.get(id);
+            if (squad == null || squad.transientSelection) {
+                cards.add(Map.of("id", id, "name", id, "n", 0, "formation", "",
+                        "stance", "", "order", "Отсутствует", "leader", "", "morale", 0,
+                        "routed", false, "x", 0, "z", 0));
+                continue;
+            }
+            Squads.Order order = squad.current();
+            Map<String, Object> card = new LinkedHashMap<>();
+            card.put("id", squad.id);
+            card.put("name", squad.name);
+            card.put("n", squads.memberCount(squad));
+            card.put("formation", squad.formation.title);
+            card.put("stance", squad.stance.title);
+            card.put("order", order == null ? "Ожидает" : order.kind().title);
+            card.put("leader", squad.leaderCharacterId);
+            card.put("morale", Double.isFinite(squad.morale) ? Math.max(0, Math.min(1, squad.morale)) : 0);
+            card.put("routed", squad.routed);
+            card.put("x", Double.isFinite(squad.cx) ? squad.cx : 0);
+            card.put("z", Double.isFinite(squad.cz) ? squad.cz : 0);
+            cards.add(card);
+        }
+        return cards;
     }
 
     @Deprecated
