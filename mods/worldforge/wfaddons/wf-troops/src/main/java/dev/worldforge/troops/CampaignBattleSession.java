@@ -316,7 +316,9 @@ public final class CampaignBattleSession {
     public synchronized boolean deploymentApplied() { return deploymentApplied; }
     public synchronized int deploymentWaveCursor() { return deploymentWaveCursor; }
     public synchronized int deploymentParticipantCount() {
-        return participantArmy.size() + fortParticipants.size();
+        // The wave roster is immutable: unloading/virtualizing a physical participant
+        // must not shrink the cursor range or make a partially applied deployment complete.
+        return physicalParticipantsById.size() + fortParticipants.size();
     }
     public synchronized void advanceDeploymentWaveCursor(int expectedCursor, int nextCursor) {
         if (deploymentApplied || expectedCursor != deploymentWaveCursor
@@ -509,6 +511,7 @@ public final class CampaignBattleSession {
         Map<String, Object> lastKnown = new TreeMap<>();
         lastKnownPositions.forEach((id, point) -> lastKnown.put(id, Map.of("x", point.x(), "z", point.z())));
         root.put("lastKnownPositions", lastKnown);
+        root.put("deploymentWaveCursor", deploymentWaveCursor);
         root.put("deploymentApplied", deploymentApplied);
         return dev.worldforge.mod.Json.write(root);
     }
