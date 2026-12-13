@@ -725,6 +725,22 @@ public class TroopsMod {
             troop.setSquadId(SQUADS.squadOf(entityId).id);
         }
         applySupplyReadiness(troop);
+        // A physical soldier may have been unloaded while its strategic army kept
+        // advancing. Re-attach it to the army's current route immediately on load;
+        // no chunk is force-loaded and no replacement entity is created.
+        resumePhysicalArmyMarch(troop);
+    }
+
+    private static void resumePhysicalArmyMarch(TroopEntity troop) {
+        if (troop == null || troop.armyId <= 0 || troop.engage == TroopEntity.Engage.FULL
+                || !(troop.level() instanceof ServerLevel level)) return;
+        MapData map = EditorManager.dataFor(level);
+        if (map == null || map.titles == null) return;
+        ArmyEngine engine = ArmyMod.armies(map);
+        dev.worldforge.army.Army army = engine.armies.get(troop.armyId);
+        if (army == null || army.men() <= 0 || !Objects.equals(army.realm, troop.realm)) return;
+        int target = army.moving() ? army.path.get(0) : army.location;
+        orderPhysicalArmyMarch(map, army.id, army.realm, target);
     }
 
     private record PersonBinding(CharacterRegistry registry,
