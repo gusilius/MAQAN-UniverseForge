@@ -33,7 +33,7 @@ public final class ArmyStaffScreen extends Screen {
         String key, name, realm, commander;
         final List<CorpsRow> corps = new ArrayList<>();
     }
-    private record Appointment(String office, String character, long day) {}
+    private record Appointment(String army, String office, String character, long day) {}
     private record OperationRow(String id, String army, String owner, String objective, String phase,
                                 double readiness, String result, List<String> squads, List<String> history) {}
     private record IntelRow(String id, String title, String summary, String kind, String source,
@@ -107,7 +107,7 @@ public final class ArmyStaffScreen extends Screen {
             }
             if (root.get("staff") instanceof Map<?, ?> staff
                     && staff.get("appointments") instanceof List<?> rows) for (Object raw : rows) {
-                if (raw instanceof Map<?, ?> m) appointments.add(new Appointment(string(m.get("office")),
+                if (raw instanceof Map<?, ?> m) appointments.add(new Appointment(string(m.get("army")), string(m.get("office")),
                         string(m.get("character")), number(m.get("day"))));
             }
             if (root.get("staff") instanceof Map<?, ?> staff
@@ -236,8 +236,8 @@ public final class ArmyStaffScreen extends Screen {
             addRenderableWidget(Button.builder(Component.literal("Создать дивизию"),b->create("division"))
                     .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
         }
-        addRenderableWidget(Button.builder(Component.literal("Закрыть штаб"),b->onClose())
-                .bounds(width-104,panelY+panelH-28,92,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Закрыть"),b->onClose())
+                .bounds(width-104,40,92,18).build());
     }
 
     private String officeTitle() {
@@ -394,6 +394,7 @@ public final class ArmyStaffScreen extends Screen {
                 if(a==null){line(g,"Выберите армию.",x,y,0xFFBEC9D5);break;}
                 int shown=0;
                 for(Appointment ap:appointments) {
+                    if(!ap.army().equals(a.key)) continue;
                     line(g,officeName(ap.office())+"  ·  "+shortId(ap.character())+"  ·  день "+ap.day(),x,y,0xFFE2E8EF);
                     y+=18;shown++;
                 }
@@ -404,7 +405,7 @@ public final class ArmyStaffScreen extends Screen {
             case SUPPLY -> {
                 line(g,"СНАБЖЕНИЕ И БОЕГОТОВНОСТЬ",x,y,0xFFFFD993);y+=24;
                 if(supplies.isEmpty())line(g,"Нет сохранённых записей снабжения для текущего театра.",x,y,0xFFBEC9D5);
-                for(SupplyRow sr:supplies){line(g,sr.id,x,y,0xFFE2E8EF);y+=16;
+                for(SupplyRow sr:supplies){if(a!=null&&!sr.id().contains(":"+a.realm+":"+a.id+":"))continue;line(g,sr.id,x,y,0xFFE2E8EF);y+=16;
                     line(g,"Готовность "+percent(sr.readiness)+"  ·  запас "+fmt(sr.rations)+"  ·  израсходовано "+fmt(sr.consumed),x,y,0xFFB9C7D8);y+=20;
                     bar(g,x,y,w,sr.readiness);y+=25;
                     line(g,"Дней без полного пайка: "+fmt(sr.shortageDays),x,y,0xFFB9C7D8);y+=22;}
@@ -412,8 +413,8 @@ public final class ArmyStaffScreen extends Screen {
             }
             case OPERATIONS -> {
                 line(g,"ОПЕРАЦИОННОЕ ПЛАНИРОВАНИЕ",x,y,0xFFFFD993);y+=22;
-                if(operations.isEmpty())line(g,"Операций пока нет. Создайте первую справа.",x,y,0xFFBEC9D5);
-                for(OperationRow op:operations){boolean chosen=op.id.equals(selectedOperation);
+                if(operations.stream().noneMatch(op->a!=null&&op.army().equals(a.key)))line(g,"Операций этой армии пока нет. Создайте первую справа.",x,y,0xFFBEC9D5);
+                for(OperationRow op:operations){if(a!=null&&!op.army().equals(a.key))continue;boolean chosen=op.id.equals(selectedOperation);
                     g.fill(x,y-2,x+w,y+38,chosen?0xFF493D2D:0x00222222);
                     line(g,op.id+"  ·  "+op.objective+"  ·  "+op.phase,x+4,y,chosen?0xFFFFD58B:0xFFE2E8EF);y+=16;
                     line(g,"Отрядов: "+op.squads.size()+"  ·  порог снабжения: "+percent(op.readiness),x+4,y,0xFFB9C7D8);y+=20;}
@@ -443,9 +444,10 @@ public final class ArmyStaffScreen extends Screen {
         int x=rightX+14,y=panelY+108,w=rightW-28;
         line(g,"ВЫБРАННАЯ АРМИЯ",x,y,0xFFE8C78B);y+=18;
         line(g,army()==null?"—":army().name,x,y,0xFFE2E8EF);y+=20;
-        line(g,"Character globalId",x,y,0xFFB9C7D8);y+=112;
-        line(g,"ID операции",x,y,0xFFB9C7D8);y+=28;
-        line(g,"Координаты цели",x,y,0xFFB9C7D8);y+=32;
+        int fieldY=panelY+panelH-142;
+        line(g,"Character globalId",x,fieldY-12,0xFFB9C7D8);
+        line(g,"ID операции",x,fieldY+16,0xFFB9C7D8);
+        line(g,"Координаты цели",x,fieldY+44,0xFFB9C7D8);
         if(tab==Tab.STAFF) {
             line(g,"Назначение должности",x,y,0xFFE8C78B);y+=18;
             line(g,officeTitle(),x,y,0xFFE2E8EF);
