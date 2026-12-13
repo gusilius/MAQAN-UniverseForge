@@ -332,7 +332,9 @@ public final class CommandScreen extends Screen {
             return;
         }
         SquadCard card = cards.get(index);
-        CommandMode.send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0, card.id(), false, 0));
+        boolean additive = minecraft != null && minecraft.options.keyShift.isDown();
+        CommandMode.send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
+                card.id(), false, additive ? 1 : 0));
     }
 
     private static volatile Settlement incomingSettlement;
@@ -4226,7 +4228,7 @@ public final class CommandScreen extends Screen {
             case HYBRID -> "СВОБОДА · юниты + отряды";
         };
         String hint = switch (CommandMode.RIG.view) {
-            case HYBRID -> "Клик по плашке / Tab — профиль · СКМ — вращение · Shift+ПКМ — строй · Ctrl+колесо — высота";
+            case HYBRID -> "Alt+клик — весь отряд · Shift+клик — добавить отряд · СКМ — обзор · Shift+ПКМ — строй";
             case FREE -> "Клик по плашке / Tab — профиль · ПКМ протянуть — строй · СКМ — обзор";
             default -> "Клик по плашке / Tab — профиль · WASD / края — обзор · Q/E — поворот";
         };
