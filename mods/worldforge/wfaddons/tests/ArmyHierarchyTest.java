@@ -33,6 +33,18 @@ public final class ArmyHierarchyTest {
                         && hierarchy.appointDivisionCommander(division.id, "c19")
                         && hierarchy.divisionForSquad(first.id) == division,
                 "corps contains persistent divisions with canonical commanders and subordinate squads");
+        int divisionOrders = hierarchy.commandDivision(division.id, squads,
+                new Squads.Order(Squads.Kind.HOLD, 0, 0, ""), false);
+        check(divisionOrders == 1 && first.current().kind() == Squads.Kind.HOLD
+                        && second.current() == null,
+                "division-level orders affect only squads assigned to that division");
+        check(hierarchy.clearDivisionCommander(division.id)
+                        && hierarchy.appointDivisionCommander(division.id, "c19")
+                        && hierarchy.clearCorpsCommander(vanguard.id)
+                        && hierarchy.appointCorpsCommander(vanguard.id, "c18")
+                        && hierarchy.clearArmyCommander(northRef)
+                        && hierarchy.appointArmyCommander(northRef, "c17"),
+                "commander appointments can be safely cleared and reassigned");
         check(hierarchy.army(northRef) != hierarchy.army(southRef)
                         && hierarchy.armies().size() == 2,
                 "same map-local army ID remains independent across maps and WorldIds");
@@ -65,6 +77,10 @@ public final class ArmyHierarchyTest {
                 "world/map-scoped army hierarchy and custom squad membership survive save/reload");
         check(restored.army(42) == null,
                 "legacy numeric army lookup fails closed when map-local IDs are ambiguous");
+        String view = restored.viewJson(northRef);
+        check(view.contains("\"divisions\"") && view.contains(division.id)
+                        && view.contains("\"commander\":\"c19\""),
+                "staff hierarchy view exposes division membership and commander, not only persisted JSON");
         ArmyHierarchy foreignWorld = new ArmyHierarchy();
         foreignWorld.ensureArmy(otherWorldRef, "Армия другого мира", "player", "realm-north");
         boolean rejectedForeignWorld = false;
