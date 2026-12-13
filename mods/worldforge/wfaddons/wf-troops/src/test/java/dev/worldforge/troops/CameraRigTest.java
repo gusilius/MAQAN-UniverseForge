@@ -68,6 +68,41 @@ class CameraRigTest {
         assertEquals(CameraRig.View.STRATEGIC, rig.view);
     }
     @Test
+    void hybridCameraAcceptsItsExpandedPitchAndZoomEnvelope() {
+        CameraRig rig = new CameraRig();
+        rig.start(0, 0, 0, CameraRig.View.HYBRID);
+        rig.rotate(35, -30);
+        rig.setZoom(160);
+        assertEquals(5.0, rig.pitch, 1.0e-9);
+        assertEquals(160.0, rig.zoom, 1.0e-9);
+        assertTrue(rig.restore(new CameraRig.Snapshot(
+                CameraRig.View.HYBRID, 0, 0, 15, 5, 160, 90)));
+        assertFalse(rig.restore(new CameraRig.Snapshot(
+                CameraRig.View.FREE, 0, 0, 15, 5, 160, 90)));
+    }
+
+    @Test
+    void eachViewRestoresItsOwnCameraPoseAfterSwitching() {
+        CameraRig rig = new CameraRig();
+        rig.start(0, 0, 0, CameraRig.View.SKY);
+        rig.rotate(40, -12);
+        rig.setZoom(58);
+        rig.transitionTo(CameraRig.View.HYBRID);
+        for (int i = 0; i < 120; i++) rig.updateTransition(1.0 / 60.0);
+        rig.rotate(95, -24);
+        rig.setZoom(150);
+        rig.transitionTo(CameraRig.View.SKY);
+        for (int i = 0; i < 120; i++) rig.updateTransition(1.0 / 60.0);
+        assertEquals(40.0, rig.yaw, 1.0e-9);
+        assertEquals(56.0, rig.pitch, 0.03);
+        assertEquals(58.0, rig.zoom, 0.03);
+        rig.transitionTo(CameraRig.View.HYBRID);
+        assertEquals(135.0, rig.yaw, 1.0e-9);
+        assertEquals(18.0, rig.pitch, 0.03);
+        assertEquals(150.0, rig.zoom, 0.03);
+    }
+
+    @Test
     void cameraHeightIsRelativeToPlayerAndIndependentForEachView() {
         CameraRig rig = new CameraRig();
         rig.start(100, 200, 0, CameraRig.View.SKY);
