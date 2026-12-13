@@ -984,24 +984,10 @@ public final class CommandMode {
         CommandScreen.setSelectedSquad("");
     }
 
-    static void applyMarqueeSelection(List<String> ids, boolean additive) {
-        if (RIG.view != CameraRig.View.HYBRID) {
-            SEL.box(screenList(Minecraft.getInstance()), 0, 0, 0, 0, additive);
-            return;
-        }
-        if (!additive) {
-            TYPED_SELECTION.clear();
-            SEL.clear();
-        }
-        if (ids == null || ids.isEmpty()) return;
-        for (String id : ids) {
-            if (id == null || id.isBlank()) continue;
-            send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
-                    "unit:" + id, false, 2));
-        }
-    }
-
     static int selectedCommandObjectCount() { return TYPED_SELECTION.objectCount(); }
+    static int selectedCommandSquadCount() { return TYPED_SELECTION.squadIds().size(); }
+    static int selectedCommandIndividualCount() { return TYPED_SELECTION.individualIds().size(); }
+    static Map<String, List<String>> selectedSquadMembers() { return TYPED_SELECTION.squads(); }
 
     static List<String> selected() { return new ArrayList<>(SEL.selected()); }
 
