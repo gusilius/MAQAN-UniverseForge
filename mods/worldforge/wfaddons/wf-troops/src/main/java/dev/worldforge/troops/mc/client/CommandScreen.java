@@ -4465,10 +4465,25 @@ public final class CommandScreen extends Screen {
         double[] center = projectWorld(cx - CommandMode.cam.x, ground - CommandMode.cam.y,
                 cz - CommandMode.cam.z, w, h);
         if (center[2] <= 0) return;
+        // Rebuild the footprint from live entity positions every render. Project each
+        // hull vertex at the height of its nearest loaded member so the frame follows
+        // slopes and uneven terrain instead of floating on one squad-wide average Y.
         double previousX = Double.NaN, previousY = Double.NaN;
         for (int i = 0; i <= hull.size(); i++) {
             SquadGroundPoint vertex = hull.get(i % hull.size());
-            double[] point = projectWorld(vertex.x() - CommandMode.cam.x, ground - CommandMode.cam.y,
+            LivingEntity nearest = null;
+            double nearestDistance = Double.POSITIVE_INFINITY;
+            for (LivingEntity member : members) {
+                double dx = member.getX() - vertex.x();
+                double dz = member.getZ() - vertex.z();
+                double distance = dx * dx + dz * dz;
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = member;
+                }
+            }
+            double edgeY = nearest == null ? ground : nearest.getY() + 0.08D;
+            double[] point = projectWorld(vertex.x() - CommandMode.cam.x, edgeY - CommandMode.cam.y,
                     vertex.z() - CommandMode.cam.z, w, h);
             if (point[2] <= 0) {
                 previousX = Double.NaN;
@@ -4478,6 +4493,9 @@ public final class CommandScreen extends Screen {
             if (Double.isFinite(previousX) && Double.isFinite(previousY)) {
                 line(g, previousX, previousY, point[0], point[1], 0xAA101820);
                 line(g, previousX, previousY, point[0], point[1], color);
+                // A subtle inner highlight keeps each squad frame readable while
+                // retaining exactly one footprint per persistent squad.
+                line(g, previousX, previousY + 1.0D, point[0], point[1] + 1.0D, 0x667A5A20);
             }
             previousX = point[0];
             previousY = point[1];
