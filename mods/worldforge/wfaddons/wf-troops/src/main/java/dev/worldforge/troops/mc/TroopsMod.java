@@ -4413,6 +4413,39 @@ public class TroopsMod {
                                 .executes(ctx -> showHierarchy(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "army")))))
                 .then(Commands.literal("staff")
                         .executes(ctx -> openArmyStaff(ctx.getSource())))
+                .then(Commands.literal("staffappoint")
+                        .then(Commands.argument("army", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("office", StringArgumentType.word())
+                                        .then(Commands.argument("character", StringArgumentType.word())
+                                                .executes(ctx -> staffAppoint(ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "army"),
+                                                        StringArgumentType.getString(ctx, "office"),
+                                                        StringArgumentType.getString(ctx, "character")))))))
+                .then(Commands.literal("staffoperation")
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("army", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("id", StringArgumentType.word())
+                                                .then(Commands.argument("objective", StringArgumentType.word())
+                                                        .then(Commands.argument("x", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                                .then(Commands.argument("z", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-30000000, 30000000))
+                                                                        .executes(ctx -> createStaffOperation(ctx.getSource(),
+                                                                                IntegerArgumentType.getInteger(ctx, "army"),
+                                                                                StringArgumentType.getString(ctx, "id"),
+                                                                                StringArgumentType.getString(ctx, "objective"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "x"),
+                                                                                com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "z")))))))))
+                        .then(Commands.literal("assign")
+                                .then(Commands.argument("operation", StringArgumentType.word())
+                                        .then(Commands.argument("squad", StringArgumentType.word())
+                                                .executes(ctx -> assignStaffOperationSquad(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "operation"),
+                                                        StringArgumentType.getString(ctx, "squad"))))))
+                        .then(Commands.literal("phase")
+                                .then(Commands.argument("operation", StringArgumentType.word())
+                                        .then(Commands.argument("phase", StringArgumentType.word())
+                                                .executes(ctx -> transitionStaffOperation(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "operation"),
+                                                        StringArgumentType.getString(ctx, "phase")))))))
                 .then(Commands.literal("stafforder")
                         .then(Commands.argument("level", StringArgumentType.word())
                                 .then(Commands.argument("id", StringArgumentType.word())
@@ -4906,6 +4939,14 @@ public class TroopsMod {
         }
     }
 
+    private static String staffArmyKey(ArmyRef ref) {
+        return ref.worldId() + "|" + ref.mapId() + "|" + ref.armyId();
+    }
+
+    private static long staffWorldDay(CommandSourceStack src) {
+        return Math.max(0L, src.getServer().overworld().getDayTime() / 24000L);
+    }
+
     private static int openArmyStaff(CommandSourceStack src) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
@@ -4917,12 +4958,112 @@ public class TroopsMod {
         for (ArmyHierarchy.ArmyNode army : HIERARCHY.armies()) {
             if (army == null || !player.getUUID().toString().equals(army.owner)
                     || !map.name.equals(army.ref.mapId())) continue;
-            Object view = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref, SQUADS));
-            if (view instanceof Map<?, ?>) owned.add(view);
+            Object parsed = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref, SQUADS));
+            if (parsed instanceof Map<?, ?> raw) {
+                Map<String, Object> view = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : raw.entrySet())
+                    if (entry.getKey() instanceof String key) view.put(key, entry.getValue());
+                view.put("armyKey", staffArmyKey(army.ref));
+                owned.add(view);
+            }
         }
-        String payload = dev.worldforge.mod.Json.write(Map.of("mapId", map.name, "armies", owned));
-        WFNet.sendView(player, "wf_troops:army_staff", payload);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("mapId", map.name);
+        payload.put("armies", owned);
+        payload.put("staff", dev.worldforge.mod.Json.parse(STAFF.toJson()));
+        payload.put("supply", dev.worldforge.mod.Json.parse(SUPPLY.toJson()));
+        WFNet.sendView(player, "wf_troops:army_staff", dev.worldforge.mod.Json.write(payload));
         return owned.size();
+    }
+
+    private static int staffAppoint(CommandSourceStack src, int armyId, String officeName, String characterId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyRef ref = armyRef(player.serverLevel(), armyId);
+        ArmyHierarchy.ArmyNode army = ref == null ? null : HIERARCHY.army(ref);
+        if (army == null || !player.getUUID().toString().equals(army.owner)) {
+            src.sendFailure(Component.literal("Армия не найдена или нет прав")); return 0;
+        }
+        ArmyStaffLedger.Office office;
+        try { office = ArmyStaffLedger.Office.valueOf(officeName.toUpperCase(java.util.Locale.ROOT)); }
+        catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестная должность штаба")); return 0; }
+        if (!ModList.get().isLoaded("wf_people") || army.realm == null || army.realm.isBlank()) {
+            src.sendFailure(Component.literal("Для назначения требуется wf_people и определённое государство армии")); return 0;
+        }
+        try (PersonBinding binding = findRealmCharacter(army.realm, characterId)) {
+            if (binding == null) {
+                src.sendFailure(Component.literal("Живой персонаж с таким Character ID не найден в государстве армии")); return 0;
+            }
+            if (!STAFF.appoint(staffArmyKey(ref), office, binding.character().globalId, staffWorldDay(src))) {
+                src.sendFailure(Component.literal("Назначение отклонено проверкой данных")); return 0;
+            }
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("Назначен: " + office.title + ". Должность сохранена в штабе армии."), false);
+        return 1;
+    }
+
+    private static int createStaffOperation(CommandSourceStack src, int armyId, String operationId,
+                                            String objectiveName, double x, double z) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyRef ref = armyRef(player.serverLevel(), armyId);
+        ArmyHierarchy.ArmyNode army = ref == null ? null : HIERARCHY.army(ref);
+        if (army == null || !player.getUUID().toString().equals(army.owner)) {
+            src.sendFailure(Component.literal("Армия не найдена или нет прав")); return 0;
+        }
+        ArmyStaffLedger.Objective objective;
+        try { objective = ArmyStaffLedger.Objective.valueOf(objectiveName.toUpperCase(java.util.Locale.ROOT)); }
+        catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестная цель операции")); return 0; }
+        ArmyStaffLedger.Operation operation = STAFF.createOperation(operationId, staffArmyKey(ref), army.owner,
+                objective, x, z, staffWorldDay(src));
+        if (operation == null) { src.sendFailure(Component.literal("Операция не создана: проверьте ID и координаты")); return 0; }
+        save();
+        src.sendSuccess(() -> Component.literal("Операция создана: " + operation.id + " · " + objective), false);
+        return 1;
+    }
+
+    private static int assignStaffOperationSquad(CommandSourceStack src, String operationId, String squadId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyStaffLedger.Operation operation = STAFF.operation(operationId);
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (operation == null || squad == null || !player.getUUID().toString().equals(operation.owner)
+                || !operation.owner.equals(squad.owner)) {
+            src.sendFailure(Component.literal("Операция или принадлежащий вам отряд не найдены")); return 0;
+        }
+        ArmyHierarchy.Corps corps = HIERARCHY.corpsForSquad(squadId);
+        if (corps == null || !staffArmyKey(corps.armyRef).equals(operation.armyKey)) {
+            src.sendFailure(Component.literal("Отряд должен состоять в этой армии")); return 0;
+        }
+        if (!operation.assign(squadId, squad.owner, staffWorldDay(src))) {
+            src.sendFailure(Component.literal("Отряд нельзя добавить к завершённой операции или он уже назначен")); return 0;
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("Отряд включён в операцию " + operationId), false);
+        return 1;
+    }
+
+    private static int transitionStaffOperation(CommandSourceStack src, String operationId, String phaseName) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        ArmyStaffLedger.Operation operation = STAFF.operation(operationId);
+        if (operation == null || !player.getUUID().toString().equals(operation.owner)) {
+            src.sendFailure(Component.literal("Операция не найдена или нет прав")); return 0;
+        }
+        ArmyStaffLedger.Phase phase;
+        try { phase = ArmyStaffLedger.Phase.valueOf(phaseName.toUpperCase(java.util.Locale.ROOT)); }
+        catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестная фаза операции")); return 0; }
+        if (!operation.transition(phase, "Изменено через штаб", staffWorldDay(src), 1.0)) {
+            src.sendFailure(Component.literal("Недопустимый переход фазы операции")); return 0;
+        }
+        save();
+        src.sendSuccess(() -> Component.literal("Фаза операции: " + phase), false);
+        return 1;
     }
 
     private static int staffOrder(CommandSourceStack src, String level, String id, String kind,
