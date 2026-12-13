@@ -1130,9 +1130,9 @@ public final class CommandScreen extends Screen {
                 List<SquadCard> cards = persistentSquadCards;
                 SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
-                String[] formationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
+                String[] pageFormationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
                 String label = formationCommandPage
-                        ? (slot < 9 ? "Строй: " + formationNames[slot]
+                        ? (slot < 9 ? "Строй: " + pageFormationNames[slot]
                         : slot == 9 ? "← NPC" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
