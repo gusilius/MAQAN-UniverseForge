@@ -531,13 +531,27 @@ public final class CommandMode {
         }
         if (!individuals.isEmpty()) {
             if (command.action() == OrderPacket.ORDER) {
-                send(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
+                sendDirect(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
                         command.x(), command.z(), command.target(), command.queue(), 0));
             } else if (command.action() == OrderPacket.FORMATION) {
-                send(new OrderPacket(OrderPacket.FORMATION, individuals, 0,
+                sendDirect(new OrderPacket(OrderPacket.FORMATION, individuals, 0,
                         command.x(), command.z(), command.target(), command.queue(), command.arg()));
             }
         }
+    }
+
+    /**
+     * Sends one already-routed leg of a hybrid command. It must bypass send()'s
+     * hybrid dispatcher: otherwise the unchanged typed selection would route the
+     * individual leg recursively instead of delivering it to the selected UUIDs.
+     */
+    private static void sendDirect(OrderPacket packet) {
+        if (packet == null || packet.ids() == null || packet.ids().stream()
+                .noneMatch(id -> id != null && !id.isBlank())) return;
+        Minecraft mc = Minecraft.getInstance();
+        TroopsMod.LOGGER.info("RTS hybrid dispatch: request={}, action={}, kind={}, recipients={}",
+                packet.requestId(), packet.action(), packet.kind(), packet.ids().size());
+        TroopsMod.NET.sendToServer(packet);
     }
 
     static void suppressRadialUntilRelease() { radialSuppressed = true; }
