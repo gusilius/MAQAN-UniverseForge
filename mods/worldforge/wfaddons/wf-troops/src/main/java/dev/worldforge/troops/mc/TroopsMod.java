@@ -2500,7 +2500,7 @@ public class TroopsMod {
         }
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_CHOOSE) {
             String choice = switch (o.kind()) { case 0 -> "attack"; case 1 -> "auto"; case 2 -> "retreat"; default -> ""; };
-            int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice);
+            int accepted = chooseCampaignBattle(p.createCommandSourceStack(), o.target(), choice, o.arg());
             NET.send(PacketDistributor.PLAYER.with(() -> p), new OrderResultPacket(o.requestId(), accepted > 0,
                     accepted > 0 ? "Решение принято и сохранено" : "Решение отклонено; проверьте журнал столкновения",
                     o.action(), o.kind(), o.arg(), List.of(), 0, p.getY(), 0, o.target(), false));
@@ -3251,7 +3251,7 @@ public class TroopsMod {
                                    Map<String, TroopEntity> troops) {}
 
     /** Builds a fail-closed snapshot from committed muster receipts, terminal receipts and loaded entities. */
-    private static CampaignRuntime prepareCampaignRuntime(MapData map, ArmyEngine.TacticalEncounter encounter) {
+    private static CampaignRuntime prepareCampaignRuntime(MapData map, ArmyEngine.TacticalEncounter encounter, Formations.Type deploymentFormation) {
         if (server == null || WorldForgeMod.worldId() == null || !ModList.get().isLoaded("wf_army"))
             throw new IllegalStateException("Мир или стратегический мод ещё не готов");
         List<CampaignBattleSession.ArmyState> armyStates = new ArrayList<>();
@@ -3343,7 +3343,7 @@ public class TroopsMod {
         if (dimension == null)
             dimension = server.overworld().dimension().location().toString();
         CampaignBattleField.Plan field = CampaignBattleField.plan(map, encounter,
-                Math.max(1, countA), Math.max(1, countB), Formations.Type.BLOCK, 1.8);
+                Math.max(1, countA), Math.max(1, countB), deploymentFormation, 1.8);
         FortService.CampaignGarrisonSnapshot garrisons = FortService.campaignParticipants(
                 server, field, dimension, level -> EditorManager.dataFor(level) == map,
                 encounter.sideARealms(), encounter.sideBRealms(), encounter.location());
@@ -3360,7 +3360,7 @@ public class TroopsMod {
         if (totalA == 0 && !strategicA || totalB == 0 && !strategicB)
             throw new IllegalStateException("Для обеих сторон нужны физические или стратегические участники");
         field = CampaignBattleField.plan(map, encounter, Math.max(1, totalA), Math.max(1, totalB),
-                Formations.Type.BLOCK, 1.8);
+                deploymentFormation, 1.8);
         // Existing physical units must already be at the campaign location. The deployment
         // step may form them up locally, but must never teleport an army across the world.
         for (Map.Entry<String, TroopEntity> entry : troops.entrySet()) {
@@ -4192,10 +4192,18 @@ public class TroopsMod {
     }
 
     private static int chooseCampaignBattle(CommandSourceStack source, String encounterId, String rawChoice) {
+        return chooseCampaignBattle(source, encounterId, rawChoice, Formations.Type.BLOCK.ordinal());
+    }
+
+    private static int chooseCampaignBattle(CommandSourceStack source, String encounterId, String rawChoice, int formationOrdinal) {
         MapData map = EditorManager.dataFor(source.getLevel());
         if (map == null || map.titles == null || server == null || actionPersistenceBlocked) {
             source.sendFailure(Component.literal("Кампанийные решения недоступны или сохранение заблокировано")); return 0;
         }
+        if (formationOrdinal < 0 || formationOrdinal >= Formations.Type.values().length) {
+            source.sendFailure(Component.literal("Неизвестная формация развёртывания")); return 0;
+        }
+        Formations.Type deploymentFormation = Formations.Type.values()[formationOrdinal];
         CampaignBattleCoordinator coordinator = CAMPAIGN_BATTLES.get(map.name);
         CampaignBattleDecision decision = coordinator == null ? null : coordinator.decision(encounterId);
         ArmyEngine.TacticalEncounter encounter = coordinator == null ? null : coordinator.encounter(encounterId);
@@ -4219,7 +4227,7 @@ public class TroopsMod {
                 throw new IllegalStateException("Для этого столкновения уже сохранён другой вариант: " + decision.choice());
             if (choice == CampaignBattleDecision.Choice.ATTACK) {
                 if (decision.choice() == null) {
-                    CampaignRuntime runtime = prepareCampaignRuntime(map, encounter);
+                    CampaignRuntime runtime = prepareCampaignRuntime(map, encounter, deploymentFormation);
                     coordinator.choose(encounterId, choice);
                     CAMPAIGN_SESSIONS.computeIfAbsent(map.name, ignored -> new ConcurrentHashMap<>())
                             .put(encounterId, runtime.ready().session());
