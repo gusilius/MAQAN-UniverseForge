@@ -4180,6 +4180,7 @@ public final class CommandScreen extends Screen {
         if (recruitOpen) drawRecruitPanel(g,mxi,myi);
         if (npcCreateOpen) drawNpcCreatorPanel(g,mxi,myi);
         drawCommandDock(g,mxi,myi);
+        drawControlProfileBadge(g);
         if (embeddedInMaqan) drawMiniMap(g);
         drawWorkPalette(g);
         drawWorldCursorReticle(g, mxi, myi, cursorDebug);
@@ -4204,6 +4205,30 @@ public final class CommandScreen extends Screen {
      * target outlines are additional feedback; they must never be the only visible
      * indication of where the pointer is aiming (especially when the ray misses).
      */
+    private void drawControlProfileBadge(GuiGraphics g) {
+        String profile = CommandMode.controlProfileName();
+        String camera = switch (CommandMode.RIG.view) {
+            case SKY, TOP_DOWN, STRATEGIC, TACTICS -> "RTS · рамка / Shift / группы";
+            case FREE -> "АРМИЯ · отряды / построения";
+            case HYBRID -> "СВОБОДА · юниты + отряды";
+        };
+        String hint = switch (CommandMode.RIG.view) {
+            case HYBRID -> "СКМ — вращение · Ctrl+колесо — высота · колесо — масштаб · Tab — режим";
+            case FREE -> "ПКМ протянуть — направление строя · СКМ — обзор · Tab — режим";
+            default -> "WASD / края — обзор · Q/E — поворот · Tab — режим";
+        };
+        int x = 10, y = 10;
+        int width = Math.max(font.width(profile), Math.max(font.width(camera), font.width(hint))) + 18;
+        width = Math.min(width, Math.max(120, this.width - 20));
+        g.fill(x, y, x + width, y + 37, 0xD910141D);
+        int edge = CommandMode.RIG.view == CameraRig.View.HYBRID ? 0xFF70D7B0
+                : CommandMode.RIG.view == CameraRig.View.FREE ? 0xFFFFD36B : 0xFF78BDEB;
+        g.renderOutline(x, y, width, 37, edge);
+        g.drawString(font, font.plainSubstrByWidth(profile, width - 12), x + 7, y + 4, edge, false);
+        g.drawString(font, font.plainSubstrByWidth(camera, width - 12), x + 7, y + 14, 0xFFE5EAF0, false);
+        g.drawString(font, font.plainSubstrByWidth(hint, width - 12), x + 7, y + 25, 0xFF9EADBF, false);
+    }
+
     private void drawWorldCursorReticle(GuiGraphics g, int mouseX, int mouseY,
                                          CommandMode.CursorDebug debug) {
         if (!CommandMode.active || overPanel(mouseX, mouseY) || minecraft == null
