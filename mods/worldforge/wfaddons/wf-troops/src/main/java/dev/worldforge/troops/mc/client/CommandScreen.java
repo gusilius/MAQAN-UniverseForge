@@ -1518,11 +1518,11 @@ public final class CommandScreen extends Screen {
             if (entity.isAlive()) loaded.add(entity.getUUID().toString());
         if (minecraft.player != null && minecraft.player.isAlive())
             loaded.add(minecraft.player.getUUID().toString());
-        Map<String, List<String>> validSquads = new LinkedHashMap<>();
-        stored.squads().forEach((id, members) -> {
-            List<String> validMembers = members.stream().filter(loaded::contains).toList();
-            if (!validMembers.isEmpty()) validSquads.put(id, validMembers);
-        });
+        // A permanent squad is a strategic object, not the currently loaded
+        // subset of its physical members. Keep its full canonical roster in the
+        // control group even when the army is off-screen or represented by a camp.
+        // Standalone individuals still need a live entity before they can be recalled.
+        Map<String, List<String>> validSquads = new LinkedHashMap<>(stored.squads());
         List<String> validIndividuals = stored.individuals().stream().filter(loaded::contains).toList();
         CommandMode.restoreTypedSelection(new CommandSelection.Snapshot(validSquads, validIndividuals));
         focusSelection();
