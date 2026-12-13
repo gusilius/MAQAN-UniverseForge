@@ -97,7 +97,7 @@ public final class CameraRig {
         double nextZoom = saved == null ? target.zoom : saved.zoom();
         double minPitch = target == View.HYBRID ? HYBRID_MIN_PITCH : MIN_PITCH;
         double maxPitch = target == View.HYBRID ? HYBRID_MAX_PITCH : MAX_PITCH;
-        double maxZoom = target == View.HYBRID ? MAX_ZOOM : 96.0D;
+        double maxZoom = MAX_ZOOM;
         targetPitch = Math.max(minPitch, Math.min(maxPitch, nextPitch));
         targetZoom = Math.max(MIN_ZOOM, Math.min(maxZoom, nextZoom));
         if (animate) {
@@ -141,10 +141,15 @@ public final class CameraRig {
         double r = Math.toRadians(yaw);
         double len = Math.hypot(forward, right);
         if (len < 1e-9) return;
-        forward /= Math.max(1, len);
-        right /= Math.max(1, len);
-        fx += (-Math.sin(r) * forward - Math.cos(r) * right) * sp;
-        fz += (Math.cos(r) * forward - Math.sin(r) * right) * sp;
+        forward /= len;
+        right /= len;
+        double sin = Math.sin(r), cos = Math.cos(r);
+        // Snap cardinal headings to exact axes so a 90-degree facing never
+        // introduces a tiny cross-axis drift into repeated strategic movement.
+        if (Math.abs(sin) < 1.0e-12) sin = 0;
+        if (Math.abs(cos) < 1.0e-12) cos = 0;
+        fx += (-sin * forward - cos * right) * sp;
+        fz += (cos * forward - sin * right) * sp;
     }
 
     public static double[] edgeScroll(double mx, double my, int w, int h) {
@@ -168,7 +173,7 @@ public final class CameraRig {
 
     public void setZoom(double distance) {
         if (!Double.isFinite(distance)) return;
-        double maxZoom = view == View.HYBRID ? MAX_ZOOM : 96.0D;
+        double maxZoom = MAX_ZOOM;
         zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, distance));
         rememberCameraPose();
         targetZoom = zoom;
@@ -204,7 +209,7 @@ public final class CameraRig {
                 || !Double.isFinite(saved.fx()) || !Double.isFinite(saved.fz())
                 || !Double.isFinite(saved.yaw()) || !Double.isFinite(saved.pitch())
                 || !Double.isFinite(saved.zoom()) || !Double.isFinite(saved.leash())
-                || saved.zoom() < MIN_ZOOM || saved.zoom() > (saved.view() == View.HYBRID ? MAX_ZOOM : 96.0D)
+                || saved.zoom() < MIN_ZOOM || saved.zoom() > MAX_ZOOM
                 || saved.pitch() < (saved.view() == View.HYBRID ? HYBRID_MIN_PITCH : MIN_PITCH)
                 || saved.pitch() > (saved.view() == View.HYBRID ? HYBRID_MAX_PITCH : MAX_PITCH)
                 || saved.leash() < 8 || saved.leash() > 512) return false;
