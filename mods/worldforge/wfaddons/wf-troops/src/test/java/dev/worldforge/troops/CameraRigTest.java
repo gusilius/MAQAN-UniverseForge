@@ -71,7 +71,7 @@ class CameraRigTest {
     void hybridCameraAcceptsItsExpandedPitchAndZoomEnvelope() {
         CameraRig rig = new CameraRig();
         rig.start(0, 0, 0, CameraRig.View.HYBRID);
-        rig.rotate(35, -30);
+        rig.rotate(35, -37);
         rig.setZoom(160);
         assertEquals(5.0, rig.pitch, 1.0e-9);
         assertEquals(160.0, rig.zoom, 1.0e-9);
