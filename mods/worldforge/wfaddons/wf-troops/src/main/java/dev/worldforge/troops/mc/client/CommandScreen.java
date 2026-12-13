@@ -1241,13 +1241,13 @@ public final class CommandScreen extends Screen {
             awayX = cx - threatX / threats;
             awayZ = cz - threatZ / threats;
         } else {
-            double radians = Math.toRadians(fallbackYaw);
+            double radians = Math.toRadians(CommandMode.RIG.yaw);
             awayX = -Math.sin(radians);
             awayZ = Math.cos(radians);
         }
         double length = Math.hypot(awayX, awayZ);
         if (length < 0.001D) {
-            double radians = Math.toRadians(fallbackYaw);
+            double radians = Math.toRadians(CommandMode.RIG.yaw);
             awayX = -Math.sin(radians);
             awayZ = Math.cos(radians);
             length = 1.0D;
@@ -3850,6 +3850,12 @@ public final class CommandScreen extends Screen {
             selectForce(hasShiftDown());
             return true;
         }
+        // Create a permanent mixed squad directly from the current selection.
+        // Shift+Ctrl+G uses the same validated split path as the command card.
+        if (ctrl && key == GLFW.GLFW_KEY_G) {
+            createOrMergeSquad();
+            return true;
+        }
         if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
             int n = key - GLFW.GLFW_KEY_0;
             if (ctrl) {
@@ -3922,10 +3928,7 @@ public final class CommandScreen extends Screen {
                 CommandMode.stance = (CommandMode.stance + 1) % Squads.Stance.values().length;
                 CommandMode.send(new OrderPacket(OrderPacket.STANCE, troopSelection, 0, 0, 0, "", false, CommandMode.stance));
             }
-            case GLFW.GLFW_KEY_F -> {
-                if (commandableFormationSelection.size() < 2) minecraft.player.displayClientMessage(Component.literal("Для постоянного смешанного отряда выберите минимум двух солдат или NPC"), true);
-                else CommandMode.send(new OrderPacket(OrderPacket.GROUP, commandableFormationSelection, 0, 0, 0, "", false, 0));
-            }
+            case GLFW.GLFW_KEY_F -> createOrMergeSquad();
             case GLFW.GLFW_KEY_V -> {
                 if (commandableFormationSelection.isEmpty()) minecraft.player.displayClientMessage(Component.literal("Выберите солдата или NPC из постоянного отряда"), true);
                 else CommandMode.send(new OrderPacket(OrderPacket.APPOINT, commandableFormationSelection, 0, 0, 0, "", false, ctrl ? -1 : 1));
