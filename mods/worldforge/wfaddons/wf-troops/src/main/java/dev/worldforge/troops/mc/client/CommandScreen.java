@@ -8,6 +8,7 @@ import dev.worldforge.settle.mc.Colony;
 import dev.worldforge.troops.BuildGhost;
 import dev.worldforge.troops.CameraRig;
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.FormationSlotAvailability;
 import dev.worldforge.troops.Projection;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
@@ -3257,6 +3258,17 @@ public final class CommandScreen extends Screen {
                     formationDragMoved = false;
                     formationDragMouseX = x;
                     formationDragMouseY = y;
+                    // The ray can hit the side of a block at an arbitrary Y.
+                    // Anchor the deployment gesture to the top walkable surface,
+                    // matching the server's Heightmap-based slot resolver.
+                    BlockPos anchorBlock = BlockPos.containing(anchor.x, anchor.y, anchor.z);
+                    if (minecraft.level.hasChunkAt(anchorBlock)) {
+                        int surfaceY = minecraft.level.getHeight(
+                                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                anchorBlock.getX(), anchorBlock.getZ());
+                        anchor = new Vec3(anchorBlock.getX() + 0.5D, surfaceY,
+                                anchorBlock.getZ() + 0.5D);
+                    }
                     formationDragStart = anchor;
                     formationDragEnd = anchor;
                     return true;
@@ -4459,26 +4471,39 @@ public final class CommandScreen extends Screen {
                 : Formations.yawTo(formationDragStart.x, formationDragStart.z, end.x, end.z);
         Formations.Type type = Formations.Type.values()[
                 Math.floorMod(CommandMode.formation, Formations.Type.values().length)];
-        List<Formations.Slot> slots = Formations.slots(type, members.size(), 1.6D);
-        List<double[]> worldSlots = Formations.place(slots, formationDragStart.x,
+        int formationSize = members.size();
+        for (String squadId : CommandMode.selectedSquadMembers().keySet()) {
+            SquadCard card = persistentSquadCards.stream()
+                    .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+            if (card != null) formationSize = Math.max(formationSize, card.count());
+        }
+        List<Formations.Slot> slots = Formations.slots(type, formationSize, 1.7D);
+        List<double[]> desiredSlots = Formations.place(slots, formationDragStart.x,
                 formationDragStart.z, yaw);
+        List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
+        List<double[]> reservedSlots = new ArrayList<>();
+        for (double[] desired : desiredSlots) {
+            double[] safe = FormationSlotAvailability.resolve(minecraft.level, desired, reservedSlots);
+            worldSlots.add(safe);
+            if (safe != null) reservedSlots.add(safe);
+        }
         double[][] projected = new double[worldSlots.size()][];
         final int shadow = 0xC8F5D47A;
         final int outline = 0xFFF7D98C;
 
         for (int i = 0; i < worldSlots.size(); i++) {
             double[] slot = worldSlots.get(i);
+            if (!FormationSlotAvailability.usable(slot)) {
+                projected[i] = new double[]{0.0D, 0.0D, -1.0D};
+                continue;
+            }
+            // Shared resolver returns block-center X/Z. Project at the exact
+            // walkable feet height (not the original ray's wall-intersection Y).
             int bx = net.minecraft.util.Mth.floor(slot[0]);
             int bz = net.minecraft.util.Mth.floor(slot[1]);
-            double groundY = formationDragStart.y;
-            BlockPos sample = new BlockPos(bx, net.minecraft.util.Mth.floor(formationDragStart.y), bz);
-            // Never request an absent chunk merely to paint a deployment ghost.
-            if (minecraft.level.hasChunkAt(sample)) {
-                groundY = minecraft.level.getHeight(
-                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                        bx, bz);
-            }
-            double y = groundY + 0.045D;
+            int surfaceY = minecraft.level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            double y = surfaceY + 0.045D;
             projected[i] = projectWorld(slot[0] - CommandMode.cam.x,
                     y - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
             if (projected[i][2] <= 0) continue;
@@ -4506,7 +4531,8 @@ public final class CommandScreen extends Screen {
             for (int j = i + 1; j < slots.size(); j++) {
                 Formations.Slot a = slots.get(i), b = slots.get(j);
                 if (Math.abs(a.z() - b.z()) > 0.001D) continue;
-                if (projected[i][2] > 0 && projected[j][2] > 0)
+                if (projected[i] != null && projected[j] != null
+                        && projected[i][2] > 0 && projected[j][2] > 0)
                     line(g, projected[i][0], projected[i][1],
                             projected[j][0], projected[j][1], 0x8876D7A5);
             }
