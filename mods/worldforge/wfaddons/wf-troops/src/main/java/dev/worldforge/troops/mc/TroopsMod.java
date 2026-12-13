@@ -5091,17 +5091,24 @@ public class TroopsMod {
             String normalizedName = rawName.trim().replace('_', ' ');
             String base = UUID.nameUUIDFromBytes((player.getUUID() + ":" + source.getServer().getTickCount()
                     + ":" + normalizedName + ":" + rawComposition).getBytes(StandardCharsets.UTF_8)).toString();
-            dev.worldforge.army.Army army = null;
+            Map<String, String> recruitmentOperations = new LinkedHashMap<>();
             for (var entry : composition.entrySet()) {
                 String requestId = UUID.nameUUIDFromBytes((base + ":" + entry.getKey())
                         .getBytes(StandardCharsets.UTF_8)).toString();
-                army = engine.recruitWithPersistence(requestId, "raise", realm, entry.getKey(), entry.getValue());
+                recruitmentOperations.put(entry.getKey(),
+                        engine.stageRecruitment(requestId, "raise", realm, entry.getKey(), entry.getValue()));
             }
-            if (army == null) throw new IllegalStateException("Стратегическая армия не была создана");
-            army.name = normalizedName;
+            // Persist every recruitment intent before any roster or treasury mutation.
             if (!ArmyMod.persistNow(source.getServer()))
-                throw new IllegalStateException("Не удалось сохранить имя и состав стратегической армии");
-            final dev.worldforge.army.Army formed = army;
+                throw new IllegalStateException("Не удалось сохранить намерения набора армии");
+            dev.worldforge.army.Army sourceArmy = null;
+            for (String operationId : recruitmentOperations.values())
+                sourceArmy = engine.completePendingRecruitment(operationId);
+            if (sourceArmy == null || !ArmyMod.persistNow(source.getServer()))
+                throw new IllegalStateException("Не удалось сохранить набранный состав армии");
+            dev.worldforge.army.Army formed = engine.separateCompositionOnce(base + ":formation",
+                    sourceArmy.id, realm, normalizedName, composition);
+            final dev.worldforge.army.Army army = formed;
             ArmyRef ref = armyRef(map, formed.id);
             if (ref == null) throw new IllegalStateException("Не удалось определить устойчивую ссылку армии");
             ArmyHierarchy.ArmyNode hierarchyArmy = HIERARCHY.ensureArmy(ref, formed.name,
