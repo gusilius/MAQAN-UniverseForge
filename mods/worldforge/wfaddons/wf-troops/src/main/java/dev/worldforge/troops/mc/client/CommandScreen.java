@@ -2618,7 +2618,7 @@ public final class CommandScreen extends Screen {
     }
     private void recruitPanelClick(double x,double y){
         int px=recruitPanelX(),py=recruitPanelY(),w=panelW(),h=panelH();
-        if(y<py+24&&creatorTabHit(px,px,w)){switchCreatorTab(px>=px+w-75);return;}
+        if(y<py+24&&creatorTabHit(x,px,w)){switchCreatorTab(px>=x+w-75);return;}
         if(y<py+19){
             int current=recruitBatch.getOrDefault(selectedRecruitType,recruitCount);
             int next=current;
