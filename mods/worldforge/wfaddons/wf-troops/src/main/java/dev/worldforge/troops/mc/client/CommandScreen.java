@@ -309,6 +309,11 @@ public final class CommandScreen extends Screen {
         selectedPersistentSquadId = squadId == null ? "" : squadId;
     }
 
+    /** Manual Warcraft selection is a mixed temporary command layer, never scoped to the last Total War card. */
+    private static void leavePersistentSquadCommandScope() {
+        selectedPersistentSquadId = "";
+    }
+
     private static void requestPersistentSquads() {
         CommandMode.send(new OrderPacket(OrderPacket.SQUAD_LIST, List.of(), 0, 0, 0, "", false, 0));
     }
@@ -1501,6 +1506,7 @@ public final class CommandScreen extends Screen {
         if (minecraft.player != null && minecraft.player.isAlive())
             loaded.add(minecraft.player.getUUID().toString());
         List<String> valid = stored.stream().filter(loaded::contains).toList();
+        leavePersistentSquadCommandScope();
         CommandMode.SEL.set(valid);
         focusSelection();
         if (minecraft.player != null) minecraft.player.displayClientMessage(
@@ -1828,6 +1834,7 @@ public final class CommandScreen extends Screen {
             if (entity instanceof LivingEntity living && CommandMode.isOwnedNpcEntity(living)
                     && CommandMode.selectable(minecraft, living))
                 ids.add(entity.getUUID().toString());
+        leavePersistentSquadCommandScope();
         CommandMode.SEL.set(ids);
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty() ? "В загруженной области нет доступных NPC" : "Выбрано NPC: " + ids.size()), true);
@@ -1853,6 +1860,7 @@ public final class CommandScreen extends Screen {
     }
     private void selectPlayerBody(){
         if(minecraft.player==null)return;
+        leavePersistentSquadCommandScope();
         CommandMode.SEL.set(List.of(minecraft.player.getUUID().toString()));
         minecraft.player.displayClientMessage(Component.literal("Выбрано ваше тело. ПКМ — движение/атака, X — добыча, Ctrl+ПКМ — строительство."),true);
     }
@@ -1872,6 +1880,7 @@ public final class CommandScreen extends Screen {
         for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
             if(entity instanceof LivingEntity living&&CommandMode.isWorkerEntity(living)
                     &&CommandMode.selectable(minecraft,living))ids.add(entity.getUUID().toString());
+        leavePersistentSquadCommandScope();
         CommandMode.SEL.set(ids);
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty()?"В загруженной области нет доступных рабочих":"Выбрано рабочих: "+ids.size()),true);
@@ -1882,6 +1891,7 @@ public final class CommandScreen extends Screen {
         for(net.minecraft.world.entity.Entity entity:minecraft.level.entitiesForRendering())
             if(entity instanceof TroopEntity troop&&CommandMode.selectable(minecraft,troop))
                 ids.add(troop.getUUID().toString());
+        leavePersistentSquadCommandScope();
         CommandMode.SEL.set(ids);
         if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal(
                 ids.isEmpty()?"В загруженной области нет доступных войск":"Выбрано бойцов: "+ids.size()),true);
@@ -2653,6 +2663,7 @@ public final class CommandScreen extends Screen {
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
             if (entity != null) {
                 focusedUnitId = ids.get(index);
+                leavePersistentSquadCommandScope();
                 CommandMode.SEL.set(List.of(ids.get(index)));
                 CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
             }
@@ -3406,6 +3417,8 @@ public final class CommandScreen extends Screen {
             double wx1 = worldX(dragX), wy1 = worldY(dragY);
             double wx2 = worldX(x), wy2 = worldY(y);
             if (UnitSelection.isBox(wx1, wy1, wx2, wy2)) {
+                // Marquee selection composes temporary RTS units with persistent squads.
+                leavePersistentSquadCommandScope();
                 List<UnitSelection.Screen> all = CommandMode.screenList(minecraft);
                 if (CommandMode.wholeSquadSelection()) {
                     if (!shift) CommandMode.SEL.clear();
