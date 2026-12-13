@@ -349,7 +349,9 @@ public final class ThemeManager {
         // These are inner clickable rectangles; artwork, hover and click share them.
         // Slight optical correction: center the glyphs in the carved sockets.
         // The same corrected rectangle is consumed by rendering and hit testing.
-        int sx = 1600 + col * 106, sy = 132 + row * 102;
+        // The current console artwork's carved sockets sit slightly farther right
+        // than the previous hitbox centers. Shift the full draw+hit rectangle together.
+        int sx = 1624 + col * 106, sy = 132 + row * 102;
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0,0,0,0};
         int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
