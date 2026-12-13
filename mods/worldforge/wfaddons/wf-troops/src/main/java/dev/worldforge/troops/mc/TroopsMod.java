@@ -4466,7 +4466,7 @@ public class TroopsMod {
                                 .then(Commands.argument("source", IntegerArgumentType.integer(1))
                                         .then(Commands.argument("kind", StringArgumentType.word())
                                                 .then(Commands.argument("request", StringArgumentType.word())
-                                                        .then(Commands.argument("composition", StringArgumentType.word())
+                                                        .then(Commands.argument("composition", StringArgumentType.string())
                                                                 .then(Commands.argument("name", StringArgumentType.greedyString())
                                                                         .executes(ctx -> createStaffFormationComposition(ctx.getSource(),
                                                                                 IntegerArgumentType.getInteger(ctx, "source"),
