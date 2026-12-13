@@ -926,29 +926,40 @@ public final class CommandMode {
         CommandScreen.setSelectedSquad("");
     }
 
-    /** Switches only the control profile; it never mutates squad membership, selection or queued orders. */
+    /** Three camera/control profiles cycle together without touching army membership, selection or orders. */
     private static long lastProfileCycleTick = Long.MIN_VALUE;
+
+    static String controlProfileName() {
+        return switch (RIG.view) {
+            case SKY, TOP_DOWN, STRATEGIC, TACTICS -> "WARCRAFT III";
+            case FREE -> "TOTAL WAR II";
+            case HYBRID -> "СОВМЕЩЁННЫЙ";
+        };
+    }
 
     static void cycleControlProfile(Minecraft mc) {
         if (mc == null || mc.player == null || mc.level == null
                 || (!active && !firstPersonCommand)) return;
         long tick = mc.level.getGameTime();
-        if (lastProfileCycleTick == tick) return;
+        if (lastProfileCycleTick != Long.MIN_VALUE && tick - lastProfileCycleTick < 2L) return;
         lastProfileCycleTick = tick;
-        if (active && RIG.view == CameraRig.View.FREE) {
-            enterBodyCommand(mc);
-        } else if (active) {
-            RIG.transitionTo(CameraRig.View.FREE);
-            mc.player.displayClientMessage(Component.literal(
-                    "Total War: камера армии · выделение и приказы сохранены"), true);
-        } else {
-            // Bannerlord -> Warcraft tactical camera; retain the current unit selection.
-            if (RIG.view == CameraRig.View.FREE) RIG.setView(CameraRig.View.STRATEGIC);
-            enter(mc);
-        }
+        if (!active) enter(mc);
+        CameraRig.View next = switch (RIG.view) {
+            case SKY, TOP_DOWN, STRATEGIC, TACTICS -> CameraRig.View.FREE;
+            case FREE -> CameraRig.View.HYBRID;
+            case HYBRID -> CameraRig.View.SKY;
+        };
+        RIG.transitionTo(next);
+        String description = switch (next) {
+            case SKY -> "Warcraft III · RTS-выделение и команды";
+            case FREE -> "Total War II · постоянные отряды и построения";
+            case HYBRID -> "Совмещённый · свободная камера и оба уровня управления";
+            default -> next.title;
+        };
+        mc.player.displayClientMessage(Component.literal(description + " · выделение и приказы сохранены"), true);
     }
 
-    /** Camera-derived selection semantics; the army never changes when the view changes. */
+    /** Only the dedicated Total War profile expands selection to the whole persistent squad. */
     static boolean wholeSquadSelection() {
         return active && RIG.view == CameraRig.View.FREE;
     }
