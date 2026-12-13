@@ -104,7 +104,8 @@ public final class CameraRig {
         transitionTo(switch (view) {
             case SKY -> View.TACTICS;
             case TACTICS -> View.FREE;
-            case FREE -> View.TOP_DOWN;
+            case FREE -> View.HYBRID;
+            case HYBRID -> View.SKY;
             case TOP_DOWN -> View.STRATEGIC;
             case STRATEGIC -> View.SKY;
         });
