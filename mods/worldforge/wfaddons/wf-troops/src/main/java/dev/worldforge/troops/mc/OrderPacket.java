@@ -50,7 +50,8 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         if(action==CAMPAIGN_BATTLE_LIST||action==CAMPAIGN_PRISONER_LIST||action==CAMPAIGN_FORT_LIST)
             return ids.isEmpty()&&target.isEmpty();
         if(action==CAMPAIGN_BATTLE_CHOOSE)
-            return ids.isEmpty()&&target.matches("[A-Za-z0-9_.:-]{1,128}")&&kind>=0&&kind<=2;
+            return ids.isEmpty()&&target.matches("[A-Za-z0-9_.:-]{1,128}")&&kind>=0&&kind<=2
+                    && arg>=0&&arg<dev.worldforge.troops.Formations.Type.values().length;
         if(action==CAMPAIGN_FORT_CREATE){
             return ids.isEmpty() && kind>=0 && kind<=dev.worldforge.troops.Forts.MAX_TOWERS
                     && arg>=6 && arg<=64 && target.matches("[\\p{L}\\p{N} _.-]{1,48}");
