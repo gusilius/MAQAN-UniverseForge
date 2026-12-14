@@ -245,10 +245,15 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         double projectionScale=terrain3D?Math.max(1.2,Math.min(8.0,cell/2.8)):cell;
         double visibleRadius=(Math.hypot(mapRight-mapLeft,mapBottom-mapTop)+2.0*Math.hypot(panX,panY))
                 /Math.max(0.65,projectionScale)+10.0;
-        int minChunkX=(int)Math.floor(centerChunkX-visibleRadius);
-        int maxChunkX=(int)Math.ceil(centerChunkX+visibleRadius);
-        int minChunkZ=(int)Math.floor(centerChunkZ-visibleRadius);
-        int maxChunkZ=(int)Math.ceil(centerChunkZ+visibleRadius);
+        // Query exploration data around the ACTUAL viewport center. The rendered
+        // projection already applies panX/panY, but the old query bounds stayed
+        // anchored to centerChunkX/Z. Panning therefore moved the viewport over
+        // chunks that had never been fetched: new terrain appeared at the edge while
+        // explored terrain vanished behind the fixed frame.
+        int minChunkX=(int)Math.floor(viewportCenterX-visibleRadius);
+        int maxChunkX=(int)Math.ceil(viewportCenterX+visibleRadius);
+        int minChunkZ=(int)Math.floor(viewportCenterZ-visibleRadius);
+        int maxChunkZ=(int)Math.ceil(viewportCenterZ+visibleRadius);
         List<NavigatorExplorationStore.ExploredChunk> chunks=
                 NavigatorExplorationStore.chunksInBounds(dimension,minChunkX,minChunkZ,maxChunkX,maxChunkZ);
         if(!underground)refreshRouteIfPlayerMoved(player);
@@ -884,10 +889,12 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         // circular bound safely covers every visible corner without scanning all history.
         double visibleRadius=(Math.hypot(right-left,bottom-top)+Math.hypot(panX,panY))
                 /Math.max(0.65,scale)+10.0;
-        int minChunkX=(int)Math.floor(centerChunkX-visibleRadius);
-        int maxChunkX=(int)Math.ceil(centerChunkX+visibleRadius);
-        int minChunkZ=(int)Math.floor(centerChunkZ-visibleRadius);
-        int maxChunkZ=(int)Math.ceil(centerChunkZ+visibleRadius);
+        double viewportChunkX=centerChunkX-panX/Math.max(1.0,18.0*zoom);
+        double viewportChunkZ=centerChunkZ-panY/Math.max(1.0,18.0*zoom);
+        int minChunkX=(int)Math.floor(viewportChunkX-visibleRadius);
+        int maxChunkX=(int)Math.ceil(viewportChunkX+visibleRadius);
+        int minChunkZ=(int)Math.floor(viewportChunkZ-visibleRadius);
+        int maxChunkZ=(int)Math.ceil(viewportChunkZ+visibleRadius);
         for(var chunk:chunks){
             if(chunk.chunkX()<minChunkX||chunk.chunkX()>maxChunkX
                     ||chunk.chunkZ()<minChunkZ||chunk.chunkZ()>maxChunkZ)continue;
