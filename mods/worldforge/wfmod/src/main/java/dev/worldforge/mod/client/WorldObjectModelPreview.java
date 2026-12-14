@@ -12,6 +12,7 @@ public final class WorldObjectModelPreview {
     private static final String RENDERER =
             "dev.worldforge.people.mc.client.GlbPreviewRenderer";
     private static Method renderMethod;
+    private static Method profileRenderMethod;
     private static boolean lookupAttempted;
 
     private WorldObjectModelPreview() {}
@@ -29,6 +30,36 @@ public final class WorldObjectModelPreview {
                     "Optional GLB preview unavailable for {}: {}", modelProfile, failure.toString());
             return false;
         }
+    }
+
+    public static boolean renderProfile(GuiGraphics graphics, String profile,
+                                         int x, int y, int width, int height,
+                                         String view, float yaw, float zoom, float partialTick) {
+        if (profile == null || profile.isBlank()) return false;
+        Method method = profileRenderer();
+        if (method == null) return false;
+        try {
+            Object result = method.invoke(null, graphics, profile, x, y, width, height,
+                    view, yaw, zoom, partialTick);
+            return Boolean.TRUE.equals(result);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            dev.worldforge.mod.WorldForgeMod.LOGGER.debug(
+                    "Optional GLB profile preview unavailable for {}: {}", profile, failure.toString());
+            return false;
+        }
+    }
+
+    private static synchronized Method profileRenderer() {
+        if (profileRenderMethod != null) return profileRenderMethod;
+        try {
+            Class<?> type = Class.forName(RENDERER, false, WorldObjectModelPreview.class.getClassLoader());
+            profileRenderMethod = type.getMethod("renderProfile", GuiGraphics.class, String.class,
+                    int.class, int.class, int.class, int.class, String.class,
+                    float.class, float.class, float.class);
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            profileRenderMethod = null;
+        }
+        return profileRenderMethod;
     }
 
     private static synchronized Method renderer() {
