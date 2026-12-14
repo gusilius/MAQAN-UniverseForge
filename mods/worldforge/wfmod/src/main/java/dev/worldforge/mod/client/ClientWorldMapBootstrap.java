@@ -44,8 +44,12 @@ public final class ClientWorldMapBootstrap {
 
     private static final Map<Long, ExploredChunk> EXPLORED = new LinkedHashMap<>();
     private static final Set<Long> QUEUED = new HashSet<>();
+    private static final Set<Long> DIRTY_CHUNKS = new HashSet<>();
     private static final ArrayDeque<Long> PENDING = new ArrayDeque<>();
     private static String dimension = "";
+    private static int atlasMinChunkX, atlasMinChunkZ, atlasChunksWide, atlasChunksHigh;
+    private static int[] atlasTerrain;
+    private static boolean[] atlasLand;
     private static int scanTicks, composeTicks;
     private static boolean dirty;
     private static boolean storeLoading;
@@ -67,11 +71,15 @@ public final class ClientWorldMapBootstrap {
         if (mc.level == null || mc.player == null) return;
         if (ClientState.state != null && !ClientState.localWorldSnapshot) return;
 
-        String currentDimension = mc.level.dimension().location().toString();
+        String currentDimension = worldIdentity(mc) + "|" + mc.level.dimension().location();
         if (!currentDimension.equals(dimension)) {
             EXPLORED.clear();
             QUEUED.clear();
+            DIRTY_CHUNKS.clear();
             PENDING.clear();
+            atlasTerrain = null;
+            atlasLand = null;
+            atlasChunksWide = atlasChunksHigh = 0;
             dimension = currentDimension;
             scanTicks = composeTicks = 0;
             dirty = false;
@@ -117,6 +125,7 @@ public final class ClientWorldMapBootstrap {
             ExploredChunk chunk = EXPLORED.computeIfAbsent(packed, ignored -> new ExploredChunk());
             if (sampleLoadedChunk(mc, cx, cz, chunk)) {
                 dirty = true;
+                DIRTY_CHUNKS.add(packed);
                 if (chunk.complete()) {
                     int[] colors = chunk.terrain.clone();
                     long landMask = 0L;
@@ -193,6 +202,28 @@ public final class ClientWorldMapBootstrap {
         return changed;
     }
 
+    private static String worldIdentity(Minecraft mc) {
+        try {
+            if (mc.getSingleplayerServer() != null) {
+                return "single:" + mc.getSingleplayerServer()
+                        .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                        .toAbsolutePath().normalize();
+            }
+            if (mc.getCurrentServer() != null && mc.getCurrentServer().ip != null)
+                return "server:" + mc.getCurrentServer().ip.trim().toLowerCase(java.util.Locale.ROOT);
+        } catch (RuntimeException ignored) { }
+        return "session:" + mc.getUser().getName();
+    }
+
+    private static void copyChunk(ExploredChunk source, int[] terrain, boolean[] land,
+                                  int width, int dx, int dz) {
+        for (int z = 0; z < CHUNK_PIXELS; z++) {
+            int src = z * CHUNK_PIXELS, dst = (dz + z) * width + dx;
+            System.arraycopy(source.terrain, src, terrain, dst, CHUNK_PIXELS);
+            System.arraycopy(source.land, src, land, dst, CHUNK_PIXELS);
+        }
+    }
+
     private static void publishAtlas(Minecraft mc) {
         if (EXPLORED.isEmpty()) { dirty = false; return; }
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
@@ -204,23 +235,36 @@ public final class ClientWorldMapBootstrap {
         }
         int chunksWide = maxX - minX + 1, chunksHigh = maxZ - minZ + 1;
         long pixelCount = (long) chunksWide * CHUNK_PIXELS * chunksHigh * CHUNK_PIXELS;
-        // Never discard discoveries. Wait until the accumulated bounds fit the raster budget.
         if (pixelCount > MAX_ATLAS_PIXELS) return;
 
         int width = chunksWide * CHUNK_PIXELS, height = chunksHigh * CHUNK_PIXELS;
-        int[] terrain = new int[width * height];
-        boolean[] land = new boolean[width * height];
-        Arrays.fill(terrain, FOG);
-        for (Map.Entry<Long, ExploredChunk> entry : EXPLORED.entrySet()) {
-            int dx = (chunkX(entry.getKey()) - minX) * CHUNK_PIXELS;
-            int dz = (chunkZ(entry.getKey()) - minZ) * CHUNK_PIXELS;
-            ExploredChunk source = entry.getValue();
-            for (int z = 0; z < CHUNK_PIXELS; z++) {
-                int src = z * CHUNK_PIXELS, dst = (dz + z) * width + dx;
-                System.arraycopy(source.terrain, src, terrain, dst, CHUNK_PIXELS);
-                System.arraycopy(source.land, src, land, dst, CHUNK_PIXELS);
+        boolean resized = atlasTerrain == null || atlasLand == null
+                || minX != atlasMinChunkX || minZ != atlasMinChunkZ
+                || chunksWide != atlasChunksWide || chunksHigh != atlasChunksHigh;
+        if (resized) {
+            atlasTerrain = new int[width * height];
+            atlasLand = new boolean[width * height];
+            Arrays.fill(atlasTerrain, FOG);
+            for (Map.Entry<Long, ExploredChunk> entry : EXPLORED.entrySet()) {
+                int dx = (chunkX(entry.getKey()) - minX) * CHUNK_PIXELS;
+                int dz = (chunkZ(entry.getKey()) - minZ) * CHUNK_PIXELS;
+                copyChunk(entry.getValue(), atlasTerrain, atlasLand, width, dx, dz);
+            }
+            atlasMinChunkX = minX;
+            atlasMinChunkZ = minZ;
+            atlasChunksWide = chunksWide;
+            atlasChunksHigh = chunksHigh;
+        } else if (!DIRTY_CHUNKS.isEmpty()) {
+            // Bounds did not move: patch only changed 8x8 chunk tiles.
+            for (long packed : DIRTY_CHUNKS) {
+                ExploredChunk source = EXPLORED.get(packed);
+                if (source == null) continue;
+                int dx = (chunkX(packed) - minX) * CHUNK_PIXELS;
+                int dz = (chunkZ(packed) - minZ) * CHUNK_PIXELS;
+                copyChunk(source, atlasTerrain, atlasLand, width, dx, dz);
             }
         }
+        DIRTY_CHUNKS.clear();
 
         MapSync.State snapshot = new MapSync.State();
         snapshot.name = "local:" + dimension;
@@ -231,10 +275,10 @@ public final class ClientWorldMapBootstrap {
         snapshot.seaLevel = mc.level.getSeaLevel();
         snapshot.minY = mc.level.getMinBuildHeight();
         snapshot.maxY = mc.level.getMaxBuildHeight();
-        snapshot.titles = PoliticalMapBootstrap.generate(width, height, BLOCKS_PER_PIXEL, land);
+        snapshot.titles = PoliticalMapBootstrap.generate(width, height, BLOCKS_PER_PIXEL, atlasLand);
 
         ClientState.state = snapshot;
-        ClientState.terrain = terrain;
+        ClientState.terrain = atlasTerrain;
         ClientState.terrainHash = "";
         ClientState.markers = new dev.worldforge.mod.Markers();
         ClientState.actions = java.util.List.of();
