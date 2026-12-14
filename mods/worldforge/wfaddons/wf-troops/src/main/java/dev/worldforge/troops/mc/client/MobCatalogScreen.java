@@ -137,6 +137,10 @@ public final class MobCatalogScreen extends Screen {
 
     private void create() {
         if (filtered.isEmpty()) { message = "В выбранном моде нет доступных Mob-сущностей."; return; }
+        if (!(preview instanceof Mob)) {
+            message = compatibility + " Создание отключено для несовместимой сущности.";
+            return;
+        }
         String squadId = squad.getValue().trim();
         if (squadId.isBlank()) { message = "Укажи ID постоянного отряда."; return; }
         Entry entry = filtered.get(selected);
