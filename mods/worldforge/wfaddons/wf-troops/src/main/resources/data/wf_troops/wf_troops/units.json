@@ -224,6 +224,7 @@
       "cost": 15,
       "upkeep": 0.2,
       "weapon": "bow",
+      "offhand": "spyglass",
       "head": "",
       "chest": "leather_chestplate",
       "legs": "",
