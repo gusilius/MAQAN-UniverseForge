@@ -1314,8 +1314,9 @@ public class TroopsMod {
 
     @SubscribeEvent
     public void leave(EntityLeaveLevelEvent e) {
-        if (e.getLevel().isClientSide || !(e.getEntity() instanceof TroopEntity t)) return;
-        removeLive(t.getUUID().toString());
+        if (e.getLevel().isClientSide) return;
+        ExternalMobController.forget(e.getEntity());
+        if (e.getEntity() instanceof TroopEntity t) removeLive(t.getUUID().toString());
     }
 
     /** Removes a dead fort defender from the durable roster without treating chunk unload as death. */
@@ -2087,6 +2088,15 @@ public class TroopsMod {
         installCampaignBattleBridges();
         if (ticks % 10 == 0) {
             TroopController.step(server);
+            // External vanilla/mod mobs share the canonical permanent squad roster.
+            // Run the adapter at the same bounded cadence as troop orders.
+            for (Squads.Squad squad : SQUADS.executionSquads()) {
+                try {
+                    ExternalMobController.step(server, squad);
+                } catch (RuntimeException failure) {
+                    LOGGER.error("wf_troops: external mob command step failed for squad {}", squad.id, failure);
+                }
+            }
             processCampaignBattles();
             // Resume staged deployments at a bounded cadence; the muster journal is
             // authoritative, so this also recovers interrupted waves after restart.
