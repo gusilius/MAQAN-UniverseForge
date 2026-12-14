@@ -4,44 +4,50 @@ import dev.worldforge.mod.MapSync;
 import dev.worldforge.mod.PoliticalMapBootstrap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.resources.ResourceLocation;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Persistent political-atlas preview for ordinary Minecraft dimensions without
- * an authored WorldForge map package. Explored 64x64-block tiles are retained in
- * world coordinates and assembled into one growing raster. No chunks are loaded
- * or requested by this class.
+ * Builds the local political-atlas fallback from chunks already loaded by the
+ * client. It never requests chunks. Sampling is incremental and bounded per tick;
+ * the atlas raster is rebuilt only after a batch, never from the render method.
  */
 public final class ClientWorldMapBootstrap {
-    private static final int TILE_BLOCKS = 64;
-    private static final int TILE_PIXELS = 32;
+    private static final int CHUNK_PIXELS = 8;       // one sample per 2x2 blocks
     private static final double BLOCKS_PER_PIXEL = 2.0;
     private static final int MAX_ATLAS_PIXELS = 4 * 1024 * 1024;
     private static final int FOG = 0xFF111B27;
-    private static final int REFRESH_INTERVAL = 40;
+    private static final int SCAN_INTERVAL = 10;
+    private static final int COMPOSE_INTERVAL = 20;
+    private static final int MAX_CHUNKS_PER_TICK = 6;
 
-    private static final class ExploredTile {
-        final int[] terrain = new int[TILE_PIXELS * TILE_PIXELS];
-        final boolean[] land = new boolean[TILE_PIXELS * TILE_PIXELS];
-        final boolean[] known = new boolean[TILE_PIXELS * TILE_PIXELS];
-        ExploredTile() { java.util.Arrays.fill(terrain, FOG); }
+    private static final class ExploredChunk {
+        final int[] terrain = new int[CHUNK_PIXELS * CHUNK_PIXELS];
+        final boolean[] land = new boolean[CHUNK_PIXELS * CHUNK_PIXELS];
+        final boolean[] known = new boolean[CHUNK_PIXELS * CHUNK_PIXELS];
+        ExploredChunk() { Arrays.fill(terrain, FOG); }
+        boolean complete() {
+            for (boolean value : known) if (!value) return false;
+            return true;
+        }
     }
 
-    private static final Map<Long, ExploredTile> EXPLORED = new HashMap<>();
+    private static final Map<Long, ExploredChunk> EXPLORED = new LinkedHashMap<>();
+    private static final Set<Long> QUEUED = new HashSet<>();
+    private static final ArrayDeque<Long> PENDING = new ArrayDeque<>();
     private static String dimension = "";
-    private static int centerX = Integer.MIN_VALUE;
-    private static int centerZ = Integer.MIN_VALUE;
-    private static int refreshTicks;
-    private static int lastAtlasMinX = Integer.MIN_VALUE;
-    private static int lastAtlasMinZ = Integer.MIN_VALUE;
-    private static int lastAtlasMaxX = Integer.MIN_VALUE;
-    private static int lastAtlasMaxZ = Integer.MIN_VALUE;
+    private static int scanTicks, composeTicks;
+    private static boolean dirty;
 
     private ClientWorldMapBootstrap() {}
 
@@ -49,6 +55,10 @@ public final class ClientWorldMapBootstrap {
         return ((long) x << 32) ^ (z & 0xffffffffL);
     }
 
+    private static int chunkX(long key) { return (int) (key >> 32); }
+    private static int chunkZ(long key) { return (int) key; }
+
+    /** Called from MapScreen.tick, never once per rendered frame. */
     public static void ensure() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -57,55 +67,125 @@ public final class ClientWorldMapBootstrap {
         String currentDimension = mc.level.dimension().location().toString();
         if (!currentDimension.equals(dimension)) {
             EXPLORED.clear();
+            QUEUED.clear();
+            PENDING.clear();
             dimension = currentDimension;
-            centerX = centerZ = Integer.MIN_VALUE;
-            lastAtlasMinX = lastAtlasMinZ = lastAtlasMaxX = lastAtlasMaxZ = Integer.MIN_VALUE;
+            scanTicks = composeTicks = 0;
+            dirty = false;
             ClientState.state = null;
             ClientState.terrain = null;
             ClientState.localWorldSnapshot = false;
         }
 
-        int anchorX = Math.floorDiv(mc.player.blockPosition().getX(), TILE_BLOCKS);
-        int anchorZ = Math.floorDiv(mc.player.blockPosition().getZ(), TILE_BLOCKS);
-        boolean moved = anchorX != centerX || anchorZ != centerZ;
-        if (!moved && ++refreshTicks < REFRESH_INTERVAL) return;
-        refreshTicks = 0;
-        centerX = anchorX;
-        centerZ = anchorZ;
-
-        long tileKey = key(anchorX, anchorZ);
-        ExploredTile tile = EXPLORED.computeIfAbsent(tileKey, ignored -> new ExploredTile());
-        boolean tileChanged = sampleLoadedTile(mc, anchorX, anchorZ, tile);
-        if (!tileChanged && !moved && ClientState.state != null) return;
-
-        int minX = anchorX, maxX = anchorX, minZ = anchorZ, maxZ = anchorZ;
-        for (long packed : EXPLORED.keySet()) {
-            int tx = (int) (packed >> 32), tz = (int) packed;
-            minX = Math.min(minX, tx); maxX = Math.max(maxX, tx);
-            minZ = Math.min(minZ, tz); maxZ = Math.max(maxZ, tz);
+        if (++scanTicks >= SCAN_INTERVAL) {
+            scanTicks = 0;
+            enqueueLoadedChunks(mc);
         }
-        int tilesWide = maxX - minX + 1, tilesHigh = maxZ - minZ + 1;
-        long pixels = (long) tilesWide * TILE_PIXELS * tilesHigh * TILE_PIXELS;
-        // Keep the accumulated atlas intact rather than silently dropping old discoveries.
-        if (pixels > MAX_ATLAS_PIXELS) return;
 
-        int width = tilesWide * TILE_PIXELS, height = tilesHigh * TILE_PIXELS;
+        int processed = 0;
+        while (processed < MAX_CHUNKS_PER_TICK && !PENDING.isEmpty()) {
+            long packed = PENDING.removeFirst();
+            QUEUED.remove(packed);
+            int cx = chunkX(packed), cz = chunkZ(packed);
+            if (!mc.level.hasChunk(cx, cz)) continue;
+            ExploredChunk chunk = EXPLORED.computeIfAbsent(packed, ignored -> new ExploredChunk());
+            if (sampleLoadedChunk(mc, cx, cz, chunk)) dirty = true;
+            processed++;
+        }
+
+        if (dirty && ++composeTicks >= COMPOSE_INTERVAL) {
+            composeTicks = 0;
+            publishAtlas(mc);
+        }
+    }
+
+    /**
+     * Queue every currently loaded chunk within the user's configured view distance.
+     * hasChunk() is a non-loading presence check; no getChunk(create=true) calls.
+     */
+    private static void enqueueLoadedChunks(Minecraft mc) {
+        int radius = Math.max(2, mc.options.renderDistance().get() + 1);
+        int playerChunkX = mc.player.chunkPosition().x;
+        int playerChunkZ = mc.player.chunkPosition().z;
+        for (int cz = playerChunkZ - radius; cz <= playerChunkZ + radius; cz++) {
+            for (int cx = playerChunkX - radius; cx <= playerChunkX + radius; cx++) {
+                long packed = key(cx, cz);
+                ExploredChunk known = EXPLORED.get(packed);
+                if (known != null && known.complete()) continue;
+                if (!mc.level.hasChunk(cx, cz)) continue;
+                if (QUEUED.add(packed)) PENDING.addLast(packed);
+            }
+        }
+    }
+
+    private static boolean sampleLoadedChunk(Minecraft mc, int chunkX, int chunkZ, ExploredChunk tile) {
+        boolean changed = false;
+        int originX = chunkX << 4;
+        int originZ = chunkZ << 4;
+        for (int z = 0; z < CHUNK_PIXELS; z++) {
+            for (int x = 0; x < CHUNK_PIXELS; x++) {
+                int index = z * CHUNK_PIXELS + x;
+                if (tile.known[index]) continue;
+                int worldX = originX + x * 2 + 1;
+                int worldZ = originZ + z * 2 + 1;
+                int surfaceY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, worldX, worldZ);
+                BlockPos surface = new BlockPos(worldX,
+                        Math.max(mc.level.getMinBuildHeight(), surfaceY - 1), worldZ);
+                FluidState fluid = mc.level.getFluidState(surface);
+                ResourceLocation biomeKey = mc.level.getBiome(surface).unwrapKey()
+                        .map(key -> key.location()).orElse(null);
+                String biome = biomeKey == null ? "" : biomeKey.getPath();
+                boolean oceanBiome = biome.contains("ocean") || biome.equals("river") || biome.equals("lake");
+                boolean isLand = !fluid.is(FluidTags.WATER) && !oceanBiome
+                        && surfaceY > mc.level.getSeaLevel();
+                int color;
+                if (!isLand) color = biome.contains("frozen") ? 0xFF9DBBCB : 0xFF315E83;
+                else if (surfaceY > mc.level.getSeaLevel() + 80) color = 0xFF8D8A83;
+                else if (surfaceY > mc.level.getSeaLevel() + 42) color = 0xFF9C987B;
+                else if (biome.contains("desert") || biome.contains("badlands") || biome.contains("beach")) color = 0xFFC6AD72;
+                else if (biome.contains("forest") || biome.contains("jungle") || biome.contains("taiga")) color = 0xFF47744C;
+                else if (biome.contains("snow") || biome.contains("ice")) color = 0xFFCBD5D6;
+                else color = 0xFF8EA66B;
+                tile.known[index] = true;
+                tile.terrain[index] = color;
+                tile.land[index] = isLand;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static void publishAtlas(Minecraft mc) {
+        if (EXPLORED.isEmpty()) { dirty = false; return; }
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (long packed : EXPLORED.keySet()) {
+            int x = chunkX(packed), z = chunkZ(packed);
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+        }
+        int chunksWide = maxX - minX + 1, chunksHigh = maxZ - minZ + 1;
+        long pixelCount = (long) chunksWide * CHUNK_PIXELS * chunksHigh * CHUNK_PIXELS;
+        // Never discard discoveries. Wait until the accumulated bounds fit the raster budget.
+        if (pixelCount > MAX_ATLAS_PIXELS) return;
+
+        int width = chunksWide * CHUNK_PIXELS, height = chunksHigh * CHUNK_PIXELS;
         int[] terrain = new int[width * height];
         boolean[] land = new boolean[width * height];
-        java.util.Arrays.fill(terrain, FOG);
-        for (Map.Entry<Long, ExploredTile> entry : EXPLORED.entrySet()) {
-            int tx = (int) (entry.getKey() >> 32), tz = (int) (long) entry.getKey();
-            int dx = (tx - minX) * TILE_PIXELS, dz = (tz - minZ) * TILE_PIXELS;
-            ExploredTile source = entry.getValue();
-            for (int z = 0; z < TILE_PIXELS; z++) {
-                int src = z * TILE_PIXELS, dst = (dz + z) * width + dx;
-                System.arraycopy(source.terrain, src, terrain, dst, TILE_PIXELS);
-                System.arraycopy(source.land, src, land, dst, TILE_PIXELS);
+        Arrays.fill(terrain, FOG);
+        for (Map.Entry<Long, ExploredChunk> entry : EXPLORED.entrySet()) {
+            int dx = (chunkX(entry.getKey()) - minX) * CHUNK_PIXELS;
+            int dz = (chunkZ(entry.getKey()) - minZ) * CHUNK_PIXELS;
+            ExploredChunk source = entry.getValue();
+            for (int z = 0; z < CHUNK_PIXELS; z++) {
+                int src = z * CHUNK_PIXELS, dst = (dz + z) * width + dx;
+                System.arraycopy(source.terrain, src, terrain, dst, CHUNK_PIXELS);
+                System.arraycopy(source.land, src, land, dst, CHUNK_PIXELS);
             }
         }
 
         MapSync.State snapshot = new MapSync.State();
-        snapshot.name = "local:" + currentDimension;
+        snapshot.name = "local:" + dimension;
         snapshot.version = ClientState.revision + 1;
         snapshot.w = width;
         snapshot.h = height;
@@ -121,50 +201,9 @@ public final class ClientWorldMapBootstrap {
         ClientState.markers = new dev.worldforge.mod.Markers();
         ClientState.actions = java.util.List.of();
         ClientState.localWorldSnapshot = true;
-        // These are the world coordinates at the geographic center of the atlas.
-        ClientState.localWorldOriginX = (minX * TILE_BLOCKS) + width * BLOCKS_PER_PIXEL * 0.5;
-        ClientState.localWorldOriginZ = (minZ * TILE_BLOCKS) + height * BLOCKS_PER_PIXEL * 0.5;
+        ClientState.localWorldOriginX = (minX << 4) + width * BLOCKS_PER_PIXEL * 0.5;
+        ClientState.localWorldOriginZ = (minZ << 4) + height * BLOCKS_PER_PIXEL * 0.5;
         ClientState.revision++;
-        lastAtlasMinX = minX; lastAtlasMinZ = minZ;
-        lastAtlasMaxX = maxX; lastAtlasMaxZ = maxZ;
-    }
-
-    private static boolean sampleLoadedTile(Minecraft mc, int tileX, int tileZ, ExploredTile tile) {
-        boolean changed = false;
-        int originX = tileX * TILE_BLOCKS;
-        int originZ = tileZ * TILE_BLOCKS;
-        for (int z = 0; z < TILE_PIXELS; z++) {
-            for (int x = 0; x < TILE_PIXELS; x++) {
-                int worldX = originX + x * 2 + 1;
-                int worldZ = originZ + z * 2 + 1;
-                if (!mc.level.hasChunk(worldX >> 4, worldZ >> 4)) continue;
-                int index = z * TILE_PIXELS + x;
-                int surfaceY = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, worldX, worldZ);
-                BlockPos surface = new BlockPos(worldX,
-                        Math.max(mc.level.getMinBuildHeight(), surfaceY - 1), worldZ);
-                FluidState fluid = mc.level.getFluidState(surface);
-                ResourceLocation biomeKey = mc.level.getBiome(surface).unwrapKey()
-                        .map(key -> key.location()).orElse(null);
-                String biome = biomeKey == null ? "" : biomeKey.getPath();
-                boolean oceanBiome = biome.contains("ocean") || biome.equals("river");
-                boolean isLand = !fluid.is(FluidTags.WATER) && !oceanBiome
-                        && surfaceY > mc.level.getSeaLevel();
-                int color;
-                if (!isLand) color = biome.contains("frozen") ? 0xFF9DBBCB : 0xFF315E83;
-                else if (surfaceY > mc.level.getSeaLevel() + 80) color = 0xFF8D8A83;
-                else if (surfaceY > mc.level.getSeaLevel() + 42) color = 0xFF9C987B;
-                else if (biome.contains("desert") || biome.contains("badlands") || biome.contains("beach")) color = 0xFFC6AD72;
-                else if (biome.contains("forest") || biome.contains("jungle") || biome.contains("taiga")) color = 0xFF47744C;
-                else if (biome.contains("snow") || biome.contains("ice")) color = 0xFFCBD5D6;
-                else color = 0xFF8EA66B;
-                if (!tile.known[index] || tile.terrain[index] != color || tile.land[index] != isLand) {
-                    tile.known[index] = true;
-                    tile.terrain[index] = color;
-                    tile.land[index] = isLand;
-                    changed = true;
-                }
-            }
-        }
-        return changed;
+        dirty = false;
     }
 }
