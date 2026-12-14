@@ -1,0 +1,149 @@
+package dev.worldforge.people.mc.client;
+
+import dev.worldforge.mod.client.ClientViews;
+import dev.worldforge.people.mc.PeopleMod;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Canonical NPC authoring screen with a full-body, mouse-orbit GLB preview. */
+public final class NpcCreationScreen extends Screen {
+    private final List<String> profiles = new ArrayList<>();
+    private final List<String> professions = new ArrayList<>();
+    private int profileIndex, professionIndex;
+    private EditBox name;
+    private float yaw = 0.0F, zoom = 1.0F;
+    private boolean dragging;
+    private double lastMouseX;
+    private String message = "Выберите модель и настройте внешний вид.";
+
+    public NpcCreationScreen() {
+        super(Component.literal("Создание персонажа"));
+        profiles.addAll(NpcModelCatalog.snapshot().keySet().stream().sorted().toList());
+        professions.add("none");
+        PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
+    }
+
+    public static void open(String payload) {
+        Minecraft.getInstance().setScreen(new NpcCreationScreen());
+    }
+
+    private String profile() {
+        return profiles.isEmpty() ? "" : profiles.get(Math.floorMod(profileIndex, profiles.size()));
+    }
+
+    private String profession() {
+        return professions.isEmpty() ? "none" : professions.get(Math.floorMod(professionIndex, professions.size()));
+    }
+
+    @Override
+    protected void init() {
+        int left = width / 2 - 178;
+        int top = height / 2 - 112;
+        name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
+        name.setMaxLength(64);
+        name.setValue("Новый персонаж");
+        addRenderableWidget(name);
+        addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
+            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex - 1, profiles.size());
+        }).bounds(left + 12, top + 66, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
+            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex + 1, profiles.size());
+        }).bounds(left + 178, top + 66, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Профессия ◀"), b -> {
+            professionIndex = Math.floorMod(professionIndex - 1, professions.size());
+        }).bounds(left + 12, top + 96, 92, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
+            professionIndex = Math.floorMod(professionIndex + 1, professions.size());
+        }).bounds(left + 108, top + 96, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
+            message = message.startsWith("Пол: мужской") ? "Пол: женский" : "Пол: мужской";
+            rebuildWidgets();
+        }).bounds(left + 138, top + 96, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("−"), b -> zoom = Math.max(0.45F, zoom - 0.15F))
+                .bounds(left + 250, top + 182, 24, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> zoom = Math.min(3.0F, zoom + 0.15F))
+                .bounds(left + 278, top + 182, 24, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
+                .bounds(left + 12, top + 144, 190, 24).build());
+        addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
+                .bounds(left + 12, top + 174, 190, 20).build());
+    }
+
+    private void create() {
+        String profile = profile();
+        if (profile.isBlank()) { message = "Нет загруженных GLB-профилей. Сначала добавьте модель в каталог."; return; }
+        String value = name == null ? "" : name.getValue().trim();
+        if (value.isBlank()) { message = "Введите имя персонажа."; return; }
+        String escaped = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        String gender = message.startsWith("Пол: женский") ? "f" : "m";
+        ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
+                + " none none 25 creative_spawn " + profile());
+        onClose();
+    }
+
+    @Override
+    public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float partialTick) {
+        renderBackground(g);
+        int left = width / 2 - 178, top = height / 2 - 112;
+        g.fill(left, top, left + 356, top + 224, 0xEE101821);
+        g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
+        g.drawString(font, "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР", left + 12, top + 9, 0xFFF1D9A4);
+        g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
+        g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
+        g.drawString(font, profile().isBlank() ? "Нет GLB-моделей" : profile(), left + 42, top + 72, 0xFFE4D6B8);
+        g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);
+        g.drawString(font, "ЛКМ + движение — вращение · колесо — масштаб", left + 12, top + 207, 0xFF8998A8);
+        g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
+        g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
+        if (!profile().isBlank()) {
+            boolean drawn = GlbPreviewRenderer.renderProfile(g, profile(),
+                    left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
+                    yaw, zoom, partialTick);
+            if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
+        } else g.drawCenteredString(font, "Нет модели", left + 284, top + 105, 0xFF8998A8);
+        g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
+        g.drawString(font, message, left + 12, top + 218, 0xFFE4D6B8);
+        super.render(g, mx, my, partialTick);
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (button == 0 && x >= width / 2 + 46 && x <= width / 2 + 166
+                && y >= height / 2 - 84 && y <= height / 2 + 78) {
+            dragging = true; lastMouseX = x; return true;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (dragging && button == 0) {
+            yaw += (float) (x - lastMouseX) * 1.2F;
+            lastMouseX = x;
+            return true;
+        }
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0 && dragging) { dragging = false; return true; }
+        return super.mouseReleased(x, y, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double delta) {
+        zoom = Math.max(0.45F, Math.min(3.0F, zoom + (delta > 0 ? 0.12F : -0.12F)));
+        return true;
+    }
+}
