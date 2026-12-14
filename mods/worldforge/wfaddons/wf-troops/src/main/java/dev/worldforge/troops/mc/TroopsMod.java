@@ -4304,6 +4304,47 @@ public class TroopsMod {
         }
     }
 
+    private static int adoptLookedAtMob(CommandSourceStack source, String squadId, String role)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (squad == null) {
+            source.sendFailure(Component.literal("Отряд не найден: " + squadId));
+            return 0;
+        }
+        if (!player.getUUID().toString().equals(squad.owner) && !source.hasPermission(2)) {
+            source.sendFailure(Component.literal("Нет прав управлять этим отрядом."));
+            return 0;
+        }
+        var eye = player.getEyePosition();
+        var look = player.getLookAngle().normalize();
+        Mob best = null;
+        double bestAlong = Double.MAX_VALUE;
+        for (Mob candidate : player.level().getEntitiesOfClass(Mob.class,
+                player.getBoundingBox().inflate(10.0), mob -> mob != player && mob.isAlive())) {
+            var delta = candidate.getBoundingBox().getCenter().subtract(eye);
+            double along = delta.dot(look);
+            if (along < 0.0 || along > 8.0) continue;
+            double perpendicularSq = delta.lengthSqr() - along * along;
+            double tolerance = Math.max(0.65, candidate.getBbWidth() * 0.65);
+            if (perpendicularSq > tolerance * tolerance) continue;
+            if (along < bestAlong) { best = candidate; bestAlong = along; }
+        }
+        if (best == null) {
+            source.sendFailure(Component.literal("Посмотри на моба в пределах 8 блоков."));
+            return 0;
+        }
+        if (!ExternalMobController.enlist(best, squad.owner, squad.id, role)) {
+            source.sendFailure(Component.literal("Не удалось включить моба: он уже принадлежит другому владельцу/отряду или отряд заполнен."));
+            return 0;
+        }
+        Mob adopted = best;
+        source.sendSuccess(() -> Component.literal("В отряд " + squad.name + " включён "
+                + ForgeRegistries.ENTITY_TYPES.getKey(adopted.getType()) + " · роль: " + role
+                + " · UUID сохранён: " + adopted.getUUID()), true);
+        return 1;
+    }
+
     // ---- команды ----
     @SubscribeEvent
     public void commands(RegisterCommandsEvent e) {
@@ -4321,6 +4362,16 @@ public class TroopsMod {
                                 .then(Commands.argument("entity", StringArgumentType.word())
                                         .executes(ctx -> releaseCampaignPrisonerCommand(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "entity"))))))
+                .then(Commands.literal("adopt").requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("squad", StringArgumentType.word())
+                                .executes(ctx -> adoptLookedAtMob(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "squad"), "general"))
+                                .then(Commands.argument("role", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                List.of("general", "infantry", "archer", "cavalry", "scout", "support", "siege"), builder))
+                                        .executes(ctx -> adoptLookedAtMob(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "squad"),
+                                                StringArgumentType.getString(ctx, "role"))))))
                 .then(Commands.literal("types").executes(c -> {
                     for (TroopDefs.Unit u : DEFS.units.values())
                         c.getSource().sendSuccess(() -> Component.literal(u.id() + ": " + u.name() + " [" + u.role() + "] " + u.cost() + " зол. | здание: " + DEFS.recruitmentBuilding(u)), false);
