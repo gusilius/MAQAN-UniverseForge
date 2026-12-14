@@ -373,6 +373,11 @@ public final class CommandScreen extends Screen {
     private String npcTraitsDraft = "none";
     private String npcAgeDraft = "25";
     private String npcOriginDraft = "creative_spawn";
+    private final List<String> npcVisualProfiles = new ArrayList<>();
+    private int npcVisualProfileIndex;
+    private float npcPreviewYaw, npcPreviewZoom = 1.0F;
+    private boolean npcPreviewDragging;
+    private double npcPreviewLastX;
     private String npcCreateField = "name";
     /** The next keystroke replaces the selected field instead of appending to its default value. */
     private boolean npcFieldReplacePending;
@@ -1706,6 +1711,10 @@ public final class CommandScreen extends Screen {
             buildOpen=false;recruitOpen=false;creatorTroopsTab=false;creatorArmyTab=false;
             picked=null;conceptRightPanel=3;npcCreateField="name";
             if(recruitOptions.isEmpty())requestBuilds();
+            npcVisualProfiles.clear();
+            npcVisualProfiles.addAll(dev.worldforge.mod.client.WorldObjectModelPreview.modelProfiles());
+            npcVisualProfileIndex=0;
+            npcPreviewYaw=0.0F; npcPreviewZoom=1.0F;
         }
     }
     private void switchCreatorTab(int tab) {
@@ -1737,6 +1746,8 @@ public final class CommandScreen extends Screen {
         String culture=npcCultureDraft.trim().toLowerCase(Locale.ROOT);
         String traits=npcTraitsDraft.trim().toLowerCase(Locale.ROOT);
         String origin=npcOriginDraft.trim().toLowerCase(Locale.ROOT);
+        String visualProfile = npcVisualProfiles.isEmpty() ? "" :
+                npcVisualProfiles.get(Math.floorMod(npcVisualProfileIndex, npcVisualProfiles.size()));
         int age;
         try { age=Integer.parseInt(npcAgeDraft.trim()); } catch(NumberFormatException invalid) { age=-1; }
         if(name.isBlank()||name.length()>64||!profession.matches("[a-z0-9_.-]{1,48}")
@@ -1748,7 +1759,7 @@ public final class CommandScreen extends Screen {
             return;
         }
         String escaped=name.replace("\\","\\\\").replace("\"","\\\"");
-        minecraft.player.connection.sendCommand("wfpeople create \""+escaped+"\" "+profession+" "+npcCreateCount+" "+gender+" "+culture+" "+traits+" "+age+" "+origin);
+        minecraft.player.connection.sendCommand("wfpeople createvisual \""+escaped+"\" "+profession+" "+gender+" "+culture+" "+traits+" "+age+" "+origin+" "+(visualProfile.isBlank()?"none":visualProfile));
         minecraft.player.displayClientMessage(Component.literal("Запрос NPC: "+name+" · "+profession+" · "+gender+" · "+culture+" · "+age+" лет · "+npcCreateCount),true);
         npcCreateOpen=false;
     }
@@ -1759,6 +1770,11 @@ public final class CommandScreen extends Screen {
         if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
         if(py>=y+28&&py<y+50){npcCreateField="name";npcFieldReplacePending=true;return;}
         if(py>=y+62&&py<y+84){npcCreateField="profession";npcFieldReplacePending=true;return;}
+        if(py>=y+326&&py<y+350){
+            if(px<x+w/2)npcVisualProfileIndex=Math.floorMod(npcVisualProfileIndex-1,Math.max(1,npcVisualProfiles.size()));
+            else npcVisualProfileIndex=Math.floorMod(npcVisualProfileIndex+1,Math.max(1,npcVisualProfiles.size()));
+            return;
+        }
         if(py>=y+293&&py<y+322){
             int at=java.util.Arrays.asList(QUICK_PROFESSIONS).indexOf(npcProfessionDraft);
             npcProfessionDraft=QUICK_PROFESSIONS[(Math.max(0,at)+1)%QUICK_PROFESSIONS.length];
@@ -1890,6 +1906,20 @@ public final class CommandScreen extends Screen {
         drawNpcField(g,x,y,w,"Черты через запятую",164,"traits",npcTraitsDraft);
         drawNpcField(g,x,y,w,"Возраст (1–120)",198,"age",npcAgeDraft);
         drawNpcField(g,x,y,w,"Происхождение / ID",232,"origin",npcOriginDraft);
+        int previewX=x+w-124, previewY=y+32, previewW=112, previewH=Math.min(188,h-100);
+        g.fill(previewX,previewY,previewX+previewW,previewY+previewH,0xFF080D14);
+        g.renderOutline(previewX,previewY,previewW,previewH,0xFF536D83);
+        String visualProfile=npcVisualProfiles.isEmpty()?"Нет GLB-профилей":
+                npcVisualProfiles.get(Math.floorMod(npcVisualProfileIndex,npcVisualProfiles.size()));
+        if(!visualProfile.equals("Нет GLB-профилей")) {
+            boolean drawn=dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
+                    g,visualProfile,previewX+3,previewY+3,previewW-6,previewH-6,
+                    "FULL_BODY",npcPreviewYaw,npcPreviewZoom,0.0F);
+            if(!drawn)g.drawCenteredString(font,"Модель не загружена",previewX+previewW/2,previewY+previewH/2,0xFFFF8888);
+        } else g.drawCenteredString(font,"Добавьте GLB",previewX+previewW/2,previewY+previewH/2,0xFF8998A8);
+        g.drawCenteredString(font,font.plainSubstrByWidth(visualProfile,previewW-8),previewX+previewW/2,previewY+previewH+3,0xFFB9C6D4);
+        g.drawString(font,"Внешность: ◀ / ▶",x+9,y+326,0xFFB9C6D4,false);
+        g.drawString(font,"Масштаб "+Math.round(npcPreviewZoom*100)+"%",x+9,y+340,0xFF8F9EAD,false);
         int countY=y+266;
         g.drawString(font,"Количество",x+9,countY+5,0xFFB9C6D4,false);
         g.fill(x+w-104,countY,x+w-82,countY+20,0xFF263747);g.drawCenteredString(font,"−",x+w-93,countY+6,0xFFE7EDF5);
