@@ -40,7 +40,12 @@ public final class FormationSlotAvailability {
                     int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                     if (y <= level.getMinBuildHeight() || y >= level.getMaxBuildHeight() - 2) continue;
                     BlockPos feet = new BlockPos(x, y, z), floor = feet.below();
-                    if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)
+                    net.minecraft.world.level.block.state.BlockState support = level.getBlockState(floor);
+                    // MOTION_BLOCKING_NO_LEAVES can still select the top of a tree trunk.
+                    // A soldier must stand on terrain/building ground, never on logs or leaves.
+                    if (support.is(net.minecraft.tags.BlockTags.LOGS)
+                            || support.is(net.minecraft.tags.BlockTags.LEAVES)
+                            || !support.isFaceSturdy(level, floor, Direction.UP)
                             || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
                             || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
                         continue;
