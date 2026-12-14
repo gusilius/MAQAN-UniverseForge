@@ -44,10 +44,19 @@ public final class ClientPoliticalExplorationStore {
 
     private ClientPoliticalExplorationStore() {}
 
-    private static Path file(String dimension) {
-        String safe = dimension.replace(':', '_').replace('/', '_').replace((char) 92, '_');
-        return Minecraft.getInstance().gameDirectory.toPath().resolve("config")
-                .resolve("maqan").resolve("political-atlas").resolve(safe + ".bin");
+    private static Path file(String worldKey) {
+        // World keys may contain absolute save paths or server addresses. Keep the
+        // on-disk name short and Windows-safe while preserving stable per-world scope.
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(worldKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder key = new StringBuilder(32);
+            for (int i = 0; i < 16; i++) key.append(String.format(java.util.Locale.ROOT, "%02x", digest[i]));
+            return Minecraft.getInstance().gameDirectory.toPath().resolve("config")
+                    .resolve("maqan").resolve("political-atlas").resolve(key + ".bin");
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     public static CompletableFuture<List<ChunkRecord>> load(String dimension) {
