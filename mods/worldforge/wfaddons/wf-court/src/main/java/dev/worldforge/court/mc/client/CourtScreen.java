@@ -81,6 +81,20 @@ public class CourtScreen extends Screen {
 
     private String realmName(String id) { return s.realmName(id); }
 
+    private boolean modelBust(GuiGraphics g, String characterId, int x, int y, int w, int h) {
+        if (characterId == null || characterId.isBlank()) return false;
+        try (var lease = s.reg.acquire(characterId)) {
+            if (lease == null) return false;
+            Character character = lease.get();
+            Object value = character.props.get("visual.model_profile");
+            String profile = value instanceof String text ? text.trim() : "";
+            return !profile.isBlank() && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
+                    g, profile, x, y, w, h, "BUST", 0.0F, 1.0F, 0.0F);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     private List<String> traitTip(Character c) { return traitTip(CharacterStats.traits(c)); }
 
     private List<String> traitTip(List<String> traits) {
@@ -240,7 +254,8 @@ public class CourtScreen extends Screen {
         WFUi.bevel(g, x, top, lw, h, true);
         int cy = top + 7;
         if (ruler != null) {
-            WFArt.bust(g, x + 8, cy, 40, 48, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, ruler.id, !"f".equalsIgnoreCase(ruler.gender), s.year() - ruler.birthYear, true);
+            if (!modelBust(g, ruler.id, x + 8, cy, 40, 48))
+                WFArt.bust(g, x + 8, cy, 40, 48, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, ruler.id, !"f".equalsIgnoreCase(ruler.gender), s.year() - ruler.birthYear, true);
             g.drawString(font, ruler.name + (ruler.house.isEmpty() ? "" : " " + ruler.house), x + 56, cy + 2, WFUi.GOLD);
             g.drawString(font, "Правитель, " + (s.year() - ruler.birthYear) + " лет", x + 56, cy + 14, WFUi.MUTED);
             hit(x + 8, cy, 300, 48, null, ruler.name, traitTip(ruler));
@@ -262,7 +277,8 @@ public class CourtScreen extends Screen {
         for (Council.Seat st : Council.seats(s.reg, s.defs, realm)) {
             WFUi.rowBg(g, x + 3, cy - 1, lw - 6, 26, i++, false, WFUi.over(mx, my, x + 3, cy - 1, lw - 6, 26));
             g.drawString(font, font.plainSubstrByWidth(st.role.name, 66), x + 8, cy + 8, WFUi.TX);
-            if (st.occupied()) WFArt.bust(g, x + 76, cy, 20, 24, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, st.holderId, !"f".equalsIgnoreCase(st.holderGender), s.year() - st.holderBirthYear, false);
+            if (st.occupied() && !modelBust(g, st.holderId, x + 76, cy, 20, 24))
+                WFArt.bust(g, x + 76, cy, 20, 24, d().realms.get(realm) == null ? 0x888888 : d().realms.get(realm).rgb, st.holderId, !"f".equalsIgnoreCase(st.holderGender), s.year() - st.holderBirthYear, false);
             if (!st.occupied()) { g.drawString(font, "пусто", x + 100, cy + 8, WFUi.BAD); }
             else {
                 g.drawString(font, font.plainSubstrByWidth(st.holderName, 120), x + 100, cy + 3, WFUi.TX);
