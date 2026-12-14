@@ -46,17 +46,23 @@ final class ExternalMobController {
 
     /** Attach an adopted entity UUID to a permanent mixed squad roster. */
     static boolean enlist(Mob mob, String owner, String squadId, String role) {
-        if (!adopt(mob, owner, role) || squadId == null || squadId.isBlank()) return false;
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()
+                || owner == null || owner.isBlank() || squadId == null || squadId.isBlank()) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || !owner.equals(squad.owner) || squad.transientSelection) return false;
         var data = mob.getPersistentData().getCompound(ROOT);
+        String previousOwner = data.getString(OWNER);
         String currentSquad = data.getString(SQUAD);
-        if (!currentSquad.isBlank() && !currentSquad.equals(squadId)) return false;
+        if ((!previousOwner.isBlank() && !previousOwner.equals(owner))
+                || (!currentSquad.isBlank() && !currentSquad.equals(squadId))) return false;
         Squads.MemberRef ref = new Squads.MemberRef(
                 Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
-        if (!TroopsMod.SQUADS.addMember(squadId, ref)
-                && TroopsMod.SQUADS.memberSquadOf(ref) == null) return false;
+        if (!TroopsMod.SQUADS.addMember(squadId, ref)) return false;
+        data.putString(OWNER, owner);
         data.putString(SQUAD, squadId);
         data.putString(ROLE, normalizeRole(role));
         mob.getPersistentData().put(ROOT, data);
+        mob.setPersistenceRequired();
         return true;
     }
 
