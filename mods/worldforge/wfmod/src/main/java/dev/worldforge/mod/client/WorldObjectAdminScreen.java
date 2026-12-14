@@ -49,20 +49,25 @@ public final class WorldObjectAdminScreen extends Screen {
     private String assetState(WorldObjectVisualCatalog.Entry entry) {
         if (entry == null) return "НЕТ ПРОФИЛЯ";
         String model = entry.profile().rtsModel();
+        boolean missingModelReference = !model.isBlank();
         if (!model.isBlank()) {
             ResourceLocation id = ResourceLocation.tryParse(model);
             if (id != null && minecraft != null
                     && minecraft.getResourceManager().getResource(id).isPresent())
-                return "GLB-МОДЕЛЬ НАЙДЕНА";
+                return "ФАЙЛ МОДЕЛИ НАЙДЕН · ЗАГРУЗЧИК ПРОВЕРЯЕТСЯ";
         }
         String item = entry.profile().mapItem();
         ResourceLocation itemId = ResourceLocation.tryParse(item);
         if (itemId != null) {
             var value = ForgeRegistries.ITEMS.getValue(itemId);
             if (value != null && value != net.minecraft.world.item.Items.AIR)
-                return "3D-МОДЕЛЬ ПРЕДМЕТА · FALLBACK";
+                return missingModelReference
+                        ? "GLB НЕ НАЙДЕН · 3D-МОДЕЛЬ ПРЕДМЕТА"
+                        : "3D-МОДЕЛЬ ПРЕДМЕТА · FALLBACK";
         }
-        return "НЕТ 3D-АССЕТА · ВЕКТОРНЫЙ FALLBACK";
+        return missingModelReference
+                ? "GLB НЕ НАЙДЕН · ВЕКТОРНЫЙ FALLBACK"
+                : "НЕТ 3D-АССЕТА · ВЕКТОРНЫЙ FALLBACK";
     }
 
     private void place() {
