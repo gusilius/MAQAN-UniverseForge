@@ -3120,6 +3120,26 @@ public final class CommandScreen extends Screen {
         return String.join(" · ", details);
     }
 
+    private boolean drawCanonicalUnitPortrait(GuiGraphics g, net.minecraft.world.entity.Entity entity,
+                                                int x, int y, int width, int height, float partialTick) {
+        if (entity == null) return false;
+        String type = ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()).toString();
+        String key = "unit", value = "";
+        if ("wf_people:npc".equals(type)) {
+            key = "profession";
+            try { value = String.valueOf(entity.getClass().getMethod("inspectorProfession").invoke(entity)); }
+            catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
+        } else if ("wf_settle:worker".equals(type)) {
+            key = "profession";
+            try { value = String.valueOf(entity.getClass().getMethod("professionId").invoke(entity)); }
+            catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
+        } else if (entity instanceof TroopEntity troop) {
+            value = troop.unitId();
+        } else return false;
+        return !value.isBlank() && dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
+                g, key, value, x, y, width, height, "HEAD", partialTick);
+    }
+
     /** Render live unit models, then the ornamental frame and readable health/name overlays. */
     private void drawHybridSelectionSummary(GuiGraphics g) {
         if (CommandMode.RIG.view != CameraRig.View.HYBRID) return;
@@ -3157,9 +3177,14 @@ public final class CommandScreen extends Screen {
                 g.enableScissor(x + Math.round(w * 0.15F), portraitTop,
                         x + w - Math.round(w * 0.15F), portraitBottom);
                 try {
-                    InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
-                            Math.max(12, Math.round(h * 0.46F)),
-                            (float) (mx - centerX), (float) (my - (y + h / 2)), living);
+                    boolean modelPortrait = drawCanonicalUnitPortrait(g, entity,
+                            x + Math.round(w * 0.15F), portraitTop,
+                            w - Math.round(w * 0.30F), portraitBottom - portraitTop, pt);
+                    if (!modelPortrait) {
+                        InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
+                                Math.max(12, Math.round(h * 0.46F)),
+                                (float) (mx - centerX), (float) (my - (y + h / 2)), living);
+                    }
                 } catch (RuntimeException ignored) {
                     g.drawCenteredString(font, "●", centerX, portraitTop + 4, 0xFFE6C875);
                 } finally {
