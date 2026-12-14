@@ -66,7 +66,7 @@ public final class WorldObjectModelPreview {
         try {
             Class<?> catalog = Class.forName("dev.worldforge.people.mc.client.NpcModelCatalog", false,
                     WorldObjectModelPreview.class.getClassLoader());
-            Object value = catalog.getMethod("snapshot").invoke(null);
+            Object value = catalog.getMethod("decodedSnapshot").invoke(null);
             if (value instanceof java.util.Map<?, ?> map)
                 return map.keySet().stream().filter(String.class::isInstance)
                         .map(String.class::cast).sorted().toList();
