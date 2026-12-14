@@ -244,6 +244,7 @@ public final class ClientWorldMapBootstrap {
         boolean resized = atlasTerrain == null || atlasLand == null
                 || minX != atlasMinChunkX || minZ != atlasMinChunkZ
                 || chunksWide != atlasChunksWide || chunksHigh != atlasChunksHigh;
+        boolean politicalTopologyChanged = resized;
         if (resized) {
             atlasTerrain = new int[width * height];
             atlasLand = new boolean[width * height];
@@ -264,7 +265,14 @@ public final class ClientWorldMapBootstrap {
                 if (source == null) continue;
                 int dx = (chunkX(packed) - minX) * CHUNK_PIXELS;
                 int dz = (chunkZ(packed) - minZ) * CHUNK_PIXELS;
-                copyChunk(source, atlasTerrain, atlasLand, width, dx, dz);
+                for (int z = 0; z < CHUNK_PIXELS; z++) {
+                    int src = z * CHUNK_PIXELS, dst = (dz + z) * width + dx;
+                    for (int x = 0; x < CHUNK_PIXELS; x++) {
+                        if (atlasLand[dst + x] != source.land[src + x]) politicalTopologyChanged = true;
+                        atlasTerrain[dst + x] = source.terrain[src + x];
+                        atlasLand[dst + x] = source.land[src + x];
+                    }
+                }
             }
         }
         DIRTY_CHUNKS.clear();
@@ -278,7 +286,9 @@ public final class ClientWorldMapBootstrap {
         snapshot.seaLevel = mc.level.getSeaLevel();
         snapshot.minY = mc.level.getMinBuildHeight();
         snapshot.maxY = mc.level.getMaxBuildHeight();
-        snapshot.titles = PoliticalMapBootstrap.generate(width, height, BLOCKS_PER_PIXEL, atlasLand);
+        snapshot.titles = politicalTopologyChanged || ClientState.state == null
+                ? PoliticalMapBootstrap.generate(width, height, BLOCKS_PER_PIXEL, atlasLand)
+                : ClientState.state.titles;
 
         ClientState.state = snapshot;
         ClientState.terrain = atlasTerrain;
