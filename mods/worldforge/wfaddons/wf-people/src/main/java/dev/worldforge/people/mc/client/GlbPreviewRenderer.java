@@ -10,7 +10,9 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.server.packs.resources.Resource;
+import dev.worldforge.people.Character;
+import java.io.InputStream;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -34,6 +36,8 @@ public final class GlbPreviewRenderer {
     private static final ResourceLocation WHITE_TEXTURE =
             new ResourceLocation("wf_people", "textures/misc/model_preview_white");
     private static boolean textureReady;
+    private static final Map<String, ResourceLocation> TEXTURES = new ConcurrentHashMap<>();
+    public enum View { FULL_BODY, BUST, HEAD }
 
     private GlbPreviewRenderer() {}
 
@@ -43,38 +47,50 @@ public final class GlbPreviewRenderer {
 
     public static boolean render(GuiGraphics graphics, String modelId,
                                  int x, int y, int width, int height, float partialTick) {
+        return renderProfile(graphics, modelId, x, y, width, height, View.FULL_BODY, 0.0F, 1.0F, partialTick);
+    }
+
+    public static boolean renderProfile(GuiGraphics graphics, String modelId,
+                                        int x, int y, int width, int height, View view,
+                                        float yawDegrees, float zoom, float partialTick) {
         GlbModelLoader.Model model = resolveModel(modelId);
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || !RenderSystem.isOnRenderThread()) return false;
-        ensureWhiteTexture(minecraft);
-
+        if (!RenderSystem.isOnRenderThread()) return false;
+        ResourceLocation texture = textureFor(minecraft, modelId);
         float[] bounds = bounds(model);
-        float extent = Math.max(bounds[3] - bounds[0],
-                Math.max(bounds[4] - bounds[1], bounds[5] - bounds[2]));
-        if (!Float.isFinite(extent) || extent < 1.0e-6F) return false;
+        float fullHeight = bounds[4] - bounds[1];
+        float modelWidth = bounds[3] - bounds[0];
+        if (!Float.isFinite(fullHeight) || !Float.isFinite(modelWidth)
+                || fullHeight < 1.0e-6F || modelWidth < 1.0e-6F) return false;
+
+        float cropBottom = bounds[1], cropTop = bounds[4];
+        if (view == View.BUST) cropBottom = bounds[1] + fullHeight * 0.42F;
+        else if (view == View.HEAD) cropBottom = bounds[1] + fullHeight * 0.66F;
+        float cropHeight = cropTop - cropBottom;
+        float centerY = (cropBottom + cropTop) * 0.5F;
+        float centerX = (bounds[0] + bounds[3]) * 0.5F;
+        float centerZ = (bounds[2] + bounds[5]) * 0.5F;
+        float depth = Math.max(1.0e-5F, bounds[5] - bounds[2]);
+        float fit = Math.min(width / Math.max(modelWidth, depth), height / cropHeight) * 0.78F;
+        fit *= Math.max(0.45F, Math.min(3.0F, zoom));
+        if (!Float.isFinite(fit)) return false;
 
         PoseStack pose = graphics.pose();
+        graphics.enableScissor(x, y, x + width, y + height);
         pose.pushPose();
-        pose.translate(x + width * 0.5F, y + height * 0.5F, 180.0F);
-        float fit = Math.min(width, height) * 0.39F / extent;
+        pose.translate(x + width * 0.5F, y + height * 0.53F, 180.0F);
         pose.scale(fit, -fit, fit);
-        pose.mulPose(Axis.YP.rotationDegrees((minecraft.level.getGameTime() + partialTick) * 1.15F));
-        pose.mulPose(Axis.XP.rotationDegrees(-13.0F));
-        pose.translate(-(bounds[0] + bounds[3]) * 0.5F,
-                -(bounds[1] + bounds[4]) * 0.5F,
-                -(bounds[2] + bounds[5]) * 0.5F);
+        pose.mulPose(Axis.YP.rotationDegrees(yawDegrees));
+        pose.mulPose(Axis.XP.rotationDegrees(view == View.FULL_BODY ? -7.0F : -3.0F));
+        pose.translate(-centerX, -centerY, -centerZ);
 
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        RenderType renderType = RenderType.entityCutoutNoCull(WHITE_TEXTURE);
+        RenderType renderType = RenderType.entityCutoutNoCull(texture);
         VertexConsumer vertices = buffers.getBuffer(renderType);
-        Matrix4f matrix = pose.last().pose();
-        Matrix3f normalMatrix = pose.last().normal();
-
         if (model.nodes().isEmpty()) {
-            for (GlbModelLoader.Mesh mesh : model.meshes()) {
-                emitMesh(vertices, matrix, normalMatrix, mesh, model);
-            }
+            for (GlbModelLoader.Mesh mesh : model.meshes())
+                emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
         } else {
             Set<Integer> visited = new HashSet<>();
             for (int node = 0; node < model.nodes().size(); node++) {
@@ -87,14 +103,60 @@ public final class GlbPreviewRenderer {
                 }
                 if (!child) renderNode(pose, vertices, model, node, visited, 0);
             }
-            // Malformed/disconnected node graphs must not silently hide otherwise valid meshes.
             for (int node = 0; node < model.nodes().size(); node++)
                 if (!visited.contains(node)) renderNode(pose, vertices, model, node, visited, 0);
         }
         buffers.endBatch(renderType);
         pose.popPose();
+        graphics.disableScissor();
         RenderSystem.enableDepthTest();
         return true;
+    }
+
+    public static boolean renderCharacter(GuiGraphics graphics, Character character,
+                                          int x, int y, int width, int height,
+                                          View view, float yaw, float zoom, float partialTick) {
+        if (character == null) return false;
+        Object raw = character.props.get("visual.model_profile");
+        String profile = raw instanceof String value ? value.trim() : "";
+        if (profile.isBlank()) {
+            Object profession = character.props.get("profession");
+            if (profession instanceof String value)
+                profile = NpcModelCatalog.findByTag("profession", value).orElse("");
+        }
+        if (profile.isBlank()) profile = NpcModelCatalog.findByTag("role",
+                view == View.HEAD ? "portrait" : "character").orElse("");
+        return renderProfile(graphics, profile, x, y, width, height, view, yaw, zoom, partialTick);
+    }
+
+    public static boolean renderByTag(GuiGraphics graphics, String key, String value,
+                                      int x, int y, int width, int height,
+                                      View view, float partialTick) {
+        String profile = NpcModelCatalog.findByTag(key, value).orElse("");
+        return renderProfile(graphics, profile, x, y, width, height, view, 0.0F, 1.0F, partialTick);
+    }
+
+    private static ResourceLocation textureFor(Minecraft minecraft, String modelId) {
+        ensureWhiteTexture(minecraft);
+        NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
+        if (definition == null || definition.texture() == null) return WHITE_TEXTURE;
+        String key = modelId + "@" + NpcModelCatalog.generation();
+        ResourceLocation cached = TEXTURES.get(key);
+        if (cached != null) return cached;
+        try {
+            java.util.Optional<Resource> resource = minecraft.getResourceManager().getResource(definition.texture());
+            if (resource.isEmpty()) return WHITE_TEXTURE;
+            ResourceLocation textureId = new ResourceLocation("wf_people",
+                    "preview/" + Integer.toUnsignedString(key.hashCode(), 36));
+            try (InputStream stream = resource.get().open()) {
+                NativeImage image = NativeImage.read(stream);
+                minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+            }
+            TEXTURES.put(key, textureId);
+            return textureId;
+        } catch (Exception failure) {
+            return WHITE_TEXTURE;
+        }
     }
 
     private static GlbModelLoader.Model resolveModel(String id) {
