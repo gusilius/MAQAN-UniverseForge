@@ -2755,10 +2755,14 @@ public class TroopsMod {
                     BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
                     if (!isChunkLoaded(p.serverLevel(), sample))
                         return ActionResult.fail("Построение отменено: назначенное место находится в незагруженном чанке");
-                    int ty = p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                    int ty = point.length >= 3 ? (int)Math.floor(point[2] + 1.0e-4D)
+                            : p.serverLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
                     BlockPos feet = new BlockPos(bx, ty, bz), floor = feet.below();
+                    net.minecraft.world.level.block.state.BlockState support = p.serverLevel().getBlockState(floor);
                     if (ty <= p.serverLevel().getMinBuildHeight() || ty >= p.serverLevel().getMaxBuildHeight() - 2
-                            || !p.serverLevel().getBlockState(floor).isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
+                            || support.is(net.minecraft.tags.BlockTags.LOGS)
+                            || support.is(net.minecraft.tags.BlockTags.LEAVES)
+                            || !support.isFaceSturdy(p.serverLevel(), floor, net.minecraft.core.Direction.UP)
                             || !p.serverLevel().getBlockState(feet).getCollisionShape(p.serverLevel(), feet).isEmpty()
                             || !p.serverLevel().getBlockState(feet.above()).getCollisionShape(p.serverLevel(), feet.above()).isEmpty())
                         return ActionResult.fail("Построение отменено: место для бойца занято или непроходимо");
