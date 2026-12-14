@@ -262,6 +262,9 @@ public class CharacterScreen extends Screen {
         boolean modelPortrait = !modelProfile.isBlank()
                 && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
                 g, modelProfile, x + 6, y + 6, 42, 52, "BUST", 0.0F, 1.0F, 0.0F);
+        if (!modelPortrait && c.profession != null && !c.profession.isBlank())
+            modelPortrait = dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
+                    g, "profession", c.profession, x + 6, y + 6, 42, 52, "BUST", 0.0F);
         if (!modelPortrait)
             WFUi.portrait(g, font, x + 6, y + 6, 42, 52,
                     c.alive ? rgb : 0x4A4A50, initials(c.name));
