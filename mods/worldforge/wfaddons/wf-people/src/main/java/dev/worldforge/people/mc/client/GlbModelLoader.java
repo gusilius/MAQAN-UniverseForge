@@ -136,6 +136,7 @@ public final class GlbModelLoader {
             List<Mesh> meshes = decodeMeshes(materials.size());
             List<Node> nodes = decodeNodes();
             List<Skin> skins = decodeSkins();
+            validateScene(meshes, nodes, skins);
             List<Animation> animations = decodeAnimations();
             float duration = 0;
             for (Animation animation : animations)
@@ -306,6 +307,41 @@ public final class GlbModelLoader {
                         matrices, skeleton));
             }
             return result;
+        }
+
+        private void validateScene(List<Mesh> meshes, List<Node> nodes, List<Skin> skins) throws IOException {
+            for (int nodeIndex = 0; nodeIndex < nodes.size(); nodeIndex++) {
+                Node node = nodes.get(nodeIndex);
+                if (node.mesh() < -1 || node.mesh() >= meshes.size())
+                    throw new IOException("Node mesh index is out of range");
+                if (node.skin() < -1 || node.skin() >= skins.size())
+                    throw new IOException("Node skin index is out of range");
+                for (int child : node.children())
+                    if (child < 0 || child >= nodes.size() || child == nodeIndex)
+                        throw new IOException("Node child index is invalid");
+                if (node.skin() >= 0 && node.mesh() < 0)
+                    throw new IOException("Node references a skin without a mesh");
+                if (node.skin() >= 0) {
+                    Skin skin = skins.get(node.skin());
+                    for (Primitive primitive : meshes.get(node.mesh()).primitives()) {
+                        int[] joints = primitive.joints();
+                        for (int joint : joints)
+                            if (joint < 0 || joint >= skin.joints().length)
+                                throw new IOException("Vertex JOINTS_0 index exceeds the node skin joint count");
+                    }
+                }
+                for (float value : node.translation()) if (!Float.isFinite(value))
+                    throw new IOException("Node translation contains a non-finite value");
+                for (float value : node.rotation()) if (!Float.isFinite(value))
+                    throw new IOException("Node rotation contains a non-finite value");
+                for (float value : node.scale()) if (!Float.isFinite(value))
+                    throw new IOException("Node scale contains a non-finite value");
+                for (float value : node.matrix()) if (!Float.isFinite(value))
+                    throw new IOException("Node matrix contains a non-finite value");
+            }
+            for (Skin skin : skins)
+                for (float value : skin.inverseBindMatrices()) if (!Float.isFinite(value))
+                    throw new IOException("Inverse bind matrix contains a non-finite value");
         }
 
         private List<Animation> decodeAnimations() throws IOException {
