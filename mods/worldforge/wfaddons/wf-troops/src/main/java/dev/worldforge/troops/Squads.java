@@ -6,7 +6,7 @@ import java.util.*;
 public final class Squads {
     public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп"), REFORM("Перестроиться");
         public final String title; Kind(String t) { title = t; } }
-    public enum MemberKind { TROOP, CHARACTER, WORKER }
+    public enum MemberKind { TROOP, CHARACTER, WORKER, EXTERNAL_MOB }
     /** Stable roster identity, independent of a currently loaded Minecraft entity. */
     public record MemberRef(MemberKind kind, String id) {
         public MemberRef {
