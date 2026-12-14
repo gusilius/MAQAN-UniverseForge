@@ -96,16 +96,10 @@ final class ExternalMobController {
             CommandGoal goal = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
                 CommandGoal created = new CommandGoal(mob);
                 mob.goalSelector.addGoal(0, created);
+                mob.targetSelector.addGoal(0, new CommandTargetGoal(mob));
                 return created;
             });
             goal.update(order, data.getString(ROLE), squad.owner);
-            if (order == null) {
-                mob.getNavigation().stop();
-                if (goal.isRunning()) goal.stop();
-                continue;
-            }
-            if (order.kind() == Squads.Kind.ATTACK && mob.tickCount % 5 == 0)
-                executeAttack(mob, order);
         }
     }
 
@@ -117,6 +111,8 @@ final class ExternalMobController {
     private static final class CommandGoal extends Goal {
         private final Mob mob;
         private Squads.Order order;
+        private boolean controlled = true;
+        private int attackCooldown;
         private String role = "general";
         private String owner = "";
         private UUID attackTarget;
@@ -124,7 +120,9 @@ final class ExternalMobController {
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
-            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+            // Hold every ordinary movement/looking action while the mob is enlisted.
+            // TargetSelector is arbitrated separately by CommandTargetGoal below.
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
         }
 
         private void update(Squads.Order next, String assignedRole, String assignedOwner) {
@@ -136,11 +134,9 @@ final class ExternalMobController {
             else this.attackTarget = null;
         }
 
-        @Override public boolean canUse() {
-            return order != null && order.kind() != Squads.Kind.ATTACK;
-        }
+        @Override public boolean canUse() { return controlled; }
 
-        @Override public boolean canContinueToUse() { return canUse(); }
+        @Override public boolean canContinueToUse() { return controlled; }
 
         @Override public void start() { repathDelay = 0; }
 
@@ -151,8 +147,12 @@ final class ExternalMobController {
 
         @Override public void tick() {
             Squads.Order active = order;
-            if (active == null) return;
             PathNavigation navigation = mob.getNavigation();
+            if (active == null) {
+                navigation.stop();
+                mob.setTarget(null);
+                return;
+            }
             switch (active.kind()) {
                 case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
                     if (--repathDelay <= 0 || navigation.isDone()) {
@@ -161,6 +161,28 @@ final class ExternalMobController {
                         navigation.moveTo(x, mob.getY(), z, movementSpeed());
                     }
                     mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
+                }
+                case ATTACK -> {
+                    Entity target = TroopsMod.find(parseUuid(active.target()));
+                    if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
+                        navigation.stop();
+                        return;
+                    }
+                    double reach = mob.getBbWidth() + living.getBbWidth() + 1.0;
+                    if (mob.distanceToSqr(living) > reach * reach) {
+                        if (--repathDelay <= 0 || navigation.isDone()) {
+                            repathDelay = 5;
+                            navigation.moveTo(living, movementSpeed());
+                        }
+                    } else {
+                        navigation.stop();
+                        if (attackCooldown-- <= 0) {
+                            mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                            mob.doHurtTarget(living);
+                            attackCooldown = 20;
+                        }
+                    }
+                    mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
                 }
                 case FOLLOW, GUARD -> {
                     UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
@@ -194,18 +216,40 @@ final class ExternalMobController {
         }
     }
 
-    private static void executeAttack(Mob mob, Squads.Order order) {
-        UUID targetId = parseUuid(order.target());
-        Entity target = targetId == null ? null : TroopsMod.find(targetId);
-        if (target instanceof LivingEntity living && living.isAlive()) {
-            // Keep the original entity's combat goals and weapon logic active.
-            // Reasserting the assigned target prevents its target selector from
-            // permanently diverting it while preserving mod-specific attack behavior.
-            mob.setTarget(living);
-        } else {
-            mob.setTarget(null);
-            mob.getNavigation().stop();
+    /**
+     * Highest-priority target lease. It prevents vanilla and mod target selectors from
+     * replacing a WorldForge attack/follow target while the entity is enlisted.
+     */
+    private static final class CommandTargetGoal extends Goal {
+        private final Mob mob;
+        private CommandTargetGoal(Mob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.TARGET));
         }
+        @Override public boolean canUse() { return isControlled(mob); }
+        @Override public boolean canContinueToUse() { return isControlled(mob); }
+        @Override public void tick() {
+            var data = mob.getPersistentData().getCompound(ROOT);
+            String squadId = data.getString(SQUAD);
+            Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+            Squads.Order order = squad == null ? null : squad.current();
+            if (order == null || order.kind() != Squads.Kind.ATTACK) {
+                mob.setTarget(null);
+                return;
+            }
+            Entity target = TroopsMod.find(parseUuid(order.target()));
+            mob.setTarget(target instanceof LivingEntity living && living.isAlive() && living != mob
+                    ? living : null);
+        }
+    }
+
+    private static boolean isControlled(Mob mob) {
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String owner = data.getString(OWNER);
+        String squadId = data.getString(SQUAD);
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        return !owner.isBlank() && squad != null && !squad.transientSelection
+                && owner.equals(squad.owner) && squadId.equals(data.getString(SQUAD));
     }
 
     private static UUID parseUuid(String value) {
