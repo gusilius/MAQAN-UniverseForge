@@ -92,14 +92,19 @@ public class WFNpc extends PathfinderMob {
 
     public WFNpc(EntityType<? extends WFNpc> type, Level level) {
         super(type, level);
-        setInvulnerable(true);
+        // Canonical Characters are not invulnerable: physical NPC bodies must
+        // participate in Minecraft combat while their Character UUID remains the
+        // durable identity. Health/death synchronization is handled by the existing
+        // People lifecycle rather than by making the entity immune to damage.
         setPersistenceRequired();
     }
 
     public static AttributeSupplier.Builder attributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.25);
+                .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.ATTACK_DAMAGE, 2.0)
+                .add(Attributes.FOLLOW_RANGE, 24.0);
     }
 
     @Override
@@ -684,6 +689,12 @@ public class WFNpc extends PathfinderMob {
         this.goalSelector.addGoal(4, new PostStrollGoal(this));
         this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
         this.targetSelector.addGoal(1, new CommandAwareHurtByTargetGoal(this));
+        // Civilian and military NPCs defend themselves against hostile world mobs.
+        // Explicit player movement/work orders still take precedence in the paired
+        // CommandAwareMeleeAttackGoal and ManualMoveGoal.
+        this.targetSelector.addGoal(2,
+                new net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal<>(
+                        this, net.minecraft.world.entity.monster.Monster.class, true));
     }
 
     /** Prevents an autonomous melee goal from replacing a player-issued movement/work order. */
