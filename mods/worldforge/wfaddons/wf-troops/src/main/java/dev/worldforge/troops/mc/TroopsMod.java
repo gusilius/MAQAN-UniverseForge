@@ -4364,6 +4364,69 @@ public class TroopsMod {
         return 1;
     }
 
+    private static int releaseExternalMob(CommandSourceStack source, String rawId)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        UUID id;
+        try { id = UUID.fromString(rawId); }
+        catch (IllegalArgumentException invalid) {
+            source.sendFailure(Component.literal("Некорректный UUID существа."));
+            return 0;
+        }
+        Entity entity = find(id);
+        if (!(entity instanceof Mob mob) || !mob.isAlive()) {
+            source.sendFailure(Component.literal("Живой моб с таким UUID сейчас не загружен."));
+            return 0;
+        }
+        var data = mob.getPersistentData().getCompound("wf_army_member");
+        String owner = data.getString("owner");
+        if (!player.getUUID().toString().equals(owner) && !source.hasPermission(2)) {
+            source.sendFailure(Component.literal("Нет прав освободить этого участника."));
+            return 0;
+        }
+        if (!ExternalMobController.release(mob)) {
+            source.sendFailure(Component.literal("Моб не состоит под управлением WorldForge."));
+            return 0;
+        }
+        if (!saveDurably()) {
+            source.sendFailure(Component.literal("Не удалось сохранить освобождение; повтори операцию после проверки сохранения."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Моб освобождён от военного управления. Сущность и UUID сохранены; штатный AI восстановлен."), true);
+        return 1;
+    }
+
+    private static int configureExternalMobProfile(CommandSourceStack source, String rawId, String profile)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        UUID id;
+        try { id = UUID.fromString(rawId); }
+        catch (IllegalArgumentException invalid) {
+            source.sendFailure(Component.literal("Некорректный UUID существа."));
+            return 0;
+        }
+        Entity entity = find(id);
+        if (!(entity instanceof Mob mob) || !mob.isAlive()) {
+            source.sendFailure(Component.literal("Моб не загружен в мире."));
+            return 0;
+        }
+        String owner = mob.getPersistentData().getCompound("wf_army_member").getString("owner");
+        if (!player.getUUID().toString().equals(owner) && !source.hasPermission(2)) {
+            source.sendFailure(Component.literal("Нет прав изменять профиль этого моба."));
+            return 0;
+        }
+        if (!ExternalMobController.setProfile(mob, profile)) {
+            source.sendFailure(Component.literal("Профиль должен быть: balanced, aggressive, defensive или passive."));
+            return 0;
+        }
+        if (!saveDurably()) {
+            source.sendFailure(Component.literal("Не удалось сохранить профиль моба."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Профиль поведения установлен: " + profile), true);
+        return 1;
+    }
+
     private static int adoptLookedAtMob(CommandSourceStack source, String squadId, String role)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
@@ -4381,7 +4444,7 @@ public class TroopsMod {
         Mob best = null;
         double bestAlong = Double.MAX_VALUE;
         for (Mob candidate : player.level().getEntitiesOfClass(Mob.class,
-                player.getBoundingBox().inflate(10.0), mob -> mob != player && mob.isAlive())) {
+                player.getBoundingBox().inflate(10.0), Mob::isAlive)) {
             var delta = candidate.getBoundingBox().getCenter().subtract(eye);
             double along = delta.dot(look);
             if (along < 0.0 || along > 8.0) continue;
@@ -4430,6 +4493,18 @@ public class TroopsMod {
                                                         StringArgumentType.getString(ctx, "squad"),
                                                         StringArgumentType.getString(ctx, "entity_type"),
                                                         StringArgumentType.getString(ctx, "role")))))))
+                .then(Commands.literal("releasemob")
+                        .then(Commands.argument("uuid", StringArgumentType.word())
+                                .executes(ctx -> releaseExternalMob(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "uuid")))))
+                .then(Commands.literal("mobprofile")
+                        .then(Commands.argument("uuid", StringArgumentType.word())
+                                .then(Commands.argument("profile", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                List.of("balanced", "aggressive", "defensive", "passive"), builder))
+                                        .executes(ctx -> configureExternalMobProfile(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "uuid"),
+                                                StringArgumentType.getString(ctx, "profile"))))))
                 .then(Commands.literal("adopt")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .executes(ctx -> adoptLookedAtMob(ctx.getSource(),
