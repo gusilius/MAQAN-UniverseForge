@@ -17,6 +17,12 @@ public class TroopRenderer extends HumanoidMobRenderer<TroopEntity, HumanoidMode
                 new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)), ctx.getModelManager()));
     }
 
+    private static final ResourceLocation SCOUT_TEXTURE =
+            ResourceLocation.withDefaultNamespace("textures/entity/wandering_trader.png");
+
     @Override
-    public ResourceLocation getTextureLocation(TroopEntity e) { return TEXTURE; }
+    public ResourceLocation getTextureLocation(TroopEntity e) {
+        // Scouts use a distinct hooded/traveller appearance; bow and spyglass remain data-driven equipment.
+        return "scout".equals(e.unitId()) ? SCOUT_TEXTURE : TEXTURE;
+    }
 }
