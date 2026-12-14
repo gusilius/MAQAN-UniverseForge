@@ -21,12 +21,13 @@ class NpcAnimationControllerTest {
                 new GlbModelLoader.AnimationSampler(new float[]{0, 1},
                         new float[]{0,0,0, 0,0,0}, "LINEAR", 3)), List.of());
         var model = new GlbModelLoader.Model(List.of(), List.of(), List.of(), List.of(),
-                List.of(rest, stand), 1, 0, 0);
+                List.of(), List.of(), List.of(rest, stand), 1, 0, 0);
         assertEquals("rest_custom", NpcAnimationController.resolveClip(definition, model, "idle"));
     }
 
     @Test void mapsWorkStateToBlockbenchStyleClipNames() {
         var model = new GlbModelLoader.Model(List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(),
                 List.of(new GlbModelLoader.Animation("stand_work_lumber_1", List.of(), List.of())),
                 0, 0, 0);
         var definition = new NpcModelCatalog.Definition(
