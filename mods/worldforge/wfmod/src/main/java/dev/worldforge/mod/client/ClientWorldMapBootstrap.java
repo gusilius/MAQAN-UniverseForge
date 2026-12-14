@@ -140,7 +140,10 @@ public final class ClientWorldMapBootstrap {
             ClientPoliticalExplorationStore.append(dimension, java.util.List.copyOf(pendingStoreWrites));
             pendingStoreWrites.clear();
         }
-        if (dirty && ++composeTicks >= COMPOSE_INTERVAL) {
+        // Coalesce a discovery burst into one atlas publication. Rebuilding the
+        // political hierarchy while the loaded-chunk queue is still draining caused
+        // repeated full-raster work and visible frame-time spikes.
+        if (dirty && PENDING.isEmpty() && ++composeTicks >= COMPOSE_INTERVAL) {
             composeTicks = 0;
             publishAtlas(mc);
         }
