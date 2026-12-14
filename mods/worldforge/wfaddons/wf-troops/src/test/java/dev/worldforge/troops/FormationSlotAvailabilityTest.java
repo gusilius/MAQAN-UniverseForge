@@ -21,6 +21,13 @@ class FormationSlotAvailabilityTest {
     }
 
     @Test
+    void acceptsResolvedSlotWithFeetHeightAndRejectsNonFiniteHeight() {
+        assertTrue(FormationSlotAvailability.usable(new double[]{10.5, 20.5, 64.0}));
+        assertFalse(FormationSlotAvailability.usable(new double[]{10.5, 20.5, Double.NaN}));
+        assertFalse(FormationSlotAvailability.usable(new double[]{10.5, 20.5, Double.POSITIVE_INFINITY}));
+    }
+
+    @Test
     void rejectsMissingAndNonFiniteDestinations() {
         assertFalse(FormationSlotAvailability.usable(null));
         assertFalse(FormationSlotAvailability.usable(new double[]{1.0}));
