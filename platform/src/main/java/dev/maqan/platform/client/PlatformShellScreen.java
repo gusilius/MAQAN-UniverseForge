@@ -369,13 +369,14 @@ public final class PlatformShellScreen extends Screen {
                 content.x = 0; content.y = 0; content.w = Math.max(1, width); content.h = Math.max(1, height);
                 content.visible = true;
             }
-            if (immersiveMap) layoutPoliticalMapOverlays();
+            // Opening the political atlas is a true map mode, not a map trapped
+            // inside the ordinary workspace frame. Its own layer bar, overview and
+            // inspector are rendered by MapScreen; hide the shell's docked panels so
+            // they cannot create a second, smaller-looking viewport around it.
             for (Panel panel : panels.values()) {
                 if (panel.id.equals("content")) continue;
                 panel.visible = immersiveMap
-                        ? (List.of("navigation", "inspector", "timeline").contains(panel.id)
-                            && !hiddenPanels.contains(panel.id)
-                            && (!compactViewport() || "navigation".equals(panel.id)))
+                        ? false
                         : rtsOverlayPanels.contains(panel.id) && !hiddenPanels.contains(panel.id);
                 if (panel.visible && immersiveRts()) {
                     // Every RTS overlay is a floating, independently movable window.
