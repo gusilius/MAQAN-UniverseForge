@@ -158,16 +158,24 @@ public final class ArmyStaffLedger {
             for(Waypoint w:op.waypoints)waypoints.add(Map.of("x",w.x(),"z",w.z(),"note",w.note()));
             List<Object> events=new ArrayList<>();
             for(HistoryEvent e:op.history)events.add(Map.of("day",e.day(),"kind",e.kind(),"text",e.text()));
-            operationRows.add(Map.of("id",op.id,"army",op.armyKey,"owner",op.owner,"objective",op.objective.name(),
-                    "x",op.targetX,"z",op.targetZ,"squads",new ArrayList<>(op.squadIds),"waypoints",waypoints,
-                    "history",events,"phase",op.phase.name(),"minimumReadiness",op.minimumSupplyReadiness,
-                    "result",op.result,"createdDay",op.createdDay,"updatedDay",op.updatedDay));
+            Map<String,Object> operationRow=new LinkedHashMap<>();
+            operationRow.put("id",op.id); operationRow.put("army",op.armyKey); operationRow.put("owner",op.owner);
+            operationRow.put("objective",op.objective.name()); operationRow.put("x",op.targetX); operationRow.put("z",op.targetZ);
+            operationRow.put("squads",new ArrayList<>(op.squadIds)); operationRow.put("waypoints",waypoints);
+            operationRow.put("history",events); operationRow.put("phase",op.phase.name());
+            operationRow.put("minimumReadiness",op.minimumSupplyReadiness); operationRow.put("result",op.result);
+            operationRow.put("createdDay",op.createdDay); operationRow.put("updatedDay",op.updatedDay);
+            operationRows.add(operationRow);
         }
         List<Object> reports=new ArrayList<>();
-        for(IntelligenceReport r:intelligence.values())reports.add(Map.of("id",r.id(),"realm",r.realmId(),
-                "target",r.targetRealm(),"kind",r.kind().name(),"source",r.sourcePanel(),"sourceRef",r.sourceRef(),
-                "title",r.title(),"summary",r.summary(),"confidence",r.confidence(),"created",r.createdDay(),
-                "expires",r.expiresDay(),"actionable",r.actionable()));
+        for(IntelligenceReport r:intelligence.values()){
+            Map<String,Object> report=new LinkedHashMap<>();
+            report.put("id",r.id()); report.put("realm",r.realmId()); report.put("target",r.targetRealm());
+            report.put("kind",r.kind().name()); report.put("source",r.sourcePanel()); report.put("sourceRef",r.sourceRef());
+            report.put("title",r.title()); report.put("summary",r.summary()); report.put("confidence",r.confidence());
+            report.put("created",r.createdDay()); report.put("expires",r.expiresDay()); report.put("actionable",r.actionable());
+            reports.add(report);
+        }
         return Json.write(Map.of("format","wf-army-staff/1","appointments",officeRows,
                 "operations",operationRows,"intelligence",reports));
     }
