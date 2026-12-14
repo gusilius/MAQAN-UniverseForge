@@ -16,6 +16,10 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+
+import java.util.HashSet;
+import java.util.Set;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -39,7 +43,7 @@ public final class GlbPreviewRenderer {
 
     public static boolean render(GuiGraphics graphics, String modelId,
                                  int x, int y, int width, int height, float partialTick) {
-        GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
+        GlbModelLoader.Model model = resolveModel(modelId);
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || !RenderSystem.isOnRenderThread()) return false;
@@ -67,15 +71,70 @@ public final class GlbPreviewRenderer {
         Matrix4f matrix = pose.last().pose();
         Matrix3f normalMatrix = pose.last().normal();
 
-        for (GlbModelLoader.Mesh mesh : model.meshes()) {
-            for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
-                emitPrimitive(vertices, matrix, normalMatrix, primitive, model.materials());
+        if (model.nodes().isEmpty()) {
+            for (GlbModelLoader.Mesh mesh : model.meshes()) {
+                emitMesh(vertices, matrix, normalMatrix, mesh, model);
             }
+        } else {
+            Set<Integer> visited = new HashSet<>();
+            for (int node = 0; node < model.nodes().size(); node++) {
+                boolean child = false;
+                for (GlbModelLoader.Node candidate : model.nodes()) {
+                    for (int childIndex : candidate.children()) {
+                        if (childIndex == node) { child = true; break; }
+                    }
+                    if (child) break;
+                }
+                if (!child) renderNode(pose, vertices, model, node, visited, 0);
+            }
+            // Malformed/disconnected node graphs must not silently hide otherwise valid meshes.
+            for (int node = 0; node < model.nodes().size(); node++)
+                if (!visited.contains(node)) renderNode(pose, vertices, model, node, visited, 0);
         }
         buffers.endBatch(renderType);
         pose.popPose();
         RenderSystem.enableDepthTest();
         return true;
+    }
+
+    private static GlbModelLoader.Model resolveModel(String id) {
+        if (id == null || id.isBlank()) return null;
+        GlbModelLoader.Model direct = NpcModelCatalog.decoded(id).orElse(null);
+        if (direct != null) return direct;
+        ResourceLocation resource = ResourceLocation.tryParse(id);
+        if (resource == null) return null;
+        for (Map.Entry<String, NpcModelCatalog.Definition> entry : NpcModelCatalog.snapshot().entrySet()) {
+            if (resource.equals(entry.getValue().model()))
+                return NpcModelCatalog.decoded(entry.getKey()).orElse(null);
+        }
+        return null;
+    }
+
+    private static void renderNode(PoseStack pose, VertexConsumer vertices,
+                                   GlbModelLoader.Model model, int nodeIndex,
+                                   Set<Integer> visited, int depth) {
+        if (nodeIndex < 0 || nodeIndex >= model.nodes().size()
+                || depth > 128 || !visited.add(nodeIndex)) return;
+        GlbModelLoader.Node node = model.nodes().get(nodeIndex);
+        pose.pushPose();
+        float[] translation = node.translation();
+        float[] rotation = node.rotation();
+        float[] scale = node.scale();
+        if (translation.length >= 3) pose.translate(translation[0], translation[1], translation[2]);
+        if (rotation.length >= 4) pose.mulPose(new Quaternionf(rotation[0], rotation[1], rotation[2], rotation[3]));
+        if (scale.length >= 3) pose.scale(scale[0], scale[1], scale[2]);
+        if (node.mesh() >= 0 && node.mesh() < model.meshes().size())
+            emitMesh(vertices, pose.last().pose(), pose.last().normal(),
+                    model.meshes().get(node.mesh()), model);
+        for (int child : node.children())
+            renderNode(pose, vertices, model, child, visited, depth + 1);
+        pose.popPose();
+    }
+
+    private static void emitMesh(VertexConsumer vertices, Matrix4f matrix, Matrix3f normalMatrix,
+                                 GlbModelLoader.Mesh mesh, GlbModelLoader.Model model) {
+        for (GlbModelLoader.Primitive primitive : mesh.primitives())
+            emitPrimitive(vertices, matrix, normalMatrix, primitive, model.materials());
     }
 
     private static void ensureWhiteTexture(Minecraft minecraft) {
