@@ -338,10 +338,12 @@ public class MapScreen extends Screen {
     }
 
     private void fit() {
-        int bottomReserve = embeddedInMaqan ? 0 : BOTTOM;
+        // The political atlas is immersive in both the standalone screen and
+        // the Maqan workspace: fit to the actual Screen viewport, not to a
+        // legacy inset/embedded rectangle. Toolbars and panels overlay the map.
         MapViewportFit.Result viewport = MapViewportFit.calculate(
                 width, height, MapTextures.w, MapTextures.h,
-                BAR, bottomReserve, 24, embeddedInMaqan);
+                0, 0, 0, true);
         zoom = viewport.zoom();
         camX = viewport.x();
         camY = viewport.y();
