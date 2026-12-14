@@ -72,15 +72,15 @@ final class ExternalMobController {
         if (!(entity instanceof Mob mob)) return;
         CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
         if (lease != null) {
-            if (lease.movement().isRunning()) lease.movement().stop();
-            if (lease.targeting().isRunning()) lease.targeting().stop();
+            lease.movement().stop();
+            lease.targeting().stop();
         }
     }
 
     static void clear() {
         for (CommandLease lease : COMMAND_GOALS.values()) {
-            if (lease.movement().isRunning()) lease.movement().stop();
-            if (lease.targeting().isRunning()) lease.targeting().stop();
+            lease.movement().stop();
+            lease.targeting().stop();
         }
         COMMAND_GOALS.clear();
     }
