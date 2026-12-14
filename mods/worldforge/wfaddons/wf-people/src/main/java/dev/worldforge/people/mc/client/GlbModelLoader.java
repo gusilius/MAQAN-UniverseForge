@@ -229,15 +229,40 @@ public final class GlbModelLoader {
                     int components = accessorComponents(output);
                     float[] values = readFloats(output, components);
                     if (times.length == 0 || values.length == 0) throw new IOException("Animation sampler is empty");
-                    samplers.add(new AnimationSampler(times, values,
-                            string(sampler, "interpolation", "LINEAR"), components));
+                    for (int key = 0; key < times.length; key++) {
+                        if (!Float.isFinite(times[key]) || times[key] < 0
+                                || (key > 0 && times[key] <= times[key - 1]))
+                            throw new IOException("Animation input times must be finite, non-negative and strictly increasing");
+                    }
+                    String interpolation = string(sampler, "interpolation", "LINEAR");
+                    if (!"LINEAR".equals(interpolation) && !"STEP".equals(interpolation)
+                            && !"CUBICSPLINE".equals(interpolation))
+                        throw new IOException("Unsupported animation interpolation: " + interpolation);
+                    int factor = "CUBICSPLINE".equals(interpolation) ? 3 : 1;
+                    if ((long) times.length * components * factor != values.length)
+                        throw new IOException("Animation sampler input/output counts do not match");
+                    for (float value : values) if (!Float.isFinite(value))
+                        throw new IOException("Animation output contains a non-finite value");
+                    samplers.add(new AnimationSampler(times, values, interpolation, components));
                 }
                 List<AnimationChannel> channels = new ArrayList<>();
                 for (JsonElement channelElement : array(animation, "channels")) {
                     JsonObject channel = channelElement.getAsJsonObject();
                     JsonObject target = object(channel, "target");
-                    channels.add(new AnimationChannel(integer(channel, "sampler", -1),
-                            integer(target, "node", -1), string(target, "path", "")));
+                    int samplerIndex = integer(channel, "sampler", -1);
+                    int nodeIndex = integer(target, "node", -1);
+                    String path = string(target, "path", "");
+                    if (samplerIndex < 0 || samplerIndex >= samplers.size())
+                        throw new IOException("Animation channel sampler index is out of range");
+                    if (nodeIndex < 0 || nodeIndex >= array(root, "nodes").size())
+                        throw new IOException("Animation channel node index is out of range");
+                    if (!"translation".equals(path) && !"rotation".equals(path)
+                            && !"scale".equals(path) && !"weights".equals(path))
+                        throw new IOException("Unsupported animation target path: " + path);
+                    int expected = "rotation".equals(path) ? 4 : ("weights".equals(path) ? -1 : 3);
+                    if (expected > 0 && samplers.get(samplerIndex).components() != expected)
+                        throw new IOException("Animation channel output dimensions do not match target path");
+                    channels.add(new AnimationChannel(samplerIndex, nodeIndex, path));
                 }
                 result.add(new Animation(string(animation, "name", "animation_" + result.size()),
                         List.copyOf(samplers), List.copyOf(channels)));
