@@ -66,6 +66,20 @@ final class ExternalMobController {
         return true;
     }
 
+    /** Drop cached controller references when an entity unloads; UUID is stable across reloads. */
+    static void forget(Entity entity) {
+        if (!(entity instanceof Mob mob)) return;
+        CommandGoal goal = COMMAND_GOALS.remove(mob.getUUID());
+        if (goal != null && goal.isRunning()) goal.stop();
+    }
+
+    static void clear() {
+        for (CommandGoal goal : COMMAND_GOALS.values()) {
+            if (goal.isRunning()) goal.stop();
+        }
+        COMMAND_GOALS.clear();
+    }
+
     static void step(MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null || squad.transientSelection) return;
         Squads.Order order = squad.current();
@@ -170,10 +184,12 @@ final class ExternalMobController {
             double base = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
             if (!Double.isFinite(base) || base <= 0.0) base = 0.25;
             // Roles influence marching pace without replacing species-specific movement.
+            // PathNavigation.moveTo expects a relative speed modifier, not blocks/tick
+            // or the raw MOVEMENT_SPEED attribute. Keep species speed as the base.
             return switch (role) {
-                case "scout", "cavalry" -> Math.min(2.0, base * 1.10);
-                case "heavy_infantry", "siege" -> base * 0.90;
-                default -> base;
+                case "scout", "cavalry" -> 1.10;
+                case "heavy_infantry", "siege" -> 0.90;
+                default -> 1.0;
             };
         }
     }
