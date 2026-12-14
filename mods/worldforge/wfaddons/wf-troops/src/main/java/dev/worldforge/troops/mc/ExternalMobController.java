@@ -26,7 +26,8 @@ final class ExternalMobController {
     private static final String SQUAD = "squad";
     private static final String ROLE = "role";
     private static final String LAST_ORDER = "last_order";
-    private static final Map<UUID, CommandGoal> COMMAND_GOALS = new ConcurrentHashMap<>();
+    private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
+    private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
 
     private ExternalMobController() {}
 
@@ -69,13 +70,17 @@ final class ExternalMobController {
     /** Drop cached controller references when an entity unloads; UUID is stable across reloads. */
     static void forget(Entity entity) {
         if (!(entity instanceof Mob mob)) return;
-        CommandGoal goal = COMMAND_GOALS.remove(mob.getUUID());
-        if (goal != null && goal.isRunning()) goal.stop();
+        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
+        if (lease != null) {
+            if (lease.movement().isRunning()) lease.movement().stop();
+            if (lease.targeting().isRunning()) lease.targeting().stop();
+        }
     }
 
     static void clear() {
-        for (CommandGoal goal : COMMAND_GOALS.values()) {
-            if (goal.isRunning()) goal.stop();
+        for (CommandLease lease : COMMAND_GOALS.values()) {
+            if (lease.movement().isRunning()) lease.movement().stop();
+            if (lease.targeting().isRunning()) lease.targeting().stop();
         }
         COMMAND_GOALS.clear();
     }
@@ -93,13 +98,15 @@ final class ExternalMobController {
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.id.equals(data.getString(SQUAD))
                     || !squad.owner.equals(data.getString(OWNER))) continue;
-            CommandGoal goal = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
-                CommandGoal created = new CommandGoal(mob);
-                mob.goalSelector.addGoal(0, created);
-                mob.targetSelector.addGoal(0, new CommandTargetGoal(mob));
-                return created;
+            CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+                CommandGoal movement = new CommandGoal(mob);
+                CommandTargetGoal targeting = new CommandTargetGoal(mob);
+                mob.goalSelector.addGoal(0, movement);
+                mob.targetSelector.addGoal(0, targeting);
+                return new CommandLease(movement, targeting);
             });
-            goal.update(order, data.getString(ROLE), squad.owner);
+            lease.movement().update(order, data.getString(ROLE), squad.owner);
+            lease.targeting().update(order);
         }
     }
 
@@ -111,7 +118,6 @@ final class ExternalMobController {
     private static final class CommandGoal extends Goal {
         private final Mob mob;
         private Squads.Order order;
-        private boolean controlled = true;
         private int attackCooldown;
         private String role = "general";
         private String owner = "";
@@ -134,9 +140,9 @@ final class ExternalMobController {
             else this.attackTarget = null;
         }
 
-        @Override public boolean canUse() { return controlled; }
+        @Override public boolean canUse() { return isControlled(mob); }
 
-        @Override public boolean canContinueToUse() { return controlled; }
+        @Override public boolean canContinueToUse() { return isControlled(mob); }
 
         @Override public void start() { repathDelay = 0; }
 
@@ -222,22 +228,21 @@ final class ExternalMobController {
      */
     private static final class CommandTargetGoal extends Goal {
         private final Mob mob;
+        private Squads.Order order;
         private CommandTargetGoal(Mob mob) {
             this.mob = mob;
             setFlags(EnumSet.of(Flag.TARGET));
         }
+        private void update(Squads.Order next) { order = next; }
         @Override public boolean canUse() { return isControlled(mob); }
         @Override public boolean canContinueToUse() { return isControlled(mob); }
         @Override public void tick() {
-            var data = mob.getPersistentData().getCompound(ROOT);
-            String squadId = data.getString(SQUAD);
-            Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
-            Squads.Order order = squad == null ? null : squad.current();
-            if (order == null || order.kind() != Squads.Kind.ATTACK) {
+            Squads.Order active = order;
+            if (active == null || active.kind() != Squads.Kind.ATTACK) {
                 mob.setTarget(null);
                 return;
             }
-            Entity target = TroopsMod.find(parseUuid(order.target()));
+            Entity target = TroopsMod.find(parseUuid(active.target()));
             mob.setTarget(target instanceof LivingEntity living && living.isAlive() && living != mob
                     ? living : null);
         }
@@ -249,7 +254,9 @@ final class ExternalMobController {
         String squadId = data.getString(SQUAD);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
         return !owner.isBlank() && squad != null && !squad.transientSelection
-                && owner.equals(squad.owner) && squadId.equals(data.getString(SQUAD));
+                && owner.equals(squad.owner) && squadId.equals(data.getString(SQUAD))
+                && TroopsMod.SQUADS.rosterOf(squadId).contains(
+                        new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
     }
 
     private static UUID parseUuid(String value) {
