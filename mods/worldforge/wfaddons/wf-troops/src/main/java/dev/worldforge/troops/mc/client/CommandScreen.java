@@ -3537,12 +3537,22 @@ public final class CommandScreen extends Screen {
         int blockZ = net.minecraft.util.Mth.floor(point.z);
         BlockPos column = new BlockPos(blockX, minecraft.level.getMinBuildHeight() + 1, blockZ);
         if (!minecraft.level.hasChunkAt(column)) return null;
-        int surfaceY = minecraft.level.getHeight(
-                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                blockX, blockZ);
-        if (surfaceY <= minecraft.level.getMinBuildHeight()
-                || surfaceY >= minecraft.level.getMaxBuildHeight() - 2) return null;
-        return new Vec3(point.x, surfaceY, point.z);
+        // Use the very same resolved cursor point that RTS hover/highlight uses.
+        // Replacing its Y with a second heightmap query made the formation anchor
+        // jump to a different block column (often below an overhang or onto a trunk).
+        int feetY = net.minecraft.util.Mth.floor(point.y + 1.0e-4D);
+        if (feetY <= minecraft.level.getMinBuildHeight()
+                || feetY >= minecraft.level.getMaxBuildHeight() - 2) return null;
+        BlockPos feet = new BlockPos(blockX, feetY, blockZ);
+        BlockPos floor = feet.below();
+        net.minecraft.world.level.block.state.BlockState support = minecraft.level.getBlockState(floor);
+        if (support.is(net.minecraft.tags.BlockTags.LOGS)
+                || support.is(net.minecraft.tags.BlockTags.LEAVES)
+                || !support.isFaceSturdy(minecraft.level, floor, net.minecraft.core.Direction.UP)
+                || !minecraft.level.getBlockState(feet).getCollisionShape(minecraft.level, feet).isEmpty()
+                || !minecraft.level.getBlockState(feet.above()).getCollisionShape(minecraft.level, feet.above()).isEmpty())
+            return null;
+        return new Vec3(point.x, feetY, point.z);
     }
 
     /** Execute the ordinary RTS context order after a short RMB click (or an entity click). */
