@@ -37,6 +37,7 @@ public final class MobCatalogScreen extends Screen {
     private EditBox squad;
     private String message = "Выберите мод, существо и постоянный отряд.";
     private LivingEntity preview;
+    private String compatibility = "Выберите существо для проверки совместимости.";
     private static final String[] ROLES = {
             "general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"
     };
@@ -80,17 +81,31 @@ public final class MobCatalogScreen extends Screen {
     private void refreshPreview() {
         if (preview != null) preview.discard();
         preview = null;
-        if (filtered.isEmpty() || Minecraft.getInstance().level == null) return;
+        if (filtered.isEmpty()) { compatibility = "Нет выбранного существа."; return; }
+        if (Minecraft.getInstance().level == null) {
+            compatibility = "Предпросмотр доступен после входа в мир; реестр найден.";
+            return;
+        }
         var type = ForgeRegistries.ENTITY_TYPES.getValue(filtered.get(selected).id());
         if (type == null) return;
         try {
             Entity entity = type.create(Minecraft.getInstance().level);
-            if (entity instanceof LivingEntity living) preview = living;
-            else if (entity != null) entity.discard();
+            if (entity instanceof Mob mob) {
+                preview = mob;
+                compatibility = "Поддерживается: Mob. Командный режим проверяет стандартные GoalSelector/TargetSelector.";
+            } else if (entity instanceof LivingEntity living) {
+                compatibility = "Не поддерживается: LivingEntity без Mob-навигации и GoalSelector.";
+                living.discard();
+            } else if (entity != null) {
+                compatibility = "Не поддерживается: сущность не является живым Mob.";
+                entity.discard();
+            } else {
+                compatibility = "Не удалось создать предпросмотр EntityType.";
+            }
         } catch (RuntimeException previewFailure) {
             // A broken optional renderer/entity constructor must not close the catalog.
             preview = null;
-            message = "Предпросмотр недоступен для этого существа: "
+            compatibility = "Предпросмотр/совместимость не определены: "
                     + previewFailure.getClass().getSimpleName();
         }
     }
@@ -156,7 +171,7 @@ public final class MobCatalogScreen extends Screen {
         if (!filtered.isEmpty()) {
             Entry entry = filtered.get(selected);
             g.drawString(font, entry.id().toString(), x + 220, y + 144, 0xFFE4D6B8);
-            g.drawString(font, "Оригинальный EntityType и renderer мода", x + 220, y + 164, 0xFF8998A8);
+            g.drawString(font, compatibility, x + 220, y + 164, 0xFF8998A8);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
