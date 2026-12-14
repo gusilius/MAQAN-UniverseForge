@@ -66,16 +66,44 @@ public final class MiniMap implements IGuiOverlay {
     }
 
     private static void drawMap(GuiGraphics g,int x,int y,int size,int px,int pz,TitleData d){
-        int u=Math.max(0,Math.min(d.w-SRC,px-SRC/2)),v=Math.max(0,Math.min(d.h-SRC,pz-SRC/2));
-        g.blit(MapTextures.id,x,y,size,size,(float)u,(float)v,SRC,SRC,MapTextures.w,MapTextures.h);
-        double sx=x+(px+0.5-u)*size/SRC,sy=y+(pz+0.5-v)*size/SRC;
-        if(sx>=x&&sx<x+size&&sy>=y&&sy<y+size){
-            g.fill((int)sx-2,(int)sy-2,(int)sx+3,(int)sy+3,0xFFFFFFFF);
-            g.fill((int)sx-1,(int)sy-1,(int)sx+2,(int)sy+2,0xFFFF3B3B);
+        // Keep the player exactly at the viewport center. At atlas edges, render
+        // only the known intersection and leave the rest under fog instead of
+        // pinning the source rectangle and letting the marker drift.
+        g.fill(x,y,x+size,y+size,0xFF111B27);
+        int sourceX=px-SRC/2, sourceZ=pz-SRC/2;
+        int sx0=Math.max(0,sourceX), sz0=Math.max(0,sourceZ);
+        int sx1=Math.min(d.w,sourceX+SRC), sz1=Math.min(d.h,sourceZ+SRC);
+        if(sx1>sx0&&sz1>sz0){
+            int dx=x+(sx0-sourceX)*size/SRC;
+            int dy=y+(sz0-sourceZ)*size/SRC;
+            int dw=Math.max(1,(sx1-sx0)*size/SRC);
+            int dh=Math.max(1,(sz1-sz0)*size/SRC);
+            g.blit(MapTextures.id,dx,dy,dw,dh,(float)sx0,(float)sz0,
+                    sx1-sx0,sz1-sz0,MapTextures.w,MapTextures.h);
         }
+        int cx=x+size/2,cy=y+size/2;
+        g.fill(cx-3,cy-3,cx+4,cy+4,0xFFFFFFFF);
+        g.fill(cx-1,cy-1,cx+2,cy+2,0xFFFF3B3B);
         TitleData.Title province=d.provinceAtPixelPublic(px,pz);
         if(province!=null)g.drawString(Minecraft.getInstance().font,province.name,
                 x+size-Minecraft.getInstance().font.width(province.name),y+size+5,0xFFE8E2D0);
+    }
+
+    /** Political minimap for the RTS command console; the player stays centered. */
+    public static void renderInto(GuiGraphics g,int x,int y,int w,int h){
+        Minecraft mc=Minecraft.getInstance();
+        if(mc.player==null||mc.level==null||ClientState.state==null||!ClientState.minimap)return;
+        MapTextures.ensure(ClientState.mode);
+        if(!MapTextures.ready())return;
+        TitleData d=MapTextures.titles;
+        int px=(int)Math.floor((mc.player.getX()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginX:0.0))/d.bpp+d.w/2.0);
+        int pz=(int)Math.floor((mc.player.getZ()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginZ:0.0))/d.bpp+d.h/2.0);
+        int side=Math.max(1,Math.min(w,h));
+        int left=x+(w-side)/2,top=y+(h-side)/2;
+        g.enableScissor(x,y,x+w,y+h);
+        drawMap(g,left,top,side,px,pz,d);
+        g.disableScissor();
+        g.renderOutline(left,top,side,side,0xFF8A9AA7);
     }
 
     private void trackBanner(GuiGraphics g, TitleData d, int px, int pz, int sw) {
