@@ -3179,7 +3179,7 @@ public final class CommandScreen extends Screen {
                 try {
                     boolean modelPortrait = drawCanonicalUnitPortrait(g, entity,
                             x + Math.round(w * 0.15F), portraitTop,
-                            w - Math.round(w * 0.30F), portraitBottom - portraitTop, pt);
+                            w - Math.round(w * 0.30F), portraitBottom - portraitTop, partialTick);
                     if (!modelPortrait) {
                         InventoryScreen.renderEntityInInventoryFollowsMouse(g, centerX, portraitBottom,
                                 Math.max(12, Math.round(h * 0.46F)),
