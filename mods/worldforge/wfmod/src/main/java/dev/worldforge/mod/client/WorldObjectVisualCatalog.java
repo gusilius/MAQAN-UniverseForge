@@ -109,9 +109,13 @@ public final class WorldObjectVisualCatalog extends SimplePreparableReloadListen
         String category = categoryForType(type);
         return entries.values().stream()
                 .filter(Entry::selectable)
-                .filter(e -> e.compatibleTypes().isEmpty()
-                        ? e.category().equals(category) || e.category().equals("world-object")
-                        : e.compatibleTypes().contains(type))
+                .filter(e -> e.compatibleTypes().contains(type)
+                        || (e.compatibleTypes().isEmpty()
+                            && (e.category().equals(category) || e.category().equals("world-object")))
+                        // Army symbols are visual profiles for several canonical formation
+                        // kinds. Keep one catalog while exposing scout/detachment/battle-group/
+                        // corps choices to the matching map marker types.
+                        || ("army".equals(category) && "army".equals(e.category())))
                 .sorted(java.util.Comparator.comparing(Entry::displayName, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(Entry::id))
                 .toList();
