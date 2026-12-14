@@ -18,7 +18,8 @@ public final class FormationSlotAvailability {
 
     public static boolean usable(double[] position) {
         return position != null && position.length >= 2
-                && Double.isFinite(position[0]) && Double.isFinite(position[1]);
+                && Double.isFinite(position[0]) && Double.isFinite(position[1])
+                && (position.length < 3 || Double.isFinite(position[2]));
     }
 
     /**
