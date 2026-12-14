@@ -798,13 +798,31 @@ public final class CommandMode {
             if (!isChunkLoaded(mc.level, sample))
                 return new TerrainPick(null, "UNLOADED_CHUNK " + (bx >> 4) + " " + (bz >> 4));
             int surfaceY = mc.level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
             double nextDistance = (surfaceY - origin.y) / direction.y;
             if (!(nextDistance > 0.0D && nextDistance <= range))
                 return new TerrainPick(null, "NO_HEIGHT_INTERSECTION");
             Vec3 next = origin.add(direction.scale(nextDistance));
-            if (Math.abs(next.x - x) < 0.20D && Math.abs(next.z - z) < 0.20D)
-                return new TerrainPick(new Vec3(next.x, surfaceY, next.z), "HEIGHTMAP");
+            if (Math.abs(next.x - x) < 0.20D && Math.abs(next.z - z) < 0.20D) {
+                // Resolve a real standing column below foliage/overhangs. The heightmap
+                // is only a candidate; require sturdy non-log ground and two collision-free
+                // blocks for the unit. Never anchor a formation to a tree canopy.
+                int firstFeetY = Math.min(surfaceY, mc.level.getMaxBuildHeight() - 2);
+                int lowestFeetY = Math.max(mc.level.getMinBuildHeight() + 1, firstFeetY - 12);
+                for (int feetY = firstFeetY; feetY >= lowestFeetY; feetY--) {
+                    BlockPos feet = new BlockPos(bx, feetY, bz);
+                    BlockPos floor = feet.below();
+                    net.minecraft.world.level.block.state.BlockState support = mc.level.getBlockState(floor);
+                    if (support.is(net.minecraft.tags.BlockTags.LOGS)
+                            || support.is(net.minecraft.tags.BlockTags.LEAVES)
+                            || !support.isFaceSturdy(mc.level, floor, net.minecraft.core.Direction.UP)
+                            || !mc.level.getBlockState(feet).getCollisionShape(mc.level, feet).isEmpty()
+                            || !mc.level.getBlockState(feet.above()).getCollisionShape(mc.level, feet.above()).isEmpty())
+                        continue;
+                    return new TerrainPick(new Vec3(next.x, feetY, next.z), "WALKABLE_HEIGHTMAP");
+                }
+                return new TerrainPick(null, "NO_WALKABLE_SURFACE");
+            }
             distance = nextDistance;
         }
         return new TerrainPick(null, "HEIGHTMAP_DID_NOT_CONVERGE");
