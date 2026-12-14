@@ -39,6 +39,8 @@ public final class ExternalMobController {
     public interface CombatAdapter {
         String id();
         boolean supports(Mob mob);
+        default String displayName() { return id(); }
+        default String capabilities() { return "custom attack"; }
         /** Return true when the adapter handled this attack request. */
         boolean attack(Mob attacker, LivingEntity target, float distanceFactor);
     }
@@ -53,6 +55,25 @@ public final class ExternalMobController {
 
     public static void unregisterCombatAdapter(String id) {
         if (id != null) COMBAT_ADAPTERS.removeIf(adapter -> adapter.id().equals(id));
+    }
+
+    /** Read-only capability inventory used by the existing mob catalog. */
+    public static java.util.List<String> adapterCapabilitiesFor(Mob mob) {
+        if (mob == null) return java.util.List.of();
+        java.util.List<String> capabilities = new java.util.ArrayList<>();
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob)) {
+                    String label = adapter.displayName();
+                    String details = adapter.capabilities();
+                    capabilities.add((label == null || label.isBlank() ? adapter.id() : label)
+                            + ": " + (details == null || details.isBlank() ? "custom attack" : details));
+                }
+            } catch (RuntimeException failure) {
+                capabilities.add(adapter.id() + ": adapter check failed (see server log)");
+            }
+        }
+        return java.util.List.copyOf(capabilities);
     }
 
     private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
@@ -130,6 +151,13 @@ public final class ExternalMobController {
         return true;
     }
 
+    static String profile(Mob mob) {
+        if (mob == null) return "balanced";
+        String value = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
+        return java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(value)
+                ? value : "balanced";
+    }
+
     static boolean setProfile(Mob mob, String profile) {
         if (mob == null || mob.level().isClientSide || profile == null) return false;
         String normalized = profile.trim().toLowerCase(java.util.Locale.ROOT);
@@ -140,6 +168,33 @@ public final class ExternalMobController {
         data.putString(PROFILE, normalized);
         mob.getPersistentData().put(ROOT, data);
         return true;
+    }
+
+    /** Reattach command goals as soon as a persisted external mob joins a loaded level. */
+    static void restore(Mob mob) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String squadId = data.getString(SQUAD);
+        String owner = data.getString(OWNER);
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
+                || !TroopsMod.SQUADS.rosterOf(squadId).contains(
+                        new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
+            return;
+        attach(mob, squad, squad.current());
+    }
+
+    private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
+        CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+            CommandGoal movement = new CommandGoal(mob);
+            CommandTargetGoal targeting = new CommandTargetGoal(mob);
+            mob.goalSelector.addGoal(0, movement);
+            mob.targetSelector.addGoal(0, targeting);
+            return new CommandLease(movement, targeting);
+        });
+        var data = mob.getPersistentData().getCompound(ROOT);
+        lease.movement().update(order, data.getString(ROLE), squad.owner);
+        lease.targeting().update(order);
     }
 
     /** Drop cached controller references when an entity unloads; UUID is stable across reloads. */
@@ -173,15 +228,7 @@ public final class ExternalMobController {
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.id.equals(data.getString(SQUAD))
                     || !squad.owner.equals(data.getString(OWNER))) continue;
-            CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
-                CommandGoal movement = new CommandGoal(mob);
-                CommandTargetGoal targeting = new CommandTargetGoal(mob);
-                mob.goalSelector.addGoal(0, movement);
-                mob.targetSelector.addGoal(0, targeting);
-                return new CommandLease(movement, targeting);
-            });
-            lease.movement().update(order, data.getString(ROLE), squad.owner);
-            lease.targeting().update(order);
+            attach(mob, squad, order);
         }
     }
 
