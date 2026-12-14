@@ -58,7 +58,7 @@ class WorldForgeProvinceContourBuilderTest {
         List<List<WorldForgeProvinceContourBuilder.Point>> rings = contours.get(3);
         assertNotNull(rings);
         assertEquals(2, rings.size(), "province coastline and inland-water edge must both be retained");
-        assertEquals(List.of(18.0, 2.0), rings.stream()
+        assertEquals(List.of(2L, 18L), rings.stream()
                 .map(ring -> Math.abs(signedDoubleArea(ring))).sorted().toList());
     }
 
