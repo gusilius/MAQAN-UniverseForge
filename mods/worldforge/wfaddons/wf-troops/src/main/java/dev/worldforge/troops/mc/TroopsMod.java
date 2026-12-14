@@ -5116,18 +5116,35 @@ public class TroopsMod {
             src.sendFailure(Component.literal("Стратегическая карта или модуль армий недоступны")); return 0;
         }
         syncArmyHierarchy();
+        ArmyEngine engine = ArmyMod.armies(map);
+        dev.worldforge.army.Army source = engine.army(sourceArmyId);
         ArmyRef sourceRef = armyRef(map, sourceArmyId);
-        ArmyHierarchy.ArmyNode sourceNode = sourceRef == null ? null : HIERARCHY.army(sourceRef);
-        if (sourceNode == null || !player.getUUID().toString().equals(sourceNode.owner)) {
-            src.sendFailure(Component.literal("Исходное соединение не найдено или принадлежит другому игроку")); return 0;
+        if (source == null || sourceRef == null || source.realm == null || source.realm.isBlank()
+                || !engine.war.authority.may(player.getUUID().toString(), player.hasPermissions(2),
+                        source.realm, "army")) {
+            src.sendFailure(Component.literal("Исходная армия не найдена или у вас нет права командовать ею"));
+            return 0;
+        }
+        ArmyHierarchy.ArmyNode sourceNode = HIERARCHY.army(sourceRef);
+        if (sourceNode != null && !player.getUUID().toString().equals(sourceNode.owner)) {
+            src.sendFailure(Component.literal("Исходная армия закреплена за другим владельцем"));
+            return 0;
+        }
+        if (sourceNode == null) {
+            try {
+                sourceNode = HIERARCHY.ensureArmy(sourceRef, source.name, player.getUUID().toString(), source.realm);
+                HIERARCHY.defaultCorps(sourceRef);
+            } catch (RuntimeException ownershipConflict) {
+                src.sendFailure(Component.literal("Не удалось подтвердить владение исходной армией: "
+                        + ownershipConflict.getMessage()));
+                return 0;
+            }
         }
         final dev.worldforge.army.Army.FormationKind kind;
         try { kind = dev.worldforge.army.Army.FormationKind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
         catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестный тип соединения")); return 0; }
         try {
-            ArmyEngine engine = ArmyMod.armies(map);
             if (!engine.types.containsKey(unitType)) throw new IllegalArgumentException("Неизвестный тип войск: " + unitType);
-            dev.worldforge.army.Army source = engine.army(sourceArmyId);
             if (count <= 0 || count > source.count(unitType))
                 throw new IllegalArgumentException("В исходном соединении нет такого количества выбранных войск");
             dev.worldforge.army.Army formed = engine.separateFormationOnce(requestId, sourceArmyId,
@@ -5171,17 +5188,34 @@ public class TroopsMod {
             src.sendFailure(Component.literal("Стратегическая карта или модуль армий недоступны")); return 0;
         }
         syncArmyHierarchy();
+        ArmyEngine engine = ArmyMod.armies(map);
+        dev.worldforge.army.Army source = engine.army(sourceArmyId);
         ArmyRef sourceRef = armyRef(map, sourceArmyId);
-        ArmyHierarchy.ArmyNode sourceNode = sourceRef == null ? null : HIERARCHY.army(sourceRef);
-        if (sourceNode == null || !player.getUUID().toString().equals(sourceNode.owner)) {
-            src.sendFailure(Component.literal("Исходное соединение не найдено или принадлежит другому игроку")); return 0;
+        if (source == null || sourceRef == null || source.realm == null || source.realm.isBlank()
+                || !engine.war.authority.may(player.getUUID().toString(), player.hasPermissions(2),
+                        source.realm, "army")) {
+            src.sendFailure(Component.literal("Исходная армия не найдена или у вас нет права командовать ею"));
+            return 0;
+        }
+        ArmyHierarchy.ArmyNode sourceNode = HIERARCHY.army(sourceRef);
+        if (sourceNode != null && !player.getUUID().toString().equals(sourceNode.owner)) {
+            src.sendFailure(Component.literal("Исходная армия закреплена за другим владельцем"));
+            return 0;
+        }
+        if (sourceNode == null) {
+            try {
+                sourceNode = HIERARCHY.ensureArmy(sourceRef, source.name, player.getUUID().toString(), source.realm);
+                HIERARCHY.defaultCorps(sourceRef);
+            } catch (RuntimeException ownershipConflict) {
+                src.sendFailure(Component.literal("Не удалось подтвердить владение исходной армией: "
+                        + ownershipConflict.getMessage()));
+                return 0;
+            }
         }
         final dev.worldforge.army.Army.FormationKind kind;
         try { kind = dev.worldforge.army.Army.FormationKind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
         catch (RuntimeException invalid) { src.sendFailure(Component.literal("Неизвестный тип соединения")); return 0; }
         try {
-            ArmyEngine engine = ArmyMod.armies(map);
-            dev.worldforge.army.Army source = engine.army(sourceArmyId);
             Map<String, Integer> composition = new LinkedHashMap<>();
             int total = 0;
             for (String part : compositionText.split(",")) {
