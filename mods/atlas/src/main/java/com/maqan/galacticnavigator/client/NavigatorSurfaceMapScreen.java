@@ -25,6 +25,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 import java.util.List;
 import java.util.Map;
 
@@ -46,6 +47,9 @@ public final class NavigatorSurfaceMapScreen extends Screen {
     private Button viewModeButton,refreshSnapshotButton,radarButton,toolsButton,dioramaButton;
     private Button layerButton,depthDownButton,depthUpButton,routeModeButton,clearRouteButton,politicalLayerButton,terrainLayerButton;
     private boolean controlsExpanded;
+    /** Paradox-style edge-scroll speed: 1 slow, 2 normal, 3 fast, 4 very fast. */
+    private int edgeScrollSpeed = 2;
+    private static final double[] EDGE_SCROLL_STEPS = {0.0D, 3.0D, 7.0D, 13.0D, 21.0D};
     private ExploredSurfaceRoutePlanner.Mode routeMode=ExploredSurfaceRoutePlanner.Mode.WALK;
     private ExploredSurfaceRoutePlanner.Result surfaceRoute;
     private String selectedWaypointId="";
@@ -1043,6 +1047,32 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         if(alpha==0)alpha=255;
         return (alpha<<24)|(r<<16)|(green<<8)|b;
     }
+    @Override public void tick() {
+        super.tick();
+        com.maqan.galacticnavigator.navigation.NavigatorWorldForgeMapStore.ensureLiveFeed();
+        if (minecraft == null || minecraft.getWindow() == null || dragging || cameraDrag) return;
+        long window = minecraft.getWindow().getWindow();
+        if (window == 0L) return;
+        double mouseX = minecraft.mouseHandler.xpos() * width / Math.max(1.0D, minecraft.getWindow().getScreenWidth());
+        double mouseY = minecraft.mouseHandler.ypos() * height / Math.max(1.0D, minecraft.getWindow().getScreenHeight());
+        int left = 18, top = mapViewportTop(), right = width - 18, bottom = height - 48;
+        if (!insideMap(mouseX, mouseY, left, top, right, bottom)) return;
+        double step = EDGE_SCROLL_STEPS[edgeScrollSpeed];
+        if (step <= 0.0D) return;
+        int edge = Math.max(8, Math.min(42, Math.min(width, height) / 22));
+        double dx = 0.0D, dy = 0.0D;
+        if (mouseX < left + edge) dx += step * (1.0D - Math.max(0.0D, mouseX - left) / edge);
+        else if (mouseX > right - edge) dx -= step * (1.0D - Math.max(0.0D, right - mouseX) / edge);
+        if (mouseY < top + edge) dy += step * (1.0D - Math.max(0.0D, mouseY - top) / edge);
+        else if (mouseY > bottom - edge) dy -= step * (1.0D - Math.max(0.0D, bottom - mouseY) / edge);
+        if (dx != 0.0D || dy != 0.0D) {
+            panX += dx;
+            panY += dy;
+            if (NavigatorPlayerMarkerPreferences.tracking() != NavigatorPlayerMarkerPreferences.Tracking.FREE)
+                NavigatorPlayerMarkerPreferences.setTracking(NavigatorPlayerMarkerPreferences.Tracking.FREE);
+        }
+    }
+
     @Override public boolean mouseClicked(double x,double y,int button){
         if(super.mouseClicked(x,y,button))return true;
         int left=18,top=mapViewportTop(),right=width-18,bottom=height-48;
@@ -1075,9 +1105,32 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         }
         if(dragging&&button==0){
             if(Math.abs(x-dragStartX)+Math.abs(y-dragStartY)>2)dragMoved=true;
-            panX+=dx;panY+=dy;return true;
+            panX+=dx;panY+=dy;
+            if (NavigatorPlayerMarkerPreferences.tracking() != NavigatorPlayerMarkerPreferences.Tracking.FREE)
+                NavigatorPlayerMarkerPreferences.setTracking(NavigatorPlayerMarkerPreferences.Tracking.FREE);
+            return true;
         }
         return super.mouseDragged(x,y,button,dx,dy);
+    }
+    @Override public boolean keyPressed(int keyCode,int scanCode,int modifiers){
+        if (keyCode >= GLFW.GLFW_KEY_1 && keyCode <= GLFW.GLFW_KEY_4) {
+            edgeScrollSpeed = keyCode - GLFW.GLFW_KEY_0;
+            if (minecraft != null && minecraft.player != null)
+                minecraft.player.displayClientMessage(Component.literal("Скорость прокрутки карты: " + edgeScrollSpeed + "/4"), true);
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_W || keyCode == GLFW.GLFW_KEY_A
+                || keyCode == GLFW.GLFW_KEY_S || keyCode == GLFW.GLFW_KEY_D) {
+            double step = EDGE_SCROLL_STEPS[edgeScrollSpeed];
+            if (keyCode == GLFW.GLFW_KEY_W) panY += step;
+            if (keyCode == GLFW.GLFW_KEY_S) panY -= step;
+            if (keyCode == GLFW.GLFW_KEY_A) panX += step;
+            if (keyCode == GLFW.GLFW_KEY_D) panX -= step;
+            if (NavigatorPlayerMarkerPreferences.tracking() != NavigatorPlayerMarkerPreferences.Tracking.FREE)
+                NavigatorPlayerMarkerPreferences.setTracking(NavigatorPlayerMarkerPreferences.Tracking.FREE);
+            return true;
+        }
+        return super.keyPressed(keyCode,scanCode,modifiers);
     }
     @Override public boolean mouseScrolled(double x,double y,double delta){
         if (delta == 0) return false;
