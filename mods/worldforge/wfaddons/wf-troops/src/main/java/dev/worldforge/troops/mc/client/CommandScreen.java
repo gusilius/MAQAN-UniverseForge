@@ -4558,8 +4558,33 @@ public final class CommandScreen extends Screen {
             double[] b = projectWorld(formationDragEnd.x - CommandMode.cam.x,
                     formationDragEnd.y - CommandMode.cam.y, formationDragEnd.z - CommandMode.cam.z, w, h);
             if (a[2] > 0 && b[2] > 0) {
-                line(g, a[0], a[1], b[0], b[1], 0xFFFFD36B);
-                g.fill((int)b[0]-3, (int)b[1]-3, (int)b[0]+4, (int)b[1]+4, 0xFFFFD36B);
+                double dx = b[0] - a[0], dy = b[1] - a[1];
+                double length = Math.hypot(dx, dy);
+                if (length > 2.0) {
+                    double nx = -dy / length, ny = dx / length;
+                    // Strong central axis plus parallel edges makes the drag preview
+                    // readable even over terrain and at distant strategic camera zoom.
+                    for (int offset : new int[]{-5, -2, 0, 2, 5})
+                        line(g, a[0] + nx * offset, a[1] + ny * offset,
+                                b[0] + nx * offset, b[1] + ny * offset,
+                                offset == 0 ? 0xFFFFD36B : 0xCCF4D58A);
+                    int ranks = Math.max(2, Math.min(12, (int)(length / 24.0)));
+                    for (int rank = 0; rank <= ranks; rank++) {
+                        double t = rank / (double) ranks;
+                        double cx = a[0] + dx * t, cy = a[1] + dy * t;
+                        g.fill((int)(cx + nx * 7) - 1, (int)(cy + ny * 7) - 1,
+                                (int)(cx + nx * 7) + 2, (int)(cy + ny * 7) + 2, 0xFFFFE8A0);
+                        g.fill((int)(cx - nx * 7) - 1, (int)(cy - ny * 7) - 1,
+                                (int)(cx - nx * 7) + 2, (int)(cy - ny * 7) + 2, 0xFFFFE8A0);
+                    }
+                    g.fill((int)b[0]-4, (int)b[1]-4, (int)b[0]+5, (int)b[1]+5, 0xFFFFD36B);
+                    line(g, b[0], b[1], b[0] - dx / length * 12 + nx * 6,
+                            b[1] - dy / length * 12 + ny * 6, 0xFFFFD36B);
+                    line(g, b[0], b[1], b[0] - dx / length * 12 - nx * 6,
+                            b[1] - dy / length * 12 - ny * 6, 0xFFFFD36B);
+                } else {
+                    g.fill((int)a[0]-4, (int)a[1]-4, (int)a[0]+5, (int)a[1]+5, 0xFFFFD36B);
+                }
             }
         }
         if (dragging) {
