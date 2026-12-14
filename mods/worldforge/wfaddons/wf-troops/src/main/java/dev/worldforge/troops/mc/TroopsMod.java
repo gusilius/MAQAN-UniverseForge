@@ -255,9 +255,12 @@ public class TroopsMod {
         net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
         IEventBus bus = modEventBus;
         ENTITIES.register(bus);
-        bus.addListener((FMLClientSetupEvent event) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> ClientViews.register("wf_troops:army_staff",
-                        dev.worldforge.troops.mc.client.ArmyStaffScreen::open)));
+        bus.addListener((FMLClientSetupEvent event) -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
+            ClientViews.register("wf_troops:army_staff",
+                    dev.worldforge.troops.mc.client.ArmyStaffScreen::open);
+            ClientViews.register("wf_troops:mob_catalog",
+                    dev.worldforge.troops.mc.client.MobCatalogScreen::open);
+        }));
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
         bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
             NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
@@ -4304,6 +4307,50 @@ public class TroopsMod {
         }
     }
 
+    private static int spawnAndEnlistMob(CommandSourceStack source, String squadId, String entityTypeId, String role)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        Squads.Squad squad = SQUADS.get(squadId);
+        if (squad == null) {
+            source.sendFailure(Component.literal("Отряд не найден: " + squadId));
+            return 0;
+        }
+        if (!player.getUUID().toString().equals(squad.owner) && !source.hasPermission(2)) {
+            source.sendFailure(Component.literal("Нет прав создавать участников для этого отряда."));
+            return 0;
+        }
+        ResourceLocation key = ResourceLocation.tryParse(entityTypeId);
+        EntityType<?> type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
+        if (type == null || !ForgeRegistries.ENTITY_TYPES.getKey(type).equals(key)) {
+            source.sendFailure(Component.literal("Неизвестный EntityType: " + entityTypeId));
+            return 0;
+        }
+        Entity created = type.create(player.level());
+        if (!(created instanceof Mob mob)) {
+            if (created != null) created.discard();
+            source.sendFailure(Component.literal("Этот EntityType не является управляемым Mob."));
+            return 0;
+        }
+        BlockPos pos = player.blockPosition().offset(player.getDirection().getNormal().multiply(2));
+        pos = player.level().getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos);
+        mob.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player.getYRot(), 0);
+        mob.setPersistenceRequired();
+        if (!ExternalMobController.enlist(mob, squad.owner, squad.id, role)) {
+            mob.discard();
+            source.sendFailure(Component.literal("Не удалось зарегистрировать моба в постоянном составе отряда."));
+            return 0;
+        }
+        if (!player.level().addFreshEntity(mob)) {
+            mob.discard();
+            source.sendFailure(Component.literal("Мир отклонил создание существа."));
+            return 0;
+        }
+        Entity result = mob;
+        source.sendSuccess(() -> Component.literal("Создан " + key + " · отряд " + squad.name
+                + " · роль " + role + " · UUID " + result.getUUID()), true);
+        return 1;
+    }
+
     private static int adoptLookedAtMob(CommandSourceStack source, String squadId, String role)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
@@ -4362,6 +4409,14 @@ public class TroopsMod {
                                 .then(Commands.argument("entity", StringArgumentType.word())
                                         .executes(ctx -> releaseCampaignPrisonerCommand(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "entity"))))))
+                .then(Commands.literal("spawnmob").requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("squad", StringArgumentType.word())
+                                .then(Commands.argument("entity_type", StringArgumentType.word())
+                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                .executes(ctx -> spawnAndEnlistMob(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "squad"),
+                                                        StringArgumentType.getString(ctx, "entity_type"),
+                                                        StringArgumentType.getString(ctx, "role")))))))
                 .then(Commands.literal("adopt").requires(source -> source.hasPermission(2))
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .executes(ctx -> adoptLookedAtMob(ctx.getSource(),
