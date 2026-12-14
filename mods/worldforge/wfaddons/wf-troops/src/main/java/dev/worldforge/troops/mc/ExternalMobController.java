@@ -69,7 +69,6 @@ final class ExternalMobController {
     static void step(MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null || squad.transientSelection) return;
         Squads.Order order = squad.current();
-        if (order == null) return;
         for (Squads.MemberRef member : TroopsMod.SQUADS.rosterOf(squad.id)) {
             if (member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
             UUID id;
@@ -86,6 +85,11 @@ final class ExternalMobController {
                 return created;
             });
             goal.update(order, data.getString(ROLE), squad.owner);
+            if (order == null) {
+                mob.getNavigation().stop();
+                if (goal.isRunning()) goal.stop();
+                continue;
+            }
             if (order.kind() == Squads.Kind.ATTACK && mob.tickCount % 5 == 0)
                 executeAttack(mob, order);
         }
