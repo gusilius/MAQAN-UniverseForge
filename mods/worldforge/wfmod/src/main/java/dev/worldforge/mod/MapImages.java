@@ -299,8 +299,9 @@ public final class MapImages {
      * index. This keeps national borders visible on county/duchy/kingdom layers without
      * allocating another full-size label raster or changing any political IDs.
      */
-    private static void realmEdges(TitleData data, boolean[] out, boolean thick) {
+    static boolean[] sovereignBoundaryMask(TitleData data, boolean thick) {
         int width = data.w, height = data.h;
+        boolean[] out = new boolean[width * height];
         short[] provinces = data.pixels();
         int[] realmByProvince = data.realmLut();
         for (int z = 0; z < height; z++) {
@@ -329,6 +330,7 @@ public final class MapImages {
                 }
             }
         }
+        return out;
     }
 
 
@@ -465,7 +467,7 @@ public final class MapImages {
             inkEdges(img, e, 0xFF493326, 0.72);
             if (d.realmList().size() > 1) {
                 boolean[] sovereignEdges = new boolean[w * h];
-                realmEdges(d, sovereignEdges, true);
+                sovereignEdges = sovereignBoundaryMask(d, true);
                 inkEdges(img, sovereignEdges, 0xFF38271D, 0.78);
                 inkEdges(img, sovereignEdges, 0xFFC19A5B, 0.16);
             }
