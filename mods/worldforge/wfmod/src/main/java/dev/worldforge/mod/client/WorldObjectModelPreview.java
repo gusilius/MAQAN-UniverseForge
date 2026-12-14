@@ -62,6 +62,34 @@ public final class WorldObjectModelPreview {
         return profileRenderMethod;
     }
 
+    public static boolean renderByTag(GuiGraphics graphics, String key, String value,
+                                      int x, int y, int width, int height,
+                                      String view, float partialTick) {
+        Method method = taggedRenderer();
+        if (method == null) return false;
+        try {
+            Object result = method.invoke(null, graphics, key, value, x, y, width, height, view, partialTick);
+            return Boolean.TRUE.equals(result);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            dev.worldforge.mod.WorldForgeMod.LOGGER.debug(
+                    "Optional tagged GLB preview unavailable for {}={}: {}", key, value, failure.toString());
+            return false;
+        }
+    }
+
+    private static Method taggedRenderMethod;
+    private static synchronized Method taggedRenderer() {
+        if (taggedRenderMethod != null) return taggedRenderMethod;
+        try {
+            Class<?> type = Class.forName(RENDERER, false, WorldObjectModelPreview.class.getClassLoader());
+            taggedRenderMethod = type.getMethod("renderByTag", GuiGraphics.class, String.class, String.class,
+                    int.class, int.class, int.class, int.class, String.class, float.class);
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            taggedRenderMethod = null;
+        }
+        return taggedRenderMethod;
+    }
+
     private static synchronized Method renderer() {
         if (lookupAttempted) return renderMethod;
         lookupAttempted = true;
