@@ -55,18 +55,26 @@ public final class ClientPoliticalExplorationStore {
             Path path = file(dimension);
             if (!Files.isRegularFile(path)) return List.of();
             List<ChunkRecord> records = new ArrayList<>();
-            try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
-                if (in.readInt() != MAGIC || in.readInt() != VERSION) return List.of();
-                while (true) {
-                    try {
-                        int x = in.readInt(), z = in.readInt();
-                        long land = in.readLong();
-                        int[] colors = new int[PIXELS];
-                        for (int i = 0; i < PIXELS; i++) colors[i] = in.readInt();
-                        records.add(new ChunkRecord(x, z, colors, land));
-                    } catch (EOFException truncatedTail) {
-                        break;
-                    }
+            final long recordBytes = 4L + 4L + 8L + PIXELS * 4L;
+            try (java.io.RandomAccessFile in = new java.io.RandomAccessFile(path.toFile(), "rw")) {
+                if (in.length() < 8L || in.readInt() != MAGIC || in.readInt() != VERSION) {
+                    System.err.println("[WorldForge] Political atlas journal has an invalid header: " + path);
+                    return List.of();
+                }
+                long lastGood = 8L;
+                while (in.getFilePointer() + recordBytes <= in.length()) {
+                    int x = in.readInt(), z = in.readInt();
+                    long land = in.readLong();
+                    int[] colors = new int[PIXELS];
+                    for (int i = 0; i < PIXELS; i++) colors[i] = in.readInt();
+                    records.add(new ChunkRecord(x, z, colors, land));
+                    lastGood = in.getFilePointer();
+                }
+                // A power loss may leave a partial final record. Truncate it before
+                // future appends, otherwise every subsequent record becomes unreadable.
+                if (lastGood != in.length()) {
+                    in.setLength(lastGood);
+                    System.err.println("[WorldForge] Truncated incomplete political atlas journal tail: " + path);
                 }
             } catch (Exception error) {
                 System.err.println("[WorldForge] Political atlas journal read failed: " + error.getMessage());
