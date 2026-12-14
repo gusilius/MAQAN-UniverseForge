@@ -3155,7 +3155,7 @@ public final class CommandScreen extends Screen {
         g.drawString(font, label, x, y, 0xFFFFD98A, false);
     }
 
-    private void drawUnitInspector(GuiGraphics g) {
+    private void drawUnitInspector(GuiGraphics g, float partialTick) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen || npcCreateOpen) return;
         drawHybridSelectionSummary(g);
@@ -4721,7 +4721,7 @@ public final class CommandScreen extends Screen {
             drawConceptPanelText(g, false, conceptRightPanel);
         if (conceptRightPanel == 3 && CommandMode.selected().isEmpty() && !buildOpen && !recruitOpen)
             drawConceptPanelText(g, false, 3);
-        drawUnitInspector(g);
+        drawUnitInspector(g, pt);
         if (!embeddedInMaqan) drawZoomSlider(g);
         if (!embeddedInMaqan) drawHeightWidget(g);
         if (buildOpen) drawBuildPanel(g, mxi, myi);
