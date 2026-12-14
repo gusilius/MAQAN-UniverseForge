@@ -361,6 +361,9 @@ public class MapScreen extends Screen {
         s = blockToScreen(mc.player.getX(), mc.player.getZ());
         camX += width / 2.0 - s[0];
         camY += height / 2.0 - s[1];
+        double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
+        camX = Math.min(0.0D, Math.max(width - mapW, camX));
+        camY = Math.min(0.0D, Math.max(height - mapH, camY));
     }
 
     private void freeOverlay() {
@@ -1924,6 +1927,9 @@ public class MapScreen extends Screen {
         if (draggingMap && button == mapDragButton && (button == 0 || button == 1 || button == 2)) {
             camX += dx;
             camY += dy;
+            double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
+            camX = Math.min(0.0D, Math.max(width - mapW, camX));
+            camY = Math.min(0.0D, Math.max(height - mapH, camY));
             return true;
         }
         return false;
@@ -1953,10 +1959,21 @@ public class MapScreen extends Screen {
         if (overUi((int) mx, (int) my)) return true;
         // Zoom is anchored to the cursor anywhere in the map viewport, including
         // exposed edges after panning; blank canvas must never become a dead zone.
-        double nz = Math.max(0.2, Math.min(24, zoom * Math.exp(delta * 0.25)));
-        camX = mx - (mx - camX) * nz / zoom;
-        camY = my - (my - camY) * nz / zoom;
+        // The atlas always covers the complete screen viewport. Allowing zoom below
+        // the fit scale exposed a small centered square surrounded by dead canvas.
+        // Zooming out now reaches the full-screen world overview, never a floating tile.
+        double fitZoom = Math.max(width / (double) MapTextures.w,
+                height / (double) MapTextures.h);
+        double nz = Math.max(fitZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
+        double anchorX = (mx - camX) / zoom;
+        double anchorY = (my - camY) / zoom;
+        camX = mx - anchorX * nz;
+        camY = my - anchorY * nz;
         zoom = nz;
+        // Clamp panning so the viewport cannot drift off the atlas into empty space.
+        double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
+        camX = Math.min(0.0D, Math.max(width - mapW, camX));
+        camY = Math.min(0.0D, Math.max(height - mapH, camY));
         return true;
     }
 
