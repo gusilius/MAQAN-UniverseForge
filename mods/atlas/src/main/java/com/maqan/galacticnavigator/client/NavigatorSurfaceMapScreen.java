@@ -34,6 +34,9 @@ public final class NavigatorSurfaceMapScreen extends Screen {
     private final String dimension;
     private final Screen parent;
     private double zoom=1.0,panX,panY;
+    /** Keep the complete persistent discovery atlas fitted until the user manually navigates. */
+    private boolean autoFitExplored = true;
+    private int lastAutoFitExploredCount = -1;
     private boolean dragging;
     private double dragX,dragY;
     private int centerChunkX,centerChunkZ;
@@ -122,7 +125,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         }
         double[] savedViewport=NavigatorPlatformSelectionBridge.loadViewport(this.dimension);
         if(savedViewport!=null){
-            zoom=Math.max(0.35,Math.min(4.0,savedViewport[2]));
+            zoom=Math.max(0.002,Math.min(4.0,savedViewport[2]));
             double savedChunkX=savedViewport[0]/16.0;
             double savedChunkZ=savedViewport[1]/16.0;
             centerChunkX=(int)Math.floor(savedChunkX);
@@ -231,11 +234,11 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         for(int y=mapTop;y<mapBottom;y+=32)g.fill(mapLeft,y,mapRight,y+1,0x183A6680);
 
         NavigatorPlayerPosition player=NavigatorPlayerPositionTracker.current();
-        if(player!=null&&dimension.equals(player.dimensionId())
-                &&NavigatorPlayerMarkerPreferences.tracking()!=NavigatorPlayerMarkerPreferences.Tracking.FREE){
-            centerChunkX=((int)Math.floor(player.x()))>>4;
-            centerChunkZ=((int)Math.floor(player.z()))>>4;
-        }
+        // The map is a persistent world atlas, not a player-centred moving radar.
+        // While auto-fit is active, every newly discovered chunk expands the fitted
+        // geographic extent; old discoveries remain visible instead of scrolling out
+        // of a fixed player-following square.
+        updateExploredAutoFit(mapLeft, mapTop, mapRight, mapBottom);
         double viewportCenterX=(centerChunkX-panX/(18.0*zoom))*16.0;
         double viewportCenterZ=(centerChunkZ-panY/(18.0*zoom))*16.0;
         NavigatorPlatformSelectionBridge.publishViewport(dimension,
@@ -382,6 +385,45 @@ public final class NavigatorSurfaceMapScreen extends Screen {
             if(player!=null&&dimension.equals(player.dimensionId())){double dx=hoveredRadar.getX()-player.x(),dy=hoveredRadar.getY()-player.y(),dz=hoveredRadar.getZ()-player.z();tooltip.add(Component.literal((int)Math.round(Math.sqrt(dx*dx+dy*dy+dz*dz))+" blocks").withStyle(net.minecraft.ChatFormatting.GRAY));}
             g.renderComponentTooltip(font,tooltip,mouseX,mouseY);
         }
+    }
+
+    /**
+     * Fits the complete, persistent exploration history into the rectangular map viewport.
+     * Recomputed only when the number of discovered chunks changes, never per frame.
+     * Manual pan/zoom disables this mode; HOME restores it.
+     */
+    private void updateExploredAutoFit(int left, int top, int right, int bottom) {
+        if (!autoFitExplored) return;
+        int count = NavigatorExplorationStore.exploredCount(dimension);
+        if (count == lastAutoFitExploredCount) return;
+        List<NavigatorExplorationStore.ExploredChunk> discovered =
+                NavigatorExplorationStore.chunks(dimension);
+        if (discovered.isEmpty()) {
+            lastAutoFitExploredCount = count;
+            return;
+        }
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (NavigatorExplorationStore.ExploredChunk chunk : discovered) {
+            minX = Math.min(minX, chunk.chunkX());
+            minZ = Math.min(minZ, chunk.chunkZ());
+            maxX = Math.max(maxX, chunk.chunkX());
+            maxZ = Math.max(maxZ, chunk.chunkZ());
+        }
+        double spanX = Math.max(1.0, (double) maxX - minX + 1.0);
+        double spanZ = Math.max(1.0, (double) maxZ - minZ + 1.0);
+        double availableWidth = Math.max(1.0, right - left - 28.0);
+        double availableHeight = Math.max(1.0, bottom - top - 28.0);
+        double cell = Math.min(availableWidth / spanX, availableHeight / spanZ);
+        zoom = Math.max(0.002, Math.min(4.0, cell / 18.0));
+        double centerX = (minX + (double) maxX + 1.0) * 0.5;
+        double centerZ = (minZ + (double) maxZ + 1.0) * 0.5;
+        centerChunkX = (int) Math.floor(centerX);
+        centerChunkZ = (int) Math.floor(centerZ);
+        double cellSize = 18.0 * zoom;
+        panX = (centerChunkX + 0.5 - centerX) * cellSize;
+        panY = (centerChunkZ + 0.5 - centerZ) * cellSize;
+        lastAutoFitExploredCount = count;
     }
 
     /**
@@ -1073,6 +1115,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         if (mouseY < top + edge) dy += step * (1.0D - Math.max(0.0D, mouseY - top) / edge);
         else if (mouseY > bottom - edge) dy -= step * (1.0D - Math.max(0.0D, bottom - mouseY) / edge);
         if (dx != 0.0D || dy != 0.0D) {
+            autoFitExplored = false;
             panX += dx;
             panY += dy;
             if (NavigatorPlayerMarkerPreferences.tracking() != NavigatorPlayerMarkerPreferences.Tracking.FREE)
@@ -1112,6 +1155,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         }
         if(dragging&&button==0){
             if(Math.abs(x-dragStartX)+Math.abs(y-dragStartY)>2)dragMoved=true;
+            autoFitExplored=false;
             panX+=dx;panY+=dy;
             if (NavigatorPlayerMarkerPreferences.tracking() != NavigatorPlayerMarkerPreferences.Tracking.FREE)
                 NavigatorPlayerMarkerPreferences.setTracking(NavigatorPlayerMarkerPreferences.Tracking.FREE);
@@ -1126,8 +1170,14 @@ public final class NavigatorSurfaceMapScreen extends Screen {
                 minecraft.player.displayClientMessage(Component.literal("Скорость прокрутки карты: " + edgeScrollSpeed + "/4"), true);
             return true;
         }
+        if (keyCode == GLFW.GLFW_KEY_HOME) {
+            autoFitExplored = true;
+            lastAutoFitExploredCount = -1;
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_W || keyCode == GLFW.GLFW_KEY_A
                 || keyCode == GLFW.GLFW_KEY_S || keyCode == GLFW.GLFW_KEY_D) {
+            autoFitExplored = false;
             double step = EDGE_SCROLL_STEPS[edgeScrollSpeed];
             if (keyCode == GLFW.GLFW_KEY_W) panY += step;
             if (keyCode == GLFW.GLFW_KEY_S) panY -= step;
@@ -1144,7 +1194,8 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         int left=18,top=mapViewportTop(),right=width-18,bottom=height-48;
         if (!insideMap(x,y,left,top,right,bottom)) return super.mouseScrolled(x,y,delta);
         double factor=delta>0?1.15:1.0/1.15;
-        double nextZoom=Math.max(0.35,Math.min(4.0,zoom*factor));
+        autoFitExplored=false;
+        double nextZoom=Math.max(0.002,Math.min(4.0,zoom*factor));
         if (nextZoom==zoom) return true;
         double centerX=(left+right)/2.0,centerY=(top+bottom)/2.0;
         // Preserve the world point beneath the cursor while changing scale.
