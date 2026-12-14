@@ -4320,8 +4320,8 @@ public class TroopsMod {
         }
     }
 
-    private static int spawnAndEnlistMob(CommandSourceStack source, String squadId, String entityTypeId, String role)
-            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+    private static int spawnAndEnlistMob(CommandSourceStack source, String squadId, String entityTypeId,
+            String role, String profile) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         Squads.Squad squad = SQUADS.get(squadId);
         if (squad == null) {
@@ -4353,14 +4353,22 @@ public class TroopsMod {
             source.sendFailure(Component.literal("Мир отклонил создание существа."));
             return 0;
         }
-        if (!ExternalMobController.enlist(mob, squad.owner, squad.id, role)) {
+        if (!ExternalMobController.enlist(mob, squad.owner, squad.id, role)
+                || !ExternalMobController.setProfile(mob, profile)) {
+            ExternalMobController.release(mob);
             mob.discard();
-            source.sendFailure(Component.literal("Не удалось зарегистрировать моба в постоянном составе отряда."));
+            source.sendFailure(Component.literal("Не удалось зарегистрировать моба или назначить профиль поведения."));
+            return 0;
+        }
+        if (!saveDurably()) {
+            ExternalMobController.release(mob);
+            mob.discard();
+            source.sendFailure(Component.literal("Сохранение состава отряда не подтверждено; создание отменено."));
             return 0;
         }
         Entity result = mob;
         source.sendSuccess(() -> Component.literal("Создан " + key + " · отряд " + squad.name
-                + " · роль " + role + " · UUID " + result.getUUID()), true);
+                + " · роль " + role + " · профиль " + profile + " · UUID " + result.getUUID()), true);
         return 1;
     }
 
@@ -4492,7 +4500,15 @@ public class TroopsMod {
                                                 .executes(ctx -> spawnAndEnlistMob(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "squad"),
                                                         StringArgumentType.getString(ctx, "entity_type"),
-                                                        StringArgumentType.getString(ctx, "role")))))))
+                                                        StringArgumentType.getString(ctx, "role"), "balanced"))
+                                                .then(Commands.argument("profile", StringArgumentType.word())
+                                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                                List.of("balanced", "aggressive", "defensive", "passive"), builder))
+                                                        .executes(ctx -> spawnAndEnlistMob(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "squad"),
+                                                                StringArgumentType.getString(ctx, "entity_type"),
+                                                                StringArgumentType.getString(ctx, "role"),
+                                                                StringArgumentType.getString(ctx, "profile"))))))))
                 .then(Commands.literal("releasemob")
                         .then(Commands.argument("uuid", StringArgumentType.word())
                                 .executes(ctx -> releaseExternalMob(ctx.getSource(),
