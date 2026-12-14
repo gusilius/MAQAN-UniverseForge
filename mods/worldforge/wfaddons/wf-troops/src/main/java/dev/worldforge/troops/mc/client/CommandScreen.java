@@ -14,6 +14,7 @@ import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
 import dev.worldforge.troops.mc.TroopsMod;
+import dev.worldforge.mod.client.ClientViews;
 import dev.worldforge.troops.mc.TroopEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.client.Minecraft;
@@ -2989,6 +2990,25 @@ public final class CommandScreen extends Screen {
         return y >= height - 176 && x >= 304 && x < 1150;
     }
 
+    /** Small AI badge on the existing unit card cycles the server-persisted combat profile. */
+    private boolean cycleExternalMobProfileAt(double x, double y) {
+        if (minecraft == null || minecraft.player == null) return false;
+        List<String> ids = CommandMode.selected();
+        int shown = Math.min(ids.size(), unitSlotCount());
+        for (int i = 0; i < shown; i++) {
+            int[] slot = unitSlotBounds(i);
+            int bx = slot[0] + slot[2] - 29, by = slot[1] + 5;
+            if (x < bx || x >= bx + 25 || y < by || y >= by + 13) continue;
+            net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) return true;
+            ClientViews.command("wftroops mobprofile " + mob.getUUID() + " next");
+            minecraft.player.displayClientMessage(Component.literal(
+                    "Запрошено переключение боевого профиля: " + mob.getDisplayName().getString()), true);
+            return true;
+        }
+        return false;
+    }
+
     private boolean inspectAt(double x, double y) {
         if (!insideUnitSlotArea(x, y)) return false;
         int index = unitSlotAt(x, y);
@@ -3192,6 +3212,12 @@ public final class CommandScreen extends Screen {
                 }
             }
             // The frame overlays the 3D model so its decorative rim is never obscured.
+            if (entity instanceof Mob && entity.isAlive()) {
+                int bx = x + w - 29, by = y + 5;
+                g.fill(bx, by, bx + 25, by + 13, 0xE91C2934);
+                g.renderOutline(bx, by, 25, 13, 0xFFD6B36F);
+                g.drawCenteredString(font, "AI↻", bx + 12, by + 3, 0xFFFFE0A0);
+            }
             drawUnitFrame(g, x, y, w, h);
             String name = font.plainSubstrByWidth(unitName, Math.max(1, w - 24));
             g.drawCenteredString(font, name, centerX, y + h - Math.round(h * 0.205F), 0xFFF2E7D0);
@@ -3489,6 +3515,7 @@ public final class CommandScreen extends Screen {
             // whenever the bottom-right command slots overlapped the unit strip,
             // making the visible RTS buttons appear completely dead.
             if(clickCustomPanel(x,y))return true;
+            if (cycleExternalMobProfileAt(x, y)) return true;
             for (Btn b : dockButtons()) if (dockButtonHit(b, x, y)) {
                 FactionCardSlot cardSlot = factionCardSlots.get(b.label());
                 if (cardSlot != null) pressedCardAction = cardSlot.action();
