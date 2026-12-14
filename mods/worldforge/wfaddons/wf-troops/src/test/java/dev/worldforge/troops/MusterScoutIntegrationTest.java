@@ -29,10 +29,10 @@ class MusterScoutIntegrationTest {
 
     @Test
     void scoutDeploymentDoesNotConsumeOtherArmyTypes() {
-        Muster.Plan plan = Muster.plan(
-                Map.of("scout", 20, "spear", 40),
-                2,
-                Muster.defaultMap());
+        Map<String, Integer> roster = new java.util.LinkedHashMap<>();
+        roster.put("scout", 20);
+        roster.put("spear", 40);
+        Muster.Plan plan = Muster.plan(roster, 2, Muster.defaultMap());
 
         assertEquals(Map.of("scout", 2), plan.soldiers());
         assertEquals(Map.of("scout", 20), plan.menTaken());
