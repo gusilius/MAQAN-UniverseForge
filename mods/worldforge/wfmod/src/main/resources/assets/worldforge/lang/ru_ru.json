@@ -2,5 +2,6 @@
   "generator.worldforge.planetos": "WorldForge: Планетос",
   "key.worldforge.map": "Открыть политическую карту",
   "key.worldforge.minimap": "Миникарта вкл/выкл",
+  "key.worldforge.admin_objects": "Админская мастерская объектов мира (F7)",
   "key.categories.worldforge": "WorldForge"
 }
