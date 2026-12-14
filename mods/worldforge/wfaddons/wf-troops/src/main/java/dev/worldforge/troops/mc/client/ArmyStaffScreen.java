@@ -533,7 +533,7 @@ public final class ArmyStaffScreen extends Screen {
                 line(g,a.name+"  /  "+a.realm+"  ·  "+formationKindTitle(a.formationKind),x,y,0xFFFFD993);y+=22;
                 line(g,"Командующий: "+shortId(a.commander),x,y,0xFFE2E8EF);y+=17;
                 line(g,"Стратегическая численность: "+a.strategicMen,x,y,0xFFE2E8EF);y+=18;
-                for(String entry:a.strategicRoster){line(g,entry,x+8,y,0xFFB9C7D8);y+=15;}
+                for(StrategicUnitRow entry:a.strategicRoster){line(g,entry.name()+" × "+entry.count(),x+8,y,0xFFB9C7D8);y+=15;}
                 int squads=0,soldiers=0,broken=0;
                 for(CorpsRow cr:a.corps){for(SquadRow sr:cr.squads){squads++;soldiers+=sr.count;if(sr.routed)broken++;}
                     for(DivisionRow dr:cr.divisions)for(SquadRow sr:dr.squads){squads++;soldiers+=sr.count;if(sr.routed)broken++;}}
