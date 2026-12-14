@@ -907,6 +907,11 @@ public class MapScreen extends Screen {
     private void drawCompassRose(GuiGraphics g, int x, int y, int mapW, int mapH) {
         if (mapW < 220 || mapH < 150) return;
         int cx = x + mapW - 27, cy = y + 29;
+        // The compass needle indicates geographic north after map rotation.
+        g.pose().pushPose();
+        g.pose().translate(cx, cy, 0.0F);
+        g.pose().mulPose(com.mojang.math.Axis.ZP.rotation((float) -cameraAngle));
+        g.pose().translate(-cx, -cy, 0.0F);
         g.fill(cx - 13, cy - 13, cx + 14, cy + 14, 0x66503B22);
         g.renderOutline(cx - 13, cy - 13, 27, 27, 0xFFB58A4B);
         g.fill(cx - 1, cy - 11, cx + 2, cy + 11, 0xFFE8D3A0);
@@ -916,6 +921,7 @@ public class MapScreen extends Screen {
         g.fill(cx - 9, cy - 2, cx - 3, cy + 2, 0xFF4D3825);
         g.fill(cx + 3, cy - 2, cx + 9, cy + 2, 0xFF4D3825);
         g.drawCenteredString(font, "N", cx, cy - 23, 0xFFFFE5B0);
+        g.pose().popPose();
     }
 
     private void drawPlate(GuiGraphics g) {
@@ -1858,10 +1864,13 @@ public class MapScreen extends Screen {
     private void drawMarkers(GuiGraphics g, int mx, int my) {
         Minecraft mc = Minecraft.getInstance();
         Map<String, LivingEntity> leaderBodies = leaderBodies();
-        int clipLeft=Math.max(0,(int)Math.floor(camX));
-        int clipTop=Math.max(BAR,(int)Math.floor(camY));
-        int clipRight=Math.min(width,(int)Math.ceil(camX+MapTextures.w*zoom));
-        int clipBottom=Math.min(height-(embeddedInMaqan?0:BOTTOM),(int)Math.ceil(camY+MapTextures.h*zoom));
+        // Rotation changes the screen-space bounds of the raster. Clip to the
+        // actual viewport, not the unrotated source rectangle, or markers vanish
+        // at the corners while the map itself is still visible.
+        int clipLeft=0;
+        int clipTop=BAR;
+        int clipRight=width;
+        int clipBottom=height-(embeddedInMaqan?0:BOTTOM);
         if(clipRight<=clipLeft||clipBottom<=clipTop)return;
         g.enableScissor(clipLeft,clipTop,clipRight,clipBottom);
         java.util.Set<Long> labelCells = new java.util.HashSet<>();
