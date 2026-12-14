@@ -366,11 +366,13 @@ public class MapScreen extends Screen {
      */
     private void clampCameraToAtlas() {
         if (!MapTextures.ready() || zoom <= 0.0) return;
+        // The political camera is allowed to travel beyond the currently explored
+        // atlas. The uncovered viewport is fog-of-war, not a hard texture boundary.
+        // Keep a small part of the map reachable so the user can always drag back.
         double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
-        camX = mapW <= width ? (width - mapW) * 0.5
-                : Math.max(width - mapW, Math.min(0.0, camX));
-        camY = mapH <= height ? (height - mapH) * 0.5
-                : Math.max(height - mapH, Math.min(0.0, camY));
+        double margin = Math.min(96.0, Math.min(width, height) * 0.18);
+        camX = Math.max(-mapW + margin, Math.min(width - margin, camX));
+        camY = Math.max(-mapH + margin, Math.min(height - margin, camY));
     }
 
     /** Fits the entire political atlas without changing its geographic aspect ratio. */
@@ -432,7 +434,6 @@ public class MapScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
-        ClientWorldMapBootstrap.ensure();
         if (lastMapState != ClientState.state) {
             // Preserve the same geographic center when a local exploration snapshot
             // expands its bounds; do not refit the growing atlas into a shrinking square.
@@ -455,10 +456,11 @@ public class MapScreen extends Screen {
             MapTextures.release();
         }
         MapTextures.ensure(ClientState.mode);
-        // Deep cartographic background remains visible around the atlas when the
-        // whole political world is zoomed out; it is not a second map or a crop frame.
-        g.fill(0, 0, width, height, 0xFF101722);
+        // Unexplored space is a deliberate cartographic fog layer. It remains
+        // visible around the currently known atlas while the camera pans freely.
+        g.fill(0, 0, width, height, 0xFF101A26);
         g.fill(0, 0, width, Math.max(1, height / 3), 0xFF131D2A);
+        drawUnexploredFog(g);
         if (!MapTextures.ready()) {
             g.drawCenteredString(font, ClientState.state == null ? "На этой планете нет политической карты" : "Строю карту…", width / 2, height / 2, 0xFFE8E2D0);
             super.render(g, mx, my, pt);
@@ -543,6 +545,21 @@ public class MapScreen extends Screen {
     }
 
     /** Restrained grand-strategy cartographic frame around the political atlas. */
+    private void drawUnexploredFog(GuiGraphics g) {
+        // Subtle fixed-screen cloud texture; geographic exploration is still stored
+        // in the atlas itself. This only styles the unknown area, never masks known land.
+        int tile = 64;
+        for (int y = 0; y < height; y += tile) for (int x = 0; x < width; x += tile) {
+            int hash = x * 0x45d9f3b ^ y * 0x119de1f3;
+            hash ^= hash >>> 16;
+            if ((hash & 7) < 3) {
+                int alpha = 0x08 + ((hash >>> 8) & 7);
+                g.fill(x, y, Math.min(width, x + tile), Math.min(height, y + tile),
+                        (alpha << 24) | 0x8795A4);
+            }
+        }
+    }
+
     private void drawPoliticalAtlasFrame(GuiGraphics g, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
         int left = Math.max(0, x), top = Math.max(0, y);
@@ -1935,9 +1952,11 @@ public class MapScreen extends Screen {
         if (overUi((int) mx, (int) my)) return true;
         // The atlas viewport, not the currently visible texture rectangle, owns map
         // navigation. This keeps the whole screen interactive while panning at map edges.
-        boolean onMapImage = insideMapImage(mx, my);
+        // Navigation starts anywhere in the map viewport, including unexplored fog.
+        // Left click still selects a province when it is a click rather than a drag.
         draggingMap = button == 0 || button == 1 || button == 2;
         mapDragButton = draggingMap ? button : -1;
+        boolean onMapImage = insideMapImage(mx, my);
         if (!onMapImage) return draggingMap;
         if (button == 0 && !panel.editing()) {
             Markers.Marker marker = markerAt(mx, my);
@@ -2024,7 +2043,7 @@ public class MapScreen extends Screen {
         if (draggingMap && button == mapDragButton && (button == 0 || button == 1 || button == 2)) {
             camX += dx;
             camY += dy;
-            double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
+            fitted = true;
             clampCameraToAtlas();
             return true;
         }
@@ -2058,13 +2077,14 @@ public class MapScreen extends Screen {
         // the viewport, center it instead of pinning it to a corner.
         double containZoom = Math.min(width / (double) MapTextures.w,
                 height / (double) MapTextures.h);
-        double minZoom = Math.max(0.0001, containZoom * 0.35);
+        double minZoom = Math.max(0.0001, containZoom * 0.12);
         double nz = Math.max(minZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
         double anchorX = (mx - camX) / zoom;
         double anchorY = (my - camY) / zoom;
         camX = mx - anchorX * nz;
         camY = my - anchorY * nz;
         zoom = nz;
+        fitted = true;
         clampCameraToAtlas();
         return true;
     }
@@ -2072,7 +2092,11 @@ public class MapScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (!MapTextures.ready() || minecraft == null || minecraft.getWindow() == null) return;
+        // Exploration is sampled incrementally on the client tick, never in render().
+        ClientWorldMapBootstrap.ensure();
+        if (minecraft == null || minecraft.getWindow() == null) return;
+        if (ClientState.state != null) MapTextures.ensure(ClientState.mode);
+        if (!MapTextures.ready()) return;
         if ((nameBox != null && nameBox.isVisible() && nameBox.isFocused())
                 || (argBox != null && argBox.isVisible() && argBox.isFocused())) return;
         long window = minecraft.getWindow().getWindow();
