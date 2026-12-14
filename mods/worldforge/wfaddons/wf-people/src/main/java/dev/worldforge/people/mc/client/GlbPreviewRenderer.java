@@ -13,6 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import dev.worldforge.people.Character;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -212,24 +213,47 @@ public final class GlbPreviewRenderer {
     private static ResourceLocation textureFor(Minecraft minecraft, String modelId) {
         ensureWhiteTexture(minecraft);
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
-        if (definition == null || definition.texture() == null) return WHITE_TEXTURE;
+        if (definition == null) return WHITE_TEXTURE;
         String key = modelId + "@" + NpcModelCatalog.generation();
         ResourceLocation cached = TEXTURES.get(key);
         if (cached != null) return cached;
         try {
-            java.util.Optional<Resource> resource = minecraft.getResourceManager().getResource(definition.texture());
-            if (resource.isEmpty()) return WHITE_TEXTURE;
-            ResourceLocation textureId = new ResourceLocation("wf_people",
-                    "preview/" + Integer.toUnsignedString(key.hashCode(), 36));
-            try (InputStream stream = resource.get().open()) {
-                NativeImage image = NativeImage.read(stream);
-                minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+            // An explicit manifest texture overrides the model's first base-color texture.
+            if (definition.texture() != null) {
+                java.util.Optional<Resource> resource = minecraft.getResourceManager().getResource(definition.texture());
+                if (resource.isPresent()) try (InputStream stream = resource.get().open()) {
+                    NativeImage image = NativeImage.read(stream);
+                    ResourceLocation textureId = previewTextureId(key);
+                    minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+                    TEXTURES.put(key, textureId);
+                    return textureId;
+                }
             }
-            TEXTURES.put(key, textureId);
-            return textureId;
+            GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
+            if (model == null) return WHITE_TEXTURE;
+            for (GlbModelLoader.Material material : model.materials()) {
+                int textureIndex = material.baseColorTexture();
+                if (textureIndex < 0 || textureIndex >= model.textures().size()) continue;
+                int imageIndex = model.textures().get(textureIndex).source();
+                if (imageIndex < 0 || imageIndex >= model.images().size()) continue;
+                GlbModelLoader.ImageAsset asset = model.images().get(imageIndex);
+                try (ByteArrayInputStream stream = new ByteArrayInputStream(asset.data())) {
+                    NativeImage image = NativeImage.read(stream);
+                    ResourceLocation textureId = previewTextureId(key + "#image:" + imageIndex);
+                    minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+                    TEXTURES.put(key, textureId);
+                    return textureId;
+                }
+            }
         } catch (Exception failure) {
-            return WHITE_TEXTURE;
+            // Keep the renderer resilient to a broken optional image; the model remains visible.
         }
+        return WHITE_TEXTURE;
+    }
+
+    private static ResourceLocation previewTextureId(String key) {
+        return new ResourceLocation("wf_people",
+                "preview/" + Integer.toUnsignedString(key.hashCode(), 36));
     }
 
     private static GlbModelLoader.Model resolveModel(String id) {
