@@ -310,6 +310,10 @@ public final class ArmyStaffScreen extends Screen {
     private FormationTypeRow selectedFormationType() {
         return formationTypes.isEmpty() ? null : formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size()));
     }
+    private int formationSelectedCount(String unitId) {
+        try { return parseFormationComposition(formationComposition).getOrDefault(unitId,0); }
+        catch(IllegalArgumentException invalid) { return 0; }
+    }
     private void addFormationUnit() {
         ArmyRow source=army(); FormationTypeRow type=selectedFormationType();
         if(source==null||type==null){message="Выберите исходное соединение и доступный тип войск.";return;}
@@ -550,7 +554,8 @@ public final class ArmyStaffScreen extends Screen {
                 else for(StrategicUnitRow unit:a.strategicRoster) {
                     boolean chosen=selectedFormationType()!=null&&selectedFormationType().id().equals(unit.id());
                     g.fill(x,y-2,x+w,y+15,chosen?0xFF493D2D:0x00222222);
-                    line(g,(chosen?"▸ ":"  ")+unit.name()+"  ·  доступно "+unit.count(),x+4,y,chosen?0xFFFFD58B:0xFFE2E8EF);
+                    int remaining=Math.max(0,unit.count()-formationSelectedCount(unit.id()));
+                    line(g,(chosen?"▸ ":"  ")+unit.name()+"  ·  осталось "+remaining,x+4,y,remaining>0?(chosen?0xFFFFD58B:0xFFE2E8EF):0xFF8793A0);
                     y+=20;
                 }
                 y+=8;line(g,"Набираемый состав:",x,y,0xFFE8C78B);y+=19;
