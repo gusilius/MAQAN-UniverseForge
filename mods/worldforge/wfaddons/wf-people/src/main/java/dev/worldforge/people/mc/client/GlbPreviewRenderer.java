@@ -117,12 +117,18 @@ public final class GlbPreviewRenderer {
                 || depth > 128 || !visited.add(nodeIndex)) return;
         GlbModelLoader.Node node = model.nodes().get(nodeIndex);
         pose.pushPose();
-        float[] translation = node.translation();
-        float[] rotation = node.rotation();
-        float[] scale = node.scale();
-        if (translation.length >= 3) pose.translate(translation[0], translation[1], translation[2]);
-        if (rotation.length >= 4) pose.mulPose(new Quaternionf(rotation[0], rotation[1], rotation[2], rotation[3]));
-        if (scale.length >= 3) pose.scale(scale[0], scale[1], scale[2]);
+        float[] matrix = node.matrix();
+        if (matrix.length == 16) {
+            pose.last().pose().mul(new Matrix4f().set(matrix));
+            pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
+        } else {
+            float[] translation = node.translation();
+            float[] rotation = node.rotation();
+            float[] scale = node.scale();
+            if (translation.length >= 3) pose.translate(translation[0], translation[1], translation[2]);
+            if (rotation.length >= 4) pose.mulPose(new Quaternionf(rotation[0], rotation[1], rotation[2], rotation[3]));
+            if (scale.length >= 3) pose.scale(scale[0], scale[1], scale[2]);
+        }
         if (node.mesh() >= 0 && node.mesh() < model.meshes().size())
             emitMesh(vertices, pose.last().pose(), pose.last().normal(),
                     model.meshes().get(node.mesh()), model);
