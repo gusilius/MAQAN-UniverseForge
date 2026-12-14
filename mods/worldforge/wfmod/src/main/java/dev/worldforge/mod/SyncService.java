@@ -120,12 +120,12 @@ public final class SyncService {
         if (e.getEntity() instanceof ServerPlayer sp) sendAll(sp);
     }
 
-    /** Раз в две секунды: дельта правок и метки всем игрокам на картах с изменениями. */
+    /** Terrain deltas and strategic markers are refreshed every half-second; marker snapshots carry live army movement. */
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null || server.getTickCount() % 40 != 0 || WFNet.CHANNEL == null) return;
+        if (server == null || server.getTickCount() % 10 != 0 || WFNet.CHANNEL == null) return;
         Map<MapData, byte[]> deltas = new HashMap<>(), marks = new HashMap<>();
         long eventRevision = dev.worldforge.mod.api.WorldForgeApi.events().revision();
         long treasuryRevision = dev.worldforge.mod.economy.TreasuryService.current().mutationVersion();
