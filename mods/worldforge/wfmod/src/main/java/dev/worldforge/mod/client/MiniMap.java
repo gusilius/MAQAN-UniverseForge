@@ -100,9 +100,7 @@ public final class MiniMap implements IGuiOverlay {
         int pz=(int)Math.floor((mc.player.getZ()-(ClientState.localWorldSnapshot?ClientState.localWorldOriginZ:0.0))/d.bpp+d.h/2.0);
         int side=Math.max(1,Math.min(w,h));
         int left=x+(w-side)/2,top=y+(h-side)/2;
-        g.enableScissor(x,y,x+w,y+h);
         drawMap(g,left,top,side,px,pz,d);
-        g.disableScissor();
         g.renderOutline(left,top,side,side,0xFF8A9AA7);
     }
 
