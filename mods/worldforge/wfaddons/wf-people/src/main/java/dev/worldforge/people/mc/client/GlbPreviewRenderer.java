@@ -301,6 +301,7 @@ public final class GlbPreviewRenderer {
         }
         Matrix4f inverseMesh = new Matrix4f(meshGlobal).invert();
         Matrix4f[] jointMatrices = new Matrix4f[skin.joints().length];
+        Matrix3f[] jointNormalMatrices = new Matrix3f[skin.joints().length];
         for (int j = 0; j < jointMatrices.length; j++) {
             Matrix4f joint = globals.get(skin.joints()[j]);
             if (joint == null) joint = new Matrix4f();
@@ -308,6 +309,8 @@ public final class GlbPreviewRenderer {
                     ? new Matrix4f().set(java.util.Arrays.copyOfRange(skin.inverseBindMatrices(), j * 16, (j + 1) * 16))
                     : new Matrix4f();
             jointMatrices[j] = new Matrix4f(inverseMesh).mul(joint).mul(inverseBind);
+            // The normal matrix is constant for this joint during this preview draw.
+            jointNormalMatrices[j] = new Matrix3f(jointMatrices[j]).invert().transpose();
         }
         for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
             int[] joints = primitive.joints(); float[] weights = primitive.weights();
@@ -330,8 +333,8 @@ public final class GlbPreviewRenderer {
                     p.add(jm.transformPosition(positions[vertex*3], positions[vertex*3+1], positions[vertex*3+2],
                             new org.joml.Vector3f()).mul(weight));
                     if (normals.length >= vertex*3+3) {
-                        Matrix3f normal = new Matrix3f(jm).invert().transpose();
-                        n.add(normal.transform(normals[vertex*3], normals[vertex*3+1], normals[vertex*3+2],
+                        n.add(jointNormalMatrices[jointIndex].transform(
+                                normals[vertex*3], normals[vertex*3+1], normals[vertex*3+2],
                                 new org.joml.Vector3f()).mul(weight));
                     }
                     total += weight;
