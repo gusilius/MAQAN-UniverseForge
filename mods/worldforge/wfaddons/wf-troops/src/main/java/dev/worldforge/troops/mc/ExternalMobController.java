@@ -6,6 +6,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.goal.Goal;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import java.util.UUID;
 
@@ -22,6 +26,7 @@ final class ExternalMobController {
     private static final String SQUAD = "squad";
     private static final String ROLE = "role";
     private static final String LAST_ORDER = "last_order";
+    private static final Map<UUID, CommandGoal> COMMAND_GOALS = new ConcurrentHashMap<>();
 
     private ExternalMobController() {}
 
@@ -69,61 +74,111 @@ final class ExternalMobController {
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.id.equals(data.getString(SQUAD))
                     || !squad.owner.equals(data.getString(OWNER))) continue;
-            execute(mob, order, squad);
+            CommandGoal goal = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+                CommandGoal created = new CommandGoal(mob);
+                mob.goalSelector.addGoal(0, created);
+                return created;
+            });
+            goal.update(order, data.getString(ROLE), squad.owner);
+            if (order.kind() == Squads.Kind.ATTACK && mob.tickCount % 5 == 0)
+                executeAttack(mob, order);
         }
     }
 
-    private static void execute(Mob mob, Squads.Order order, Squads.Squad squad) {
-        PathNavigation navigation = mob.getNavigation();
-        switch (order.kind()) {
-            case MOVE, REFORM, RETREAT, PATROL -> {
-                double x = order.x();
-                double z = order.z();
-                int slot = TroopsMod.SQUADS.formationSlot(squad.id,
-                        new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
-                // A stable small offset prevents every adopted mob from pathing to the
-                // exact same point while retaining its permanent roster slot.
-                if (slot >= 0) {
-                    int column = slot % 5;
-                    int row = slot / 5;
-                    x += (column - 2) * 1.35;
-                    z += row * 1.35;
+    /**
+     * Priority-zero movement lease. While a WorldForge order is active this goal owns
+     * MOVE/LOOK, so ordinary wander/follow/avoidance goals cannot pull the mob away.
+     * When the order ends, the goal stops and the original mod AI resumes unchanged.
+     */
+    private static final class CommandGoal extends Goal {
+        private final Mob mob;
+        private Squads.Order order;
+        private String role = "general";
+        private String owner = "";
+        private UUID attackTarget;
+        private int repathDelay;
+
+        private CommandGoal(Mob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        private void update(Squads.Order next, String assignedRole, String assignedOwner) {
+            this.order = next;
+            this.role = normalizeRole(assignedRole);
+            this.owner = assignedOwner == null ? "" : assignedOwner;
+            if (next != null && next.kind() == Squads.Kind.ATTACK)
+                this.attackTarget = parseUuid(next.target());
+            else this.attackTarget = null;
+        }
+
+        @Override public boolean canUse() {
+            return order != null && order.kind() != Squads.Kind.ATTACK;
+        }
+
+        @Override public boolean canContinueToUse() { return canUse(); }
+
+        @Override public void start() { repathDelay = 0; }
+
+        @Override public void stop() {
+            mob.getNavigation().stop();
+            order = null;
+        }
+
+        @Override public void tick() {
+            Squads.Order active = order;
+            if (active == null) return;
+            PathNavigation navigation = mob.getNavigation();
+            switch (active.kind()) {
+                case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                    if (--repathDelay <= 0 || navigation.isDone()) {
+                        double x = active.x(), z = active.z();
+                        repathDelay = 10;
+                        navigation.moveTo(x, mob.getY(), z, movementSpeed());
+                    }
+                    mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
                 }
-                if (mob.tickCount % 10 == 0 || navigation.isDone())
-                    navigation.moveTo(x, mob.getY(), z, Math.max(0.1, mob.getAttributeValue(
-                            net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)));
-            }
-            case ATTACK -> {
-                UUID targetId;
-                try { targetId = UUID.fromString(order.target()); }
-                catch (RuntimeException invalid) { navigation.stop(); return; }
-                Entity target = TroopsMod.find(targetId);
-                if (target instanceof LivingEntity living && living.isAlive()) {
-                    mob.setTarget(living);
-                    if (mob.tickCount % 10 == 0) navigation.moveTo(living, 1.0);
-                } else {
-                    mob.setTarget(null);
+                case FOLLOW, GUARD -> {
+                    UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
+                    Entity followed = TroopsMod.find(followId);
+                    if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
+                            && (--repathDelay <= 0 || navigation.isDone())) {
+                        repathDelay = 10;
+                        navigation.moveTo(followed, movementSpeed());
+                    } else if (followed == null || followed == mob) navigation.stop();
+                    if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
+                }
+                case HOLD, STOP -> {
                     navigation.stop();
+                    if (active.kind() == Squads.Kind.STOP) mob.setTarget(null);
                 }
+                default -> { }
             }
-            case ATTACK_MOVE -> {
-                if (mob.getTarget() == null || !mob.getTarget().isAlive()) {
-                    mob.setTarget(null);
-                    if (mob.tickCount % 10 == 0 || navigation.isDone())
-                        navigation.moveTo(order.x(), mob.getY(), order.z(), 1.0);
-                }
-            }
-            case FOLLOW, GUARD -> {
-                Entity owner = TroopsMod.find(parseUuid(order.target().isBlank() ? squad.owner : order.target()));
-                if (owner != null && owner != mob && mob.distanceToSqr(owner) > 16.0
-                        && (mob.tickCount % 10 == 0 || navigation.isDone()))
-                    navigation.moveTo(owner, 1.0);
-            }
-            case HOLD, STOP -> {
-                navigation.stop();
-                if (order.kind() == Squads.Kind.STOP) mob.setTarget(null);
-            }
-            default -> { }
+        }
+
+        private double movementSpeed() {
+            double base = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+            if (!Double.isFinite(base) || base <= 0.0) base = 0.25;
+            // Roles influence marching pace without replacing species-specific movement.
+            return switch (role) {
+                case "scout", "cavalry" -> Math.min(2.0, base * 1.10);
+                case "heavy_infantry", "siege" -> base * 0.90;
+                default -> base;
+            };
+        }
+    }
+
+    private static void executeAttack(Mob mob, Squads.Order order) {
+        UUID targetId = parseUuid(order.target());
+        Entity target = targetId == null ? null : TroopsMod.find(targetId);
+        if (target instanceof LivingEntity living && living.isAlive()) {
+            // Keep the original entity's combat goals and weapon logic active.
+            // Reasserting the assigned target prevents its target selector from
+            // permanently diverting it while preserving mod-specific attack behavior.
+            mob.setTarget(living);
+        } else {
+            mob.setTarget(null);
+            mob.getNavigation().stop();
         }
     }
 
