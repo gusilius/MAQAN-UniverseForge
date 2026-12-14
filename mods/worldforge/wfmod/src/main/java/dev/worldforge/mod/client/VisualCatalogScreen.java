@@ -89,7 +89,8 @@ public final class VisualCatalogScreen extends Screen {
         String previewId = entry.previewTexture().isBlank()
                 ? entry.profile().mapTexture() : entry.previewTexture();
         ResourceLocation preview = ResourceLocation.tryParse(previewId);
-        if (preview != null) {
+        if (preview != null && minecraft != null
+                && minecraft.getResourceManager().getResource(preview).isPresent()) {
             g.blit(preview, x, y, 0, 0, 24, 24, 24, 24);
             return;
         }
