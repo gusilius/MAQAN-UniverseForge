@@ -26,6 +26,7 @@ final class ExternalMobController {
     private static final String SQUAD = "squad";
     private static final String ROLE = "role";
     private static final String LAST_ORDER = "last_order";
+    private static final String PROFILE = "behavior_profile";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
 
@@ -64,6 +65,41 @@ final class ExternalMobController {
         data.putString(ROLE, normalizeRole(role));
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
+        return true;
+    }
+
+    /** Release command ownership without killing, replacing, or changing the mob UUID. */
+    static boolean release(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String squadId = data.getString(SQUAD);
+        if (squadId.isBlank() || data.getString(OWNER).isBlank()) return false;
+        Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+        if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
+        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
+        if (lease != null) {
+            mob.goalSelector.removeGoal(lease.movement());
+            mob.targetSelector.removeGoal(lease.targeting());
+            lease.movement().stop();
+            lease.targeting().stop();
+        }
+        data.remove(OWNER);
+        data.remove(SQUAD);
+        data.remove(ROLE);
+        data.remove(PROFILE);
+        mob.getPersistentData().put(ROOT, data);
+        return true;
+    }
+
+    static boolean setProfile(Mob mob, String profile) {
+        if (mob == null || mob.level().isClientSide || profile == null) return false;
+        String normalized = profile.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(normalized))
+            return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        if (data.getString(SQUAD).isBlank()) return false;
+        data.putString(PROFILE, normalized);
+        mob.getPersistentData().put(ROOT, data);
         return true;
     }
 
@@ -157,6 +193,8 @@ final class ExternalMobController {
         @Override public void tick() {
             Squads.Order active = order;
             PathNavigation navigation = mob.getNavigation();
+            String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
+            if (profile.isBlank()) profile = "balanced";
             if (active == null) {
                 navigation.stop();
                 mob.setTarget(null);
@@ -172,13 +210,23 @@ final class ExternalMobController {
                     mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
                 }
                 case ATTACK -> {
+                    if ("passive".equals(profile)) {
+                        navigation.stop();
+                        mob.setTarget(null);
+                        return;
+                    }
                     Entity target = TroopsMod.find(parseUuid(active.target()));
                     if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
                         navigation.stop();
                         return;
                     }
-                    double reach = mob.getBbWidth() + living.getBbWidth() + 1.0;
-                    if (mob.distanceToSqr(living) > reach * reach) {
+                    boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+                    double meleeReach = mob.getBbWidth() + living.getBbWidth() + 1.0;
+                    double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+                    if (!Double.isFinite(followRange) || followRange < 4.0) followRange = 16.0;
+                    double attackRange = ranged ? Math.min(24.0, followRange) : meleeReach;
+                    double distanceSq = mob.distanceToSqr(living);
+                    if (distanceSq > attackRange * attackRange) {
                         if (--repathDelay <= 0 || navigation.isDone()) {
                             repathDelay = 5;
                             navigation.moveTo(living, movementSpeed());
@@ -187,11 +235,13 @@ final class ExternalMobController {
                         navigation.stop();
                         if (attackCooldown-- <= 0) {
                             mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-                            if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged)
-                                ranged.performRangedAttack(living, 1.0F);
-                            else
+                            if (ranged && distanceSq > meleeReach * meleeReach) {
+                                ((net.minecraft.world.entity.monster.RangedAttackMob) mob)
+                                        .performRangedAttack(living, 1.0F);
+                            } else {
                                 mob.doHurtTarget(living);
-                            attackCooldown = 20;
+                            }
+                            attackCooldown = "aggressive".equals(profile) ? 12 : 20;
                         }
                     }
                     mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
