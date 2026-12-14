@@ -832,9 +832,12 @@ public final class CommandMode {
         CursorPick cursor = cursorPick(mc, sx, sy);
         if (cursor == null || cursor.surfacePoint() == null) return null;
         if (cursor.blockHit().getType() != HitResult.Type.MISS) {
-            BlockPos clicked = cursor.blockHit().getBlockPos();
-            return new Vec3(clicked.getX() + 0.5D, cursor.blockHit().getLocation().y,
-                    clicked.getZ() + 0.5D);
+            // Formation/work ground points must be selected from above. A side-face
+            // intersection is a wall coordinate, not a walkable terrain target.
+            // Do not silently replace its height with the top of an unrelated column.
+            if (cursor.blockHit().getDirection() != net.minecraft.core.Direction.UP) return null;
+            Vec3 hit = cursor.blockHit().getLocation();
+            return new Vec3(hit.x, hit.y, hit.z);
         }
         return cursor.surfacePoint();
     }
