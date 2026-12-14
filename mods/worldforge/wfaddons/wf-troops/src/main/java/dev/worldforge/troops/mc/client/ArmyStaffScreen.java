@@ -203,11 +203,34 @@ public final class ArmyStaffScreen extends Screen {
     @Override protected void init() { rebuild(); }
 
     private void geometry() {
-        panelY=12; panelH=height-24;
-        int gap=8, available=width-24-gap*2;
-        leftX=12; leftW=Math.max(205,(int)(available*.29));
-        centerX=leftX+leftW+gap; centerW=Math.max(260,(int)(available*.43));
-        rightX=centerX+centerW+gap; rightW=Math.max(220,width-12-rightX);
+        panelY = 12;
+        panelH = Math.max(1, height - 24);
+        int gap = Math.max(5, Math.min(10, width / 120));
+        int inner = Math.max(1, width - 24 - gap * 2);
+        leftX = 12;
+        // Give the working area the largest share; keep the tree and action rail
+        // proportional on ordinary resolutions and prevent negative/off-screen
+        // widths on compact GUI scales.
+        if (inner >= 900) {
+            leftW = Math.max(220, Math.min(360, (int)(inner * .25)));
+            rightW = Math.max(250, Math.min(390, (int)(inner * .27)));
+        } else {
+            leftW = Math.max(170, (int)(inner * .25));
+            rightW = Math.max(190, (int)(inner * .25));
+        }
+        int remaining = inner - leftW - rightW;
+        if (remaining < 180) {
+            int reduce = 180 - remaining;
+            int fromRight = Math.min(reduce, Math.max(0, rightW - 150));
+            rightW -= fromRight;
+            reduce -= fromRight;
+            leftW = Math.max(130, leftW - reduce);
+            remaining = inner - leftW - rightW;
+        }
+        centerW = Math.max(1, remaining);
+        centerX = leftX + leftW + gap;
+        rightX = centerX + centerW + gap;
+        rightW = Math.max(1, width - 12 - rightX);
     }
 
     private void rebuild() {
