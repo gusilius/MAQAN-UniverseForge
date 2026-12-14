@@ -279,34 +279,101 @@ public final class GlbModelLoader {
         }
 
         private ByteBuffer accessorData(JsonObject accessor, int componentType, int components, int count) throws IOException {
-            if (accessor.has("sparse")) throw new IOException("Sparse accessors are not yet supported");
-            int viewIndex = integer(accessor, "bufferView", -1);
-            if (viewIndex < 0 || viewIndex >= views.size()) throw new IOException("Accessor bufferView is missing/out of range");
+            int componentSize = componentBytes(componentType);
+            long elementBytesLong = (long) componentSize * components;
+            long totalBytes = elementBytesLong * count;
+            if (elementBytesLong <= 0 || totalBytes > 64L * 1024 * 1024)
+                throw new IOException("Accessor byte size exceeds safety limit");
+            int elementBytes = (int) elementBytesLong;
+            ByteBuffer compact = ByteBuffer.allocate((int) totalBytes).order(ByteOrder.LITTLE_ENDIAN);
+
+            // A sparse-only accessor has an implicit all-zero base.
+            if (accessor.has("bufferView")) {
+                int viewIndex = integer(accessor, "bufferView", -1);
+                int accessorOffset = integer(accessor, "byteOffset", 0);
+                copyViewElements(viewIndex, accessorOffset, count, elementBytes, compact);
+            } else if (accessor.has("byteOffset")) {
+                throw new IOException("Accessor byteOffset is present without bufferView");
+            }
+
+            if (accessor.has("sparse")) {
+                JsonObject sparse = accessor.getAsJsonObject("sparse");
+                int sparseCount = integer(sparse, "count", -1);
+                if (sparseCount < 0 || sparseCount > count)
+                    throw new IOException("Sparse accessor count is outside accessor bounds");
+                JsonObject indices = object(sparse, "indices");
+                int indexType = integer(indices, "componentType", -1);
+                if (indexType != 5121 && indexType != 5123 && indexType != 5125)
+                    throw new IOException("Sparse indices must use unsigned byte/short/int");
+                int indexSize = componentBytes(indexType);
+                int indexView = integer(indices, "bufferView", -1);
+                int indexOffset = integer(indices, "byteOffset", 0);
+                ByteBuffer sparseIndices = readTightView(indexView, indexOffset, sparseCount, indexSize);
+                JsonObject values = object(sparse, "values");
+                int valueView = integer(values, "bufferView", -1);
+                int valueOffset = integer(values, "byteOffset", 0);
+                ByteBuffer sparseValues = readTightView(valueView, valueOffset, sparseCount, elementBytes);
+
+                int previous = -1;
+                for (int i = 0; i < sparseCount; i++) {
+                    int target = componentInt(sparseIndices, indexType);
+                    if (target <= previous || target >= count)
+                        throw new IOException("Sparse indices must be strictly increasing and in range");
+                    previous = target;
+                    ByteBuffer row = sparseValues.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+                    row.position(i * elementBytes);
+                    row.limit((i + 1) * elementBytes);
+                    ByteBuffer destination = compact.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+                    destination.position(target * elementBytes);
+                    destination.put(row);
+                }
+            }
+            compact.position(0);
+            return compact;
+        }
+
+        private void copyViewElements(int viewIndex, int accessorOffset, int count,
+                                      int elementBytes, ByteBuffer destination) throws IOException {
+            if (viewIndex < 0 || viewIndex >= views.size())
+                throw new IOException("Accessor bufferView is missing/out of range");
             JsonObject view = views.get(viewIndex).getAsJsonObject();
-            if (integer(view, "buffer", 0) != 0) throw new IOException("Only embedded buffer 0 is supported");
-            int componentBytes = componentBytes(componentType);
-            int elementBytes = componentBytes * components;
+            if (integer(view, "buffer", 0) != 0)
+                throw new IOException("Only embedded buffer 0 is supported");
             int stride = integer(view, "byteStride", elementBytes);
-            if (stride < elementBytes || stride > 252) throw new IOException("Invalid accessor byteStride");
+            if (stride < elementBytes || stride > 252)
+                throw new IOException("Invalid accessor byteStride");
             int viewOffset = integer(view, "byteOffset", 0);
-            int accessorOffset = integer(accessor, "byteOffset", 0);
-            long lastEnd = (long) viewOffset + accessorOffset + (long) Math.max(0, count - 1) * stride + elementBytes;
             int viewLength = integer(view, "byteLength", -1);
+            long lastEnd = (long) viewOffset + accessorOffset
+                    + (long) Math.max(0, count - 1) * stride + elementBytes;
             if (viewOffset < 0 || accessorOffset < 0 || viewLength < 0
                     || lastEnd > (long) viewOffset + viewLength || lastEnd > bin.capacity())
                 throw new IOException("Accessor reads outside its bufferView/BIN chunk");
-            ByteBuffer data = bin.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-            data.position(viewOffset + accessorOffset);
-            // Return a compact copy so interleaved attributes honor byteStride safely.
-            ByteBuffer compact = ByteBuffer.allocate(count * elementBytes).order(ByteOrder.LITTLE_ENDIAN);
             for (int i = 0; i < count; i++) {
-                ByteBuffer row = data.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-                row.position(viewOffset + accessorOffset + i * stride);
-                row.limit(viewOffset + accessorOffset + i * stride + elementBytes);
-                compact.put(row);
+                int start = viewOffset + accessorOffset + i * stride;
+                ByteBuffer row = bin.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+                row.position(start);
+                row.limit(start + elementBytes);
+                destination.put(row);
             }
-            compact.flip();
-            return compact;
+        }
+
+        private ByteBuffer readTightView(int viewIndex, int offset, int count, int elementBytes) throws IOException {
+            if (viewIndex < 0 || viewIndex >= views.size())
+                throw new IOException("Sparse bufferView is missing/out of range");
+            JsonObject view = views.get(viewIndex).getAsJsonObject();
+            if (integer(view, "buffer", 0) != 0)
+                throw new IOException("Only embedded buffer 0 is supported");
+            int viewOffset = integer(view, "byteOffset", 0);
+            int viewLength = integer(view, "byteLength", -1);
+            long end = (long) viewOffset + offset + (long) count * elementBytes;
+            if (offset < 0 || viewOffset < 0 || viewLength < 0
+                    || end > (long) viewOffset + viewLength || end > bin.capacity())
+                throw new IOException("Sparse data reads outside its bufferView/BIN chunk");
+            ByteBuffer result = bin.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+            result.position(viewOffset + offset);
+            result.limit((int) end);
+            return result.slice().order(ByteOrder.LITTLE_ENDIAN);
         }
 
         private JsonObject accessor(int index) throws IOException {
