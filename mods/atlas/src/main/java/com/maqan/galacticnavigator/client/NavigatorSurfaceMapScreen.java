@@ -421,8 +421,8 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         centerChunkX = (int) Math.floor(centerX);
         centerChunkZ = (int) Math.floor(centerZ);
         double cellSize = 18.0 * zoom;
-        panX = (centerChunkX + 0.5 - centerX) * cellSize;
-        panY = (centerChunkZ + 0.5 - centerZ) * cellSize;
+        panX = (centerChunkX - centerX) * cellSize;
+        panY = (centerChunkZ - centerZ) * cellSize;
         lastAutoFitExploredCount = count;
     }
 
