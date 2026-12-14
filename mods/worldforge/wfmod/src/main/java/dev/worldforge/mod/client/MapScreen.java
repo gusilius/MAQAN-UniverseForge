@@ -54,6 +54,9 @@ public class MapScreen extends Screen {
     private int fittedWidth = -1, fittedHeight = -1;
     private int fittedAtlasWidth = -1, fittedAtlasHeight = -1;
     private Object lastMapState;
+    private double lastLocalOriginX, lastLocalOriginZ, lastLocalBpp;
+    private double pendingWorldCenterX, pendingWorldCenterZ;
+    private boolean preserveWorldCenterAfterAtlasGrowth;
     private double lastPublishedCenterX = Double.NaN;
     private double lastPublishedCenterZ = Double.NaN;
     private double lastPublishedZoom = Double.NaN;
@@ -431,6 +434,16 @@ public class MapScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float pt) {
         ClientWorldMapBootstrap.ensure();
         if (lastMapState != ClientState.state) {
+            // Preserve the same geographic center when a local exploration snapshot
+            // expands its bounds; do not refit the growing atlas into a shrinking square.
+            if (lastMapState != null && MapTextures.ready() && ClientState.localWorldSnapshot
+                    && lastLocalBpp > 0.0) {
+                double oldCenterPixelX = (width * 0.5 - camX) / Math.max(0.0001, zoom);
+                double oldCenterPixelZ = (height * 0.5 - camY) / Math.max(0.0001, zoom);
+                pendingWorldCenterX = (oldCenterPixelX - MapTextures.w * 0.5) * lastLocalBpp + lastLocalOriginX;
+                pendingWorldCenterZ = (oldCenterPixelZ - MapTextures.h * 0.5) * lastLocalBpp + lastLocalOriginZ;
+                preserveWorldCenterAfterAtlasGrowth = true;
+            }
             lastMapState = ClientState.state;
             PlatformWorkspaceBridge.clear("worldforge");
             lastPublishedDimension = "";
@@ -451,11 +464,26 @@ public class MapScreen extends Screen {
             super.render(g, mx, my, pt);
             return;
         }
+        if (preserveWorldCenterAfterAtlasGrowth && ClientState.localWorldSnapshot) {
+            double px = (pendingWorldCenterX - mapOriginX()) / bpp() + MapTextures.w * 0.5;
+            double pz = (pendingWorldCenterZ - mapOriginZ()) / bpp() + MapTextures.h * 0.5;
+            camX = width * 0.5 - px * zoom;
+            camY = height * 0.5 - pz * zoom;
+            clampCameraToAtlas();
+            fitted = true;
+            fittedWidth = width; fittedHeight = height;
+            fittedAtlasWidth = MapTextures.w; fittedAtlasHeight = MapTextures.h;
+            preserveWorldCenterAfterAtlasGrowth = false;
+        }
         // A new server snapshot may enlarge or replace the political atlas as the
-        // world develops. Refit only when its actual geographic dimensions change;
-        // ordinary province/title updates never reset the user's camera.
+        // world develops. Refit only when its actual geographic dimensions change.
         if (!fitted || fittedWidth != width || fittedHeight != height
                 || fittedAtlasWidth != MapTextures.w || fittedAtlasHeight != MapTextures.h) fitWholePoliticalAtlas();
+        if (ClientState.localWorldSnapshot) {
+            lastLocalOriginX = ClientState.localWorldOriginX;
+            lastLocalOriginZ = ClientState.localWorldOriginZ;
+            lastLocalBpp = bpp();
+        }
         double centerPixelX = (width * 0.5 - camX) / zoom;
         double centerPixelZ = (height * 0.5 - camY) / zoom;
         double mapBpp = bpp();
