@@ -88,8 +88,13 @@ public class CourtScreen extends Screen {
             Character character = lease.get();
             Object value = character.props.get("visual.model_profile");
             String profile = value instanceof String text ? text.trim() : "";
-            return !profile.isBlank() && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
-                    g, profile, x, y, w, h, "BUST", 0.0F, 1.0F, 0.0F);
+            if (!profile.isBlank() && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
+                    g, profile, x, y, w, h, "BUST", 0.0F, 1.0F, 0.0F)) return true;
+            if (character.profession != null && !character.profession.isBlank()
+                    && dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
+                    g, "profession", character.profession, x, y, w, h, "BUST", 0.0F)) return true;
+            return dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
+                    g, "role", "character", x, y, w, h, "BUST", 0.0F);
         } catch (RuntimeException unavailable) {
             return false;
         }
@@ -757,7 +762,8 @@ public class CourtScreen extends Screen {
                 if (lease == null) continue;
                 Character c = lease.get();
                 WFUi.rowBg(g, x + 3, ry - 1, lw - 6, 28, i, i == selMine, WFUi.over(mx, my, x + 3, ry - 1, lw - 6, 28));
-                WFArt.bust(g, x + 6, ry, 20, 26, rgb, c.id, !"f".equals(c.gender), s.year() - c.birthYear, false);
+                if (!modelBust(g, c.id, x + 6, ry, 20, 26))
+                    WFArt.bust(g, x + 6, ry, 20, 26, rgb, c.id, !"f".equals(c.gender), s.year() - c.birthYear, false);
                 g.drawString(font, font.plainSubstrByWidth(c.name, lw - 44), x + 32, ry + 3, i == selMine ? WFUi.GOLD : WFUi.TX);
                 g.drawString(font, (s.year() - c.birthYear) + " лет, " + ("f".equals(c.gender) ? "жен." : "муж."), x + 32, ry + 15, WFUi.MUTED);
                 final int idx = i;
