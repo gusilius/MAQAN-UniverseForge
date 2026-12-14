@@ -5110,7 +5110,7 @@ public class TroopsMod {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
-        if (actionsBlocked()) { src.sendFailure(Component.literal("Военные сохранения заблокированы до восстановления")); return 0; }
+        if (actionPersistenceBlocked || militaryLoadFailed) { src.sendFailure(Component.literal("Военные сохранения заблокированы до восстановления")); return 0; }
         MapData map = EditorManager.dataFor(player.serverLevel());
         if (map == null || map.titles == null || !ModList.get().isLoaded("wf_army")) {
             src.sendFailure(Component.literal("Стратегическая карта или модуль армий недоступны")); return 0;
@@ -5165,7 +5165,7 @@ public class TroopsMod {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception ex) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
-        if (actionsBlocked()) { src.sendFailure(Component.literal("Военные сохранения заблокированы до восстановления")); return 0; }
+        if (actionPersistenceBlocked || militaryLoadFailed) { src.sendFailure(Component.literal("Военные сохранения заблокированы до восстановления")); return 0; }
         MapData map = EditorManager.dataFor(player.serverLevel());
         if (map == null || map.titles == null || !ModList.get().isLoaded("wf_army")) {
             src.sendFailure(Component.literal("Стратегическая карта или модуль армий недоступны")); return 0;
