@@ -167,6 +167,7 @@ public final class GlbPreviewRenderer {
                                       java.util.List<GlbModelLoader.Material> materials) {
         float[] positions = primitive.positions();
         float[] normals = primitive.normals();
+        float[] uv = primitive.uv();
         int[] indices = primitive.indices();
         float red = 0.82F, green = 0.84F, blue = 0.88F, alpha = 1.0F;
         int materialIndex = primitive.material();
@@ -178,35 +179,39 @@ public final class GlbPreviewRenderer {
         }
         for (int i = 0; i + 2 < indices.length; i += 3) {
             int ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
-            float nx = 0, ny = 1, nz = 0;
-            if (normals.length >= (Math.max(ia, Math.max(ib, ic)) + 1) * 3) {
-                nx = normals[ia * 3]; ny = normals[ia * 3 + 1]; nz = normals[ia * 3 + 2];
-            } else {
-                float ax = positions[ib * 3] - positions[ia * 3];
-                float ay = positions[ib * 3 + 1] - positions[ia * 3 + 1];
-                float az = positions[ib * 3 + 2] - positions[ia * 3 + 2];
-                float bx = positions[ic * 3] - positions[ia * 3];
-                float by = positions[ic * 3 + 1] - positions[ia * 3 + 1];
-                float bz = positions[ic * 3 + 2] - positions[ia * 3 + 2];
-                nx = ay * bz - az * by; ny = az * bx - ax * bz; nz = ax * by - ay * bx;
-                float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-                if (length > 1.0e-7F) { nx /= length; ny /= length; nz /= length; }
-            }
-            // entityCutoutNoCull consumes quads. A repeated fourth vertex closes each triangle
-            // without introducing a second surface or requiring a custom shader pipeline.
-            vertex(out, pose, normalPose, positions, ia, nx, ny, nz, red, green, blue, alpha);
-            vertex(out, pose, normalPose, positions, ib, nx, ny, nz, red, green, blue, alpha);
-            vertex(out, pose, normalPose, positions, ic, nx, ny, nz, red, green, blue, alpha);
-            vertex(out, pose, normalPose, positions, ic, nx, ny, nz, red, green, blue, alpha);
+            float[] face = faceNormal(positions, ia, ib, ic);
+            emitVertex(out, pose, normalPose, positions, normals, uv, ia, face, red, green, blue, alpha);
+            emitVertex(out, pose, normalPose, positions, normals, uv, ib, face, red, green, blue, alpha);
+            emitVertex(out, pose, normalPose, positions, normals, uv, ic, face, red, green, blue, alpha);
+            emitVertex(out, pose, normalPose, positions, normals, uv, ic, face, red, green, blue, alpha);
         }
     }
 
-    private static void vertex(VertexConsumer out, Matrix4f pose, Matrix3f normalPose,
-                               float[] positions, int index, float nx, float ny, float nz,
-                               float red, float green, float blue, float alpha) {
-        out.vertex(pose, positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2])
+    private static float[] faceNormal(float[] positions, int ia, int ib, int ic) {
+        float ax = positions[ib * 3] - positions[ia * 3];
+        float ay = positions[ib * 3 + 1] - positions[ia * 3 + 1];
+        float az = positions[ib * 3 + 2] - positions[ia * 3 + 2];
+        float bx = positions[ic * 3] - positions[ia * 3];
+        float by = positions[ic * 3 + 1] - positions[ia * 3 + 1];
+        float bz = positions[ic * 3 + 2] - positions[ia * 3 + 2];
+        float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (length > 1.0e-7F) { nx /= length; ny /= length; nz /= length; }
+        return new float[]{nx, ny, nz};
+    }
+
+    private static void emitVertex(VertexConsumer out, Matrix4f pose, Matrix3f normalPose,
+                                   float[] positions, float[] normals, float[] uv, int index,
+                                   float[] faceNormal, float red, float green, float blue, float alpha) {
+        int offset = index * 3;
+        float nx = normals.length >= offset + 3 ? normals[offset] : faceNormal[0];
+        float ny = normals.length >= offset + 3 ? normals[offset + 1] : faceNormal[1];
+        float nz = normals.length >= offset + 3 ? normals[offset + 2] : faceNormal[2];
+        float u = uv.length >= index * 2 + 2 ? uv[index * 2] : 0.5F;
+        float v = uv.length >= index * 2 + 2 ? 1.0F - uv[index * 2 + 1] : 0.5F;
+        out.vertex(pose, positions[offset], positions[offset + 1], positions[offset + 2])
                 .color(red, green, blue, alpha)
-                .uv(0.5F, 0.5F)
+                .uv(u, v)
                 .overlayCoords(OverlayTexture.NO_OVERLAY)
                 .uv2(LightTexture.FULL_BRIGHT)
                 .normal(normalPose, nx, ny, nz)
