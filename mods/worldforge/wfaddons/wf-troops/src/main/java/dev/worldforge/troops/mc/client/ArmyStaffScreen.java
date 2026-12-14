@@ -372,8 +372,18 @@ public final class ArmyStaffScreen extends Screen {
         formationKind=choices[(index+1)%choices.length];rebuild();
     }
     private void cycleFormationUnit() {
-        if(!formationTypes.isEmpty())formationTypeIndex=(formationTypeIndex+1)%formationTypes.size();
-        rebuild();
+        ArmyRow source=army();
+        if(source==null||source.strategicRoster.isEmpty()){message="В исходном соединении нет доступных войск.";return;}
+        List<FormationTypeRow> available=new ArrayList<>();
+        for(FormationTypeRow type:formationTypes)
+            if(source.strategicRoster.stream().anyMatch(unit->unit.id().equals(type.id())&&unit.count()>0))available.add(type);
+        if(available.isEmpty()){message="Каталог не содержит типов из состава выбранной армии.";return;}
+        FormationTypeRow current=selectedFormationType();
+        int next=0;
+        for(int i=0;i<available.size();i++)if(current!=null&&available.get(i).id().equals(current.id()))next=(i+1)%available.size();
+        FormationTypeRow chosen=available.get(next);
+        for(int i=0;i<formationTypes.size();i++)if(formationTypes.get(i).id().equals(chosen.id())){formationTypeIndex=i;break;}
+        message="Выбран тип: "+chosen.name();rebuild();
     }
     private void createFormation() {
         ArmyRow source=army();
