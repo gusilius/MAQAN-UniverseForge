@@ -4855,9 +4855,14 @@ public final class CommandScreen extends Screen {
             // walkable feet height (not the original ray's wall-intersection Y).
             int bx = net.minecraft.util.Mth.floor(slot[0]);
             int bz = net.minecraft.util.Mth.floor(slot[1]);
-            int surfaceY = minecraft.level.getHeight(
-                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-            double y = surfaceY + 0.045D;
+            // FormationSlotAvailability carries the exact feet Y selected by
+            // the shared walkability resolver. Do not re-query a different heightmap
+            // here: that was the source of previews floating over or sinking below
+            // the server's actual deployment surface.
+            double y = (slot.length >= 3 ? slot[2]
+                    : minecraft.level.getHeight(
+                            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                            bx, bz)) + 0.045D;
             projected[i] = projectWorld(slot[0] - CommandMode.cam.x,
                     y - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
             if (projected[i][2] <= 0) continue;
