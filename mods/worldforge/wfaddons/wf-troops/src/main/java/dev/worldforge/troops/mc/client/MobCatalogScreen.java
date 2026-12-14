@@ -33,11 +33,13 @@ public final class MobCatalogScreen extends Screen {
     private int selected = 0;
     private int scroll = 0;
     private int roleIndex = 0;
+    private int profileIndex = 0;
     private EditBox search;
     private EditBox squad;
     private String message = "Выберите мод, существо и постоянный отряд.";
     private LivingEntity preview;
     private String compatibility = "Выберите существо для проверки совместимости.";
+    private static final String[] PROFILES = { "balanced", "aggressive", "defensive", "passive" };
     private static final String[] ROLES = {
             "general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"
     };
@@ -92,7 +94,7 @@ public final class MobCatalogScreen extends Screen {
             Entity entity = type.create(Minecraft.getInstance().level);
             if (entity instanceof Mob mob) {
                 preview = mob;
-                compatibility = "Поддерживается: Mob. Командный режим проверяет стандартные GoalSelector/TargetSelector.";
+                compatibility = "Базовый Mob: поддерживается. Особые атаки мода требуют CombatAdapter.";
             } else if (entity instanceof LivingEntity living) {
                 compatibility = "Не поддерживается: LivingEntity без Mob-навигации и GoalSelector.";
                 living.discard();
@@ -126,6 +128,10 @@ public final class MobCatalogScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Мод ▶"), b -> {
             selectedMod = Math.floorMod(selectedMod + 1, mods.size()); selected = 0; scroll = 0; rebuild();
         }).bounds(x + 112, y + 54, 94, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Профиль: " + PROFILES[profileIndex]), b -> {
+            profileIndex = (profileIndex + 1) % PROFILES.length;
+            b.setMessage(Component.literal("Профиль: " + PROFILES[profileIndex]));
+        }).bounds(x + 236, y + 122, 118, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Роль: " + ROLES[roleIndex]), b -> {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
@@ -144,7 +150,8 @@ public final class MobCatalogScreen extends Screen {
         String squadId = squad.getValue().trim();
         if (squadId.isBlank()) { message = "Укажи ID постоянного отряда."; return; }
         Entry entry = filtered.get(selected);
-        ClientViews.command("wftroops spawnmob " + squadId + " " + entry.id() + " " + ROLES[roleIndex]);
+        ClientViews.command("wftroops spawnmob " + squadId + " " + entry.id() + " "
+                + ROLES[roleIndex] + " " + PROFILES[profileIndex]);
         message = "Отправлена команда создания " + entry.id() + " для отряда " + squadId;
     }
 
