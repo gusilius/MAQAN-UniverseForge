@@ -43,10 +43,12 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             ResourceLocation model,
             ResourceLocation texture,
             float scale,
-            Map<String, String> animations
+            Map<String, String> animations,
+            Map<String, String> tags
     ) {
         public Definition {
             animations = Collections.unmodifiableMap(new LinkedHashMap<>(animations));
+            tags = Collections.unmodifiableMap(new LinkedHashMap<>(tags));
         }
     }
 
@@ -58,6 +60,19 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
 
     public static Map<String, Definition> snapshot() {
         return definitions;
+    }
+
+    /** Resolve a visual profile by a data-driven UI role, e.g. profession=farmer or unit=archer. */
+    public static Optional<String> findByTag(String key, String value) {
+        if (key == null || value == null || key.isBlank() || value.isBlank()) return Optional.empty();
+        String expected = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return definitions.values().stream()
+                .filter(definition -> expected.equals(
+                        definition.tags().getOrDefault(key.trim().toLowerCase(java.util.Locale.ROOT), "")
+                                .toLowerCase(java.util.Locale.ROOT)))
+                .map(definition -> definition.id().toString())
+                .sorted()
+                .findFirst();
     }
 
     public static Optional<GlbModelLoader.Model> decoded(String id) {
@@ -145,7 +160,21 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
                 }
             }
 
-            Definition definition = new Definition(id, model, texture, scale, animations);
+            Map<String, String> tags = new LinkedHashMap<>();
+            JsonElement rawTags = json.get("tags");
+            if (rawTags != null && rawTags.isJsonObject()) {
+                for (Map.Entry<String, JsonElement> tag : rawTags.getAsJsonObject().entrySet()) {
+                    if (tag.getValue().isJsonPrimitive()
+                            && tag.getValue().getAsJsonPrimitive().isString()) {
+                        String key = tag.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+                        String value = tag.getValue().getAsString().trim().toLowerCase(java.util.Locale.ROOT);
+                        if (key.matches("[a-z0-9_.-]{1,32}") && value.matches("[a-z0-9_.:-]{1,64}"))
+                            tags.put(key, value);
+                    }
+                }
+            }
+
+            Definition definition = new Definition(id, model, texture, scale, animations, tags);
             if (loaded.putIfAbsent(id.toString(), definition) != null)
                 throw new IllegalArgumentException("duplicate model id: " + id);
         } catch (Exception failure) {
