@@ -50,6 +50,16 @@ public final class GlbPreviewRenderer {
         return renderProfile(graphics, modelId, x, y, width, height, View.FULL_BODY, 0.0F, 1.0F, partialTick);
     }
 
+    /** String-based bridge signature keeps optional addons independent from this enum type. */
+    public static boolean renderProfile(GuiGraphics graphics, String modelId,
+                                        int x, int y, int width, int height, String view,
+                                        float yawDegrees, float zoom, float partialTick) {
+        View parsed;
+        try { parsed = View.valueOf(view == null ? "FULL_BODY" : view.trim().toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException invalid) { parsed = View.FULL_BODY; }
+        return renderProfile(graphics, modelId, x, y, width, height, parsed, yawDegrees, zoom, partialTick);
+    }
+
     public static boolean renderProfile(GuiGraphics graphics, String modelId,
                                         int x, int y, int width, int height, View view,
                                         float yawDegrees, float zoom, float partialTick) {
@@ -127,6 +137,15 @@ public final class GlbPreviewRenderer {
         if (profile.isBlank()) profile = NpcModelCatalog.findByTag("role",
                 view == View.HEAD ? "portrait" : "character").orElse("");
         return renderProfile(graphics, profile, x, y, width, height, view, yaw, zoom, partialTick);
+    }
+
+    public static boolean renderByTag(GuiGraphics graphics, String key, String value,
+                                      int x, int y, int width, int height,
+                                      String view, float partialTick) {
+        View parsed;
+        try { parsed = View.valueOf(view == null ? "FULL_BODY" : view.trim().toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException invalid) { parsed = View.FULL_BODY; }
+        return renderByTag(graphics, key, value, x, y, width, height, parsed, partialTick);
     }
 
     public static boolean renderByTag(GuiGraphics graphics, String key, String value,
