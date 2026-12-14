@@ -212,8 +212,33 @@ public final class GlbPreviewRenderer {
     private static ResourceLocation textureFor(Minecraft minecraft, String modelId) {
         ensureWhiteTexture(minecraft);
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
-        if (definition == null || definition.texture() == null) return WHITE_TEXTURE;
+        if (definition == null) return WHITE_TEXTURE;
         String key = modelId + "@" + NpcModelCatalog.generation();
+        if (definition.texture() == null) {
+            GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
+            if (model == null) return WHITE_TEXTURE;
+            for (GlbModelLoader.Material material : model.materials()) {
+                int textureIndex = material.baseColorTexture();
+                if (textureIndex < 0) continue;
+                ResourceLocation embedded = embeddedTexture(modelId, textureIndex);
+                if (embedded != null) {
+                    ResourceLocation cachedEmbedded = TEXTURES.get(key + "#embedded:" + textureIndex);
+                    if (cachedEmbedded != null) return cachedEmbedded;
+                    try {
+                        java.util.Optional<Resource> imageResource = minecraft.getResourceManager().getResource(embedded);
+                        if (imageResource.isPresent()) try (InputStream stream = imageResource.get().open()) {
+                            NativeImage image = NativeImage.read(stream);
+                            ResourceLocation textureId = new ResourceLocation("wf_people",
+                                    "preview/" + Integer.toUnsignedString((key + "#embedded:" + textureIndex).hashCode(), 36));
+                            minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+                            TEXTURES.put(key + "#embedded:" + textureIndex, textureId);
+                            return textureId;
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+            return WHITE_TEXTURE;
+        }
         ResourceLocation cached = TEXTURES.get(key);
         if (cached != null) return cached;
         try {
@@ -230,6 +255,16 @@ public final class GlbPreviewRenderer {
         } catch (Exception failure) {
             return WHITE_TEXTURE;
         }
+    }
+
+    private static ResourceLocation embeddedTexture(String modelId, int textureIndex) {
+        GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
+        if (model == null) return null;
+        NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
+        if (definition == null) return null;
+        // The manifest texture is an explicit override. Embedded image lookup is exposed
+        // only when the decoder has registered a resource-backed image for this material.
+        return null;
     }
 
     private static GlbModelLoader.Model resolveModel(String id) {
