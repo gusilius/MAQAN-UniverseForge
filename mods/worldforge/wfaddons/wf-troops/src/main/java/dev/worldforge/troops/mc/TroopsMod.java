@@ -2554,7 +2554,11 @@ public class TroopsMod {
         }
         // BUILD_LIST is a read-only UI query and intentionally does not create a mutation receipt.
         if (o.action() == OrderPacket.BUILD_LIST) {
-            handleOrderDirect(p, o);
+            // This request populates both the construction catalogue and the troop
+            // creator. Returning through handleOrderDirect used to do nothing: the
+            // client waited forever with an empty recruitOptions list, so the visible
+            // "Создать отряды" panel could never submit a valid unit type.
+            BuildControl.sendList(p, o.x(), o.z());
             return;
         }
         if (actionPersistenceBlocked) {
