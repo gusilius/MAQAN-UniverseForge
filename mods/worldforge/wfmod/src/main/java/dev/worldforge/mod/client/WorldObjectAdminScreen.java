@@ -62,8 +62,8 @@ public final class WorldObjectAdminScreen extends Screen {
             var value = ForgeRegistries.ITEMS.getValue(itemId);
             if (value != null && value != net.minecraft.world.item.Items.AIR)
                 return missingModelReference
-                        ? "GLB НЕ НАЙДЕН · 3D-МОДЕЛЬ ПРЕДМЕТА"
-                        : "3D-МОДЕЛЬ ПРЕДМЕТА · FALLBACK";
+                        ? "GLB НЕ НАЙДЕН · ИКОНКА ПРЕДМЕТА"
+                        : "ИКОНКА ПРЕДМЕТА · FALLBACK";
         }
         return missingModelReference
                 ? "GLB НЕ НАЙДЕН · ВЕКТОРНЫЙ FALLBACK"
@@ -153,7 +153,9 @@ public final class WorldObjectAdminScreen extends Screen {
                     tx, y + 21, 0xFF8C9CAF, false);
             String modelStatus = assetState(entry);
             g.drawString(font, font.plainSubstrByWidth(modelStatus, cardW - 56),
-                    tx, y + 37, modelStatus.startsWith("НЕТ") ? 0xFFFF9A80 : 0xFF91C7A4, false);
+                    tx, y + 37, modelStatus.startsWith("НЕТ") || modelStatus.startsWith("GLB НЕ НАЙДЕН")
+                            ? 0xFFFF9A80
+                            : modelStatus.startsWith("ФАЙЛ МОДЕЛИ НАЙДЕН") ? 0xFFE6C068 : 0xFF91C7A4, false);
         }
         g.disableScissor();
 
@@ -189,7 +191,7 @@ public final class WorldObjectAdminScreen extends Screen {
             var item = ForgeRegistries.ITEMS.getValue(itemId);
             if (item != null && item != net.minecraft.world.item.Items.AIR) {
                 g.renderItem(item.getDefaultInstance(), x + 7, y + 7);
-                g.drawCenteredString(font, "3D ITEM", x + 14, y + 27, 0xFFE6C068);
+                g.drawCenteredString(font, "ICON", x + 14, y + 27, 0xFFE6C068);
                 return;
             }
         }
