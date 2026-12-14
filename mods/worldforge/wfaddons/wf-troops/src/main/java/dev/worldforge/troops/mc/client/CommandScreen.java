@@ -3505,23 +3505,12 @@ public final class CommandScreen extends Screen {
                         CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
                 boolean hitEntity = gesturePick != null
                         && gesturePick.target() instanceof net.minecraft.world.phys.EntityHitResult;
-                Vec3 anchor = hitEntity ? null : CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+                Vec3 anchor = hitEntity ? null : formationGroundAt(x, y);
                 if (anchor != null) {
                     formationDrag = true;
                     formationDragMoved = false;
                     formationDragMouseX = x;
                     formationDragMouseY = y;
-                    // The ray can hit the side of a block at an arbitrary Y.
-                    // Anchor the deployment gesture to the top walkable surface,
-                    // matching the server's Heightmap-based slot resolver.
-                    BlockPos anchorBlock = BlockPos.containing(anchor.x, anchor.y, anchor.z);
-                    if (minecraft.level.hasChunkAt(anchorBlock)) {
-                        int surfaceY = minecraft.level.getHeight(
-                                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                                anchorBlock.getX(), anchorBlock.getZ());
-                        anchor = new Vec3(anchorBlock.getX() + 0.5D, surfaceY,
-                                anchorBlock.getZ() + 0.5D);
-                    }
                     formationDragStart = anchor;
                     formationDragEnd = anchor;
                     return true;
@@ -3530,6 +3519,28 @@ public final class CommandScreen extends Screen {
             return handleRightClickOrder(x, y);
         }
         return true;
+    }
+
+    /**
+     * Formation-only ground resolver. Reuses the RTS cursor ray/occlusion logic,
+     * then snaps the returned X/Z to the same loaded-world heightmap used by the
+     * server slot resolver. A wall-face intersection can therefore never become
+     * a below-ground formation anchor or facing endpoint.
+     */
+    private Vec3 formationGroundAt(double screenX, double screenY) {
+        if (minecraft == null || minecraft.level == null) return null;
+        Vec3 point = CommandMode.groundAt(minecraft, worldX(screenX), worldY(screenY));
+        if (point == null || !Double.isFinite(point.x) || !Double.isFinite(point.z)) return null;
+        int blockX = net.minecraft.util.Mth.floor(point.x);
+        int blockZ = net.minecraft.util.Mth.floor(point.z);
+        BlockPos column = new BlockPos(blockX, minecraft.level.getMinBuildHeight() + 1, blockZ);
+        if (!minecraft.level.hasChunkAt(column)) return null;
+        int surfaceY = minecraft.level.getHeight(
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                blockX, blockZ);
+        if (surfaceY <= minecraft.level.getMinBuildHeight()
+                || surfaceY >= minecraft.level.getMaxBuildHeight() - 2) return null;
+        return new Vec3(point.x, surfaceY, point.z);
     }
 
     /** Execute the ordinary RTS context order after a short RMB click (or an entity click). */
@@ -3702,7 +3713,7 @@ public final class CommandScreen extends Screen {
             formationDrag = false;
             boolean deployFormation = formationDragMoved;
             formationDragMoved = false;
-            Vec3 end = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            Vec3 end = formationGroundAt(x, y);
             if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
             if (deployFormation && formationDragStart != null && end != null) {
                 double dx = end.x - formationDragStart.x, dz = end.z - formationDragStart.z;
@@ -4036,7 +4047,7 @@ public final class CommandScreen extends Screen {
         if(layoutEditorOpen)return true;
         if (button == 1 && formationDrag) {
             formationDragMoved |= Math.hypot(x - formationDragMouseX, y - formationDragMouseY) >= 6.0D;
-            formationDragEnd = CommandMode.groundAt(minecraft, worldX(x), worldY(y));
+            formationDragEnd = formationGroundAt(x, y);
             if (formationDragEnd == null) formationDragEnd = formationDragStart;
             return true;
         }
