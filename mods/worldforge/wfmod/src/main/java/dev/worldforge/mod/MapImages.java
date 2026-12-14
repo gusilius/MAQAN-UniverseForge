@@ -294,6 +294,43 @@ public final class MapImages {
         }
     }
 
+    /**
+     * State borders are derived directly from the stable province raster and sovereignty
+     * index. This keeps national borders visible on county/duchy/kingdom layers without
+     * allocating another full-size label raster or changing any political IDs.
+     */
+    private static void realmEdges(TitleData data, boolean[] out, boolean thick) {
+        int width = data.w, height = data.h;
+        short[] provinces = data.pixels();
+        int[] realmByProvince = data.realmLut();
+        for (int z = 0; z < height; z++) {
+            for (int x = 0; x < width; x++) {
+                int index = z * width + x;
+                int province = provinces[index] & 0xFFFF;
+                int a = province > 0 && province < realmByProvince.length
+                        ? realmByProvince[province] : 0;
+                if (x + 1 < width) {
+                    int nextProvince = provinces[index + 1] & 0xFFFF;
+                    int b = nextProvince > 0 && nextProvince < realmByProvince.length
+                            ? realmByProvince[nextProvince] : 0;
+                    if (a != b && (a > 0 || b > 0)) {
+                        out[index] = true;
+                        if (thick) out[index + 1] = true;
+                    }
+                }
+                if (z + 1 < height) {
+                    int nextProvince = provinces[index + width] & 0xFFFF;
+                    int b = nextProvince > 0 && nextProvince < realmByProvince.length
+                            ? realmByProvince[nextProvince] : 0;
+                    if (a != b && (a > 0 || b > 0)) {
+                        out[index] = true;
+                        if (thick) out[index + width] = true;
+                    }
+                }
+            }
+        }
+    }
+
 
     /** Внутреннее затемнение у границ (как в CK3): depth пикселей от границы метки, сила strength у самой линии. */
     static void innerGlow(int[] img, int[] lab, int w, int h, int depth, double strength) {
@@ -426,6 +463,12 @@ public final class MapImages {
             e = new boolean[w * h];
             edges(lab, w, h, e, true);
             inkEdges(img, e, 0xFF493326, 0.72);
+            if (d.realmList().size() > 1) {
+                boolean[] sovereignEdges = new boolean[w * h];
+                realmEdges(d, sovereignEdges, true);
+                inkEdges(img, sovereignEdges, 0xFF38271D, 0.78);
+                inkEdges(img, sovereignEdges, 0xFFC19A5B, 0.16);
+            }
         } else {
             int ti = tierIndex(d, mode);
             innerGlow(img, lab, w, h, ti > 0 ? 6 : 3, ti > 0 ? 0.42 : 0.25);
@@ -437,6 +480,12 @@ public final class MapImages {
             }
             edges(lab, w, h, e, true);
             inkEdges(img, e, 0xFF493326, ti > 0 ? 0.76 : 0.58);
+            if (d.realmList().size() > 1) {
+                boolean[] sovereignEdges = new boolean[w * h];
+                realmEdges(d, sovereignEdges, true);
+                inkEdges(img, sovereignEdges, 0xFF38271D, 0.78);
+                inkEdges(img, sovereignEdges, 0xFFC19A5B, 0.16);
+            }
         }
         return img;
     }
