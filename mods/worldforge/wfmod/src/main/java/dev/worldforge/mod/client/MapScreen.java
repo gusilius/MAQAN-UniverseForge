@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -1832,9 +1833,12 @@ public class MapScreen extends Screen {
             return true;
         }
         if (overUi((int) mx, (int) my)) return true;
-        if (!insideMapImage(mx, my)) return false;
+        // The atlas viewport, not the currently visible texture rectangle, owns map
+        // navigation. This keeps the whole screen interactive while panning at map edges.
+        boolean onMapImage = insideMapImage(mx, my);
         draggingMap = button == 0 || button == 1 || button == 2;
         mapDragButton = draggingMap ? button : -1;
+        if (!onMapImage) return draggingMap;
         if (button == 0 && !panel.editing()) {
             Markers.Marker marker = markerAt(mx, my);
             if (marker != null) {
@@ -1947,12 +1951,35 @@ public class MapScreen extends Screen {
         if (panel.scrolled(mx, my, delta)) return true;
         if (panel.contains(mx, my)) return true;
         if (overUi((int) mx, (int) my)) return true;
-        if (!insideMapImage(mx, my)) return false;
+        // Zoom is anchored to the cursor anywhere in the map viewport, including
+        // exposed edges after panning; blank canvas must never become a dead zone.
         double nz = Math.max(0.2, Math.min(24, zoom * Math.exp(delta * 0.25)));
         camX = mx - (mx - camX) * nz / zoom;
         camY = my - (my - camY) * nz / zoom;
         zoom = nz;
         return true;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!MapTextures.ready() || minecraft == null || minecraft.getWindow() == null) return;
+        if ((nameBox != null && nameBox.isVisible() && nameBox.isFocused())
+                || (argBox != null && argBox.isVisible() && argBox.isFocused())) return;
+        long window = minecraft.getWindow().getWindow();
+        double step = 18.0 * (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SHIFT) ? 3.0 : 1.0);
+        boolean moved = false;
+        // Paradox/Total-War style camera navigation: WASD moves the map, not the player.
+        if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_W)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_UP)) { camY += step; moved = true; }
+        if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_S)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_DOWN)) { camY -= step; moved = true; }
+        if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_A)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT)) { camX += step; moved = true; }
+        if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_D)
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT)) { camX -= step; moved = true; }
+        if (moved) fitted = true;
     }
 
     @Override
