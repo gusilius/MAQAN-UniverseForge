@@ -46,12 +46,9 @@ public final class MobCatalogScreen extends Screen {
         for (var type : ForgeRegistries.ENTITY_TYPES.getValues()) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(type);
             if (id == null || id.getPath().equals("player")) continue;
-            Entity entity = type.create(Minecraft.getInstance().level);
-            if (!(entity instanceof Mob mob)) {
-                if (entity != null) entity.discard();
-                continue;
-            }
-            mob.discard();
+            // Registry metadata is safe to enumerate before a world exists. Do not
+            // instantiate every mod entity here: constructors may require a live level
+            // or perform mod-specific initialization with side effects.
             all.add(new Entry(id, id.getNamespace(), id.toString()));
         }
         all.sort(Comparator.comparing(Entry::modId).thenComparing(Entry::name));
@@ -84,10 +81,18 @@ public final class MobCatalogScreen extends Screen {
         if (preview != null) preview.discard();
         preview = null;
         if (filtered.isEmpty() || Minecraft.getInstance().level == null) return;
-        Entity entity = ForgeRegistries.ENTITY_TYPES.getValue(filtered.get(selected).id())
-                .create(Minecraft.getInstance().level);
-        if (entity instanceof LivingEntity living) preview = living;
-        else if (entity != null) entity.discard();
+        var type = ForgeRegistries.ENTITY_TYPES.getValue(filtered.get(selected).id());
+        if (type == null) return;
+        try {
+            Entity entity = type.create(Minecraft.getInstance().level);
+            if (entity instanceof LivingEntity living) preview = living;
+            else if (entity != null) entity.discard();
+        } catch (RuntimeException previewFailure) {
+            // A broken optional renderer/entity constructor must not close the catalog.
+            preview = null;
+            message = "Предпросмотр недоступен для этого существа: "
+                    + previewFailure.getClass().getSimpleName();
+        }
     }
 
     @Override protected void init() {
