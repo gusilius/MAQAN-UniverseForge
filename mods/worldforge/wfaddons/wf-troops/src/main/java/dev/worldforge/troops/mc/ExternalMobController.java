@@ -140,15 +140,12 @@ final class ExternalMobController {
             else this.attackTarget = null;
         }
 
-        // During ATTACK, yield MOVE/LOOK to the entity's original attack goals.
-        // This preserves its own melee/ranged attack cadence, animations and mod logic.
-        @Override public boolean canUse() {
-            return isControlled(mob) && order != null && order.kind() != Squads.Kind.ATTACK;
-        }
+        // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
+        // including ATTACK. Native wandering/follow/attack movement goals cannot
+        // override a WorldForge order; attacks are issued by the controlled branch below.
+        @Override public boolean canUse() { return isControlled(mob); }
 
-        @Override public boolean canContinueToUse() {
-            return isControlled(mob) && order != null && order.kind() != Squads.Kind.ATTACK;
-        }
+        @Override public boolean canContinueToUse() { return isControlled(mob); }
 
         @Override public void start() { repathDelay = 0; }
 
@@ -173,6 +170,31 @@ final class ExternalMobController {
                         navigation.moveTo(x, mob.getY(), z, movementSpeed());
                     }
                     mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
+                }
+                case ATTACK -> {
+                    Entity target = TroopsMod.find(parseUuid(active.target()));
+                    if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
+                        navigation.stop();
+                        return;
+                    }
+                    double reach = mob.getBbWidth() + living.getBbWidth() + 1.0;
+                    if (mob.distanceToSqr(living) > reach * reach) {
+                        if (--repathDelay <= 0 || navigation.isDone()) {
+                            repathDelay = 5;
+                            navigation.moveTo(living, movementSpeed());
+                        }
+                    } else {
+                        navigation.stop();
+                        if (attackCooldown-- <= 0) {
+                            mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                            if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob ranged)
+                                ranged.performRangedAttack(living, 1.0F);
+                            else
+                                mob.doHurtTarget(living);
+                            attackCooldown = 20;
+                        }
+                    }
+                    mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
                 }
                 case FOLLOW, GUARD -> {
                     UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
