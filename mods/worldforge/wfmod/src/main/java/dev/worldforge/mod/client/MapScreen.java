@@ -358,7 +358,7 @@ public class MapScreen extends Screen {
     }
 
     private void zoomAt(double mx, double my, double nextZoom) {
-        double[] anchor = screenToPixel(mx, my);
+        int[] anchor = screenToPixel(mx, my);
         double[] unrotated = screenToUnrotated(mx, my);
         camX = unrotated[0] - anchor[0] * nextZoom;
         camY = unrotated[1] - anchor[1] * nextZoom;
@@ -532,7 +532,7 @@ public class MapScreen extends Screen {
         g.enableScissor(0, 0, width, height);
         g.pose().pushPose();
         g.pose().translate(width * 0.5f, height * 0.5f, 0f);
-        g.pose().rotate(com.mojang.math.Axis.ZP.rotation((float) cameraAngle));
+        g.pose().mulPose(com.mojang.math.Axis.ZP.rotation((float) cameraAngle));
         g.pose().translate(-width * 0.5f, -height * 0.5f, 0f);
         g.pose().translate((float) camX, (float) camY, 0f);
         g.pose().scale((float) zoom, (float) zoom, 1f);
@@ -2219,7 +2219,7 @@ public class MapScreen extends Screen {
         if (key == GLFW.GLFW_KEY_F) { fitWholePoliticalAtlas(); return true; }
         if (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E) {
             double direction = key == GLFW.GLFW_KEY_Q ? -1.0 : 1.0;
-            double[] centerPixel = screenToPixel(width * 0.5, height * 0.5);
+            int[] centerPixel = screenToPixel(width * 0.5, height * 0.5);
             cameraAngle = Math.IEEEremainder(cameraAngle + direction * Math.toRadians(15.0), Math.PI * 2.0);
             camX = width * 0.5 - centerPixel[0] * zoom;
             camY = height * 0.5 - centerPixel[1] * zoom;
