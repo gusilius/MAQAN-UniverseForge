@@ -7,6 +7,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -25,7 +26,7 @@ public final class NpcCreationScreen extends Screen {
 
     public NpcCreationScreen() {
         super(Component.literal("Создание персонажа"));
-        profiles.addAll(NpcModelCatalog.snapshot().keySet().stream().sorted().toList());
+        profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
         professions.add("none");
         PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
     }
@@ -78,13 +79,16 @@ public final class NpcCreationScreen extends Screen {
 
     private void create() {
         String profile = profile();
-        if (profile.isBlank()) { message = "Нет загруженных GLB-профилей. Сначала добавьте модель в каталог."; return; }
         String value = name == null ? "" : name.getValue().trim();
         if (value.isBlank()) { message = "Введите имя персонажа."; return; }
         String escaped = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         String gender = message.startsWith("Пол: женский") ? "f" : "m";
-        ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
-                + " none none 25 creative_spawn " + profile());
+        if (profile.isBlank())
+            ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
+                    + " none none 25 creative_spawn");
+        else
+            ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
+                    + " none none 25 creative_spawn " + profile());
         onClose();
     }
 
@@ -117,7 +121,14 @@ public final class NpcCreationScreen extends Screen {
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, idleClip, tickCount / 20.0F, true, partialTick);
             if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
-        } else g.drawCenteredString(font, "Нет модели", left + 284, top + 105, 0xFF8998A8);
+        }
+        if (profile().isBlank() || !GlbPreviewRenderer.isDecoded(profile())) {
+            if (Minecraft.getInstance().player != null) {
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181, 62,
+                        (float) (mx - (left + 284)), (float) (my - (top + 105)),
+                        Minecraft.getInstance().player);
+            } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
+        }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
         g.drawString(font, message, left + 12, top + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
