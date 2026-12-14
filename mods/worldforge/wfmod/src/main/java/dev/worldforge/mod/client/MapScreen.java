@@ -49,6 +49,8 @@ public class MapScreen extends Screen {
     }
     private static final String[][] PROP_NAMES = {{"culture", "Культуры"}, {"religion", "Религии"}, {"faith", "Религии"}, {"race", "Народы"}, {"people", "Народы"}, {"house", "Дома"}, {"dynasty", "Династии"}, {"development", "Развитие"}, {"climate", "Климат"}};
     private double camX, camY, zoom;
+    /** Camera rotation in radians; all map layers share the same transform. */
+    private double cameraAngle;
     private boolean fitted;
     /** Logical viewport dimensions used by the last fit; fullscreen/resolution changes invalidate it. */
     private int fittedWidth = -1, fittedHeight = -1;
@@ -227,8 +229,7 @@ public class MapScreen extends Screen {
         if (!MapTextures.ready()) return;
         zoom = Math.max(zoom, 1.5);
         double[] s = blockToScreen(bx, bz);
-        camX += (width - 250) / 2.0 - s[0];
-        camY += height / 2.0 - s[1];
+        panScreen((width - 250) / 2.0 - s[0], height / 2.0 - s[1]);
     }
 
     /** Кнопка действия: без аргументов выполняется сразу, с аргументами открывает строку ввода (аргументы через |). */
@@ -322,14 +323,45 @@ public class MapScreen extends Screen {
 
     private double bpp() { return MapTextures.titles.bpp; }
 
+    private double[] screenToUnrotated(double sx, double sy) {
+        double cx = width * 0.5, cy = height * 0.5;
+        double dx = sx - cx, dy = sy - cy;
+        double cos = Math.cos(cameraAngle), sin = Math.sin(cameraAngle);
+        return new double[]{cx + dx * cos + dy * sin, cy - dx * sin + dy * cos};
+    }
+
+    private double[] mapPixelToScreen(double px, double pz) {
+        double ux = camX + px * zoom, uy = camY + pz * zoom;
+        double cx = width * 0.5, cy = height * 0.5;
+        double dx = ux - cx, dy = uy - cy;
+        double cos = Math.cos(cameraAngle), sin = Math.sin(cameraAngle);
+        return new double[]{cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
+    }
+
     private double[] blockToScreen(double bx, double bz) {
         double px = (bx - mapOriginX()) / bpp() + MapTextures.w / 2.0;
         double pz = (bz - mapOriginZ()) / bpp() + MapTextures.h / 2.0;
-        return new double[]{camX + px * zoom, camY + pz * zoom};
+        return mapPixelToScreen(px, pz);
     }
 
     private int[] screenToPixel(double mx, double my) {
-        return new int[]{(int) Math.floor((mx - camX) / zoom), (int) Math.floor((my - camY) / zoom)};
+        double[] unrotated = screenToUnrotated(mx, my);
+        return new int[]{(int) Math.floor((unrotated[0] - camX) / zoom),
+                (int) Math.floor((unrotated[1] - camY) / zoom)};
+    }
+
+    private void panScreen(double dx, double dy) {
+        double cos = Math.cos(cameraAngle), sin = Math.sin(cameraAngle);
+        camX += dx * cos + dy * sin;
+        camY += -dx * sin + dy * cos;
+    }
+
+    private void zoomAt(double mx, double my, double nextZoom) {
+        double[] anchor = screenToPixel(mx, my);
+        double[] unrotated = screenToUnrotated(mx, my);
+        camX = unrotated[0] - anchor[0] * nextZoom;
+        camY = unrotated[1] - anchor[1] * nextZoom;
+        zoom = nextZoom;
     }
 
     /** True only for the visible map image; blank canvas must not capture map gestures. */
@@ -339,7 +371,9 @@ public class MapScreen extends Screen {
         double top = Math.max(0.0, camY);
         double right = Math.min(width, camX + MapTextures.w * zoom);
         double bottom = Math.min(height, camY + MapTextures.h * zoom);
-        return mx >= left && mx < right && my >= top && my < bottom;
+        // The whole screen is the map viewport, including the fog beyond the
+        // currently explored raster. The texture itself is clipped at render time.
+        return mx >= 0 && mx < width && my >= 0 && my < height;
     }
 
     private void fit() {
@@ -396,8 +430,7 @@ public class MapScreen extends Screen {
         double[] s = blockToScreen(mc.player.getX(), mc.player.getZ());
         zoom = Math.max(zoom, 2.0);
         s = blockToScreen(mc.player.getX(), mc.player.getZ());
-        camX += width / 2.0 - s[0];
-        camY += height / 2.0 - s[1];
+        panScreen(width / 2.0 - s[0], height / 2.0 - s[1]);
         double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
         clampCameraToAtlas();
     }
@@ -495,12 +528,17 @@ public class MapScreen extends Screen {
                 militaryView ? "MILITARY" : MapImages.TERRAIN.equals(ClientState.mode) ? "GEOGRAPHIC" : "POLITICAL");
         int mxp = (int) camX, myp = (int) camY, mw = (int) (MapTextures.w * zoom), mh = (int) (MapTextures.h * zoom);
         g.fill(mxp + 5, myp + 6, mxp + mw + 5, myp + mh + 6, 0x66000000);                 // тень под картой
+        g.enableScissor(0, 0, width, height);
         g.pose().pushPose();
+        g.pose().translate(width * 0.5f, height * 0.5f, 0f);
+        g.pose().rotate(com.mojang.math.Axis.ZP.rotation((float) cameraAngle));
+        g.pose().translate(-width * 0.5f, -height * 0.5f, 0f);
         g.pose().translate((float) camX, (float) camY, 0f);
         g.pose().scale((float) zoom, (float) zoom, 1f);
         g.blit(MapTextures.id, 0, 0, 0f, 0f, MapTextures.w, MapTextures.h, MapTextures.w, MapTextures.h);
         if (ovId != null) g.blit(ovId, ovX, ovY, 0f, 0f, ovW, ovH, ovW, ovH);
         g.pose().popPose();
+        g.disableScissor();
         // The border belongs to the screen viewport, not to the source texture.
         // A texture-edge frame made the atlas look like a movable little window.
         drawPoliticalAtlasFrame(g, 0, 0, width, height);
@@ -1154,7 +1192,8 @@ public class MapScreen extends Screen {
             // drifts, and small realms remain readable at world overview scale.
             double size = Math.max(7.0, Math.min(22.0,
                     7.0 + Math.sqrt(Math.max(0, l.areaPx)) * zoom * 0.10));
-            double sx = camX + l.px * zoom, sy = camY + l.py * zoom;
+            double[] anchor = mapPixelToScreen(l.px, l.py);
+            double sx = anchor[0], sy = anchor[1];
             if (sx < left - 100 || sy < top - 20 || sx > right + 100 || sy > bottom + 20) continue;
             double scale = size / 9.0, w = font.width(l.text) * scale, h = size;
             TitleData.Realm realm = showHeraldry ? realmsByName.get(l.text) : null;
@@ -2041,8 +2080,7 @@ public class MapScreen extends Screen {
             return true;
         }
         if (draggingMap && button == mapDragButton && (button == 0 || button == 1 || button == 2)) {
-            camX += dx;
-            camY += dy;
+            panScreen(dx, dy);
             fitted = true;
             clampCameraToAtlas();
             return true;
@@ -2079,11 +2117,7 @@ public class MapScreen extends Screen {
                 height / (double) MapTextures.h);
         double minZoom = Math.max(0.0001, containZoom * 0.12);
         double nz = Math.max(minZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
-        double anchorX = (mx - camX) / zoom;
-        double anchorY = (my - camY) / zoom;
-        camX = mx - anchorX * nz;
-        camY = my - anchorY * nz;
-        zoom = nz;
+        zoomAt(mx, my, nz);
         fitted = true;
         clampCameraToAtlas();
         return true;
@@ -2104,14 +2138,16 @@ public class MapScreen extends Screen {
                 || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SHIFT) ? 3.0 : 1.0);
         boolean moved = false;
         // Paradox/Total-War style camera navigation: WASD moves the map, not the player.
+        double moveX = 0.0, moveY = 0.0;
         if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_W)
-                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_UP)) { camY += step; moved = true; }
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_UP)) moveY += step;
         if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_S)
-                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_DOWN)) { camY -= step; moved = true; }
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_DOWN)) moveY -= step;
         if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_A)
-                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT)) { camX += step; moved = true; }
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT)) moveX += step;
         if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_D)
-                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT)) { camX -= step; moved = true; }
+                || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT)) moveX -= step;
+        if (moveX != 0 || moveY != 0) { panScreen(moveX, moveY); moved = true; }
         if (moved) { fitted = true; clampCameraToAtlas(); }
         // Edge scrolling is intentionally scoped to the political MapScreen.
         // It never touches the Minecraft player camera or the RTS ray pipeline.
@@ -2123,7 +2159,7 @@ public class MapScreen extends Screen {
             double edgeY = mouseY < edge ? 1.0 : mouseY >= height - edge ? -1.0 : 0.0;
             if (edgeX != 0 || edgeY != 0) {
                 double speed = 7.0 * (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT) ? 2.5 : 1.0);
-                camX += edgeX * speed; camY += edgeY * speed;
+                panScreen(edgeX * speed, edgeY * speed);
                 clampCameraToAtlas();
             }
         }
@@ -2180,6 +2216,16 @@ public class MapScreen extends Screen {
         }
         if (key == GLFW.GLFW_KEY_C) { centerOnPlayer(); return true; }
         if (key == GLFW.GLFW_KEY_F) { fitWholePoliticalAtlas(); return true; }
+        if (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E) {
+            double direction = key == GLFW.GLFW_KEY_Q ? -1.0 : 1.0;
+            double[] centerPixel = screenToPixel(width * 0.5, height * 0.5);
+            cameraAngle = Math.IEEEremainder(cameraAngle + direction * Math.toRadians(15.0), Math.PI * 2.0);
+            camX = width * 0.5 - centerPixel[0] * zoom;
+            camY = height * 0.5 - centerPixel[1] * zoom;
+            clampCameraToAtlas();
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_R) { cameraAngle = 0.0; return true; }
         if (key == GLFW.GLFW_KEY_O && MapTextures.ready()) {
             if (denyLocalPreviewEdit()) return true;
             Minecraft mc = Minecraft.getInstance();
