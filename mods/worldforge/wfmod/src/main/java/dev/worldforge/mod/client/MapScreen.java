@@ -52,6 +52,7 @@ public class MapScreen extends Screen {
     private boolean fitted;
     /** Logical viewport dimensions used by the last fit; fullscreen/resolution changes invalidate it. */
     private int fittedWidth = -1, fittedHeight = -1;
+    private int fittedAtlasWidth = -1, fittedAtlasHeight = -1;
     private Object lastMapState;
     private double lastPublishedCenterX = Double.NaN;
     private double lastPublishedCenterZ = Double.NaN;
@@ -350,6 +351,8 @@ public class MapScreen extends Screen {
         camY = viewport.y();
         fittedWidth = width;
         fittedHeight = height;
+        fittedAtlasWidth = MapTextures.w;
+        fittedAtlasHeight = MapTextures.h;
         fitted = true;
     }
 
@@ -372,12 +375,14 @@ public class MapScreen extends Screen {
         if (!MapTextures.ready()) return;
         double contain = Math.min(width / (double) MapTextures.w,
                 height / (double) MapTextures.h);
-        zoom = Math.max(0.025, contain);
+        zoom = Math.max(0.0001, contain);
         camX = (width - MapTextures.w * zoom) * 0.5;
         camY = (height - MapTextures.h * zoom) * 0.5;
         fitted = true;
         fittedWidth = width;
         fittedHeight = height;
+        fittedAtlasWidth = MapTextures.w;
+        fittedAtlasHeight = MapTextures.h;
     }
 
     private void centerOnPlayer() {
@@ -446,7 +451,11 @@ public class MapScreen extends Screen {
             super.render(g, mx, my, pt);
             return;
         }
-        if (!fitted || fittedWidth != width || fittedHeight != height) fit();
+        // A new server snapshot may enlarge or replace the political atlas as the
+        // world develops. Refit only when its actual geographic dimensions change;
+        // ordinary province/title updates never reset the user's camera.
+        if (!fitted || fittedWidth != width || fittedHeight != height
+                || fittedAtlasWidth != MapTextures.w || fittedAtlasHeight != MapTextures.h) fitWholePoliticalAtlas();
         double centerPixelX = (width * 0.5 - camX) / zoom;
         double centerPixelZ = (height * 0.5 - camY) / zoom;
         double mapBpp = bpp();
@@ -462,7 +471,9 @@ public class MapScreen extends Screen {
         g.blit(MapTextures.id, 0, 0, 0f, 0f, MapTextures.w, MapTextures.h, MapTextures.w, MapTextures.h);
         if (ovId != null) g.blit(ovId, ovX, ovY, 0f, 0f, ovW, ovH, ovW, ovH);
         g.pose().popPose();
-        drawPoliticalAtlasFrame(g, mxp, myp, mw, mh);
+        // The border belongs to the screen viewport, not to the source texture.
+        // A texture-edge frame made the atlas look like a movable little window.
+        drawPoliticalAtlasFrame(g, 0, 0, width, height);
         drawCompassRose(g, mxp, myp, mw, mh);
 
         drawLabels(g);
@@ -1086,16 +1097,19 @@ public class MapScreen extends Screen {
         boolean showHeraldry = MapImages.REALMS.equals(MapTextures.mode) || MapImages.isDip(MapTextures.mode);
         if (showHeraldry) refreshHeraldryIndex();
         java.util.Set<Long> occupied = new java.util.HashSet<>();
-        int left = Math.max(0, (int) Math.floor(camX));
-        int top = Math.max(BAR, (int) Math.floor(camY));
-        int right = Math.min(width, (int) Math.ceil(camX + MapTextures.w * zoom));
-        int bottom = Math.min(height - (embeddedInMaqan ? 0 : BOTTOM), (int) Math.ceil(camY + MapTextures.h * zoom));
+        int left = 0;
+        int top = 0;
+        int right = width;
+        int bottom = height;
         if (right <= left || bottom <= top) return;
         g.enableScissor(left, top, right, bottom);
         for (MapTextures.Label l : MapTextures.labels) {
-            double size = Math.min(26, Math.sqrt(Math.max(0, l.areaPx)) * zoom * 0.14 + 2);
-            if (size < 8) continue;
-            double sx = camX + l.px * zoom, sy = camY + (l.py - 4 / zoom) * zoom;
+            // Labels are anchored to immutable atlas pixel coordinates. Their
+            // typography changes gently with zoom, but their geographic anchor never
+            // drifts, and small realms remain readable at world overview scale.
+            double size = Math.max(7.0, Math.min(22.0,
+                    7.0 + Math.sqrt(Math.max(0, l.areaPx)) * zoom * 0.10));
+            double sx = camX + l.px * zoom, sy = camY + l.py * zoom;
             if (sx < left - 100 || sy < top - 20 || sx > right + 100 || sy > bottom + 20) continue;
             double scale = size / 9.0, w = font.width(l.text) * scale, h = size;
             TitleData.Realm realm = showHeraldry ? realmsByName.get(l.text) : null;
@@ -1110,6 +1124,12 @@ public class MapScreen extends Screen {
             if(clash)continue;
             for(int gy=gy0;gy<=gy1;gy++)for(int gx=gx0;gx<=gx1;gx++)
                 occupied.add(((long)gx<<32)^(gy&0xffffffffL));
+            int plateLeft = (int)Math.floor(sx - w * 0.5 - (realm != null ? 16.0 : 3.0));
+            int plateTop = (int)Math.floor(sy - h * 0.5 - 2.0);
+            int plateRight = (int)Math.ceil(sx + w * 0.5 + 3.0);
+            int plateBottom = (int)Math.ceil(sy + h * 0.5 + 2.0);
+            g.fill(plateLeft, plateTop, plateRight, plateBottom, 0xA9101722);
+            g.fill(plateLeft, plateTop, plateRight, plateTop + 1, 0x887E6A4B);
             g.pose().pushPose();
             g.pose().translate((float)sx,(float)sy,0f);
             g.pose().scale((float)scale,(float)scale,1f);
@@ -2010,7 +2030,7 @@ public class MapScreen extends Screen {
         // the viewport, center it instead of pinning it to a corner.
         double containZoom = Math.min(width / (double) MapTextures.w,
                 height / (double) MapTextures.h);
-        double minZoom = Math.max(0.025, containZoom * 0.72);
+        double minZoom = Math.max(0.0001, containZoom * 0.35);
         double nz = Math.max(minZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
         double anchorX = (mx - camX) / zoom;
         double anchorY = (my - camY) / zoom;
