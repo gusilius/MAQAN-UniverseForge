@@ -5701,6 +5701,30 @@ public class TroopsMod {
             }
             if (composition.isEmpty() || composition.size() > 12)
                 throw new IllegalArgumentException("В армии должно быть от 1 до 12 типов войск");
+
+            // Creative army authoring is a scenario/editor workflow, not a paid
+            // recruitment transaction. It still uses the canonical ArmyEngine roster,
+            // realm ownership, hierarchy and persisted strategic marker.
+            if (player.isCreative()) {
+                long scenarioMen = composition.values().stream().mapToLong(Integer::longValue).sum();
+                if (scenarioMen <= 0 || scenarioMen > 100_000)
+                    throw new IllegalArgumentException("Творческая армия должна содержать не более 100000 бойцов");
+                int capital = engine.capital(realm);
+                if (capital <= 0) throw new IllegalArgumentException("У государства нет столицы для размещения армии");
+                String scenarioName = rawName.trim().replace('_', ' ');
+                dev.worldforge.army.Army formed = engine.createScenarioArmy(
+                        realm, capital, scenarioName, composition);
+                ArmyRef ref = armyRef(map, formed.id);
+                if (ref == null) throw new IllegalStateException("Не удалось определить устойчивую ссылку армии");
+                HIERARCHY.ensureArmy(ref, formed.name, player.getUUID().toString(), realm);
+                HIERARCHY.defaultCorps(ref);
+                if (!saveDurably()) throw new IllegalStateException("Не удалось сохранить творческую армию и её иерархию");
+                source.sendSuccess(() -> Component.literal("Создано стратегическое соединение «" + formed.name
+                        + "» · #" + formed.id + " · " + formed.men() + " бойцов · "
+                        + engine.title(formed.location) + " · корпус назначен."), false);
+                return 1;
+            }
+
             long totalMen = 0;
             double totalGold = 0;
             long levyMen = 0;
