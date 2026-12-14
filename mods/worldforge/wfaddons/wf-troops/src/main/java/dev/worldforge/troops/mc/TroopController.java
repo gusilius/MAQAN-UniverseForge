@@ -44,6 +44,7 @@ final class TroopController {
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
+            ExternalMobController.step(server, s);
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
             double liveX = 0, liveZ = 0;
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
