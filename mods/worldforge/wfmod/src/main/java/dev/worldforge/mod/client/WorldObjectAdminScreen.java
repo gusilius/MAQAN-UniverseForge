@@ -275,6 +275,11 @@ public final class WorldObjectAdminScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE) { onClose(); return true; }
+        if (key == GLFW.GLFW_KEY_F8 && minecraft != null && minecraft.player != null
+                && minecraft.player.hasPermissions(2)) {
+            minecraft.player.connection.sendCommand("wfarmy admin screen");
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_UP) { typeIndex = Math.floorMod(typeIndex - 1, Markers.TYPES.size()); refresh(); return true; }
         if (key == GLFW.GLFW_KEY_DOWN) { typeIndex = Math.floorMod(typeIndex + 1, Markers.TYPES.size()); refresh(); return true; }
         if (key == GLFW.GLFW_KEY_LEFT) { selectedIndex = Math.max(0, selectedIndex - 1); return true; }
