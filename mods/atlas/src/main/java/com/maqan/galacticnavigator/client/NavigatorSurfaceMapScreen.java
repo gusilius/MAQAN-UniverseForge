@@ -245,7 +245,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
                 viewportCenterX, viewportCenterZ, zoom,
                 Math.toDegrees(cameraYaw), Math.toDegrees(cameraPitch));
         double cell=18.0*zoom;
-        double projectionScale=terrain3D?Math.max(1.2,Math.min(8.0,cell/2.8)):cell;
+        double projectionScale=terrain3D?Math.max(0.08,Math.min(24.0,cell/2.8)):cell;
         double visibleRadius=(Math.hypot(mapRight-mapLeft,mapBottom-mapTop)+2.0*Math.hypot(panX,panY))
                 /Math.max(0.65,projectionScale)+10.0;
         // Query exploration data around the ACTUAL viewport center. The rendered
@@ -415,7 +415,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         double availableWidth = Math.max(1.0, right - left - 28.0);
         double availableHeight = Math.max(1.0, bottom - top - 28.0);
         double cell = Math.min(availableWidth / spanX, availableHeight / spanZ);
-        zoom = Math.max(0.002, Math.min(4.0, cell / 18.0));
+        zoom = Math.max(0.00001, Math.min(4.0, cell / 18.0));
         double centerX = (minX + (double) maxX + 1.0) * 0.5;
         double centerZ = (minZ + (double) maxZ + 1.0) * 0.5;
         centerChunkX = (int) Math.floor(centerX);
@@ -432,28 +432,36 @@ public final class NavigatorSurfaceMapScreen extends Screen {
      * are rendered above it and reveal only captured terrain.
      */
     private void renderFogOfWar(GuiGraphics g,int left,int top,int right,int bottom){
-        g.fill(left,top,right,bottom,0xFF111B27);
-        final int tile=24;
+        // Fog is a geographic layer behind the persistent explored atlas, not a
+        // screen-space square texture. Its noise is anchored to world chunk coords,
+        // so it remains stationary while the camera pans, rotates or zooms.
+        g.fill(left,top,right,bottom,0xFF101A26);
+        double cell=Math.max(0.00018,18.0*zoom);
         int dimHash=dimension.hashCode();
-        for(int y=Math.floorDiv(top,tile)*tile;y<bottom;y+=tile){
-            for(int x=Math.floorDiv(left,tile)*tile;x<right;x+=tile){
-                int wx=(int)Math.floor((x-(left+right)*0.5-panX)/(18.0*zoom)+centerChunkX);
-                int wz=(int)Math.floor((y-(top+bottom)*0.5-panY)/(18.0*zoom)+centerChunkZ);
+        int minX=(int)Math.floor(centerChunkX-(right-left)*0.5/cell-panX/cell)-2;
+        int maxX=(int)Math.ceil(centerChunkX+(right-left)*0.5/cell-panX/cell)+2;
+        int minZ=(int)Math.floor(centerChunkZ-(bottom-top)*0.5/cell-panY/cell)-2;
+        int maxZ=(int)Math.ceil(centerChunkZ+(bottom-top)*0.5/cell-panY/cell)+2;
+        for(int wz=minZ;wz<=maxZ;wz++){
+            for(int wx=minX;wx<=maxX;wx++){
+                double px=(left+right)*0.5+(wx-centerChunkX)*cell+panX;
+                double py=(top+bottom)*0.5+(wz-centerChunkZ)*cell+panY;
+                if(px+cell<left||px>right||py+cell<top||py>bottom)continue;
                 int hash=wx*0x45d9f3b ^ wz*0x119de1f3 ^ dimHash;
-                hash=(hash^(hash>>>16))*0x45d9f3b;
-                hash^=hash>>>16;
+                hash=(hash^(hash>>>16))*0x45d9f3b; hash^=hash>>>16;
                 int tone=hash&7,cloud=(hash>>>8)&15;
-                int x0=Math.max(left,x),y0=Math.max(top,y),x1=Math.min(right,x+tile),y1=Math.min(bottom,y+tile);
                 int base=tone<3?0xFF172432:tone<6?0xFF1B2937:0xFF202E3C;
+                int x0=Math.max(left,(int)Math.floor(px)),y0=Math.max(top,(int)Math.floor(py));
+                int x1=Math.min(right,(int)Math.ceil(px+cell)),y1=Math.min(bottom,(int)Math.ceil(py+cell));
+                if(x1<=x0||y1<=y0)continue;
                 g.fill(x0,y0,x1,y1,base);
-                if(cloud<11){
-                    int alpha=0x18+cloud*2;
-                    int fog=(alpha<<24)|0x8795A4;
-                    int cx=x+((hash>>>16)&15),cy=y+((hash>>>20)&15);
-                    g.fill(Math.max(left,cx-12),Math.max(top,cy-7),
-                            Math.min(right,cx+17),Math.min(bottom,cy+12),fog);
-                    g.fill(Math.max(left,cx-5),Math.max(top,cy-13),
-                            Math.min(right,cx+10),Math.min(bottom,cy+16),0x183E5061);
+                if(cloud<11&&cell>5.0){
+                    int alpha=0x18+cloud*2, fog=(alpha<<24)|0x8795A4;
+                    int cx=(int)Math.round(px+cell*(((hash>>>16)&15)/16.0));
+                    int cy=(int)Math.round(py+cell*(((hash>>>20)&15)/16.0));
+                    int radius=Math.max(1,(int)Math.round(cell*0.32));
+                    g.fill(Math.max(left,cx-radius),Math.max(top,cy-radius/2),
+                            Math.min(right,cx+radius),Math.min(bottom,cy+radius/2),fog);
                 }
             }
         }
@@ -925,7 +933,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         // Render only persisted samples from chunks explicitly explored by this player.
         List<TerrainPixel> pixels=new ArrayList<>();
         double unit=Math.max(1.0,Math.min(5.0,cell/16.0));
-        double scale=Math.max(1.2,Math.min(8.0,cell/2.8));
+        double scale=Math.max(0.08,Math.min(24.0,cell/2.8));
         double originX=(left+right)/2.0+panX,originY=(top+bottom)/2.0+panY;
         // Conservative radius in chunk-space: the projection rotates terrain, so a
         // circular bound safely covers every visible corner without scanning all history.
@@ -1175,6 +1183,16 @@ public final class NavigatorSurfaceMapScreen extends Screen {
             lastAutoFitExploredCount = -1;
             return true;
         }
+        // Paradox-style camera angle controls. These affect only the map camera,
+        // never the player camera or the RTS command ray.
+        if (terrain3D && (keyCode == GLFW.GLFW_KEY_Q || keyCode == GLFW.GLFW_KEY_E
+                || keyCode == GLFW.GLFW_KEY_R || keyCode == GLFW.GLFW_KEY_F)) {
+            if (keyCode == GLFW.GLFW_KEY_Q) cameraYaw -= Math.toRadians(5.0);
+            if (keyCode == GLFW.GLFW_KEY_E) cameraYaw += Math.toRadians(5.0);
+            if (keyCode == GLFW.GLFW_KEY_R) cameraPitch = SurfaceTerrainProjection.clampPitch(cameraPitch - Math.toRadians(4.0));
+            if (keyCode == GLFW.GLFW_KEY_F) cameraPitch = SurfaceTerrainProjection.clampPitch(cameraPitch + Math.toRadians(4.0));
+            return true;
+        }
         if (keyCode == GLFW.GLFW_KEY_W || keyCode == GLFW.GLFW_KEY_A
                 || keyCode == GLFW.GLFW_KEY_S || keyCode == GLFW.GLFW_KEY_D) {
             autoFitExplored = false;
@@ -1195,7 +1213,7 @@ public final class NavigatorSurfaceMapScreen extends Screen {
         if (!insideMap(x,y,left,top,right,bottom)) return super.mouseScrolled(x,y,delta);
         double factor=delta>0?1.15:1.0/1.15;
         autoFitExplored=false;
-        double nextZoom=Math.max(0.002,Math.min(4.0,zoom*factor));
+        double nextZoom=Math.max(0.00001,Math.min(4.0,zoom*factor));
         if (nextZoom==zoom) return true;
         double centerX=(left+right)/2.0,centerY=(top+bottom)/2.0;
         // Preserve the world point beneath the cursor while changing scale.
