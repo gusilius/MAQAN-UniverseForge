@@ -76,7 +76,6 @@ public final class GlbPreviewRenderer {
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
         Minecraft minecraft = Minecraft.getInstance();
         if (!RenderSystem.isOnRenderThread()) return false;
-        ResourceLocation texture = textureFor(minecraft, modelId);
         float[] bounds = bounds(model);
         float fullHeight = bounds[4] - bounds[1];
         float modelWidth = bounds[3] - bounds[0];
@@ -105,11 +104,8 @@ public final class GlbPreviewRenderer {
         pose.translate(-centerX, -centerY, -centerZ);
 
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        RenderType renderType = RenderType.entityCutoutNoCull(texture);
-        VertexConsumer vertices = buffers.getBuffer(renderType);
-        renderModelNodes(pose, vertices, model, animationPose);
-
-        buffers.endBatch(renderType);
+        renderModelNodes(pose, buffers, modelId, model, animationPose);
+        buffers.endBatch();
         pose.popPose();
         graphics.disableScissor();
         RenderSystem.enableDepthTest();
@@ -132,11 +128,12 @@ public final class GlbPreviewRenderer {
                 view, yaw, zoom, animationPose);
     }
 
-    private static void renderModelNodes(PoseStack pose, VertexConsumer vertices,
-                                         GlbModelLoader.Model model, GlbAnimationSampler.Pose animationPose) {
+    private static void renderModelNodes(PoseStack pose, MultiBufferSource.BufferSource buffers,
+                                         String modelId, GlbModelLoader.Model model,
+                                         GlbAnimationSampler.Pose animationPose) {
         if (model.nodes().isEmpty()) {
             for (GlbModelLoader.Mesh mesh : model.meshes())
-                emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
+                emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model);
             return;
         }
         Map<Integer, Matrix4f> globals = new java.util.HashMap<>();
@@ -149,9 +146,9 @@ public final class GlbPreviewRenderer {
             if (!globals.containsKey(i)) buildGlobal(model, i, new Matrix4f(), globals, animationPose, new HashSet<>(), 0);
         Set<Integer> visited = new HashSet<>();
         for (int i = 0; i < model.nodes().size(); i++)
-            if (!children.contains(i)) renderNode(pose, vertices, model, i, visited, 0, animationPose, globals);
+            if (!children.contains(i)) renderNode(pose, buffers, modelId, model, i, visited, 0, animationPose, globals);
         for (int i = 0; i < model.nodes().size(); i++)
-            if (!visited.contains(i)) renderNode(pose, vertices, model, i, visited, 0, animationPose, globals);
+            if (!visited.contains(i)) renderNode(pose, buffers, modelId, model, i, visited, 0, animationPose, globals);
     }
 
     private static Matrix4f localMatrix(GlbModelLoader.Node node, GlbAnimationSampler.Pose animationPose,
@@ -210,15 +207,15 @@ public final class GlbPreviewRenderer {
         return renderProfile(graphics, profile, x, y, width, height, view, 0.0F, 1.0F, partialTick);
     }
 
-    private static ResourceLocation textureFor(Minecraft minecraft, String modelId) {
+    private static ResourceLocation textureFor(Minecraft minecraft, String modelId, int materialIndex) {
         ensureWhiteTexture(minecraft);
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
         if (definition == null) return WHITE_TEXTURE;
-        String key = modelId + "@" + NpcModelCatalog.generation();
+        String key = modelId + "@" + NpcModelCatalog.generation() + "#material:" + materialIndex;
         ResourceLocation cached = TEXTURES.get(key);
         if (cached != null) return cached;
         try {
-            // An explicit manifest texture overrides the model's first base-color texture.
+            // An explicit manifest texture overrides the GLB material texture.
             if (definition.texture() != null) {
                 java.util.Optional<Resource> resource = minecraft.getResourceManager().getResource(definition.texture());
                 if (resource.isPresent()) try (InputStream stream = resource.get().open()) {
@@ -230,26 +227,27 @@ public final class GlbPreviewRenderer {
                 }
             }
             GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
-            if (model == null) return WHITE_TEXTURE;
-            for (GlbModelLoader.Material material : model.materials()) {
-                int textureIndex = material.baseColorTexture();
-                if (textureIndex < 0 || textureIndex >= model.textures().size()) continue;
-                int imageIndex = model.textures().get(textureIndex).source();
-                if (imageIndex < 0 || imageIndex >= model.images().size()) continue;
-                GlbModelLoader.ImageAsset asset = model.images().get(imageIndex);
-                try (ByteArrayInputStream stream = new ByteArrayInputStream(asset.data())) {
-                    NativeImage image = NativeImage.read(stream);
-                    ResourceLocation textureId = previewTextureId(key + "#image:" + imageIndex);
-                    minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
-                    TEXTURES.put(key, textureId);
-                    return textureId;
-                }
+            if (model == null || materialIndex < 0 || materialIndex >= model.materials().size())
+                return WHITE_TEXTURE;
+            int textureIndex = model.materials().get(materialIndex).baseColorTexture();
+            if (textureIndex < 0 || textureIndex >= model.textures().size()) return WHITE_TEXTURE;
+            int imageIndex = model.textures().get(textureIndex).source();
+            if (imageIndex < 0 || imageIndex >= model.images().size()) return WHITE_TEXTURE;
+            GlbModelLoader.ImageAsset asset = model.images().get(imageIndex);
+            try (ByteArrayInputStream stream = new ByteArrayInputStream(asset.data())) {
+                NativeImage image = NativeImage.read(stream);
+                ResourceLocation textureId = previewTextureId(key + "#image:" + imageIndex);
+                minecraft.getTextureManager().register(textureId, new DynamicTexture(image));
+                TEXTURES.put(key, textureId);
+                return textureId;
             }
         } catch (Exception failure) {
-            // Keep the renderer resilient to a broken optional image; the model remains visible.
+            // Invalid optional images do not prevent the geometry from rendering.
         }
         return WHITE_TEXTURE;
     }
+
+    private static Minecraft minecraft() { return Minecraft.getInstance(); }
 
     private static ResourceLocation previewTextureId(String key) {
         return new ResourceLocation("wf_people",
@@ -269,7 +267,7 @@ public final class GlbPreviewRenderer {
         return null;
     }
 
-    private static void renderNode(PoseStack pose, VertexConsumer vertices,
+    private static void renderNode(PoseStack pose, MultiBufferSource.BufferSource buffers, String modelId,
                                    GlbModelLoader.Model model, int nodeIndex,
                                    Set<Integer> visited, int depth,
                                    GlbAnimationSampler.Pose animationPose,
@@ -283,22 +281,23 @@ public final class GlbPreviewRenderer {
         if (node.mesh() >= 0 && node.mesh() < model.meshes().size()) {
             GlbModelLoader.Mesh mesh = model.meshes().get(node.mesh());
             if (node.skin() >= 0 && node.skin() < model.skins().size())
-                emitSkinnedMesh(vertices, pose.last().pose(), pose.last().normal(),
+                emitSkinnedMesh(buffers, modelId, pose.last().pose(), pose.last().normal(),
                         mesh, model, model.skins().get(node.skin()), globals.get(nodeIndex), globals);
-            else emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
+            else emitMesh(buffers, modelId, pose.last().pose(), pose.last().normal(), mesh, model);
         }
         for (int child : node.children())
-            renderNode(pose, vertices, model, child, visited, depth + 1, animationPose, globals);
+            renderNode(pose, buffers, modelId, model, child, visited, depth + 1, animationPose, globals);
         pose.popPose();
     }
 
     /** CPU skinning fallback for preview meshes; final vertices are still submitted through the GPU buffer. */
-    private static void emitSkinnedMesh(VertexConsumer out, Matrix4f modelPose, Matrix3f modelNormal,
+    private static void emitSkinnedMesh(MultiBufferSource.BufferSource buffers, String modelId,
+                                        Matrix4f modelPose, Matrix3f modelNormal,
                                         GlbModelLoader.Mesh mesh, GlbModelLoader.Model model,
                                         GlbModelLoader.Skin skin, Matrix4f meshGlobal,
                                         Map<Integer, Matrix4f> globals) {
         if (meshGlobal == null || skin.joints().length == 0) {
-            emitMesh(out, modelPose, modelNormal, mesh, model); return;
+            emitMesh(buffers, modelId, modelPose, modelNormal, mesh, model); return;
         }
         Matrix4f inverseMesh = new Matrix4f(meshGlobal).invert();
         Matrix4f[] jointMatrices = new Matrix4f[skin.joints().length];
@@ -313,7 +312,9 @@ public final class GlbPreviewRenderer {
         for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
             int[] joints = primitive.joints(); float[] weights = primitive.weights();
             if (joints.length == 0 || weights.length == 0) {
-                emitPrimitive(out, modelPose, modelNormal, primitive, model.materials()); continue;
+                emitPrimitive(buffers.getBuffer(RenderType.entityCutoutNoCull(
+                        textureFor(minecraft(), modelId, primitive.material()))),
+                        modelPose, modelNormal, primitive, model.materials()); continue;
             }
             float[] positions = primitive.positions(), normals = primitive.normals(), uv = primitive.uv();
             int[] indices = primitive.indices();
@@ -346,14 +347,20 @@ public final class GlbPreviewRenderer {
             }
             GlbModelLoader.Primitive skinned = new GlbModelLoader.Primitive(
                     deformed, deformedNormals, uv, indices, new int[0], new float[0], primitive.material());
-            emitPrimitive(out, modelPose, modelNormal, skinned, model.materials());
+            emitPrimitive(buffers.getBuffer(RenderType.entityCutoutNoCull(
+                    textureFor(minecraft(), modelId, skinned.material()))),
+                    modelPose, modelNormal, skinned, model.materials());
         }
     }
 
-    private static void emitMesh(VertexConsumer vertices, Matrix4f matrix, Matrix3f normalMatrix,
+    private static void emitMesh(MultiBufferSource.BufferSource buffers, String modelId,
+                                 Matrix4f matrix, Matrix3f normalMatrix,
                                  GlbModelLoader.Mesh mesh, GlbModelLoader.Model model) {
-        for (GlbModelLoader.Primitive primitive : mesh.primitives())
+        for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
+            VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(
+                    textureFor(Minecraft.getInstance(), modelId, primitive.material())));
             emitPrimitive(vertices, matrix, normalMatrix, primitive, model.materials());
+        }
     }
 
     private static void ensureWhiteTexture(Minecraft minecraft) {
