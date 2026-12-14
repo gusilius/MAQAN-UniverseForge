@@ -90,9 +90,10 @@ public class CourtScreen extends Screen {
             String profile = value instanceof String text ? text.trim() : "";
             if (!profile.isBlank() && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
                     g, profile, x, y, w, h, "BUST", 0.0F, 1.0F, 0.0F)) return true;
-            if (character.profession != null && !character.profession.isBlank()
+            Object professionValue = character.props.get("profession");
+            if (professionValue instanceof String profession && !profession.isBlank()
                     && dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
-                    g, "profession", character.profession, x, y, w, h, "BUST", 0.0F)) return true;
+                    g, "profession", profession, x, y, w, h, "BUST", 0.0F)) return true;
             return dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
                     g, "role", "character", x, y, w, h, "BUST", 0.0F);
         } catch (RuntimeException unavailable) {
