@@ -39,6 +39,7 @@ public final class MobCatalogScreen extends Screen {
     private String message = "Выберите мод, существо и постоянный отряд.";
     private LivingEntity preview;
     private String compatibility = "Выберите существо для проверки совместимости.";
+    private List<String> combatCapabilities = List.of();
     private static final String[] PROFILES = { "balanced", "aggressive", "defensive", "passive" };
     private static final String[] ROLES = {
             "general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"
@@ -83,6 +84,7 @@ public final class MobCatalogScreen extends Screen {
     private void refreshPreview() {
         if (preview != null) preview.discard();
         preview = null;
+        combatCapabilities = List.of();
         if (filtered.isEmpty()) { compatibility = "Нет выбранного существа."; return; }
         if (Minecraft.getInstance().level == null) {
             compatibility = "Предпросмотр доступен после входа в мир; реестр найден.";
@@ -94,7 +96,10 @@ public final class MobCatalogScreen extends Screen {
             Entity entity = type.create(Minecraft.getInstance().level);
             if (entity instanceof Mob mob) {
                 preview = mob;
-                compatibility = "Базовый Mob: поддерживается. Особые атаки мода требуют CombatAdapter.";
+                combatCapabilities = dev.worldforge.troops.mc.ExternalMobController.adapterCapabilitiesFor(mob);
+                compatibility = combatCapabilities.isEmpty()
+                        ? "Базовый Mob: поддерживается. Спецатаки: нет зарегистрированного адаптера."
+                        : "Найдено адаптеров атак: " + combatCapabilities.size();
             } else if (entity instanceof LivingEntity living) {
                 compatibility = "Не поддерживается: LivingEntity без Mob-навигации и GoalSelector.";
                 living.discard();
@@ -183,6 +188,9 @@ public final class MobCatalogScreen extends Screen {
             Entry entry = filtered.get(selected);
             g.drawString(font, entry.id().toString(), x + 220, y + 144, 0xFFE4D6B8);
             g.drawString(font, compatibility, x + 220, y + 164, 0xFF8998A8);
+            for (int i = 0; i < Math.min(2, combatCapabilities.size()); i++)
+                g.drawString(font, font.plainSubstrByWidth(combatCapabilities.get(i), 208),
+                        x + 220, y + 176 + i * 10, 0xFF9ED7B0);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
