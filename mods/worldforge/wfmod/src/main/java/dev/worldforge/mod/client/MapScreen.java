@@ -96,6 +96,9 @@ public class MapScreen extends Screen {
     private boolean dragOverview;
     private boolean draggingMap;
     private int mapDragButton = -1;
+    /** A short RMB click is a context-pick; moving RMB remains camera panning. */
+    private boolean pendingContextClick;
+    private double contextClickX, contextClickY;
     private String selectedMarkerId = "";
     private int heraldryRevision = Integer.MIN_VALUE;
     private Map<String, TitleData.Realm> realmsByName = Map.of();
@@ -2041,6 +2044,13 @@ public class MapScreen extends Screen {
         // Left click still selects a province when it is a click rather than a drag.
         draggingMap = button == 0 || button == 1 || button == 2;
         mapDragButton = draggingMap ? button : -1;
+        if (button == 1 && !hasShiftDown()) {
+            pendingContextClick = true;
+            contextClickX = mx;
+            contextClickY = my;
+        } else {
+            pendingContextClick = false;
+        }
         boolean onMapImage = insideMapImage(mx, my);
         if (!onMapImage) return draggingMap;
         if (adminPlacementActive && button == 0) {
@@ -2112,6 +2122,23 @@ public class MapScreen extends Screen {
         return button == 1;
     }
 
+    /** Short right-click selects the map object without changing the strategic camera. */
+    private void contextPick(double mx, double my) {
+        if (!MapTextures.ready() || overUi((int) mx, (int) my) || !insideMapImage(mx, my)) return;
+        Markers.Marker marker = markerAt(mx, my);
+        if (marker != null) {
+            selectedMarkerId = marker.id;
+            selected = 0;
+            selLabel = -1;
+            freeOverlay();
+            PlatformWorkspaceBridge.publish("worldforge", marker.id, marker.type,
+                    marker.name, marker.desc == null ? "" : marker.desc);
+            return;
+        }
+        int province = pixelProvince((int) mx, (int) my);
+        if (province > 0) selectProvince(province);
+    }
+
     /** Отправляет серверу правку в точке карты (пиксель p). */
     private void editAt(int[] p, boolean pick) {
         if (denyLocalPreviewEdit()) return;
@@ -2139,6 +2166,10 @@ public class MapScreen extends Screen {
             return true;
         }
         if (draggingMap && button == mapDragButton && (button == 0 || button == 1 || button == 2)) {
+            if (button == 1 && pendingContextClick) {
+                double totalX = mx - contextClickX, totalY = my - contextClickY;
+                if (totalX * totalX + totalY * totalY > 16.0) pendingContextClick = false;
+            }
             panScreen(dx, dy);
             fitted = true;
             clampCameraToAtlas();
@@ -2150,6 +2181,11 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
         if (dragOverview && button == 0) dragOverview = false;
+        if (button == 1 && pendingContextClick) {
+            pendingContextClick = false;
+            double totalX = mx - contextClickX, totalY = my - contextClickY;
+            if (totalX * totalX + totalY * totalY <= 16.0) contextPick(mx, my);
+        }
         if (draggingMap && button == mapDragButton) {
             draggingMap = false;
             mapDragButton = -1;
