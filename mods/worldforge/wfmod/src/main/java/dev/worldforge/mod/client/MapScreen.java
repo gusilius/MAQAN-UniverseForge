@@ -33,6 +33,21 @@ import java.util.Map;
  */
 public class MapScreen extends Screen {
     private static final int BAR = 0, BOTTOM = 46;
+    private static String adminPlacementType = "";
+    private static String adminPlacementProfile = "";
+    private static boolean adminPlacementActive;
+
+    public static void beginAdminPlacement(String type, String profile) {
+        adminPlacementType = type == null ? "other" : type;
+        adminPlacementProfile = profile == null ? "auto" : profile;
+        adminPlacementActive = true;
+    }
+
+    private static void cancelAdminPlacement() {
+        adminPlacementActive = false;
+        adminPlacementType = "";
+        adminPlacementProfile = "";
+    }
     // A small UUID index is rebuilt at most once per five client ticks, never once per frame.
     private static net.minecraft.client.multiplayer.ClientLevel leaderIndexLevel;
     private static long leaderIndexTick = Long.MIN_VALUE;
@@ -1459,6 +1474,16 @@ public class MapScreen extends Screen {
             g.drawString(font, "Выбрано · клик по карте — сменить", x + 8, y + 74, 0xFF77869A, false);
     }
 
+    private static String typeLabelForAdmin(String type) {
+        return switch (type == null ? "" : type) {
+            case "capital" -> "Столица"; case "city" -> "Город"; case "settlement" -> "Поселение";
+            case "village" -> "Деревня"; case "castle" -> "Замок"; case "fort" -> "Форт";
+            case "port" -> "Порт"; case "camp" -> "Лагерь"; case "army" -> "Подразделение";
+            case "corps" -> "Корпус"; case "unit" -> "Отряд"; case "commander" -> "Командир";
+            case "caravan" -> "Караван"; default -> "Объект";
+        };
+    }
+
     private static String formationTitle(String formation) {
         return switch (formation == null ? "" : formation) {
             case "SCOUT_PATROL" -> "Разведывательный дозор";
@@ -2007,6 +2032,19 @@ public class MapScreen extends Screen {
         mapDragButton = draggingMap ? button : -1;
         boolean onMapImage = insideMapImage(mx, my);
         if (!onMapImage) return draggingMap;
+        if (adminPlacementActive && button == 0) {
+            if (denyLocalPreviewEdit()) { cancelAdminPlacement(); return true; }
+            int[] pixel = screenToPixel(mx, my);
+            TitleData data = MapTextures.titles;
+            int blockX = (int) Math.round((pixel[0] - data.w / 2.0) * data.bpp + mapOriginX());
+            int blockZ = (int) Math.round((pixel[1] - data.h / 2.0) * data.bpp + mapOriginZ());
+            String type = adminPlacementType, profile = adminPlacementProfile;
+            cancelAdminPlacement();
+            String name = typeLabelForAdmin(type) + " " + blockX + "_" + blockZ;
+            command("worldforge marker addat " + type + " " + profile + " " + blockX + " " + blockZ + " " + name);
+            Minecraft.getInstance().setScreen(null);
+            return true;
+        }
         if (button == 0 && !panel.editing()) {
             Markers.Marker marker = markerAt(mx, my);
             if (marker != null) {
@@ -2195,6 +2233,11 @@ public class MapScreen extends Screen {
                 return true;
             }
             return argBox.keyPressed(key, scan, mods);
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && adminPlacementActive) {
+            cancelAdminPlacement();
+            Minecraft.getInstance().setScreen(null);
+            return true;
         }
         if (key == GLFW.GLFW_KEY_TAB) { panel.toggle(); return true; }
         if (nameBox != null && nameBox.visible && nameBox.isFocused()) {
