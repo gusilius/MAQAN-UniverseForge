@@ -587,6 +587,17 @@ public class MapScreen extends Screen {
         }
         panel.render(g, mx, my);
         drawSelectedMarkerInspector(g);
+        if (adminPlacementActive) {
+            int bannerW = Math.min(520, width - 24), bannerX = (width - bannerW) / 2;
+            g.fill(bannerX, 10, bannerX + bannerW, 43, 0xE91A2632);
+            g.renderOutline(bannerX, 10, bannerW, 33, 0xFFE6C068);
+            g.drawCenteredString(font,
+                    "РАЗМЕЩЕНИЕ: " + typeLabelForAdmin(adminPlacementType)
+                            + " · " + adminPlacementProfile,
+                    width / 2, 17, 0xFFFFD987);
+            g.drawCenteredString(font, "ЛКМ — поставить объект · ESC — отменить",
+                    width / 2, 29, 0xFFE0E6ED);
+        }
         super.render(g, mx, my, pt);
         if (hoverProv > 0 && !overUi) {
             List<Component> tip = describe(hoverProv, false);
