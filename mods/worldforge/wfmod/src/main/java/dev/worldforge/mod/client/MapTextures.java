@@ -112,22 +112,47 @@ public final class MapTextures {
             }
         } else if (MapImages.isProp(m)) {
             MapImages.PropInfo pi = MapImages.propInfo(d, m.substring(2));
-            double[] sx = new double[pi.vals.size() + 1], sy = new double[pi.vals.size() + 1];
-            int[] cnt = new int[pi.vals.size() + 1];
-            for (TitleData.Title t : d.allTitles()) {
-                if (t.tier != 0 || t.id >= pi.lut.length || pi.lut[t.id] == 0) continue;
-                int v = pi.lut[t.id];
-                sx[v] += t.capNx * d.w; sy[v] += t.capNy * d.h; cnt[v]++;
+            int valueCount = pi.vals.size() + 1;
+            double[] sx = new double[valueCount], sy = new double[valueCount];
+            int[] count = new int[valueCount];
+            for (TitleData.Title title : d.allTitles()) {
+                if (title.tier != 0 || title.id >= pi.lut.length) continue;
+                int value = pi.lut[title.id];
+                if (value <= 0 || value >= valueCount) continue;
+                sx[value] += title.capNx * d.w;
+                sy[value] += title.capNy * d.h;
+                count[value]++;
             }
-            for (int v = 1; v <= pi.vals.size(); v++) {
-                if (cnt[v] == 0) continue;
-                double mx = sx[v] / cnt[v], my = sy[v] / cnt[v], best = Double.MAX_VALUE, bx = mx, by = my;
-                for (TitleData.Title t : d.allTitles()) {           // центр ставим в ближайшее баронство со значением, чтобы подпись не попала в море
-                    if (t.tier != 0 || t.id >= pi.lut.length || pi.lut[t.id] != v) continue;
-                    double px = t.capNx * d.w, py = t.capNy * d.h, dd = (px - mx) * (px - mx) + (py - my) * (py - my);
-                    if (dd < best) { best = dd; bx = px; by = py; }
+
+            // Find the nearest real barony to each property's centroid in one additional
+            // pass. The previous value-by-value scan was O(values * titles), which became
+            // expensive on large atlases with many distinct culture/faith/resource values.
+            double[] centerX = new double[valueCount], centerY = new double[valueCount];
+            double[] bestDistance = new double[valueCount];
+            double[] bestX = new double[valueCount], bestY = new double[valueCount];
+            java.util.Arrays.fill(bestDistance, Double.POSITIVE_INFINITY);
+            for (int value = 1; value < valueCount; value++) {
+                if (count[value] == 0) continue;
+                centerX[value] = sx[value] / count[value];
+                centerY[value] = sy[value] / count[value];
+            }
+            for (TitleData.Title title : d.allTitles()) {
+                if (title.tier != 0 || title.id >= pi.lut.length) continue;
+                int value = pi.lut[title.id];
+                if (value <= 0 || value >= valueCount || count[value] == 0) continue;
+                double px = title.capNx * d.w, py = title.capNy * d.h;
+                double dx = px - centerX[value], dy = py - centerY[value];
+                double distance = dx * dx + dy * dy;
+                if (distance < bestDistance[value]) {
+                    bestDistance[value] = distance;
+                    bestX[value] = px;
+                    bestY[value] = py;
                 }
-                out.add(new Label(pi.vals.get(v - 1), bx, by, pi.area[v - 1] / (d.bpp * d.bpp) * 0.5));
+            }
+            for (int value = 1; value < valueCount; value++) {
+                if (count[value] == 0) continue;
+                out.add(new Label(pi.vals.get(value - 1), bestX[value], bestY[value],
+                        pi.area[value - 1] / (d.bpp * d.bpp) * 0.5));
             }
         } else {
             int ti = -1;
