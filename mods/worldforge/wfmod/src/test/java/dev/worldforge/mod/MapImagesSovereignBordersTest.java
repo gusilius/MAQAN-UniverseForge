@@ -19,17 +19,33 @@ class MapImagesSovereignBordersTest {
 
         short[] province = data.pixels();
         int[] realm = data.realmLut();
+        int expectedBoundaries = 0;
         for (int z = 0; z < height; z++) {
             for (int x = 0; x < width; x++) {
                 int index = z * width + x;
+                int provinceId = province[index] & 0xFFFF;
+                int a = provinceId > 0 && provinceId < realm.length ? realm[provinceId] : 0;
                 if (x + 1 < width) {
-                    int a = realm[province[index] & 0xFFFF];
-                    int b = realm[province[index + 1] & 0xFFFF];
-                    if (a == b) assertFalse(mask[index] && mask[index + 1] && x == 0,
-                            "same-state interior must not be marked as a sovereign boundary");
+                    int nextId = province[index + 1] & 0xFFFF;
+                    int b = nextId > 0 && nextId < realm.length ? realm[nextId] : 0;
+                    if (a != b && (a > 0 || b > 0)) {
+                        expectedBoundaries++;
+                        assertTrue(mask[index], "left side of an east-west sovereign border must be marked");
+                        assertTrue(mask[index + 1], "right side of an east-west sovereign border must be marked");
+                    }
+                }
+                if (z + 1 < height) {
+                    int nextId = province[index + width] & 0xFFFF;
+                    int b = nextId > 0 && nextId < realm.length ? realm[nextId] : 0;
+                    if (a != b && (a > 0 || b > 0)) {
+                        expectedBoundaries++;
+                        assertTrue(mask[index], "upper side of a north-south sovereign border must be marked");
+                        assertTrue(mask[index + width], "lower side of a north-south sovereign border must be marked");
+                    }
                 }
             }
         }
+        assertTrue(expectedBoundaries > 0, "fixture must contain adjacent sovereign territories");
     }
 
     @Test
