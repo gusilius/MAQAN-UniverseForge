@@ -44,9 +44,11 @@ public final class GlbModelLoader {
     public record AnimationSampler(float[] times, float[] values, String interpolation, int components) {}
     public record AnimationChannel(int sampler, int node, String path) {}
     public record Animation(String name, List<AnimationSampler> samplers, List<AnimationChannel> channels) {}
+    public record ImageAsset(String mimeType, byte[] data) {}
+    public record Texture(int source, int sampler) {}
     public record Model(List<Mesh> meshes, List<Node> nodes, List<Skin> skins,
-                        List<Material> materials, List<Animation> animations,
-                        float durationSeconds, int vertexCount, int triangleCount) {}
+                        List<Material> materials, List<Texture> textures, List<ImageAsset> images,
+                        List<Animation> animations, float durationSeconds, int vertexCount, int triangleCount) {}
 
     public static Model load(ResourceManager manager, NpcModelCatalog.Definition definition) throws IOException {
         Resource resource = manager.getResource(definition.model())
@@ -123,6 +125,14 @@ public final class GlbModelLoader {
 
         Model decode() throws IOException {
             List<Material> materials = decodeMaterials();
+            List<Texture> textures = decodeTextures();
+            List<ImageAsset> images = decodeImages();
+            for (Texture texture : textures)
+                if (texture.source() < 0 || texture.source() >= images.size())
+                    throw new IOException("Texture image source index is out of range");
+            for (Material material : materials)
+                if (material.baseColorTexture() < -1 || material.baseColorTexture() >= textures.size())
+                    throw new IOException("Material baseColorTexture index is out of range");
             List<Mesh> meshes = decodeMeshes(materials.size());
             List<Node> nodes = decodeNodes();
             List<Skin> skins = decodeSkins();
@@ -132,7 +142,63 @@ public final class GlbModelLoader {
                 for (AnimationSampler sampler : animation.samplers())
                     for (float time : sampler.times()) duration = Math.max(duration, time);
             return new Model(List.copyOf(meshes), List.copyOf(nodes), List.copyOf(skins),
-                    List.copyOf(materials), List.copyOf(animations), duration, vertices, triangles);
+                    List.copyOf(materials), List.copyOf(textures), List.copyOf(images),
+                    List.copyOf(animations), duration, vertices, triangles);
+        }
+
+        private List<Texture> decodeTextures() throws IOException {
+            List<Texture> result = new ArrayList<>();
+            for (JsonElement element : array(root, "textures")) {
+                JsonObject texture = element.getAsJsonObject();
+                int source = integer(texture, "source", -1);
+                if (source < 0) throw new IOException("Texture must reference an image source");
+                result.add(new Texture(source, integer(texture, "sampler", -1)));
+            }
+            return result;
+        }
+
+        private List<ImageAsset> decodeImages() throws IOException {
+            List<ImageAsset> result = new ArrayList<>();
+            for (JsonElement element : array(root, "images")) {
+                JsonObject image = element.getAsJsonObject();
+                String mime = string(image, "mimeType", "").toLowerCase(java.util.Locale.ROOT);
+                byte[] data;
+                if (image.has("bufferView")) {
+                    if (!"image/png".equals(mime) && !"image/jpeg".equals(mime))
+                        throw new IOException("Embedded GLB images must declare image/png or image/jpeg");
+                    int viewIndex = integer(image, "bufferView", -1);
+                    if (viewIndex < 0 || viewIndex >= views.size())
+                        throw new IOException("Image bufferView is out of range");
+                    JsonObject view = views.get(viewIndex).getAsJsonObject();
+                    if (integer(view, "buffer", 0) != 0)
+                        throw new IOException("Image references unsupported external buffer");
+                    int offset = integer(view, "byteOffset", 0);
+                    int length = integer(view, "byteLength", -1);
+                    long end = (long) offset + length;
+                    if (offset < 0 || length <= 0 || length > 16 * 1024 * 1024 || end > bin.capacity())
+                        throw new IOException("Embedded image exceeds BIN bounds or size limit");
+                    data = new byte[length];
+                    ByteBuffer source = bin.duplicate();
+                    source.position(offset);
+                    source.get(data);
+                } else if (string(image, "uri", "").startsWith("data:")) {
+                    String uri = string(image, "uri", "");
+                    int comma = uri.indexOf(',');
+                    if (comma < 0) throw new IOException("Malformed image data URI");
+                    String header = uri.substring(0, comma).toLowerCase(java.util.Locale.ROOT);
+                    mime = header.contains("image/png") ? "image/png" : header.contains("image/jpeg") ? "image/jpeg" : "";
+                    if (!header.endsWith(";base64") || mime.isEmpty())
+                        throw new IOException("Only base64 PNG/JPEG image data URIs are supported");
+                    try { data = java.util.Base64.getDecoder().decode(uri.substring(comma + 1)); }
+                    catch (IllegalArgumentException invalid) { throw new IOException("Malformed base64 image URI", invalid); }
+                    if (data.length == 0 || data.length > 16 * 1024 * 1024)
+                        throw new IOException("Image data URI exceeds size limit");
+                } else {
+                    throw new IOException("Image must be embedded in GLB or use a base64 PNG/JPEG data URI");
+                }
+                result.add(new ImageAsset(mime, data));
+            }
+            return result;
         }
 
         private List<Material> decodeMaterials() throws IOException {
