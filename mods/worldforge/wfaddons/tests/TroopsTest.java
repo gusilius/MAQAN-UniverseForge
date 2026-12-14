@@ -401,7 +401,7 @@ public class TroopsTest {
         check(parsed.size() == 1 && parsed.get(0).sz() == 4 && parsed.get(0).cost().get("wood") == 8, "разбор списка зданий");
 
         // призыв из армии и жалованье
-        check(d.validate().isEmpty() && d.armyMap.size() == 6, "army_map в данных " + d.armyMap);
+        check(d.validate().isEmpty() && d.armyMap.size() == 7 && "scout".equals(d.armyMap.get("scout")), "army_map includes the canonical scout mapping " + d.armyMap);
         Map<String, Integer> army = new LinkedHashMap<>(); army.put("levy", 400); army.put("spear", 95); army.put("archer", 30); army.put("siege", 5);
         Muster.Plan pl = Muster.plan(army, 50, d.armyTypes());
         check(pl.total() == 50 && pl.soldiers().get("levy_spear") == 40 && pl.soldiers().get("pikeman") == 9 && pl.soldiers().get("archer") == 1, "план призыва " + pl.soldiers());
