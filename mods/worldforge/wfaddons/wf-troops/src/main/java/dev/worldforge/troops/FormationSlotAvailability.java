@@ -55,7 +55,11 @@ public final class FormationSlotAvailability {
                         double ox = other[0] - (x + 0.5D), oz = other[1] - (z + 0.5D);
                         if (ox * ox + oz * oz < 1.0D) { overlaps = true; break; }
                     }
-                    if (!overlaps) return new double[]{x + 0.5D, z + 0.5D};
+                    // Keep the resolved feet height with the slot. X/Z remain the
+                    // first two coordinates for navigation adapters; renderers and
+                    // validation can now use the exact same support surface instead
+                    // of re-reading a heightmap that may point at a tree trunk.
+                    if (!overlaps) return new double[]{x + 0.5D, z + 0.5D, y};
                 }
             }
         }
