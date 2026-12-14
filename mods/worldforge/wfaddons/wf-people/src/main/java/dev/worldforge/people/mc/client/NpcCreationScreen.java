@@ -21,6 +21,7 @@ public final class NpcCreationScreen extends Screen {
     private EditBox name;
     private float yaw = 0.0F, zoom = 1.0F;
     private boolean dragging;
+    private float previewSeconds;
     private double lastMouseX;
     private String message = "Выберите модель и настройте внешний вид.";
 
@@ -93,6 +94,12 @@ public final class NpcCreationScreen extends Screen {
     }
 
     @Override
+    public void tick() {
+        super.tick();
+        previewSeconds += 0.05F;
+    }
+
+    @Override
     public boolean isPauseScreen() { return false; }
 
     @Override
@@ -119,7 +126,7 @@ public final class NpcCreationScreen extends Screen {
                     yaw, zoom, partialTick)
                     : GlbPreviewRenderer.renderAnimated(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
-                    yaw, zoom, idleClip, tickCount / 20.0F, true, partialTick);
+                    yaw, zoom, idleClip, previewSeconds, true, partialTick);
             if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
         }
         if (profile().isBlank() || !GlbPreviewRenderer.isDecoded(profile())) {
