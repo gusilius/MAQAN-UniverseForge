@@ -63,6 +63,24 @@ final class PeopleCommands {
                                                                                                 StringArgumentType.getString(c, "traits"),
                                                                                                 IntegerArgumentType.getInteger(c, "age"),
                                                                                                 StringArgumentType.getString(c, "origin"))))))))))))
+                .then(Commands.literal("createvisual")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("profession", StringArgumentType.word())
+                                        .then(Commands.argument("gender", StringArgumentType.word())
+                                                .then(Commands.argument("culture", StringArgumentType.word())
+                                                        .then(Commands.argument("traits", StringArgumentType.word())
+                                                                .then(Commands.argument("age", IntegerArgumentType.integer(1, 120))
+                                                                        .then(Commands.argument("origin", StringArgumentType.word())
+                                                                                .then(Commands.argument("profile", StringArgumentType.word())
+                                                                                        .executes(c -> spawnOwned(c.getSource(),
+                                                                                                StringArgumentType.getString(c, "name"), 1,
+                                                                                                StringArgumentType.getString(c, "profession"),
+                                                                                                StringArgumentType.getString(c, "gender"),
+                                                                                                StringArgumentType.getString(c, "culture"),
+                                                                                                StringArgumentType.getString(c, "traits"),
+                                                                                                IntegerArgumentType.getInteger(c, "age"),
+                                                                                                StringArgumentType.getString(c, "origin"),
+                                                                                                StringArgumentType.getString(c, "profile"))))))))))))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
@@ -96,6 +114,15 @@ final class PeopleCommands {
                                   String requestedProfession, String requestedGender,
                                   String requestedCulture, String requestedTraits,
                                   int requestedAge, String requestedOrigin) throws CommandSyntaxException {
+        return spawnOwned(source, requestedName, count, requestedProfession, requestedGender,
+                requestedCulture, requestedTraits, requestedAge, requestedOrigin, "");
+    }
+
+    private static int spawnOwned(CommandSourceStack source, String requestedName, int count,
+                                  String requestedProfession, String requestedGender,
+                                  String requestedCulture, String requestedTraits,
+                                  int requestedAge, String requestedOrigin,
+                                  String requestedProfile) throws CommandSyntaxException {
         ServerPlayer player=source.getPlayerOrException();
         if(!player.isCreative()){
             source.sendFailure(Component.literal("Создание произвольных NPC доступно в творческом режиме."));
@@ -125,6 +152,11 @@ final class PeopleCommands {
         String culture = requestedCulture == null ? "none" : requestedCulture.trim();
         String traits = requestedTraits == null ? "none" : requestedTraits.trim();
         String origin = requestedOrigin == null ? "creative_spawn" : requestedOrigin.trim().toLowerCase(java.util.Locale.ROOT);
+        String visualProfile = requestedProfile == null ? "" : requestedProfile.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!visualProfile.isEmpty() && !visualProfile.matches("[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,192}")) {
+            source.sendFailure(Component.literal("Некорректный ID визуального профиля модели."));
+            return 0;
+        }
         if (!java.util.Set.of("m", "f", "x").contains(gender)
                 || !culture.matches("[a-zA-Z0-9_.-]{1,48}")
                 || !traits.matches("[a-zA-Z0-9_.,-]{1,256}")
@@ -162,6 +194,7 @@ final class PeopleCommands {
             }
             character.props.put("npc.owner_uuid",owner);
             character.props.put("npc.origin",origin);
+            if (!visualProfile.isEmpty()) character.props.put("visual.model_profile", visualProfile);
             // A player-created command unit is an adult, canonical wf_people person.
             // Its skills/profession are stored on Character, not on a vanilla mob.
             character.birthYear = PeopleMod.YEAR - requestedAge;
