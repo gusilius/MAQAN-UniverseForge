@@ -483,8 +483,7 @@ public final class MapImages {
             edges(lab, w, h, e, true);
             inkEdges(img, e, 0xFF493326, ti > 0 ? 0.76 : 0.58);
             if (d.realmList().size() > 1) {
-                boolean[] sovereignEdges = new boolean[w * h];
-                realmEdges(d, sovereignEdges, true);
+                boolean[] sovereignEdges = sovereignBoundaryMask(d, true);
                 inkEdges(img, sovereignEdges, 0xFF38271D, 0.78);
                 inkEdges(img, sovereignEdges, 0xFFC19A5B, 0.16);
             }
