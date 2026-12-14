@@ -2788,7 +2788,7 @@ public final class CommandScreen extends Screen {
         return Math.max(72, Math.min(220, height - 42));
     }
 
-    private int panelW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : Math.max(1, Math.min(PANEL_W, width - 8)); }
+    private int panelW() { return embeddedInMaqan ? conceptWindowRect(false)[2] : Math.max(1, Math.min(npcCreateOpen && !creatorTroopsTab && !creatorArmyTab ? 340 : PANEL_W, width - 8)); }
     private int panelX() { return embeddedInMaqan ? conceptWindowRect(false)[0] : Math.max(0, width - panelW() - 4); }
     private int panelY() { return embeddedInMaqan ? conceptWindowRect(false)[1] : 26; }
     private int panelH() { return embeddedInMaqan ? conceptWindowRect(false)[3] : Math.max(3, height - panelY() - 56); }
@@ -3424,6 +3424,11 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         mx = x; my = y;
+        if (button == 0 && npcCreateOpen && !creatorTroopsTab && !creatorArmyTab
+                && x >= panelX() + panelW() - 124 && x < panelX() + panelW() - 12
+                && y >= panelY() + 32 && y < panelY() + 220) {
+            npcPreviewDragging = true; npcPreviewLastX = x; return true;
+        }
         if(layoutEditorOpen) {
             if(button==0)return layoutEditorClick(x,y);
             return true;
@@ -3742,6 +3747,7 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
+        if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
         if(button==0)pressedCustomButtonKey="";
         if(layoutEditorOpen) {
             if(button==0){
@@ -4050,6 +4056,11 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         mx = x; my = y;
+        if (npcPreviewDragging && button == 0) {
+            npcPreviewYaw += (float) (x - npcPreviewLastX) * 1.2F;
+            npcPreviewLastX = x;
+            return true;
+        }
         if(layoutEditorOpen && button==0 && (layoutEditorDragging||layoutEditorResizing)
                 && layoutEditorStartBounds!=null
                 && !(layoutEditorSelected.startsWith("panel:")||layoutEditorSelected.startsWith("button:"))) {
@@ -4133,6 +4144,12 @@ public final class CommandScreen extends Screen {
             }
         }
         if(layoutEditorOpen)return true;
+        if (npcCreateOpen && !creatorTroopsTab && !creatorArmyTab
+                && x >= panelX() + panelW() - 124 && x < panelX() + panelW() - 12
+                && y >= panelY() + 32 && y < panelY() + 220) {
+            npcPreviewZoom = Math.max(0.45F, Math.min(3.0F, npcPreviewZoom + (delta > 0 ? 0.12F : -0.12F)));
+            return true;
+        }
         if(npcCreateOpen&&inNpcCreatePanel(x,y))return true;
         if(recruitOpen&&inRecruitPanel(x,y)){
             int visibleRows=Math.max(1,(recruitPanelH()-39-34)/23);
