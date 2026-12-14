@@ -456,4 +456,29 @@ class SquadRosterTest {
     }
 
 
+
+    @Test
+    void externalMobRosterIdentityAndOrdersSurviveSquadSaveReload() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Modded company", java.util.List.of("soldier-1"));
+        Squads.MemberRef mob = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB,
+                "8d4e4d3b-0d3c-4d2b-9a6f-efc02a2f5e71");
+        assertTrue(squads.addMember(squad.id, mob));
+        squad.queue.addLast(new Squads.Order(Squads.Kind.ATTACK, 0, 0,
+                "3b4a2b7e-1d8c-4c6d-a0b8-5ef18d12a8b2"));
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        Squads.Squad loaded = restored.get(squad.id);
+        assertNotNull(loaded);
+        assertTrue(restored.rosterOf(squad.id).contains(mob));
+        assertEquals(Squads.Kind.ATTACK, loaded.current().kind());
+        assertEquals("3b4a2b7e-1d8c-4c6d-a0b8-5ef18d12a8b2", loaded.current().target());
+
+        assertTrue(restored.removeMember(squad.id, mob));
+        assertFalse(restored.rosterOf(squad.id).contains(mob));
+        assertEquals(1, loaded.members.size(),
+                "releasing the external mob must not remove the native troop from the squad");
+    }
+
 }
