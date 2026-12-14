@@ -48,6 +48,9 @@ public final class ClientWorldMapBootstrap {
     private static String dimension = "";
     private static int scanTicks, composeTicks;
     private static boolean dirty;
+    private static boolean storeLoading;
+    private static boolean storeLoaded;
+    private static final java.util.List<ClientPoliticalExplorationStore.ChunkRecord> pendingStoreWrites = new java.util.ArrayList<>();
 
     private ClientWorldMapBootstrap() {}
 
@@ -72,11 +75,34 @@ public final class ClientWorldMapBootstrap {
             dimension = currentDimension;
             scanTicks = composeTicks = 0;
             dirty = false;
+            storeLoading = true;
+            storeLoaded = false;
+            pendingStoreWrites.clear();
             ClientState.state = null;
+            ClientPoliticalExplorationStore.load(currentDimension).whenComplete((records, error) ->
+                    mc.execute(() -> {
+                        if (!currentDimension.equals(dimension)) return;
+                        if (error == null && records != null) for (ClientPoliticalExplorationStore.ChunkRecord record : records) {
+                            long packed = key(record.chunkX(), record.chunkZ());
+                            int[] colors = record.terrain();
+                            ExploredChunk restored = new ExploredChunk();
+                            long landMask = record.landMask();
+                            for (int i = 0; i < CHUNK_PIXELS * CHUNK_PIXELS; i++) {
+                                restored.known[i] = true;
+                                restored.terrain[i] = colors[i];
+                                restored.land[i] = (landMask & (1L << i)) != 0;
+                            }
+                            EXPLORED.putIfAbsent(packed, restored);
+                        }
+                        storeLoading = false;
+                        storeLoaded = true;
+                        dirty = !EXPLORED.isEmpty();
+                    }));
             ClientState.terrain = null;
             ClientState.localWorldSnapshot = false;
         }
 
+        if (!storeLoaded) return;
         if (++scanTicks >= SCAN_INTERVAL) {
             scanTicks = 0;
             enqueueLoadedChunks(mc);
@@ -89,10 +115,22 @@ public final class ClientWorldMapBootstrap {
             int cx = chunkX(packed), cz = chunkZ(packed);
             if (!mc.level.hasChunk(cx, cz)) continue;
             ExploredChunk chunk = EXPLORED.computeIfAbsent(packed, ignored -> new ExploredChunk());
-            if (sampleLoadedChunk(mc, cx, cz, chunk)) dirty = true;
+            if (sampleLoadedChunk(mc, cx, cz, chunk)) {
+                dirty = true;
+                if (chunk.complete()) {
+                    int[] colors = chunk.terrain.clone();
+                    long landMask = 0L;
+                    for (int i = 0; i < chunk.land.length; i++) if (chunk.land[i]) landMask |= 1L << i;
+                    pendingStoreWrites.add(new ClientPoliticalExplorationStore.ChunkRecord(cx, cz, colors, landMask));
+                }
+            }
             processed++;
         }
 
+        if (!pendingStoreWrites.isEmpty()) {
+            ClientPoliticalExplorationStore.append(dimension, java.util.List.copyOf(pendingStoreWrites));
+            pendingStoreWrites.clear();
+        }
         if (dirty && ++composeTicks >= COMPOSE_INTERVAL) {
             composeTicks = 0;
             publishAtlas(mc);
