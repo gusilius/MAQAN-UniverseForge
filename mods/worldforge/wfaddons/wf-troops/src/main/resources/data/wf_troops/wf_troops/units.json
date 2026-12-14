@@ -5,7 +5,8 @@
     "archer": "archer",
     "cavalry": "light_cavalry",
     "knight": "knight",
-    "siege": "ram"
+    "siege": "ram",
+    "scout": "scout"
   },
   "units": [
     {
