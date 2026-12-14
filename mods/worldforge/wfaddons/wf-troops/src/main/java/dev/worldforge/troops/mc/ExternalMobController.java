@@ -225,9 +225,14 @@ final class ExternalMobController {
                     double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
                     if (!Double.isFinite(followRange) || followRange < 4.0) followRange = 16.0;
                     double attackRange = ranged ? Math.min(24.0, followRange) : meleeReach;
+                    boolean defensive = "defensive".equals(profile);
+                    if (defensive) attackRange = Math.min(8.0, attackRange);
                     double distanceSq = mob.distanceToSqr(living);
                     if (distanceSq > attackRange * attackRange) {
-                        if (--repathDelay <= 0 || navigation.isDone()) {
+                        if (defensive) {
+                            // Defensive profile holds its ground instead of chasing beyond its guard radius.
+                            navigation.stop();
+                        } else if (--repathDelay <= 0 || navigation.isDone()) {
                             repathDelay = 5;
                             navigation.moveTo(living, movementSpeed());
                         }
