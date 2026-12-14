@@ -191,7 +191,8 @@ public class MapScreen extends Screen {
                 + (realm == null ? " · без государства" : " · государство: " + realm.name);
         PlatformWorkspaceBridge.publish("worldforge", "province:" + prov,
                 "PROVINCE", selectedTitle.name, summary);
-        centerOnProvince(prov);
+        // Selection must not steal the strategic camera. Paradox-style map
+        // navigation keeps the current viewport; explicit focus uses C/F or the inspector action.
     }
 
     void centerOnProvince(int prov) {
@@ -2031,7 +2032,7 @@ public class MapScreen extends Screen {
                         "PROVINCE", selectedTitle.name, summary);
                 if (MapImages.isDip(ClientState.mode) && r != null && !ClientState.mode.equals(MapImages.DIP + r.id)) setMode(MapImages.DIP + r.id, true);
                 panel.onSelected(prov);
-                centerOnProvince(prov);
+                // Do not recenter on every province click; preserve deliberate map navigation.
             } else {
                 selected = 0;
                 selectedMarkerId = "";
