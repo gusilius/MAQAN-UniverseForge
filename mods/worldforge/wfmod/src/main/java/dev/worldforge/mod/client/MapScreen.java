@@ -353,6 +353,33 @@ public class MapScreen extends Screen {
         fitted = true;
     }
 
+    /**
+     * Keep the political atlas inside the viewport when it is larger, but center it
+     * on an axis when zoomed far enough out to show the complete world. The old
+     * min(max()) clamp pinned undersized maps to the top-left corner.
+     */
+    private void clampCameraToAtlas() {
+        if (!MapTextures.ready() || zoom <= 0.0) return;
+        double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
+        camX = mapW <= width ? (width - mapW) * 0.5
+                : Math.max(width - mapW, Math.min(0.0, camX));
+        camY = mapH <= height ? (height - mapH) * 0.5
+                : Math.max(height - mapH, Math.min(0.0, camY));
+    }
+
+    /** Fits the entire political atlas without changing its geographic aspect ratio. */
+    private void fitWholePoliticalAtlas() {
+        if (!MapTextures.ready()) return;
+        double contain = Math.min(width / (double) MapTextures.w,
+                height / (double) MapTextures.h);
+        zoom = Math.max(0.025, contain);
+        camX = (width - MapTextures.w * zoom) * 0.5;
+        camY = (height - MapTextures.h * zoom) * 0.5;
+        fitted = true;
+        fittedWidth = width;
+        fittedHeight = height;
+    }
+
     private void centerOnPlayer() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !MapTextures.ready()) return;
@@ -362,8 +389,7 @@ public class MapScreen extends Screen {
         camX += width / 2.0 - s[0];
         camY += height / 2.0 - s[1];
         double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
-        camX = Math.min(0.0D, Math.max(width - mapW, camX));
-        camY = Math.min(0.0D, Math.max(height - mapH, camY));
+        clampCameraToAtlas();
     }
 
     private void freeOverlay() {
@@ -411,7 +437,10 @@ public class MapScreen extends Screen {
             MapTextures.release();
         }
         MapTextures.ensure(ClientState.mode);
-        g.fill(0, 0, width, height, 0xFF12141B);
+        // Deep cartographic background remains visible around the atlas when the
+        // whole political world is zoomed out; it is not a second map or a crop frame.
+        g.fill(0, 0, width, height, 0xFF101722);
+        g.fill(0, 0, width, Math.max(1, height / 3), 0xFF131D2A);
         if (!MapTextures.ready()) {
             g.drawCenteredString(font, ClientState.state == null ? "На этой планете нет политической карты" : "Строю карту…", width / 2, height / 2, 0xFFE8E2D0);
             super.render(g, mx, my, pt);
@@ -433,6 +462,7 @@ public class MapScreen extends Screen {
         g.blit(MapTextures.id, 0, 0, 0f, 0f, MapTextures.w, MapTextures.h, MapTextures.w, MapTextures.h);
         if (ovId != null) g.blit(ovId, ovX, ovY, 0f, 0f, ovW, ovH, ovW, ovH);
         g.pose().popPose();
+        drawPoliticalAtlasFrame(g, mxp, myp, mw, mh);
         drawCompassRose(g, mxp, myp, mw, mh);
 
         drawLabels(g);
@@ -471,6 +501,25 @@ public class MapScreen extends Screen {
         if (hoveredMarker != null && !overUi)
             g.renderComponentTooltip(font, describeMarker(hoveredMarker), mx, my);
         if (!embeddedInMaqan) for (Slot sl : slots) if (sl.hit(mx, my)) g.renderTooltip(font, Component.literal(isCurrent(sl.key) ? modeName(sl.key) : (slots.indexOf(sl) + 1) + ": " + modeName(sl.key)), mx, my);
+    }
+
+    /** Restrained grand-strategy cartographic frame around the political atlas. */
+    private void drawPoliticalAtlasFrame(GuiGraphics g, int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0) return;
+        int left = Math.max(0, x), top = Math.max(0, y);
+        int right = Math.min(width, x + w), bottom = Math.min(height, y + h);
+        if (right <= left || bottom <= top) return;
+        g.renderOutline(left, top, right - left, bottom - top, 0x887D8B9A);
+        int tick = Math.max(5, Math.min(14, Math.min(right - left, bottom - top) / 24));
+        int c = 0xB8C3C9B8;
+        g.fill(left, top, left + tick, top + 1, c);
+        g.fill(left, top, left + 1, top + tick, c);
+        g.fill(right - tick, top, right, top + 1, c);
+        g.fill(right - 1, top, right, top + tick, c);
+        g.fill(left, bottom - 1, left + tick, bottom, c);
+        g.fill(left, bottom - tick, left + 1, bottom, c);
+        g.fill(right - tick, bottom - 1, right, bottom, c);
+        g.fill(right - 1, bottom - tick, right, bottom, c);
     }
 
     // ---- оформление: рамки со скосом, как у слотов инвентаря
@@ -1928,8 +1977,7 @@ public class MapScreen extends Screen {
             camX += dx;
             camY += dy;
             double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
-            camX = Math.min(0.0D, Math.max(width - mapW, camX));
-            camY = Math.min(0.0D, Math.max(height - mapH, camY));
+            clampCameraToAtlas();
             return true;
         }
         return false;
@@ -1957,23 +2005,19 @@ public class MapScreen extends Screen {
         if (panel.scrolled(mx, my, delta)) return true;
         if (panel.contains(mx, my)) return true;
         if (overUi((int) mx, (int) my)) return true;
-        // Zoom is anchored to the cursor anywhere in the map viewport, including
-        // exposed edges after panning; blank canvas must never become a dead zone.
-        // The atlas always covers the complete screen viewport. Allowing zoom below
-        // the fit scale exposed a small centered square surrounded by dead canvas.
-        // Zooming out now reaches the full-screen world overview, never a floating tile.
-        double fitZoom = Math.max(width / (double) MapTextures.w,
+        // Zoom toward the cursor. Permit zooming OUT below the cover scale so the
+        // complete political world can be inspected; when the atlas is smaller than
+        // the viewport, center it instead of pinning it to a corner.
+        double containZoom = Math.min(width / (double) MapTextures.w,
                 height / (double) MapTextures.h);
-        double nz = Math.max(fitZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
+        double minZoom = Math.max(0.025, containZoom * 0.72);
+        double nz = Math.max(minZoom, Math.min(24.0D, zoom * Math.exp(delta * 0.25D)));
         double anchorX = (mx - camX) / zoom;
         double anchorY = (my - camY) / zoom;
         camX = mx - anchorX * nz;
         camY = my - anchorY * nz;
         zoom = nz;
-        // Clamp panning so the viewport cannot drift off the atlas into empty space.
-        double mapW = MapTextures.w * zoom, mapH = MapTextures.h * zoom;
-        camX = Math.min(0.0D, Math.max(width - mapW, camX));
-        camY = Math.min(0.0D, Math.max(height - mapH, camY));
+        clampCameraToAtlas();
         return true;
     }
 
@@ -1996,7 +2040,21 @@ public class MapScreen extends Screen {
                 || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT)) { camX += step; moved = true; }
         if (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_D)
                 || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT)) { camX -= step; moved = true; }
-        if (moved) fitted = true;
+        if (moved) { fitted = true; clampCameraToAtlas(); }
+        // Edge scrolling is intentionally scoped to the political MapScreen.
+        // It never touches the Minecraft player camera or the RTS ray pipeline.
+        double mouseX = minecraft.mouseHandler.xpos() * width / minecraft.getWindow().getScreenWidth();
+        double mouseY = minecraft.mouseHandler.ypos() * height / minecraft.getWindow().getScreenHeight();
+        int edge = 12;
+        if (mouseX >= 0 && mouseX < width && mouseY >= 0 && mouseY < height) {
+            double edgeX = mouseX < edge ? 1.0 : mouseX >= width - edge ? -1.0 : 0.0;
+            double edgeY = mouseY < edge ? 1.0 : mouseY >= height - edge ? -1.0 : 0.0;
+            if (edgeX != 0 || edgeY != 0) {
+                double speed = 7.0 * (InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT) ? 2.5 : 1.0);
+                camX += edgeX * speed; camY += edgeY * speed;
+                clampCameraToAtlas();
+            }
+        }
     }
 
     @Override
@@ -2049,6 +2107,7 @@ public class MapScreen extends Screen {
             if (i < m.size()) { setMode(m.get(i)); return true; }
         }
         if (key == GLFW.GLFW_KEY_C) { centerOnPlayer(); return true; }
+        if (key == GLFW.GLFW_KEY_F) { fitWholePoliticalAtlas(); return true; }
         if (key == GLFW.GLFW_KEY_O && MapTextures.ready()) {
             if (denyLocalPreviewEdit()) return true;
             Minecraft mc = Minecraft.getInstance();
