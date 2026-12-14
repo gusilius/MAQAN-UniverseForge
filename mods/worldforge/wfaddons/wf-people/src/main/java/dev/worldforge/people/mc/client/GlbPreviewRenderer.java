@@ -63,7 +63,15 @@ public final class GlbPreviewRenderer {
     public static boolean renderProfile(GuiGraphics graphics, String modelId,
                                         int x, int y, int width, int height, View view,
                                         float yawDegrees, float zoom, float partialTick) {
-        GlbModelLoader.Model model = resolveModel(modelId);
+        return renderProfileInternal(graphics, modelId, resolveModel(modelId), x, y, width, height,
+                view, yawDegrees, zoom, null);
+    }
+
+    private static boolean renderProfileInternal(GuiGraphics graphics, String modelId,
+                                                  GlbModelLoader.Model model,
+                                                  int x, int y, int width, int height, View view,
+                                                  float yawDegrees, float zoom,
+                                                  GlbAnimationSampler.Pose animationPose) {
         if (model == null || model.meshes().isEmpty() || width < 12 || height < 12) return false;
         Minecraft minecraft = Minecraft.getInstance();
         if (!RenderSystem.isOnRenderThread()) return false;
@@ -98,7 +106,7 @@ public final class GlbPreviewRenderer {
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         RenderType renderType = RenderType.entityCutoutNoCull(texture);
         VertexConsumer vertices = buffers.getBuffer(renderType);
-        renderModelNodes(pose, vertices, model, null);
+        renderModelNodes(pose, vertices, model, animationPose);
 
         buffers.endBatch(renderType);
         pose.popPose();
