@@ -10,6 +10,8 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 import java.util.UUID;
 
@@ -20,7 +22,7 @@ import java.util.UUID;
  * attributes, equipment, AI goals, capabilities and UUID remain owned by its mod.
  * Only entities explicitly adopted into a WorldForge roster are commanded here.
  */
-final class ExternalMobController {
+public final class ExternalMobController {
     private static final String ROOT = "wf_army_member";
     private static final String OWNER = "owner";
     private static final String SQUAD = "squad";
@@ -29,6 +31,43 @@ final class ExternalMobController {
     private static final String PROFILE = "behavior_profile";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
+
+    /**
+     * Extension point for mod-specific attacks which are not exposed through
+     * RangedAttackMob/doHurtTarget. Adapters are invoked only on the logical server.
+     */
+    public interface CombatAdapter {
+        String id();
+        boolean supports(Mob mob);
+        /** Return true when the adapter handled this attack request. */
+        boolean attack(Mob attacker, LivingEntity target, float distanceFactor);
+    }
+    private static final CopyOnWriteArrayList<CombatAdapter> COMBAT_ADAPTERS = new CopyOnWriteArrayList<>();
+
+    public static void registerCombatAdapter(CombatAdapter adapter) {
+        if (adapter == null || adapter.id() == null || adapter.id().isBlank())
+            throw new IllegalArgumentException("Combat adapter must have a stable id");
+        COMBAT_ADAPTERS.removeIf(existing -> existing.id().equals(adapter.id()));
+        COMBAT_ADAPTERS.add(adapter);
+    }
+
+    public static void unregisterCombatAdapter(String id) {
+        if (id != null) COMBAT_ADAPTERS.removeIf(adapter -> adapter.id().equals(id));
+    }
+
+    private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(attacker) && adapter.attack(attacker, target, distanceFactor))
+                    return true;
+            } catch (RuntimeException failure) {
+                // A broken optional adapter must not crash the server tick or suppress fallback combat.
+                TroopsMod.LOGGER.error("wf_troops: combat adapter {} failed for {}",
+                        adapter.id(), attacker.getType(), failure);
+            }
+        }
+        return false;
+    }
 
     private ExternalMobController() {}
 
@@ -240,11 +279,13 @@ final class ExternalMobController {
                         navigation.stop();
                         if (attackCooldown-- <= 0) {
                             mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
-                            if (ranged && distanceSq > meleeReach * meleeReach) {
-                                ((net.minecraft.world.entity.monster.RangedAttackMob) mob)
-                                        .performRangedAttack(living, 1.0F);
-                            } else {
-                                mob.doHurtTarget(living);
+                            if (!executeAdaptedAttack(mob, living, 1.0F)) {
+                                if (ranged && distanceSq > meleeReach * meleeReach) {
+                                    ((net.minecraft.world.entity.monster.RangedAttackMob) mob)
+                                            .performRangedAttack(living, 1.0F);
+                                } else {
+                                    mob.doHurtTarget(living);
+                                }
                             }
                             attackCooldown = "aggressive".equals(profile) ? 12 : 20;
                         }
