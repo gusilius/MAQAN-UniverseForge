@@ -257,7 +257,14 @@ public class CharacterScreen extends Screen {
     private void header(GuiGraphics g, Character c, int x, int y, int w, int mx, int my) {
         WFUi.bevel(g, x, y, w, 76, true);
         int rgb = houseRgb(c.house);
-        WFUi.portrait(g, font, x + 6, y + 6, 42, 52, c.alive ? rgb : 0x4A4A50, initials(c.name));
+        Object profileValue = c.props.get("visual.model_profile");
+        String modelProfile = profileValue instanceof String value ? value.trim() : "";
+        boolean modelPortrait = !modelProfile.isBlank()
+                && dev.worldforge.mod.client.WorldObjectModelPreview.renderProfile(
+                g, modelProfile, x + 6, y + 6, 42, 52, "BUST", 0.0F, 1.0F, 0.0F);
+        if (!modelPortrait)
+            WFUi.portrait(g, font, x + 6, y + 6, 42, 52,
+                    c.alive ? rgb : 0x4A4A50, initials(c.name));
         if (!c.alive) g.drawString(font, "+", x + 24, y + 44, WFUi.TX);
         int tx = x + 56, right = x + w - 8;
         g.drawString(font, c.name, tx, y + 6, c.alive ? WFUi.GOLD : WFUi.OFF);
