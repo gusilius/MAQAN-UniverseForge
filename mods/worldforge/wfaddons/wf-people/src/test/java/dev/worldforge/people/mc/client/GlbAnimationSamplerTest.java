@@ -63,7 +63,7 @@ class GlbAnimationSamplerTest {
         var animation = new GlbModelLoader.Animation("walk", List.of(sampler),
                 List.of(new GlbModelLoader.AnimationChannel(0, 0, "translation")));
         var model = new GlbModelLoader.Model(List.of(), List.of(node), List.of(), List.of(),
-                List.of(animation), 1, 0, 0);
+                List.of(), List.of(), List.of(animation), 1, 0, 0);
         var pose = GlbAnimationSampler.sample(model, "walk", 0.5F, false);
         assertArrayEquals(new float[]{1,0,0}, pose.nodes().get(0).translation(), 0.0001F);
         assertArrayEquals(new float[]{1,1,1}, pose.nodes().get(0).scale(), 0.0001F);
