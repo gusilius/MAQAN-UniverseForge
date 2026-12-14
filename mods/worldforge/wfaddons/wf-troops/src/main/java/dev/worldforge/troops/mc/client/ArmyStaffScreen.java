@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,11 +30,12 @@ public final class ArmyStaffScreen extends Screen {
         final List<SquadRow> squads = new ArrayList<>();
         final List<DivisionRow> divisions = new ArrayList<>();
     }
+    private record StrategicUnitRow(String id, String name, int count) {}
     private static final class ArmyRow {
         int id;
         String key, name, realm, commander, formationKind = "ARMY";
         int strategicMen;
-        final List<String> strategicRoster = new ArrayList<>();
+        final List<StrategicUnitRow> strategicRoster = new ArrayList<>();
         final List<CorpsRow> corps = new ArrayList<>();
     }
     private record Appointment(String army, String office, String character, long day) {}
@@ -62,9 +64,9 @@ public final class ArmyStaffScreen extends Screen {
     private String selectedSquad = "", selectedOperation = "", selectedIntel = "";
     private Tab tab = Tab.OVERVIEW;
     private String selectedOffice = "CHIEF_OF_STAFF";
-    private EditBox characterBox, operationBox, xBox, zBox, formationNameBox, formationCompositionBox;
+    private EditBox characterBox, operationBox, xBox, zBox, formationNameBox, formationCompositionBox, formationCountBox;
     private String characterValue = "", operationValue = "operation-1", xValue = "0", zValue = "0";
-    private String formationName = "Новый дозор", formationComposition = "spear:8,archer:4";
+    private String formationName = "Новый дозор", formationComposition = "", formationUnitCount = "8";
     private int formationTypeIndex;
     private dev.worldforge.army.Army.FormationKind formationKind = dev.worldforge.army.Army.FormationKind.SCOUT_PATROL;
     private String message = "Выберите армию или соединение слева.";
@@ -99,7 +101,8 @@ public final class ArmyStaffScreen extends Screen {
                 army.strategicMen = integer(map.get("strategicMen"));
                 if (map.get("strategicUnits") instanceof List<?> strategicRows) for (Object rawUnit : strategicRows) {
                     if (rawUnit instanceof Map<?, ?> unit)
-                        army.strategicRoster.add(string(unit.get("name")) + " × " + integer(unit.get("count")));
+                        army.strategicRoster.add(new StrategicUnitRow(string(unit.get("id")),
+                                string(unit.get("name")), integer(unit.get("count"))));
                 }
                 if (map.get("corps") instanceof List<?> corpsRows) for (Object rawCorps : corpsRows) {
                     if (!(rawCorps instanceof Map<?, ?> cm)) continue;
@@ -209,14 +212,17 @@ public final class ArmyStaffScreen extends Screen {
 
     private void rebuild() {
         clearWidgets(); geometry();
-        int y=panelY+panelH-142;
+        int y=panelY+panelH-170;
         if(tab==Tab.FORMATIONS) {
             formationNameBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Название соединения"));
             formationNameBox.setMaxLength(64); formationNameBox.setValue(formationName);
             formationNameBox.setResponder(v->formationName=v); addRenderableWidget(formationNameBox);
-            formationCompositionBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("Состав type:count,type:count"));
+            formationCountBox=new EditBox(font,rightX+12,y+28,rightW-24,20,Component.literal("Количество выбранного типа"));
+            formationCountBox.setMaxLength(6); formationCountBox.setValue(formationUnitCount);
+            formationCountBox.setResponder(v->formationUnitCount=v); addRenderableWidget(formationCountBox);
+            formationCompositionBox=new EditBox(font,rightX+12,y+56,rightW-24,20,Component.literal("Состав набираемого соединения"));
             formationCompositionBox.setMaxLength(512); formationCompositionBox.setValue(formationComposition);
-            formationCompositionBox.setResponder(v->formationComposition=v); addRenderableWidget(formationCompositionBox);
+            formationCompositionBox.setEditable(false); addRenderableWidget(formationCompositionBox);
         } else {
             characterBox=new EditBox(font,rightX+12,y,rightW-24,20,Component.literal("Character globalId"));
             characterBox.setMaxLength(64); characterBox.setValue(characterValue);
@@ -239,7 +245,7 @@ public final class ArmyStaffScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Обновить"),b->ClientViews.command("wftroops staff"))
                 .bounds(width-104,16,92,22).build());
 
-        int by=panelY+panelH-78;
+        int by=panelY+panelH-(tab==Tab.FORMATIONS?94:78);
         if(tab==Tab.STAFF) {
             addRenderableWidget(Button.builder(Component.literal("Должность: "+officeTitle()),b->cycleOffice())
                     .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
@@ -266,11 +272,13 @@ public final class ArmyStaffScreen extends Screen {
                     .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
         } else if(tab==Tab.FORMATIONS) {
             addRenderableWidget(Button.builder(Component.literal("Тип: "+formationKindTitle()),b->cycleFormationKind())
-                    .bounds(rightX+12,by,Math.max(100,rightW-24),20).build());
-            addRenderableWidget(Button.builder(Component.literal("Войска: "+selectedFormationTypeName()),b->cycleFormationUnit())
-                    .bounds(rightX+12,by+24,Math.max(100,rightW-24),20).build());
-            addRenderableWidget(Button.builder(Component.literal("Сформировать из выбранной армии"),b->createFormation())
-                    .bounds(rightX+12,by+48,Math.max(100,rightW-24),22).build());
+                    .bounds(rightX+12,by,Math.max(100,rightW-24),18).build());
+            addRenderableWidget(Button.builder(Component.literal("Добавить выбранные войска"),b->addFormationUnit())
+                    .bounds(rightX+12,by+21,Math.max(100,rightW-24),18).build());
+            addRenderableWidget(Button.builder(Component.literal("Убрать последнюю позицию"),b->removeFormationUnit())
+                    .bounds(rightX+12,by+42,Math.max(100,rightW-24),18).build());
+            addRenderableWidget(Button.builder(Component.literal("Сформировать соединение"),b->createFormation())
+                    .bounds(rightX+12,by+63,Math.max(100,rightW-24),20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("Закрыть"),b->onClose())
                 .bounds(width-104,40,92,18).build());
@@ -299,6 +307,59 @@ public final class ArmyStaffScreen extends Screen {
         return formationTypes.isEmpty() ? "Нет типов войск"
                 : formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size())).name();
     }
+    private FormationTypeRow selectedFormationType() {
+        return formationTypes.isEmpty() ? null : formationTypes.get(Math.floorMod(formationTypeIndex,formationTypes.size()));
+    }
+    private void addFormationUnit() {
+        ArmyRow source=army(); FormationTypeRow type=selectedFormationType();
+        if(source==null||type==null){message="Выберите исходное соединение и доступный тип войск.";return;}
+        StrategicUnitRow available=null;
+        for(StrategicUnitRow row:source.strategicRoster)if(row.id().equals(type.id())){available=row;break;}
+        if(available==null||available.count()<=0){message="В исходном соединении нет выбранного типа войск.";return;}
+        try {
+            int amount=Integer.parseInt(formationUnitCount.trim());
+            if(amount<=0||amount>100000)throw new NumberFormatException();
+            Map<String,Integer> composition=parseFormationComposition(formationComposition);
+            int current=composition.getOrDefault(type.id(),0);
+            if(amount>available.count()-current){message="В исходном соединении недостаточно "+available.name()+"; доступно ещё "+Math.max(0,available.count()-current)+".";return;}
+            if(!composition.containsKey(type.id())&&composition.size()>=32){message="В одном соединении допускается не более 32 типов войск.";return;}
+            composition.put(type.id(),current+amount);
+            formationComposition=writeFormationComposition(composition);
+            message="Добавлено: "+available.name()+" × "+amount+".";
+            rebuild();
+        } catch(NumberFormatException invalid){message="Количество должно быть целым числом от 1 до 100000.";}
+        catch(IllegalArgumentException invalid){message="Состав повреждён. Удалите ошибочную позицию или обновите штаб.";}
+    }
+    private void removeFormationUnit() {
+        try {
+            Map<String,Integer> composition=parseFormationComposition(formationComposition);
+            if(composition.isEmpty()){message="Состав пока пуст.";return;}
+            String last=null;for(String id:composition.keySet())last=id;
+            composition.remove(last);formationComposition=writeFormationComposition(composition);
+            message="Последний тип войск удалён.";rebuild();
+        } catch(IllegalArgumentException invalid){formationComposition="";message="Повреждённый состав очищен.";rebuild();}
+    }
+    private static Map<String,Integer> parseFormationComposition(String raw) {
+        Map<String,Integer> result=new LinkedHashMap<>();
+        if(raw==null||raw.isBlank())return result;
+        for(String part:raw.split(",")) {
+            String[] pair=part.split(":",2);
+            if(pair.length!=2||!pair[0].matches("[a-zA-Z0-9_.-]{1,96}"))throw new IllegalArgumentException("invalid type");
+            int amount;
+            try{amount=Integer.parseInt(pair[1]);}catch(NumberFormatException invalid){throw new IllegalArgumentException("invalid count",invalid);}
+            if(amount<=0||amount>100000||result.putIfAbsent(pair[0],amount)!=null)throw new IllegalArgumentException("invalid entry");
+        }
+        if(result.size()>32)throw new IllegalArgumentException("too many types");
+        return result;
+    }
+    private static String writeFormationComposition(Map<String,Integer> composition) {
+        StringBuilder out=new StringBuilder();
+        for(Map.Entry<String,Integer> entry:composition.entrySet()) {
+            if(out.length()>0)out.append(',');
+            out.append(entry.getKey()).append(':').append(entry.getValue());
+        }
+        return out.toString();
+    }
     private void cycleFormationKind() {
         dev.worldforge.army.Army.FormationKind[] choices = {
                 dev.worldforge.army.Army.FormationKind.SCOUT_PATROL,
@@ -319,9 +380,9 @@ public final class ArmyStaffScreen extends Screen {
         if(source==null){message="Выберите исходную армию слева.";return;}
         if(formationTypes.isEmpty()){message="Каталог типов войск не получен от сервера.";return;}
         try {
-            String composition=formationComposition.trim();
+            String composition=writeFormationComposition(parseFormationComposition(formationComposition));
             String name=formationName.trim();
-            if(name.isBlank()||composition.isBlank()||composition.contains(" "))throw new IllegalArgumentException();
+            if(name.isBlank()||composition.isBlank())throw new IllegalArgumentException();
             String request=UUID.randomUUID().toString();
             ClientViews.command("wftroops staffformationmix create "+source.id+" "+formationKind.name()
                     +" "+request+" "+composition+" "+name);
@@ -473,20 +534,27 @@ public final class ArmyStaffScreen extends Screen {
                     for(DivisionRow dr:cr.divisions){line(g,"    Дивизия: "+dr.name+"  ·  "+dr.squads.size()+" отрядов",x,y,0xFFB9C7D8);y+=15;}}
             }
             case FORMATIONS -> {
-                line(g,"СОЗДАНИЕ НОВОГО СОЕДИНЕНИЯ",x,y,0xFFFFD993);y+=24;
-                line(g,"Формирование отделяется от выбранной армии.",x,y,0xFFE2E8EF);y+=18;
-                line(g,"Численность вычитается из исходного состава,",x,y,0xFFB9C7D8);y+=16;
-                line(g,"новое соединение получает собственный стратегический ID.",x,y,0xFFB9C7D8);y+=26;
-                line(g,"Тип соединения: "+formationKindTitle(),x,y,0xFFFFD58B);y+=20;
-                line(g,"Тип войск: "+selectedFormationTypeName(),x,y,0xFFE2E8EF);y+=20;
-                line(g,"Исходное соединение: "+(a==null?"не выбрано":a.name),x,y,0xFFB9C7D8);y+=20;
-                if(formationKind==dev.worldforge.army.Army.FormationKind.SCOUT_PATROL)
-                    line(g,"Назначение: наблюдение, дозор и разведка маршрутов.",x,y,0xFF9FC8D9);
-                else if(formationKind==dev.worldforge.army.Army.FormationKind.DETACHMENT)
-                    line(g,"Назначение: отдельная тактическая задача.",x,y,0xFF9FC8D9);
-                else if(formationKind==dev.worldforge.army.Army.FormationKind.BATTLE_GROUP)
-                    line(g,"Назначение: временное объединение нескольких отрядов.",x,y,0xFF9FC8D9);
-                else line(g,"Назначение: постоянное крупное соединение.",x,y,0xFF9FC8D9);
+                line(g,"РЕДАКТОР СОСТАВА СОЕДИНЕНИЯ",x,y,0xFFFFD993);y+=22;
+                line(g,"Доступный состав исходного соединения:",x,y,0xFFE2E8EF);y+=19;
+                if(a==null||a.strategicRoster.isEmpty())line(g,"Нет доступных войск для выделения.",x,y,0xFFBEC9D5);
+                else for(StrategicUnitRow unit:a.strategicRoster) {
+                    boolean chosen=selectedFormationType()!=null&&selectedFormationType().id().equals(unit.id());
+                    g.fill(x,y-2,x+w,y+15,chosen?0xFF493D2D:0x00222222);
+                    line(g,(chosen?"▸ ":"  ")+unit.name()+"  ·  доступно "+unit.count(),x+4,y,chosen?0xFFFFD58B:0xFFE2E8EF);
+                    y+=20;
+                }
+                y+=8;line(g,"Набираемый состав:",x,y,0xFFE8C78B);y+=19;
+                try {
+                    Map<String,Integer> draft=parseFormationComposition(formationComposition);
+                    if(draft.isEmpty())line(g,"Выберите тип войск и добавьте его в состав.",x+4,y,0xFFBEC9D5);
+                    else for(Map.Entry<String,Integer> entry:draft.entrySet()) {
+                        String label=entry.getKey();
+                        for(FormationTypeRow type:formationTypes)if(type.id().equals(entry.getKey())){label=type.name();break;}
+                        line(g,label+"  ×  "+entry.getValue(),x+4,y,0xFFB9C7D8);y+=17;
+                    }
+                } catch(IllegalArgumentException invalid){line(g,"Состав некорректен — очистите последнюю позицию.",x+4,y,0xFFFF9D8D);}
+                y+=12;line(g,"Тип соединения: "+formationKindTitle(),x,y,0xFFFFD58B);y+=18;
+                line(g,"Источник: "+(a==null?"не выбрано":a.name)+"  ·  ID нового соединения создаст сервер.",x,y,0xFFB9C7D8);
             }
             case COMMAND -> {
                 line(g,"ПРИКАЗЫ И ПОДЧИНЕНИЕ",x,y,0xFFFFD993);y+=24;
@@ -559,12 +627,13 @@ public final class ArmyStaffScreen extends Screen {
         line(g,"ID операции",x,fieldY+16,0xFFB9C7D8);
         line(g,"Координаты цели",x,fieldY+44,0xFFB9C7D8);
         if(tab==Tab.FORMATIONS) {
-            line(g,"Новое название",x,y,0xFFE8C78B);y+=18;
-            line(g,formationName,x,y,0xFFE2E8EF);y+=22;
-            line(g,"Состав соединения",x,y,0xFFE8C78B);y+=18;
-            line(g,formationComposition,x,y,0xFFE2E8EF);y+=22;
-            line(g,"Тип: "+formationKindTitle(),x,y,0xFFB9C7D8);y+=18;
-            line(g,"Формат: type:count,type:count",x,y,0xFFB9C7D8);
+            line(g,"НАЗВАНИЕ",x,y,0xFFE8C78B);y+=17;
+            line(g,formationName,x,y,0xFFE2E8EF);y+=20;
+            line(g,"ЧИСЛО БОЙЦОВ ДОБАВЛЕНИЯ",x,y,0xFFE8C78B);y+=17;
+            line(g,formationUnitCount,x,y,0xFFE2E8EF);y+=20;
+            line(g,"НАБРАНО",x,y,0xFFE8C78B);y+=17;
+            line(g,formationComposition.isBlank()?"Пока пусто":font.plainSubstrByWidth(formationComposition,w),x,y,0xFFE2E8EF);y+=20;
+            line(g,"Тип: "+formationKindTitle(),x,y,0xFFB9C7D8);
         } else if(tab==Tab.STAFF) {
             line(g,"Назначение должности",x,y,0xFFE8C78B);y+=18;
             line(g,officeTitle(),x,y,0xFFE2E8EF);
@@ -630,6 +699,17 @@ public final class ArmyStaffScreen extends Screen {
             if(tab==Tab.INTEL) {
                 int x=centerX+14,yy=panelY+130;
                 for(IntelRow report:intelligence){if(hit(mx,my,x,yy,centerW-28,48)){selectedIntel=report.id();rebuild();return true;}yy+=52;}
+            }
+            if(tab==Tab.FORMATIONS&&army()!=null) {
+                int x=centerX+14,yy=panelY+127;
+                for(StrategicUnitRow unit:army().strategicRoster) {
+                    if(hit(mx,my,x,yy,centerW-28,18)) {
+                        for(int i=0;i<formationTypes.size();i++)if(formationTypes.get(i).id().equals(unit.id())) {
+                            formationTypeIndex=i;message="Выбран тип: "+unit.name()+" · доступно "+unit.count();rebuild();return true;
+                        }
+                    }
+                    yy+=20;
+                }
             }
         }
         return super.mouseClicked(mx,my,button);
