@@ -451,6 +451,8 @@ public class TroopsMod {
                 ArmyMod.armies(map).clearTacticalBattleBridge(entry.getValue());
         }
         CAMPAIGN_BRIDGES.clear();
+        // Do not retain entity/goal references across integrated-server shutdowns.
+        ExternalMobController.clear();
         save();
         CAMPAIGN_BATTLES.clear();
         CAMPAIGN_SESSIONS.clear();
