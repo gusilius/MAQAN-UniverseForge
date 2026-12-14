@@ -62,6 +62,18 @@ public final class WorldObjectModelPreview {
         return profileRenderMethod;
     }
 
+    public static java.util.List<String> modelProfiles() {
+        try {
+            Class<?> catalog = Class.forName("dev.worldforge.people.mc.client.NpcModelCatalog", false,
+                    WorldObjectModelPreview.class.getClassLoader());
+            Object value = catalog.getMethod("snapshot").invoke(null);
+            if (value instanceof java.util.Map<?, ?> map)
+                return map.keySet().stream().filter(String.class::isInstance)
+                        .map(String.class::cast).sorted().toList();
+        } catch (ReflectiveOperationException | LinkageError ignored) { }
+        return java.util.List.of();
+    }
+
     public static boolean renderByTag(GuiGraphics graphics, String key, String value,
                                       int x, int y, int width, int height,
                                       String view, float partialTick) {
