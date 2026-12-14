@@ -4404,7 +4404,8 @@ public class TroopsMod {
         }
         if (!saveDurably()) {
             SQUADS.fromJson(squadsBefore);
-            mob.getPersistentData().clear();
+            for (String key : new java.util.ArrayList<>(mob.getPersistentData().getAllKeys()))
+                mob.getPersistentData().remove(key);
             mob.getPersistentData().merge(entityDataBefore);
             source.sendFailure(Component.literal("Не удалось сохранить освобождение; состав и управление восстановлены."));
             return 0;
@@ -4492,7 +4493,8 @@ public class TroopsMod {
         }
         if (!saveDurably()) {
             SQUADS.fromJson(squadsBefore);
-            best.getPersistentData().clear();
+            for (String key : new java.util.ArrayList<>(best.getPersistentData().getAllKeys()))
+                best.getPersistentData().remove(key);
             best.getPersistentData().merge(entityDataBefore);
             source.sendFailure(Component.literal("Не удалось сохранить включение; исходное состояние моба и отряда восстановлено."));
             return 0;
