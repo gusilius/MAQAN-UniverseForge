@@ -615,7 +615,11 @@ public class TroopsMod {
 
     @SubscribeEvent
     public void join(EntityJoinLevelEvent e) {
-        if (e.getLevel().isClientSide || !(e.getEntity() instanceof TroopEntity troop)) return;
+        if (e.getLevel().isClientSide) return;
+        // External vanilla/mod mobs keep their canonical UUID and NBT roster link.
+        // Reattach the command goals immediately when a chunk brings the mob back.
+        if (e.getEntity() instanceof Mob externalMob) ExternalMobController.restore(externalMob);
+        if (!(e.getEntity() instanceof TroopEntity troop)) return;
         String entityId = troop.getUUID().toString();
 
         if (CAPTIVES.hasEntity(entityId)) {
@@ -4480,10 +4484,20 @@ public class TroopsMod {
             source.sendFailure(Component.literal("Посмотри на моба в пределах 8 блоков."));
             return 0;
         }
+        String squadsBefore = SQUADS.toJson();
+        net.minecraft.nbt.CompoundTag entityDataBefore = best.getPersistentData().copy();
         if (!ExternalMobController.enlist(best, squad.owner, squad.id, role)) {
             source.sendFailure(Component.literal("Не удалось включить моба: он уже принадлежит другому владельцу/отряду или отряд заполнен."));
             return 0;
         }
+        if (!saveDurably()) {
+            SQUADS.fromJson(squadsBefore);
+            best.getPersistentData().clear();
+            best.getPersistentData().merge(entityDataBefore);
+            source.sendFailure(Component.literal("Не удалось сохранить включение; исходное состояние моба и отряда восстановлено."));
+            return 0;
+        }
+        ExternalMobController.restore(best);
         Mob adopted = best;
         source.sendSuccess(() -> Component.literal("В отряд " + squad.name + " включён "
                 + ForgeRegistries.ENTITY_TYPES.getKey(adopted.getType()) + " · роль: " + role
