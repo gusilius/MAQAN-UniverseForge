@@ -4335,14 +4335,14 @@ public class TroopsMod {
         pos = player.level().getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos);
         mob.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player.getYRot(), 0);
         mob.setPersistenceRequired();
-        if (!ExternalMobController.enlist(mob, squad.owner, squad.id, role)) {
-            mob.discard();
-            source.sendFailure(Component.literal("Не удалось зарегистрировать моба в постоянном составе отряда."));
-            return 0;
-        }
         if (!player.level().addFreshEntity(mob)) {
             mob.discard();
             source.sendFailure(Component.literal("Мир отклонил создание существа."));
+            return 0;
+        }
+        if (!ExternalMobController.enlist(mob, squad.owner, squad.id, role)) {
+            mob.discard();
+            source.sendFailure(Component.literal("Не удалось зарегистрировать моба в постоянном составе отряда."));
             return 0;
         }
         Entity result = mob;
@@ -4409,7 +4409,7 @@ public class TroopsMod {
                                 .then(Commands.argument("entity", StringArgumentType.word())
                                         .executes(ctx -> releaseCampaignPrisonerCommand(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "entity"))))))
-                .then(Commands.literal("spawnmob").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("spawnmob")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .then(Commands.argument("entity_type", StringArgumentType.word())
                                         .then(Commands.argument("role", StringArgumentType.word())
@@ -4417,7 +4417,7 @@ public class TroopsMod {
                                                         StringArgumentType.getString(ctx, "squad"),
                                                         StringArgumentType.getString(ctx, "entity_type"),
                                                         StringArgumentType.getString(ctx, "role")))))))
-                .then(Commands.literal("adopt").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("adopt")
                         .then(Commands.argument("squad", StringArgumentType.word())
                                 .executes(ctx -> adoptLookedAtMob(ctx.getSource(),
                                         StringArgumentType.getString(ctx, "squad"), "general"))
