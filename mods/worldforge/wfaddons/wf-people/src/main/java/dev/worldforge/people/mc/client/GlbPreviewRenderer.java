@@ -98,29 +98,75 @@ public final class GlbPreviewRenderer {
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         RenderType renderType = RenderType.entityCutoutNoCull(texture);
         VertexConsumer vertices = buffers.getBuffer(renderType);
-        if (model.nodes().isEmpty()) {
-            for (GlbModelLoader.Mesh mesh : model.meshes())
-                emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
-        } else {
-            Set<Integer> visited = new HashSet<>();
-            for (int node = 0; node < model.nodes().size(); node++) {
-                boolean child = false;
-                for (GlbModelLoader.Node candidate : model.nodes()) {
-                    for (int childIndex : candidate.children()) {
-                        if (childIndex == node) { child = true; break; }
-                    }
-                    if (child) break;
-                }
-                if (!child) renderNode(pose, vertices, model, node, visited, 0);
-            }
-            for (int node = 0; node < model.nodes().size(); node++)
-                if (!visited.contains(node)) renderNode(pose, vertices, model, node, visited, 0);
-        }
+        renderModelNodes(pose, vertices, model, null);
+
         buffers.endBatch(renderType);
         pose.popPose();
         graphics.disableScissor();
         RenderSystem.enableDepthTest();
         return true;
+    }
+
+    /** Animated preview entry point. Time is deterministic and supplied by the caller. */
+    public static boolean renderAnimated(GuiGraphics graphics, String modelId,
+                                         int x, int y, int width, int height, View view,
+                                         float yaw, float zoom, String clip, float seconds,
+                                         boolean loop, float partialTick) {
+        GlbModelLoader.Model model = resolveModel(modelId);
+        if (model == null || model.meshes().isEmpty() || !RenderSystem.isOnRenderThread()) return false;
+        GlbAnimationSampler.Pose animationPose = null;
+        if (clip != null && !clip.isBlank()) {
+            try { animationPose = GlbAnimationSampler.sample(model, clip, seconds, loop); }
+            catch (RuntimeException ignored) { animationPose = null; }
+        }
+        return renderProfileInternal(graphics, modelId, model, x, y, width, height,
+                view, yaw, zoom, animationPose);
+    }
+
+    private static void renderModelNodes(PoseStack pose, VertexConsumer vertices,
+                                         GlbModelLoader.Model model, GlbAnimationSampler.Pose animationPose) {
+        if (model.nodes().isEmpty()) {
+            for (GlbModelLoader.Mesh mesh : model.meshes())
+                emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
+            return;
+        }
+        Map<Integer, Matrix4f> globals = new java.util.HashMap<>();
+        Set<Integer> children = new HashSet<>();
+        for (GlbModelLoader.Node node : model.nodes())
+            for (int child : node.children()) if (child >= 0 && child < model.nodes().size()) children.add(child);
+        for (int i = 0; i < model.nodes().size(); i++)
+            if (!children.contains(i)) buildGlobal(model, i, new Matrix4f(), globals, animationPose, new HashSet<>(), 0);
+        for (int i = 0; i < model.nodes().size(); i++)
+            if (!globals.containsKey(i)) buildGlobal(model, i, new Matrix4f(), globals, animationPose, new HashSet<>(), 0);
+        Set<Integer> visited = new HashSet<>();
+        for (int i = 0; i < model.nodes().size(); i++)
+            if (!children.contains(i)) renderNode(pose, vertices, model, i, visited, 0, animationPose, globals);
+        for (int i = 0; i < model.nodes().size(); i++)
+            if (!visited.contains(i)) renderNode(pose, vertices, model, i, visited, 0, animationPose, globals);
+    }
+
+    private static Matrix4f localMatrix(GlbModelLoader.Node node, GlbAnimationSampler.Pose animationPose,
+                                         int nodeIndex) {
+        GlbAnimationSampler.Transform animated = animationPose == null ? null : animationPose.nodes().get(nodeIndex);
+        if (animated == null && node.matrix().length == 16) return new Matrix4f().set(node.matrix());
+        float[] t = animated == null ? node.translation() : animated.translation();
+        float[] r = animated == null ? node.rotation() : animated.rotation();
+        float[] sc = animated == null ? node.scale() : animated.scale();
+        return new Matrix4f().translationRotateScale(
+                new org.joml.Vector3f(t[0], t[1], t[2]),
+                new Quaternionf(r[0], r[1], r[2], r[3]),
+                new org.joml.Vector3f(sc[0], sc[1], sc[2]));
+    }
+
+    private static void buildGlobal(GlbModelLoader.Model model, int index, Matrix4f parent,
+                                    Map<Integer, Matrix4f> globals, GlbAnimationSampler.Pose animationPose,
+                                    Set<Integer> path, int depth) {
+        if (index < 0 || index >= model.nodes().size() || depth > 128 || !path.add(index)) return;
+        GlbModelLoader.Node node = model.nodes().get(index);
+        Matrix4f global = new Matrix4f(parent).mul(localMatrix(node, animationPose, index));
+        globals.put(index, global);
+        for (int child : node.children()) buildGlobal(model, child, global, globals, animationPose, path, depth + 1);
+        path.remove(index);
     }
 
     public static boolean renderCharacter(GuiGraphics graphics, Character character,
@@ -193,29 +239,83 @@ public final class GlbPreviewRenderer {
 
     private static void renderNode(PoseStack pose, VertexConsumer vertices,
                                    GlbModelLoader.Model model, int nodeIndex,
-                                   Set<Integer> visited, int depth) {
+                                   Set<Integer> visited, int depth,
+                                   GlbAnimationSampler.Pose animationPose,
+                                   Map<Integer, Matrix4f> globals) {
         if (nodeIndex < 0 || nodeIndex >= model.nodes().size()
                 || depth > 128 || !visited.add(nodeIndex)) return;
         GlbModelLoader.Node node = model.nodes().get(nodeIndex);
         pose.pushPose();
-        float[] matrix = node.matrix();
-        if (matrix.length == 16) {
-            pose.last().pose().mul(new Matrix4f().set(matrix));
-            pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
-        } else {
-            float[] translation = node.translation();
-            float[] rotation = node.rotation();
-            float[] scale = node.scale();
-            if (translation.length >= 3) pose.translate(translation[0], translation[1], translation[2]);
-            if (rotation.length >= 4) pose.mulPose(new Quaternionf(rotation[0], rotation[1], rotation[2], rotation[3]));
-            if (scale.length >= 3) pose.scale(scale[0], scale[1], scale[2]);
+        pose.last().pose().mul(localMatrix(node, animationPose, nodeIndex));
+        pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
+        if (node.mesh() >= 0 && node.mesh() < model.meshes().size()) {
+            GlbModelLoader.Mesh mesh = model.meshes().get(node.mesh());
+            if (node.skin() >= 0 && node.skin() < model.skins().size())
+                emitSkinnedMesh(vertices, pose.last().pose(), pose.last().normal(),
+                        mesh, model, model.skins().get(node.skin()), globals.get(nodeIndex), globals);
+            else emitMesh(vertices, pose.last().pose(), pose.last().normal(), mesh, model);
         }
-        if (node.mesh() >= 0 && node.mesh() < model.meshes().size())
-            emitMesh(vertices, pose.last().pose(), pose.last().normal(),
-                    model.meshes().get(node.mesh()), model);
         for (int child : node.children())
-            renderNode(pose, vertices, model, child, visited, depth + 1);
+            renderNode(pose, vertices, model, child, visited, depth + 1, animationPose, globals);
         pose.popPose();
+    }
+
+    /** CPU skinning fallback for preview meshes; final vertices are still submitted through the GPU buffer. */
+    private static void emitSkinnedMesh(VertexConsumer out, Matrix4f modelPose, Matrix3f modelNormal,
+                                        GlbModelLoader.Mesh mesh, GlbModelLoader.Model model,
+                                        GlbModelLoader.Skin skin, Matrix4f meshGlobal,
+                                        Map<Integer, Matrix4f> globals) {
+        if (meshGlobal == null || skin.joints().length == 0) {
+            emitMesh(out, modelPose, modelNormal, mesh, model); return;
+        }
+        Matrix4f inverseMesh = new Matrix4f(meshGlobal).invert();
+        Matrix4f[] jointMatrices = new Matrix4f[skin.joints().length];
+        for (int j = 0; j < jointMatrices.length; j++) {
+            Matrix4f joint = globals.get(skin.joints()[j]);
+            if (joint == null) joint = new Matrix4f();
+            Matrix4f inverseBind = skin.inverseBindMatrices().length >= (j + 1) * 16
+                    ? new Matrix4f().set(java.util.Arrays.copyOfRange(skin.inverseBindMatrices(), j * 16, (j + 1) * 16))
+                    : new Matrix4f();
+            jointMatrices[j] = new Matrix4f(inverseMesh).mul(joint).mul(inverseBind);
+        }
+        for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
+            int[] joints = primitive.joints(); float[] weights = primitive.weights();
+            if (joints.length == 0 || weights.length == 0) {
+                emitPrimitive(out, modelPose, modelNormal, primitive, model.materials()); continue;
+            }
+            float[] positions = primitive.positions(), normals = primitive.normals(), uv = primitive.uv();
+            int[] indices = primitive.indices();
+            float[] deformed = new float[positions.length], deformedNormals = new float[normals.length];
+            for (int vertex = 0; vertex < positions.length / 3; vertex++) {
+                org.joml.Vector3f p = new org.joml.Vector3f(), n = new org.joml.Vector3f();
+                float total = 0;
+                for (int influence = 0; influence < 4; influence++) {
+                    int at = vertex * 4 + influence, jointIndex = joints[at];
+                    float weight = weights[at];
+                    if (weight <= 0 || jointIndex < 0 || jointIndex >= jointMatrices.length) continue;
+                    Matrix4f jm = jointMatrices[jointIndex];
+                    p.add(jm.transformPosition(positions[vertex*3], positions[vertex*3+1], positions[vertex*3+2],
+                            new org.joml.Vector3f()).mul(weight));
+                    if (normals.length >= vertex*3+3) {
+                        Matrix3f normal = new Matrix3f(jm).invert().transpose();
+                        n.add(normal.transform(normals[vertex*3], normals[vertex*3+1], normals[vertex*3+2],
+                                new org.joml.Vector3f()).mul(weight));
+                    }
+                    total += weight;
+                }
+                if (total <= 1.0e-6F) {
+                    p.set(positions[vertex*3], positions[vertex*3+1], positions[vertex*3+2]);
+                    if (normals.length >= vertex*3+3) n.set(normals[vertex*3],normals[vertex*3+1],normals[vertex*3+2]);
+                } else { p.div(total); if (n.lengthSquared() > 1.0e-8F) n.normalize(); }
+                deformed[vertex*3]=p.x;deformed[vertex*3+1]=p.y;deformed[vertex*3+2]=p.z;
+                if (deformedNormals.length >= vertex*3+3) {
+                    deformedNormals[vertex*3]=n.x;deformedNormals[vertex*3+1]=n.y;deformedNormals[vertex*3+2]=n.z;
+                }
+            }
+            GlbModelLoader.Primitive skinned = new GlbModelLoader.Primitive(
+                    deformed, deformedNormals, uv, indices, new int[0], new float[0], primitive.material());
+            emitPrimitive(out, modelPose, modelNormal, skinned, model.materials());
+        }
     }
 
     private static void emitMesh(VertexConsumer vertices, Matrix4f matrix, Matrix3f normalMatrix,
@@ -269,7 +369,6 @@ public final class GlbPreviewRenderer {
             float[] face = faceNormal(positions, ia, ib, ic);
             emitVertex(out, pose, normalPose, positions, normals, uv, ia, face, red, green, blue, alpha);
             emitVertex(out, pose, normalPose, positions, normals, uv, ib, face, red, green, blue, alpha);
-            emitVertex(out, pose, normalPose, positions, normals, uv, ic, face, red, green, blue, alpha);
             emitVertex(out, pose, normalPose, positions, normals, uv, ic, face, red, green, blue, alpha);
         }
     }
