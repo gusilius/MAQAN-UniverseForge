@@ -50,6 +50,18 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             animations = Collections.unmodifiableMap(new LinkedHashMap<>(animations));
             tags = Collections.unmodifiableMap(new LinkedHashMap<>(tags));
         }
+
+        /** Backward-compatible constructor for manifests/tests created before tags were introduced. */
+        public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
+                          float scale, Map<String, String> animations) {
+            this(id, model, texture, scale, animations, Map.of());
+        }
+
+        /** Convenience constructor for minimal test and programmatic profiles. */
+        public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
+                          float scale) {
+            this(id, model, texture, scale, Map.of(), Map.of());
+        }
     }
 
     public static Optional<Definition> find(String id) {
