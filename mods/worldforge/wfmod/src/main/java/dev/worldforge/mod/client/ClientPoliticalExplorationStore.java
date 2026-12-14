@@ -45,7 +45,7 @@ public final class ClientPoliticalExplorationStore {
     private ClientPoliticalExplorationStore() {}
 
     private static Path file(String dimension) {
-        String safe = dimension.replace(':', '_').replace('/', '_').replace('\\\\', '_');
+        String safe = dimension.replace(':', '_').replace('/', '_').replace((char) 92, '_');
         return Minecraft.getInstance().gameDirectory.toPath().resolve("config")
                 .resolve("maqan").resolve("political-atlas").resolve(safe + ".bin");
     }
