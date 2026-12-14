@@ -374,6 +374,8 @@ public final class CommandScreen extends Screen {
     private String npcAgeDraft = "25";
     private String npcOriginDraft = "creative_spawn";
     private String npcCreateField = "name";
+    /** The next keystroke replaces the selected field instead of appending to its default value. */
+    private boolean npcFieldReplacePending;
     private int npcCreateCount = 1;
     private int recruitCount=1;
     private String selectedRecruitType="";
@@ -1755,18 +1757,18 @@ public final class CommandScreen extends Screen {
         int x=panelX(),y=panelY(),w=panelW(),h=panelH();
         if(py<y+24&&creatorTabHit(px,x,w)){switchCreatorTab(creatorTabAt(px,x,w));return;}
         if(py<y+24&&px>=x+w-28){npcCreateOpen=false;return;}
-        if(py>=y+28&&py<y+50){npcCreateField="name";return;}
-        if(py>=y+62&&py<y+84){npcCreateField="profession";return;}
+        if(py>=y+28&&py<y+50){npcCreateField="name";npcFieldReplacePending=true;return;}
+        if(py>=y+62&&py<y+84){npcCreateField="profession";npcFieldReplacePending=true;return;}
         if(py>=y+293&&py<y+322){
             int at=java.util.Arrays.asList(QUICK_PROFESSIONS).indexOf(npcProfessionDraft);
             npcProfessionDraft=QUICK_PROFESSIONS[(Math.max(0,at)+1)%QUICK_PROFESSIONS.length];
             npcCreateField="profession";return;
         }
-        if(py>=y+96&&py<y+118){npcCreateField="gender";return;}
-        if(py>=y+130&&py<y+152){npcCreateField="culture";return;}
-        if(py>=y+164&&py<y+186){npcCreateField="traits";return;}
-        if(py>=y+198&&py<y+220){npcCreateField="age";return;}
-        if(py>=y+232&&py<y+254){npcCreateField="origin";return;}
+        if(py>=y+96&&py<y+118){npcCreateField="gender";npcFieldReplacePending=true;return;}
+        if(py>=y+130&&py<y+152){npcCreateField="culture";npcFieldReplacePending=true;return;}
+        if(py>=y+164&&py<y+186){npcCreateField="traits";npcFieldReplacePending=true;return;}
+        if(py>=y+198&&py<y+220){npcCreateField="age";npcFieldReplacePending=true;return;}
+        if(py>=y+232&&py<y+254){npcCreateField="origin";npcFieldReplacePending=true;return;}
         if(py>=y+266&&py<y+288){
             if(px>=x+w-108&&px<x+w-78)npcCreateCount=Math.max(1,npcCreateCount-1);
             else if(px>=x+w-24)npcCreateCount=Math.min(100,npcCreateCount+1);
@@ -4165,9 +4167,24 @@ public final class CommandScreen extends Screen {
                 String[] fields={"name","profession","gender","culture","traits","age","origin"};
                 int at=java.util.Arrays.asList(fields).indexOf(npcCreateField);
                 npcCreateField=fields[(at+1)%fields.length];
+                npcFieldReplacePending=true;
                 return true;
             }
             if(key==GLFW.GLFW_KEY_BACKSPACE){
+                if (npcFieldReplacePending) {
+                    switch (npcCreateField) {
+                        case "name" -> npcNameDraft = "";
+                        case "profession" -> npcProfessionDraft = "";
+                        case "gender" -> npcGenderDraft = "";
+                        case "culture" -> npcCultureDraft = "";
+                        case "traits" -> npcTraitsDraft = "";
+                        case "age" -> npcAgeDraft = "";
+                        case "origin" -> npcOriginDraft = "";
+                        default -> { }
+                    }
+                    npcFieldReplacePending = false;
+                    return true;
+                }
                 if(npcCreateField.equals("armyName")){
                     if(!armyNameDraft.isEmpty()){armyNameDraft=armyNameDraft.substring(0,armyNameDraft.length()-1);armyRequestId=java.util.UUID.randomUUID().toString().replace("-","");}
                     return true;
@@ -4393,6 +4410,19 @@ public final class CommandScreen extends Screen {
                 return true;
             }
             boolean idChar=(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.');
+            if (npcFieldReplacePending) {
+                switch (npcCreateField) {
+                    case "name" -> npcNameDraft = "";
+                    case "profession" -> npcProfessionDraft = "";
+                    case "gender" -> npcGenderDraft = "";
+                    case "culture" -> npcCultureDraft = "";
+                    case "traits" -> npcTraitsDraft = "";
+                    case "age" -> npcAgeDraft = "";
+                    case "origin" -> npcOriginDraft = "";
+                    default -> { }
+                }
+                npcFieldReplacePending = false;
+            }
             switch(npcCreateField){
                 case "name" -> {if(npcNameDraft.length()<64&&(java.lang.Character.isLetterOrDigit(c)||java.lang.Character.isWhitespace(c)||c=='_'||c=='-'||c=='\''))npcNameDraft+=c;}
                 case "profession" -> {if(npcProfessionDraft.length()<48&&idChar)npcProfessionDraft+=java.lang.Character.toLowerCase(c);}
