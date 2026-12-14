@@ -4392,12 +4392,17 @@ public class TroopsMod {
             source.sendFailure(Component.literal("Нет прав освободить этого участника."));
             return 0;
         }
+        String squadsBefore = SQUADS.toJson();
+        net.minecraft.nbt.CompoundTag entityDataBefore = mob.getPersistentData().copy();
         if (!ExternalMobController.release(mob)) {
             source.sendFailure(Component.literal("Моб не состоит под управлением WorldForge."));
             return 0;
         }
         if (!saveDurably()) {
-            source.sendFailure(Component.literal("Не удалось сохранить освобождение; повтори операцию после проверки сохранения."));
+            SQUADS.fromJson(squadsBefore);
+            mob.getPersistentData().clear();
+            mob.getPersistentData().merge(entityDataBefore);
+            source.sendFailure(Component.literal("Не удалось сохранить освобождение; состав и управление восстановлены."));
             return 0;
         }
         source.sendSuccess(() -> Component.literal("Моб освобождён от военного управления. Сущность и UUID сохранены; штатный AI восстановлен."), true);
@@ -4423,15 +4428,25 @@ public class TroopsMod {
             source.sendFailure(Component.literal("Нет прав изменять профиль этого моба."));
             return 0;
         }
-        if (!ExternalMobController.setProfile(mob, profile)) {
+        String requested = profile == null ? "" : profile.trim().toLowerCase(Locale.ROOT);
+        String[] available = { "balanced", "aggressive", "defensive", "passive" };
+        if ("next".equals(requested)) {
+            String current = ExternalMobController.profile(mob);
+            int index = java.util.Arrays.asList(available).indexOf(current);
+            requested = available[(index + 1 + available.length) % available.length];
+        }
+        String previous = ExternalMobController.profile(mob);
+        if (!ExternalMobController.setProfile(mob, requested)) {
             source.sendFailure(Component.literal("Профиль должен быть: balanced, aggressive, defensive или passive."));
             return 0;
         }
         if (!saveDurably()) {
-            source.sendFailure(Component.literal("Не удалось сохранить профиль моба."));
+            ExternalMobController.setProfile(mob, previous);
+            source.sendFailure(Component.literal("Не удалось сохранить профиль моба; прежний профиль восстановлен."));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("Профиль поведения установлен: " + profile), true);
+        String applied = requested;
+        source.sendSuccess(() -> Component.literal("Профиль поведения установлен: " + applied), true);
         return 1;
     }
 
