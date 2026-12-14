@@ -106,9 +106,16 @@ public final class NpcCreationScreen extends Screen {
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
         if (!profile().isBlank()) {
-            boolean drawn = GlbPreviewRenderer.renderProfile(g, profile(),
+            GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
+            String idleClip = model == null ? null : NpcAnimationController.resolveClip(
+                    NpcModelCatalog.find(profile()).orElse(null), model, "idle");
+            boolean drawn = idleClip == null
+                    ? GlbPreviewRenderer.renderProfile(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
-                    yaw, zoom, partialTick);
+                    yaw, zoom, partialTick)
+                    : GlbPreviewRenderer.renderAnimated(g, profile(),
+                    left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
+                    yaw, zoom, idleClip, tickCount / 20.0F, true, partialTick);
             if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
         } else g.drawCenteredString(font, "Нет модели", left + 284, top + 105, 0xFF8998A8);
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
