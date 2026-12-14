@@ -178,6 +178,12 @@ public final class WorldObjectAdminScreen extends Screen {
     private void drawModelPreview(GuiGraphics g, WorldObjectVisualCatalog.Entry entry, int x, int y) {
         g.fill(x - 3, y - 3, x + 34, y + 37, 0xFF080D14);
         g.renderOutline(x - 3, y - 3, 37, 40, 0xFF3B4B5B);
+        String modelId = entry.profile().rtsModel().isBlank()
+                ? entry.profile().dioramaModel() : entry.profile().rtsModel();
+        if (WorldObjectModelPreview.render(g, modelId, x - 1, y - 1, 32, 32, 0.0F)) {
+            g.drawCenteredString(font, "3D", x + 14, y + 27, 0xFFE6C068);
+            return;
+        }
         String textureId = entry.previewTexture().isBlank()
                 ? entry.profile().mapTexture() : entry.previewTexture();
         ResourceLocation texture = ResourceLocation.tryParse(textureId);
