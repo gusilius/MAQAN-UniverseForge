@@ -171,6 +171,24 @@ public final class GlbModelLoader {
                     if (uv.length != 0 && uv.length != count * 2) throw new IOException("TEXCOORD_0 count differs from POSITION");
                     if (joints.length != 0 && joints.length != count * 4) throw new IOException("JOINTS_0 count differs from POSITION");
                     if (weights.length != 0 && weights.length != count * 4) throw new IOException("WEIGHTS_0 count differs from POSITION");
+                    if ((joints.length == 0) != (weights.length == 0))
+                        throw new IOException("JOINTS_0 and WEIGHTS_0 must be provided together");
+                    if (weights.length != 0) {
+                        for (int vertex = 0; vertex < count; vertex++) {
+                            int base = vertex * 4;
+                            float sum = 0.0F;
+                            for (int influence = 0; influence < 4; influence++) {
+                                float weight = weights[base + influence];
+                                if (!Float.isFinite(weight) || weight < 0.0F)
+                                    throw new IOException("Skin weights must be finite and non-negative");
+                                sum += weight;
+                            }
+                            if (!Float.isFinite(sum) || sum <= 1.0e-8F)
+                                throw new IOException("Skinned vertex has no positive joint influence");
+                            for (int influence = 0; influence < 4; influence++)
+                                weights[base + influence] /= sum;
+                        }
+                    }
                     int[] indices = primitive.has("indices")
                             ? readInts(index(primitive, "indices"), 1) : sequential(count);
                     if (indices.length % 3 != 0) throw new IOException("TRIANGLES index count is not divisible by three");
@@ -206,12 +224,20 @@ public final class GlbModelLoader {
             for (JsonElement element : array(root, "skins")) {
                 JsonObject skin = element.getAsJsonObject();
                 int[] joints = ints(skin.getAsJsonArray("joints"));
+                if (joints.length == 0) throw new IOException("Skin must contain at least one joint");
+                int nodeCount = array(root, "nodes").size();
+                for (int joint : joints)
+                    if (joint < 0 || joint >= nodeCount)
+                        throw new IOException("Skin joint node index is out of range");
+                int skeleton = integer(skin, "skeleton", -1);
+                if (skeleton >= nodeCount || skeleton < -1)
+                    throw new IOException("Skin skeleton node index is out of range");
                 float[] matrices = skin.has("inverseBindMatrices")
                         ? readFloats(integer(skin, "inverseBindMatrices", -1), 16) : new float[0];
                 if (matrices.length != 0 && matrices.length != joints.length * 16)
                     throw new IOException("inverseBindMatrices count differs from skin joints");
                 result.add(new Skin(string(skin, "name", "skin_" + result.size()), joints,
-                        matrices, integer(skin, "skeleton", -1)));
+                        matrices, skeleton));
             }
             return result;
         }
