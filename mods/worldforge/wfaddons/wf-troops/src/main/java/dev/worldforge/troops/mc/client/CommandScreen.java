@@ -3950,6 +3950,13 @@ public final class CommandScreen extends Screen {
                 g.fill(cx-3,cz-1,cx+4,cz+2,0xFF66D9FF);
                 g.fill(cx-1,cz-3,cx+2,cz+4,0xFF66D9FF);
             } else g.drawCenteredString(font,"МИР НЕ ЗАГРУЖЕН",x+w/2,y+h/2,0xFF788A98);
+            // Prefer the shared political atlas when available. It follows the player
+            // only inside this minimap; the strategic map camera remains independent.
+            try {
+                Class<?> politicalMiniMap=Class.forName("dev.worldforge.mod.client.MiniMap");
+                politicalMiniMap.getMethod("renderInto",GuiGraphics.class,int.class,int.class,int.class,int.class)
+                        .invoke(null,g,contentLeft,contentTop,contentRight-contentLeft,contentBottom-contentTop);
+            } catch(ReflectiveOperationException | LinkageError ignored) { }
             g.disableScissor();
             if (!orkDock) {
                 g.renderOutline(x,y,w,h,0xFF668091);
