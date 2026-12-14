@@ -15,6 +15,7 @@ import org.lwjgl.glfw.GLFW;
 public final class ClientSetup {
     public static final KeyMapping OPEN = new KeyMapping("key.worldforge.map", GLFW.GLFW_KEY_M, "key.categories.worldforge");
     public static final KeyMapping MINI = new KeyMapping("key.worldforge.minimap", GLFW.GLFW_KEY_N, "key.categories.worldforge");
+    public static final KeyMapping ADMIN_OBJECTS = new KeyMapping("key.worldforge.admin_objects", GLFW.GLFW_KEY_F7, "key.categories.worldforge");
 
     private ClientSetup() {}
 
@@ -85,6 +86,7 @@ public final class ClientSetup {
     private static void keys(RegisterKeyMappingsEvent e) {
         e.register(OPEN);
         e.register(MINI);
+        e.register(ADMIN_OBJECTS);
     }
 
     private static void overlays(RegisterGuiOverlaysEvent e) {
@@ -107,6 +109,10 @@ public final class ClientSetup {
         while (MINI.consumeClick()) {
             ClientState.minimap = !ClientState.minimap;
             if (mc.player != null) mc.player.displayClientMessage(Component.literal(ClientState.minimap ? "Миникарта включена" : "Миникарта выключена"), true);
+        }
+        while (ADMIN_OBJECTS.consumeClick()) {
+            if (mc.player == null || mc.screen != null || !mc.player.hasPermissions(2)) continue;
+            WorldObjectAdminScreen.open();
         }
     }
 }
