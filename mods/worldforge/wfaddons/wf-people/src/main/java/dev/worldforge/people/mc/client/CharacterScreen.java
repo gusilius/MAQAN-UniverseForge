@@ -15,7 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -72,7 +72,7 @@ public class CharacterScreen extends Screen {
     private java.util.Map<String, CharacterInventory.Item> equipmentCache = java.util.Map.of();
     private int inventoryRefreshTicks;
     /** 0 roster, 1 dossier, 2 actions/inventory when the viewport is too narrow for three columns. */
-    private Entity modelPreview;
+    private LivingEntity modelPreview;
     private String modelPreviewType = "";
     private int compactTab;
     private int rosterFilter; // 0 all, 1 living, 2 deceased
@@ -271,7 +271,7 @@ public class CharacterScreen extends Screen {
             modelPortrait = dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
                     g, "profession", profession, x + 6, y + 6, 42, 52, "BUST", 0.0F);
         String entityType = c.props.get("npc.entity_type") instanceof String value ? value.trim()
-                : c.props.get("visual.entity_type") instanceof String value ? value.trim() : "";
+                : c.props.get("visual.entity_type") instanceof String visualValue ? visualValue.trim() : "";
         boolean entityPortrait = false;
         if (!entityType.isBlank() && Minecraft.getInstance().level != null) {
             if (!entityType.equals(modelPreviewType)) {
@@ -281,7 +281,11 @@ public class CharacterScreen extends Screen {
                 try {
                     ResourceLocation key = ResourceLocation.tryParse(entityType);
                     var type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
-                    if (type != null) modelPreview = type.create(Minecraft.getInstance().level);
+                    if (type != null) {
+                        net.minecraft.world.entity.Entity created = type.create(Minecraft.getInstance().level);
+                        if (created instanceof LivingEntity living) modelPreview = living;
+                        else if (created != null) created.discard();
+                    }
                 } catch (RuntimeException ignored) { modelPreview = null; }
             }
             if (modelPreview != null) {
