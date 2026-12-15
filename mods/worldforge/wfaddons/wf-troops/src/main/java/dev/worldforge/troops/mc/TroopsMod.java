@@ -2929,6 +2929,7 @@ public class TroopsMod {
                     playerBodyResult=PlayerBodyOrders.issue(p,bodyOrder);
                 }
                 ActionResult npcResult=NpcBodyOrders.command(p,o);
+                ActionResult externalMobResult=ExternalMobController.command(p,o);
                 Squads.Order ord = o.kind() == Squads.Kind.ATTACK.ordinal()
                         ? new Squads.Order(Squads.Kind.ATTACK, 0, 0, o.target())
                         : new Squads.Order(Squads.Kind.values()[Math.max(0, Math.min(o.kind(), Squads.Kind.values().length - 1))],
@@ -2954,7 +2955,8 @@ public class TroopsMod {
                     }
                 }
                 if (!mixed.commandTroops())
-                    return playerBodyResult!=null?playerBodyResult:(npcResult!=null?npcResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения")));
+                    return playerBodyResult!=null?playerBodyResult:(npcResult!=null?npcResult:
+                            (externalMobResult!=null?externalMobResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения"))));
                 for (String id : selectedTroops) {
                     Squads.Squad routed = SQUADS.squadOf(id);
                     if (routed != null && routed.owner.equals(owner) && routed.routed && ord.kind() != Squads.Kind.STOP) {
@@ -3025,8 +3027,10 @@ public class TroopsMod {
                 }
                 if (playerBodyResult != null && playerBodyResult.ok) return playerBodyResult;
                 if (npcResult != null && npcResult.ok) return npcResult;
+                if (externalMobResult != null && externalMobResult.ok) return externalMobResult;
                 if (workerResult != null && workerResult.ok) return workerResult;
                 String failure = npcResult != null ? npcResult.message
+                        : externalMobResult != null ? externalMobResult.message
                         : workerResult != null ? workerResult.message
                         : "Не найдено принадлежащих игроку подразделений для приказа";
                 return ActionResult.fail(failure);
@@ -3075,6 +3079,7 @@ public class TroopsMod {
                 }
 
                 ActionResult npcResult = NpcBodyOrders.formation(p, o, formation);
+                ActionResult externalMobResult = ExternalMobController.formation(p, o, formation);
                 ActionResult workerResult = ModList.get().isLoaded("wf_settle")
                         ? WorkerControl.formation(p, o, formation) : null;
 
@@ -3099,9 +3104,11 @@ public class TroopsMod {
                 }
 
                 int acceptedNpc = npcResult != null && npcResult.ok ? 1 : 0;
+                int acceptedExternal = externalMobResult != null && externalMobResult.ok ? 1 : 0;
                 int acceptedWorkers = workerResult != null && workerResult.ok ? 1 : 0;
-                if (issuedTroops == 0 && acceptedNpc == 0 && acceptedWorkers == 0) {
+                if (issuedTroops == 0 && acceptedNpc == 0 && acceptedExternal == 0 && acceptedWorkers == 0) {
                     String failure = npcResult != null ? npcResult.message
+                            : externalMobResult != null ? externalMobResult.message
                             : workerResult != null ? workerResult.message
                             : "Не удалось выдать приказ построения";
                     return ActionResult.fail(failure);
@@ -3109,6 +3116,7 @@ public class TroopsMod {
                 String message = "Единый строй: " + formation.type.title
                         + " · бойцов: " + issuedTroops
                         + (npcResult == null ? "" : " · " + npcResult.message)
+                        + (externalMobResult == null ? "" : " · " + externalMobResult.message)
                         + (workerResult == null ? "" : " · " + workerResult.message);
                 p.displayClientMessage(Component.literal(message), true);
                 return ActionResult.ok(message);
