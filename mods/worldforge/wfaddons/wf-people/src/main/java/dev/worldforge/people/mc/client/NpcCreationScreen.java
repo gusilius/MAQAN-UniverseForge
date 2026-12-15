@@ -8,7 +8,11 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.network.chat.Component;\nimport net.minecraft.resources.ResourceLocation;\nimport net.minecraft.world.entity.Entity;\nimport net.minecraft.world.entity.LivingEntity;\nimport net.minecraftforge.registries.ForgeRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +20,10 @@ import java.util.List;
 /** Canonical NPC authoring screen with a full-body, mouse-orbit GLB preview. */
 public final class NpcCreationScreen extends Screen {
     private final List<String> profiles = new ArrayList<>();
-    private final List<String> professions = new ArrayList<>();\n    private final List<ResourceLocation> installedMobTypes = new ArrayList<>();\n    private int mobTypeIndex = -1;\n    private LivingEntity mobPreview;
+    private final List<String> professions = new ArrayList<>();
+    private final List<ResourceLocation> installedMobTypes = new ArrayList<>();
+    private int mobTypeIndex = -1;
+    private LivingEntity mobPreview;
     private int profileIndex, professionIndex;
     private EditBox name;
     private float yaw = 0.0F, zoom = 1.0F;
@@ -29,7 +36,12 @@ public final class NpcCreationScreen extends Screen {
         super(Component.literal("Создание персонажа"));
         profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
         professions.add("none");
-        PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);\n        ForgeRegistries.ENTITY_TYPES.getValues().stream()\n                .filter(type -> ForgeRegistries.ENTITY_TYPES.getKey(type) != null)\n                .filter(type -> !"player".equals(ForgeRegistries.ENTITY_TYPES.getKey(type).getPath()))\n                .map(type -> ForgeRegistries.ENTITY_TYPES.getKey(type))\n                .sorted().forEach(installedMobTypes::add);
+        PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
+        ForgeRegistries.ENTITY_TYPES.getValues().stream()
+                .filter(type -> ForgeRegistries.ENTITY_TYPES.getKey(type) != null)
+                .filter(type -> !"player".equals(ForgeRegistries.ENTITY_TYPES.getKey(type).getPath()))
+                .map(type -> ForgeRegistries.ENTITY_TYPES.getKey(type))
+                .sorted().forEach(installedMobTypes::add);
     }
 
     public static void open(String payload) {
@@ -64,7 +76,13 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
             professionIndex = Math.floorMod(professionIndex + 1, professions.size());
         }).bounds(left + 108, top + 96, 24, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Мобы модов ◀"), b -> {\n            cycleMob(-1);\n        }).bounds(left + 12, top + 122, 92, 20).build());\n        addRenderableWidget(Button.builder(Component.literal("Мобы модов ▶"), b -> {\n            cycleMob(1);\n        }).bounds(left + 108, top + 122, 94, 20).build());\n        addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
+        addRenderableWidget(Button.builder(Component.literal("Мобы модов ◀"), b -> {
+            cycleMob(-1);
+        }).bounds(left + 12, top + 122, 92, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Мобы модов ▶"), b -> {
+            cycleMob(1);
+        }).bounds(left + 108, top + 122, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
             message = message.startsWith("Пол: мужской") ? "Пол: женский" : "Пол: мужской";
             rebuildWidgets();
         }).bounds(left + 138, top + 96, 94, 20).build());
@@ -78,7 +96,21 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 12, top + 174, 190, 20).build());
     }
 
-    private void cycleMob(int direction) {\n        if (installedMobTypes.isEmpty()) return;\n        mobTypeIndex = Math.floorMod(mobTypeIndex + direction, installedMobTypes.size());\n        if (mobPreview != null) mobPreview.discard();\n        mobPreview = null;\n        if (Minecraft.getInstance().level != null) {\n            var type = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(mobTypeIndex));\n            try { Entity entity = type == null ? null : type.create(Minecraft.getInstance().level);\n                if (entity instanceof LivingEntity living) mobPreview = living;\n                else if (entity != null) entity.discard();\n            } catch (RuntimeException ignored) { mobPreview = null; }\n        }\n    }\n\n    private void create() {
+    private void cycleMob(int direction) {
+        if (installedMobTypes.isEmpty()) return;
+        mobTypeIndex = Math.floorMod(mobTypeIndex + direction, installedMobTypes.size());
+        if (mobPreview != null) mobPreview.discard();
+        mobPreview = null;
+        if (Minecraft.getInstance().level != null) {
+            var type = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(mobTypeIndex));
+            try { Entity entity = type == null ? null : type.create(Minecraft.getInstance().level);
+                if (entity instanceof LivingEntity living) mobPreview = living;
+                else if (entity != null) entity.discard();
+            } catch (RuntimeException ignored) { mobPreview = null; }
+        }
+    }
+
+    private void create() {
         String profile = profile();
         String value = name == null ? "" : name.getValue().trim();
         if (value.isBlank()) { message = "Введите имя персонажа."; return; }
@@ -112,11 +144,18 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
         g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
         g.drawString(font, profile().isBlank() ? "Нет GLB-моделей" : profile(), left + 42, top + 72, 0xFFE4D6B8);
-        g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);\n        String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()\n                ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";\n        g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
+        g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);
+        String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
+                ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";
+        g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
         g.drawString(font, "ЛКМ + движение — вращение · колесо — масштаб", left + 12, top + 207, 0xFF8998A8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
-        if (mobPreview != null) {\n            InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181,\n                    Math.max(24, Math.round(62 * zoom)), (float) (mx - (left + 284)),\n                    (float) (my - (top + 105)), mobPreview);\n        } else if (!profile().isBlank()) {
+        if (mobPreview != null) {
+            InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181,
+                    Math.max(24, Math.round(62 * zoom)), (float) (mx - (left + 284)),
+                    (float) (my - (top + 105)), mobPreview);
+        } else if (!profile().isBlank()) {
             GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
             String idleClip = model == null ? null : NpcAnimationController.resolveClip(
                     NpcModelCatalog.find(profile()).orElse(null), model, "idle");
