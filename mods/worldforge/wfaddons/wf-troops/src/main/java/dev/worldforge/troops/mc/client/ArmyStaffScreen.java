@@ -563,6 +563,43 @@ public final class ArmyStaffScreen extends Screen {
         g.drawString(font,font.plainSubstrByWidth(text,w-8),x+4,y,selected?0xFFFFD58B:0xFFE0E7EF);
     }
 
+    /** Read-only canonical Character details shared by army, corps, division, squad and staff cards. */
+    private int renderCommanderProfile(GuiGraphics g, String globalId, int x, int y, int width) {
+        if (globalId == null || globalId.isBlank()) return y;
+        dev.worldforge.people.mc.client.ClientProfileCache.requestGlobal(globalId);
+        Map<String,Object> profile = dev.worldforge.people.mc.client.ClientProfileCache.getGlobal(globalId);
+        if (profile.isEmpty()) return y;
+        Object name = profile.get("name"), profession = profile.get("profession"), level = profile.get("level");
+        String label = String.valueOf(name == null ? shortId(globalId) : name);
+        String role = String.valueOf(profession == null || String.valueOf(profession).isBlank()
+                ? "профессия не задана" : profession);
+        line(g, font.plainSubstrByWidth(label + " · " + role + " · ур. "
+                + String.valueOf(level == null ? "—" : level), Math.max(40, width)), x, y, 0xFF9FC7E8);
+        y += 14;
+        Object skills = profile.get("skills");
+        if (skills instanceof Map<?,?> map && !map.isEmpty()) {
+            Object command = map.get("command"), leadership = map.get("leadership");
+            if (command != null || leadership != null) {
+                line(g, "Командование " + String.valueOf(command == null ? 0 : command)
+                        + " · лидерство " + String.valueOf(leadership == null ? 0 : leadership),
+                        x + 8, y, 0xFFB9C7D8);
+                y += 13;
+            }
+        }
+        Object abilities = profile.get("abilities");
+        if (abilities instanceof List<?> rows && !rows.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (Object raw : rows) if (raw instanceof Map<?,?> ability && ability.get("name") != null
+                    && names.size() < 3) names.add(String.valueOf(ability.get("name")));
+            if (!names.isEmpty()) {
+                line(g, font.plainSubstrByWidth("Способности: " + String.join(", ", names), Math.max(40, width)),
+                        x + 8, y, 0xFFB9C7D8);
+                y += 13;
+            }
+        }
+        return y;
+    }
+
     private void renderWorkspace(GuiGraphics g) {
         int x=centerX+14,y=panelY+108,w=centerW-28;
         ArmyRow a=army(); CorpsRow c=corps(); DivisionRow d=division(); SquadRow squad=selectedSquad();
@@ -642,10 +679,14 @@ public final class ArmyStaffScreen extends Screen {
             case COMMAND -> {
                 line(g,"ПРИКАЗЫ И ПОДЧИНЕНИЕ",x,y,0xFFFFD993);y+=24;
                 line(g,"Выбранный уровень: "+(selectedLevel==0&&a!=null?a.name:selectedLevel==1&&c!=null?c.name:selectedLevel==2&&d!=null?d.name:squad==null?"—":squad.name),x,y,0xFFE2E8EF);y+=20;
-                if(a!=null){line(g,"Командующий армией: "+shortId(a.commander),x,y,0xFFB9C7D8);y+=16;}
-                if(c!=null){line(g,"Командир корпуса: "+shortId(c.commander),x,y,0xFFB9C7D8);y+=16;}
-                if(d!=null){line(g,"Командир дивизии: "+shortId(d.commander),x,y,0xFFB9C7D8);y+=16;}
+                if(a!=null){line(g,"Командующий армией: "+shortId(a.commander),x,y,0xFFB9C7D8);y+=16;
+                    y=renderCommanderProfile(g,a.commander,x+8,y,w-8);}
+                if(c!=null){line(g,"Командир корпуса: "+shortId(c.commander),x,y,0xFFB9C7D8);y+=16;
+                    y=renderCommanderProfile(g,c.commander,x+8,y,w-8);}
+                if(d!=null){line(g,"Командир дивизии: "+shortId(d.commander),x,y,0xFFB9C7D8);y+=16;
+                    y=renderCommanderProfile(g,d.commander,x+8,y,w-8);}
                 if(squad!=null){line(g,"Командир отряда: "+shortId(squad.leader),x,y,0xFFB9C7D8);y+=16;
+                    y=renderCommanderProfile(g,squad.leader,x+8,y,w-8);
                     line(g,"Строй: "+squad.formation+"  ·  стойка: "+squad.stance,x,y,0xFFB9C7D8);y+=16;
                     line(g,"Текущий приказ: "+squad.order,x,y,0xFFB9C7D8);y+=16;
                     if(!squad.modelTypes().isEmpty()) {
