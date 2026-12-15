@@ -2169,6 +2169,16 @@ public class TroopsMod {
             // authoritative, so this also recovers interrupted waves after restart.
             processPendingMusters();
         }
+        if (ticks % 1000 == 0 && LOGGER.isDebugEnabled()) {
+            TroopController.RosterMetrics roster = TroopController.rosterMetrics();
+            ExternalMobController.CommandGoalMetrics goals = ExternalMobController.commandGoalMetrics();
+            TroopEntity.NavigationStats navigation = TroopEntity.navigationStats();
+            LOGGER.debug("wf_troops perf: roster participants={} squads={} last_ns={} avg_ns={} max_ns={} samples={}; command_goals attached={} movement={} target={}; troop_navigation requests={} duplicate_skips={} active_brains={}",
+                    roster.participants(), roster.squads(), roster.lastStepNanos(), roster.averageStepNanos(),
+                    roster.maxStepNanos(), roster.samples(), goals.attachedLeases(),
+                    goals.activeMovementGoals(), goals.activeTargetGoals(), navigation.requests(),
+                    navigation.skippedDuplicateRequests(), navigation.activeBrains());
+        }
         for (ServerPlayer player : server.getPlayerList().getPlayers())
             PlayerBodyOrders.tick(player);
         if (ticks % 100 == 0) {
