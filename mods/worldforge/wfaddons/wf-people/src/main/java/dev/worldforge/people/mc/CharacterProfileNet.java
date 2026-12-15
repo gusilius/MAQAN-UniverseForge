@@ -36,6 +36,7 @@ public final class CharacterProfileNet {
         CHANNEL.registerMessage(1, Response.class, Response::encode, Response::decode, Response::handle);
         CHANNEL.registerMessage(2, TemplateRequest.class, TemplateRequest::encode, TemplateRequest::decode, TemplateRequest::handle);
         CHANNEL.registerMessage(3, TemplateResponse.class, TemplateResponse::encode, TemplateResponse::decode, TemplateResponse::handle);
+        CHANNEL.registerMessage(4, OpenEditor.class, OpenEditor::encode, OpenEditor::decode, OpenEditor::handle);
         registered = true;
     }
 
@@ -80,6 +81,11 @@ public final class CharacterProfileNet {
     }
 
     /** Push a changed canonical profile to every client currently tracking this original entity. */
+    public static void openNpcEditor(ServerPlayer player, UUID entityUuid) {
+        if (player != null && entityUuid != null && registered)
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new OpenEditor(entityUuid));
+    }
+
     public static void broadcast(Entity entity, CharacterProfileSnapshot snapshot) {
         if (entity != null && snapshot != null && registered)
             CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
@@ -116,6 +122,17 @@ public final class CharacterProfileNet {
             NetworkEvent.Context context = supplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> dev.worldforge.people.mc.client.ClientProfileCache.accept(message.payload)));
+            context.setPacketHandled(true);
+        }
+    }
+
+    private record OpenEditor(UUID entityUuid) {
+        static void encode(OpenEditor message, FriendlyByteBuf buffer) { buffer.writeUUID(message.entityUuid); }
+        static OpenEditor decode(FriendlyByteBuf buffer) { return new OpenEditor(buffer.readUUID()); }
+        static void handle(OpenEditor message, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () ->
+                    () -> dev.worldforge.people.mc.client.NpcCreationScreen.openEditor(message.entityUuid)));
             context.setPacketHandled(true);
         }
     }
