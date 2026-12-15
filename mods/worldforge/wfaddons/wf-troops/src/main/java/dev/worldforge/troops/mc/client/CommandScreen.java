@@ -5764,10 +5764,19 @@ public final class CommandScreen extends Screen {
             g.drawString(font, font.plainSubstrByWidth(name, cardW - 8), bx + 4, y + 15,
                     0xFFF0F0F0, false);
             if (present) {
+                if (entity instanceof Mob) {
+                    Map<String, Object> profile = dev.worldforge.people.mc.client.ClientProfileCache.get(entity.getUUID());
+                    String profession = dev.worldforge.people.mc.client.ClientProfileCache.text(entity.getUUID(), "profession");
+                    Object level = profile.get("level");
+                    String detail = profession.isBlank() ? "" : profession;
+                    if (level instanceof Number number) detail += (detail.isBlank() ? "" : " · ") + "ур. " + number.intValue();
+                    if (!detail.isBlank())
+                        g.drawString(font, font.plainSubstrByWidth(detail, cardW - 8), bx + 4, y + 25, 0xFF9FC7E8, false);
+                }
                 float health = entity.getMaxHealth() <= 0 ? 0
                         : Mth.clamp(entity.getHealth() / entity.getMaxHealth(), 0.0F, 1.0F);
-                g.fill(bx + 4, y + 31, bx + cardW - 4, y + 35, 0xFF3A3030);
-                g.fill(bx + 4, y + 31, bx + 4 + Math.round((cardW - 8) * health), y + 35,
+                g.fill(bx + 4, y + 36, bx + cardW - 4, y + 40, 0xFF3A3030);
+                g.fill(bx + 4, y + 36, bx + 4 + Math.round((cardW - 8) * health), y + 40,
                         health > 0.5F ? 0xFF65B875 : health > 0.2F ? 0xFFD5A34B : 0xFFD65A55);
             } else {
                 g.drawString(font, "Не загружен", bx + 4, y + 30, 0xFFFF8888, false);
