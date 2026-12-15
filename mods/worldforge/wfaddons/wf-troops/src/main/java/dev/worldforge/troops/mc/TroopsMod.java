@@ -38,6 +38,7 @@ import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.PopulationSimulation.Duty;
 import dev.worldforge.people.mc.PeopleMod;
+import dev.worldforge.people.mc.ExternalMobAdoptedEvent;
 import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.CommandDelegation;
 import dev.worldforge.troops.Forts;
@@ -611,6 +612,35 @@ public class TroopsMod {
         }
         HIERARCHY.pruneSquads(SQUADS);
         DELEGATION.prune(SQUADS);
+    }
+
+    @SubscribeEvent
+    public void onCanonicalExternalNpcCreated(ExternalMobAdoptedEvent event) {
+        if (event == null || event.mob() == null || event.mob().level().isClientSide) return;
+        Mob mob = event.mob();
+        if (event.squadId().isBlank()) return; // A standalone NPC remains a people participant until assigned.
+        Squads.Squad squad = SQUADS.get(event.squadId());
+        if (squad == null || !event.ownerUuid().equals(squad.owner)) {
+            LOGGER.warn("wf_troops: canonical NPC {} references missing/foreign squad {}; leaving it un-enlisted",
+                    mob.getUUID(), event.squadId());
+            return;
+        }
+        net.minecraft.nbt.CompoundTag before = mob.getPersistentData().copy();
+        String squadsBefore = SQUADS.toJson();
+        if (!ExternalMobController.enlist(mob, event.ownerUuid(), squad.id, event.role())
+                || !ExternalMobController.setProfile(mob, event.behaviorProfile())
+                || !saveDurably()) {
+            SQUADS.fromJson(squadsBefore);
+            for (String key : new ArrayList<>(mob.getPersistentData().getAllKeys()))
+                mob.getPersistentData().remove(key);
+            mob.getPersistentData().merge(before);
+            ExternalMobController.restore(mob);
+            LOGGER.error("wf_troops: could not durably enlist canonical NPC {} into squad {}",
+                    mob.getUUID(), event.squadId());
+            return;
+        }
+        LOGGER.info("wf_troops: canonical Character {} / Mob {} enlisted into squad {} as {} ({})",
+                event.characterGlobalId(), mob.getUUID(), squad.id, event.role(), event.behaviorProfile());
     }
 
     @SubscribeEvent
