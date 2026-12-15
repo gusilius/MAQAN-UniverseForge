@@ -34,6 +34,8 @@ public final class NpcCreationScreen extends Screen {
     private EditBox skills;
     private EditBox equipment;
     private EditBox templateId;
+    private EditBox entitySearch;
+    private String entityNamespace = "all";
     private int selectedTemplateIndex = -1;
     private String pendingTemplateId = "";
     private String appliedTemplateId = "";
@@ -120,6 +122,20 @@ public final class NpcCreationScreen extends Screen {
             behaviorProfileIndex = (behaviorProfileIndex + 1) % BEHAVIOR_PROFILES.length;
             b.setMessage(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]));
         }).bounds(left + 224, top + 166, 120, 18).build());
+        entitySearch = new EditBox(font, left + 12, top + 194, 190, 18, Component.literal("Поиск мобов"));
+        entitySearch.setMaxLength(96);
+        entitySearch.setHint(Component.literal("Поиск ID / namespace / mob"));
+        addRenderableWidget(entitySearch);
+        addRenderableWidget(Button.builder(Component.literal("Мод: " + entityNamespace), b -> {
+            List<String> namespaces = installedMobTypes.stream().map(ResourceLocation::getNamespace).distinct().sorted().toList();
+            int current = namespaces.indexOf(entityNamespace);
+            entityNamespace = entityNamespace.equals("all") ? (namespaces.isEmpty() ? "all" : namespaces.get(0))
+                    : current >= namespaces.size() - 1 ? "all" : namespaces.get(current + 1);
+            mobTypeIndex = -1;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            b.setMessage(Component.literal("Мод: " + entityNamespace));
+        }).bounds(left + 208, top + 194, 136, 18).build());
         attributes = new EditBox(font, left + 12, top + 226, 190, 18, Component.literal("Характеристики"));
         attributes.setMaxLength(32);
         attributes.setValue("5,5,5,5,5");
@@ -261,6 +277,14 @@ public final class NpcCreationScreen extends Screen {
         message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
 
+    private List<ResourceLocation> visibleMobTypes() {
+        String query = entitySearch == null ? "" : entitySearch.getValue().trim().toLowerCase(java.util.Locale.ROOT);
+        return installedMobTypes.stream()
+                .filter(id -> entityNamespace.equals("all") || id.getNamespace().equals(entityNamespace))
+                .filter(id -> query.isBlank() || id.toString().toLowerCase(java.util.Locale.ROOT).contains(query))
+                .toList();
+    }
+
     private void cycleMob(int direction) {
         if (direction == 0) {
             mobTypeIndex = -1;
@@ -268,10 +292,12 @@ public final class NpcCreationScreen extends Screen {
             mobPreview = null;
             return;
         }
-        if (installedMobTypes.isEmpty()) return;
-        mobTypeIndex = mobTypeIndex < 0
-                ? (direction > 0 ? 0 : installedMobTypes.size() - 1)
-                : Math.floorMod(mobTypeIndex + direction, installedMobTypes.size());
+        List<ResourceLocation> visible = visibleMobTypes();
+        if (visible.isEmpty()) { mobTypeIndex = -1; message = "По фильтру не найдено Mob-сущностей."; return; }
+        int current = mobTypeIndex < 0 ? -1 : visible.indexOf(installedMobTypes.get(mobTypeIndex));
+        int next = current < 0 ? (direction > 0 ? 0 : visible.size() - 1)
+                : Math.floorMod(current + direction, visible.size());
+        mobTypeIndex = installedMobTypes.indexOf(visible.get(next));
         if (mobPreview != null) mobPreview.discard();
         mobPreview = null;
         if (Minecraft.getInstance().level != null) {
@@ -357,6 +383,9 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);
         String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
                 ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";
+        g.drawString(font, "ПОИСК И ФИЛЬТР МОДА", left + 12, top + 184, 0xFFB9C7D8);
+        g.drawString(font, "Найдено: " + visibleMobTypes().size() + " / " + installedMobTypes.size(),
+                left + 12, top + 210, 0xFF8998A8);
         g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
         g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
         g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
