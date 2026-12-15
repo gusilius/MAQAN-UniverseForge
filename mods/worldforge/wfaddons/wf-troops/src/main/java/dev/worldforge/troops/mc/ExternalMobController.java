@@ -2,6 +2,11 @@ package dev.worldforge.troops.mc;
 
 import dev.worldforge.troops.Squads;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import dev.worldforge.mod.api.ActionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -33,6 +38,9 @@ public final class ExternalMobController {
     private static final String CONTROL_VANILLA = "VANILLA";
     private static final String CONTROLLED = "WORLD_FORGE_CONTROLLED";
     private static final String CONTROL_UNSUPPORTED = "UNSUPPORTED";
+    private static final String DIRECT_ORDER = "direct_order";
+    private static final String QUEUED_ORDERS = "queued_orders";
+    private static final String FORMATION_TARGET = "formation_target";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
 
@@ -73,6 +81,117 @@ public final class ExternalMobController {
         if (id != null) COMBAT_ADAPTERS.removeIf(adapter -> adapter.id().equals(id));
     }
 
+    /** Resolve an adopted third-party Mob to the same typed participant identity used by mixed squads. */
+    static Squads.MemberRef memberRef(ServerPlayer player, Entity entity) {
+        if (!(entity instanceof Mob mob) || mob.level() != player.serverLevel() || !mob.isAlive()) return null;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!player.getUUID().toString().equals(data.getString(OWNER)) || !CONTROLLED.equals(data.getString(CONTROL_MODE))) return null;
+        return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+    }
+
+    /** Direct orders for individually selected adopted mobs; no permanent squad is created. */
+    static ActionResult command(ServerPlayer player, OrderPacket packet) {
+        int accepted = 0, rejected = 0, candidates = 0;
+        List<String> diagnostics = new java.util.ArrayList<>();
+        for (String raw : packet.ids()) {
+            Entity entity;
+            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); } catch (RuntimeException invalid) { entity = null; }
+            if (!(entity instanceof Mob mob)) continue;
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!player.getUUID().toString().equals(data.getString(OWNER)) || !CONTROLLED.equals(data.getString(CONTROL_MODE))) continue;
+            candidates++;
+            if (packet.kind() < 0 || packet.kind() >= Squads.Kind.values().length) { rejected++; continue; }
+            Squads.Kind kind = Squads.Kind.values()[packet.kind()];
+            String target = packet.target() == null ? "" : packet.target();
+            if (kind == Squads.Kind.ATTACK || ((kind == Squads.Kind.FOLLOW || kind == Squads.Kind.GUARD) && !target.isBlank())) {
+                try {
+                    Entity targetEntity = player.serverLevel().getEntity(UUID.fromString(target));
+                    if (targetEntity == null || !targetEntity.isAlive() || targetEntity == mob || (kind != Squads.Kind.ATTACK && !mayFollow(player, targetEntity))) {
+                        rejected++; if (diagnostics.size() < 4) diagnostics.add(raw + ": цель приказа недоступна"); continue;
+                    }
+                } catch (RuntimeException invalid) { rejected++; if (diagnostics.size() < 4) diagnostics.add(raw + ": неверный UUID цели"); continue; }
+            } else if (kind == Squads.Kind.FOLLOW && target.isBlank()) target = player.getUUID().toString();
+            setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.z(), target), packet.queue());
+            accepted++;
+        }
+        if (candidates == 0) return null;
+        String message = "Модовые NPC: принято " + accepted + ", отклонено " + rejected + (diagnostics.isEmpty() ? "" : " · " + String.join("; ", diagnostics));
+        player.displayClientMessage(Component.literal(message), true);
+        return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
+    }
+
+    private static boolean mayFollow(ServerPlayer player, Entity target) {
+        if (target == player) return true;
+        if (!(target instanceof LivingEntity living) || !living.isAlive() || target.level() != player.serverLevel()) return false;
+        if (target instanceof Mob mob) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            return player.getUUID().toString().equals(data.getString(OWNER)) || (target instanceof TroopEntity troop && player.getUUID().toString().equals(troop.ownerId()));
+        }
+        return false;
+    }
+
+    /** Apply the same stable formation slots to selected adopted external mobs. */
+    static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
+        if (context == null) return null;
+        int accepted = 0, rejected = 0, candidates = 0;
+        for (FormationOrders.Participant participant : context.participants) {
+            if (!(participant.entity() instanceof Mob mob) || memberRef(player, mob) == null) continue;
+            candidates++;
+            List<double[]> positions = context.positions(participant.squad());
+            int slot = context.slot(participant);
+            if (slot < 0 || slot >= positions.size() || !dev.worldforge.troops.FormationSlotAvailability.usable(positions.get(slot))) { rejected++; continue; }
+            double[] point = positions.get(slot);
+            if (participant.squad() == null) setDirectOrder(mob, new Squads.Order(Squads.Kind.REFORM, point[0], point[1], ""), false);
+            else {
+                CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+                CompoundTag target = new CompoundTag(); target.putDouble("x", point[0]); target.putDouble("z", point[1]);
+                data.put(FORMATION_TARGET, target); mob.getPersistentData().put(ROOT, data);
+                attach(mob, participant.squad(), new Squads.Order(Squads.Kind.REFORM, point[0], point[1], ""));
+            }
+            accepted++;
+        }
+        if (candidates == 0) return null;
+        String message = "Строй модовых мобов: принято " + accepted + ", отклонено " + rejected;
+        player.displayClientMessage(Component.literal(message), true);
+        return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
+    }
+
+    private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        CompoundTag encoded = encodeOrder(order);
+        if (queued && data.contains(DIRECT_ORDER)) {
+            ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+            if (queue.size() < 32) queue.add(encoded); data.put(QUEUED_ORDERS, queue);
+        } else { data.put(DIRECT_ORDER, encoded); if (!queued) data.remove(QUEUED_ORDERS); }
+        mob.getPersistentData().put(ROOT, data);
+        attachStandalone(mob, order, data.getString(OWNER));
+    }
+
+    private static CompoundTag encodeOrder(Squads.Order order) {
+        CompoundTag tag = new CompoundTag(); tag.putInt("kind", order.kind().ordinal()); tag.putDouble("x", order.x()); tag.putDouble("z", order.z()); tag.putString("target", order.target() == null ? "" : order.target()); return tag;
+    }
+
+    private static Squads.Order decodeOrder(CompoundTag tag) {
+        int kind = tag.getInt("kind"); double x = tag.getDouble("x"), z = tag.getDouble("z");
+        if (kind < 0 || kind >= Squads.Kind.values().length || !Double.isFinite(x) || !Double.isFinite(z)) return null;
+        return new Squads.Order(Squads.Kind.values()[kind], x, z, tag.getString("target"));
+    }
+
+    private static void advanceDirectQueue(Mob mob) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+        if (queue.isEmpty()) {
+            data.remove(DIRECT_ORDER); data.remove(QUEUED_ORDERS); mob.getPersistentData().put(ROOT, data);
+            CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+            if (lease != null) { lease.movement().update(null, data.getString(ROLE), data.getString(OWNER)); lease.targeting().update(null); }
+            return;
+        }
+        CompoundTag next = queue.getCompound(0).copy(); queue.remove(0); data.put(DIRECT_ORDER, next);
+        if (queue.isEmpty()) data.remove(QUEUED_ORDERS); else data.put(QUEUED_ORDERS, queue);
+        mob.getPersistentData().put(ROOT, data);
+        Squads.Order order = decodeOrder(next); CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+        if (lease != null && order != null) { lease.movement().update(order, data.getString(ROLE), data.getString(OWNER)); lease.targeting().update(order); }
+    }
     /** Read-only capability inventory used by the existing mob catalog. */
     public static java.util.List<String> adapterCapabilitiesFor(Mob mob) {
         if (mob == null) return java.util.List.of();
