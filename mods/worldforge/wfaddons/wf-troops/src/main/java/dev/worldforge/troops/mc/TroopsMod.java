@@ -3208,7 +3208,13 @@ public class TroopsMod {
                         if (previousLeader.equals(source.leaderCharacterId)) { source.leaderCharacterId = ""; source.leaderHero = false; source.leadershipRank = 0; }
                     }
                 }
-                for (Squads.MemberRef member : split.roster) if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {\n                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(member.id())); } catch (RuntimeException invalid) { entity = null; }\n                    if (entity instanceof Mob mob) ExternalMobController.rebindSquad(mob, owner, split.id);\n                }\n                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
+                for (Squads.MemberRef member : split.roster) if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
+                    Entity entity;
+                    try { entity = p.serverLevel().getEntity(UUID.fromString(member.id())); }
+                    catch (RuntimeException invalid) { entity = null; }
+                    if (entity instanceof Mob mob) ExternalMobController.rebindSquad(mob, owner, split.id);
+                }
+                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
                 p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
             }
             case OrderPacket.WORK, OrderPacket.RELEASE, OrderPacket.WORK_STOP, OrderPacket.WORK_HOLD, OrderPacket.WORK_FOLLOW -> {
