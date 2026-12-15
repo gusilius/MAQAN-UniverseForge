@@ -513,11 +513,23 @@ public final class ExternalMobController {
     }
 
     static void clear() {
-        for (CommandLease lease : COMMAND_GOALS.values()) {
+        // Integrated-server restarts can reuse the client process. Remove the
+        // actual Goal instances from their selectors before dropping our UUID maps;
+        // stopping a Goal alone leaves it registered on the still-referenced Mob.
+        for (Map.Entry<UUID, CommandLease> entry : COMMAND_GOALS.entrySet()) {
+            CommandLease lease = entry.getValue();
+            Mob mob = lease.movement().mob;
+            if (mob != null) {
+                mob.goalSelector.removeGoal(lease.movement());
+                mob.targetSelector.removeGoal(lease.targeting());
+                restoreCustomAi(mob);
+            }
             lease.movement().stop();
             lease.targeting().stop();
         }
         COMMAND_GOALS.clear();
+
+        // Also restore adapter leases acquired before a command goal was installed.
         for (CustomAiLease lease : CUSTOM_AI_LEASES.values()) {
             for (CombatAdapter adapter : lease.adapters()) {
                 try { adapter.endControl(lease.mob()); }
