@@ -210,8 +210,28 @@ public class PeopleMod {
      */
     private static void restoreModMobCharacterAttributes(EntityJoinLevelEvent event) {
         if (event == null || event.getLevel().isClientSide()) return;
-        if (event.getEntity() instanceof net.minecraft.world.entity.Mob mob)
-            MobCharacterAttributes.restore(mob);
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
+        String globalId = mob.getPersistentData().getString("wf_people_character");
+        if (!globalId.isBlank() && identityPartitionsReady) {
+            CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
+            if (registry != null) {
+                try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
+                    if (lease != null && lease.get().alive) {
+                        Character character = lease.get();
+                        MobCharacterAttributes.apply(mob, character);
+                        mob.getPersistentData().putString("wf_people_character_abilities",
+                                String.join(",", CharacterDevelopment.abilities(character)));
+                        return;
+                    }
+                } catch (RuntimeException failure) {
+                    LOGGER.warn("wf_people: could not restore canonical combat profile for {}: {}",
+                            globalId, failure.toString());
+                }
+            }
+        }
+        // Older saves or temporarily unavailable identity partitions still recover
+        // from the compact projection stored directly on the original entity.
+        MobCharacterAttributes.restore(mob);
     }
 
     private static void onAttributes(EntityAttributeCreationEvent e) {
