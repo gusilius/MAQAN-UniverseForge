@@ -14,6 +14,9 @@ public final class ExternalMobAdoptedEvent extends Event {
     private final String squadId;
     private final String role;
     private final String behaviorProfile;
+    private boolean handled;
+    private boolean accepted;
+    private String rejectionReason = "";
 
     public ExternalMobAdoptedEvent(Mob mob, String ownerUuid, String characterGlobalId,
                                    String squadId, String role, String behaviorProfile) {
@@ -32,4 +35,9 @@ public final class ExternalMobAdoptedEvent extends Event {
     public String squadId() { return squadId; }
     public String role() { return role; }
     public String behaviorProfile() { return behaviorProfile; }
+    public boolean handled() { return handled; }
+    public boolean accepted() { return accepted; }
+    public String rejectionReason() { return rejectionReason; }
+    public void accept() { handled = true; accepted = true; rejectionReason = ""; }
+    public void reject(String reason) { handled = true; accepted = false; rejectionReason = reason == null ? "integration rejected" : reason; }
 }
