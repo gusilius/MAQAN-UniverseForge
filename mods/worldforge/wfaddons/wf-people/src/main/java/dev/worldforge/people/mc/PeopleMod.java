@@ -269,6 +269,34 @@ public class PeopleMod {
         }
     }
 
+    /** Resolve an existing canonical identity for a dossier request; never spawns or loads a body. */
+    public static void sendCharacterProfile(ServerPlayer player, String globalId) {
+        if (player == null || globalId == null || globalId.isBlank()
+                || globalId.length() > 192 || !identityPartitionsReady) return;
+        try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
+            if (lease == null || !lease.get().alive) return;
+            CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
+            if (registry == null) return;
+            Map<String, String> bindings = registry.entityBindingUuidsForGlobal(globalId);
+            for (String rawUuid : bindings.values()) {
+                UUID uuid;
+                try { uuid = UUID.fromString(rawUuid); }
+                catch (IllegalArgumentException ignored) { continue; }
+                for (ServerLevel level : player.getServer().getAllLevels()) {
+                    net.minecraft.world.entity.Entity entity = level.getEntity(uuid);
+                    if (!(entity instanceof Mob mob) || mob.level() != player.level()
+                            || mob.distanceToSqr(player) > 64.0D) continue;
+                    if (!globalId.equals(mob.getPersistentData().getString("wf_people_character"))) continue;
+                    CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
+                            uuid.toString(), lease.get()));
+                    return;
+                }
+            }
+        } catch (RuntimeException invalidProfile) {
+            LOGGER.warn("wf_people: profile snapshot unavailable for {}: {}", globalId, invalidProfile.toString());
+        }
+    }
+
     /**
      * Preferred cross-addon lookup. The caller owns the returned lease and must close it.
      * The lease pins the Character only for the duration of the actual interaction.
