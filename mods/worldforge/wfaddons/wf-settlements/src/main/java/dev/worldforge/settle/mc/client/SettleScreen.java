@@ -29,6 +29,7 @@ public class SettleScreen extends Screen {
     private final Consumer<String> cmd;
     private int tab, selWorker, selBuilding, scroll, cat;
     private List<ResidentRow> residents = new ArrayList<>();
+    private List<String> npcTemplates = new ArrayList<>();
     private String selectedResidentId = "";
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
 
@@ -49,6 +50,10 @@ public class SettleScreen extends Screen {
     private dev.worldforge.settle.TradeNetwork net = new dev.worldforge.settle.TradeNetwork();
     public void setCities(java.util.List<dev.worldforge.settle.CityRow> c, dev.worldforge.settle.TradeNetwork n) { this.cities = c; this.net = n; }
     public void setCities(java.util.List<dev.worldforge.settle.CityRow> c) { this.cities = c; }
+    public void setNpcTemplates(List<String> ids) {
+        this.npcTemplates = ids == null ? new ArrayList<>() : ids.stream().filter(id -> id != null && !id.isBlank()).distinct().sorted().collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+    }
+
     public void setResidents(List<ResidentRow> rows) {
         this.residents = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
         if (residents.stream().noneMatch(r -> r.id.equals(selectedResidentId))) selectedResidentId = "";
@@ -303,16 +308,39 @@ public class SettleScreen extends Screen {
         if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
         for (var e : ch.in.entrySet()) { g.drawString(font, "- " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.BAD); cy += 10; }
         for (var e : ch.out.entrySet()) { g.drawString(font, "+ " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.GOOD); cy += 10; }
-        cy += 4;
-        g.drawString(font, "РАБОТНИКИ", ix, cy, WFUi.GOLD_DIM);
+        cy += 3;
+        g.drawString(font, "ПРОИЗВОДСТВО ВОЙСК", ix, cy, WFUi.GOLD_DIM);
         cy += 12;
+        String selectedTemplate = b.unitTemplate().isBlank() ? "по умолчанию / выключено" : b.unitTemplate();
+        g.drawString(font, font.plainSubstrByWidth("Шаблон: " + selectedTemplate, iw), ix, cy, WFUi.INFO);
+        cy += 12;
+        g.drawString(font, String.format("Цикл: %.1f сек. (0 = базовый)", b.unitCycleOverride), ix, cy, WFUi.MUTED);
+        int bw = (iw - 6) / 3;
+        int configY = cy + 5;
+        final int uid = b.uid;
+        btn(g, ix, configY, bw, "Шаблон ◀", !npcTemplates.isEmpty(), mx, my,
+                () -> chooseNpcTemplate(uid, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
+        btn(g, ix + bw + 3, configY, bw, "Шаблон ▶", !npcTemplates.isEmpty(), mx, my,
+                () -> chooseNpcTemplate(uid, b.unitTemplate(), 1), "Следующий сохранённый шаблон NPC");
+        btn(g, ix + (bw + 3) * 2, configY, bw, "Отключить", !b.unitTemplate().isBlank(), mx, my,
+                () -> cmd.accept("wfsettle unittemplate " + uid + " none"), "Отключить пользовательский выпуск юнитов");
+        int cycleY = configY + 18;
+        btn(g, ix, cycleY, bw, "− 5 сек.", b.unitCycleOverride > 0.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + uid + " " + Math.max(0.0D, b.unitCycleOverride - 5.0D)), "Ускорить выпуск: уменьшить цикл на 5 секунд");
+        btn(g, ix + bw + 3, cycleY, bw, "+ 5 сек.", b.cycle() < 86400.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + uid + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
+        btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + uid + " 0"), "Вернуть базовый цикл из определения здания");
+        int workerY = cycleY + 20;
+        g.drawString(font, "РАБОТНИКИ", ix, workerY, WFUi.GOLD_DIM);
+        workerY += 12;
         for (Worker w : s.assigned(b.uid)) {
-            if (cy > top + h - 60) break;
-            g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, cy, WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, cy, WFUi.INFO);
-            cy += 10;
+            if (workerY > top + h - 60) break;
+            g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, workerY, WFUi.TX);
+            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, workerY, WFUi.INFO);
+            workerY += 10;
         }
-        int by = top + h - 40, bw = (iw - 3) / 2;
+        int by = top + h - 40;
         final int uid = b.uid;
         btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
         btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority - 1)), "Ниже приоритет");
@@ -320,6 +348,14 @@ public class SettleScreen extends Screen {
         boolean done = b.state == Building.State.DONE;
         btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + uid + " " + !b.paused), "Остановить или запустить производство");
         btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + uid); selBuilding = 0; }, "Снести здание или отменить стройку");
+    }
+
+    private void chooseNpcTemplate(int buildingId, String current, int direction) {
+        if (npcTemplates.isEmpty()) return;
+        int currentIndex = npcTemplates.indexOf(current);
+        int next = currentIndex < 0 ? (direction > 0 ? 0 : npcTemplates.size() - 1)
+                : Math.floorMod(currentIndex + direction, npcTemplates.size());
+        cmd.accept("wfsettle unittemplate " + buildingId + " " + npcTemplates.get(next));
     }
 
     private void btn(GuiGraphics g, int x, int y, int w, String label, boolean en, int mx, int my, Runnable r, String tip) {
