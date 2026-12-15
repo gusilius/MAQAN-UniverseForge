@@ -39,10 +39,10 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         Set<String> learned = new LinkedHashSet<>(CharacterDevelopment.abilities(character));
         List<Ability> abilities = new ArrayList<>();
         for (String id : learned) {
-            CharacterAbilityCatalog.find(id).ifPresentOrElse(definition ->
-                    abilities.add(new Ability(id, definition.name(), definition.category().name(),
-                            definition.effectSummary())),
-                    () -> abilities.add(new Ability(id, id, "MODDED", "Исполнитель не зарегистрирован на сервере")));
+            // The canonical snapshot is deliberately framework-independent. Keep stable ability
+            // identifiers here; the client resolves display metadata from the synchronized
+            // ability catalog, while unknown addon IDs remain visible instead of being dropped.
+            abilities.add(new Ability(id, id, "UNRESOLVED", ""));
         }
         Map<String, Equipment> equipment = new TreeMap<>();
         for (Map.Entry<String, CharacterInventory.Item> entry : CharacterInventory.equipment(character).entrySet()) {
