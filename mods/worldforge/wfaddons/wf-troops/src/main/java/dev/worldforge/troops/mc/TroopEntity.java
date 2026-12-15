@@ -382,8 +382,50 @@ public class TroopEntity extends PathfinderMob {
         private final TroopEntity m;
         private LivingEntity target;
         private int repath;
+        private BlockPos lastNavigationTarget;
+        private UUID lastNavigationEntity;
+        private double lastNavigationSpeed = Double.NaN;
+        private static long navigationRequests;
+        private static long navigationSkips;
+        private static int activeBrains;
 
         Brain(TroopEntity m) { this.m = m; setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+
+        @Override public void start() { activeBrains++; }
+
+        @Override public void stop() {
+            activeBrains = Math.max(0, activeBrains - 1);
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+        }
+
+        private void stopNavigation() {
+            if (!m.getNavigation().isDone()) m.getNavigation().stop();
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+        }
+
+        private void requestNavigation(BlockPos destination, UUID entityId, double speed,
+                                       double x, double z) {
+            if (destination.equals(lastNavigationTarget)
+                    && java.util.Objects.equals(entityId, lastNavigationEntity)
+                    && Math.abs(speed - lastNavigationSpeed) < 0.001
+                    && !m.getNavigation().isDone()) {
+                navigationSkips++;
+                return;
+            }
+            m.getNavigation().moveTo(x, destination.getY(), z, speed);
+            lastNavigationTarget = destination.immutable();
+            lastNavigationEntity = entityId;
+            lastNavigationSpeed = speed;
+            navigationRequests++;
+        }
+
+        static NavigationStats navigationStats() {
+            return new NavigationStats(navigationRequests, navigationSkips, activeBrains);
+        }
 
         @Override public boolean canUse() { return true; }
         @Override public boolean canContinueToUse() { return true; }
@@ -422,19 +464,21 @@ public class TroopEntity extends PathfinderMob {
                 m.getLookControl().setLookAt(target, 30, 30);
                 if (ranged) {
                     if (dist <= reach && m.hasLineOfSight(target)) {
-                        m.getNavigation().stop();
+                        stopNavigation();
                         if (m.cooldown <= 0) { m.cooldown = 28; m.shoot(target); }
                     } else if (m.engage != Engage.RANGE && --repath <= 0) {
                         repath = 8;
-                        m.getNavigation().moveTo(target, 1.0);
+                        BlockPos destination = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+                        requestNavigation(destination, target.getUUID(), 1.0, target.getX(), target.getZ());
                     }
                 } else {
                     if (dist <= reach + target.getBbWidth() / 2) {
-                        m.getNavigation().stop();
+                        stopNavigation();
                         if (m.cooldown <= 0) { m.cooldown = 20; m.swing(net.minecraft.world.InteractionHand.MAIN_HAND); if (m.doHurtTarget(target)) m.awardCombatXp(target.isAlive() ? 2 : 10); }
                     } else if (m.engage != Engage.RANGE && --repath <= 0) {
                         repath = 8;
-                        m.getNavigation().moveTo(target, 1.15);
+                        BlockPos destination = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+                        requestNavigation(destination, target.getUUID(), 1.15, target.getX(), target.getZ());
                     }
                 }
                 return;
@@ -445,16 +489,20 @@ public class TroopEntity extends PathfinderMob {
                     if (--repath <= 0) {
                         repath = 10;
                         int y = m.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(m.destX), (int) Math.floor(m.destZ));
-                        m.getNavigation().moveTo(m.destX, y, m.destZ, 1.0);
+                        BlockPos destination = BlockPos.containing(m.destX, y, m.destZ);
+                        requestNavigation(destination, null, 1.0, m.destX, m.destZ);
                     }
                 } else {
-                    m.getNavigation().stop();
+                    stopNavigation();
                     if (!Double.isNaN(m.destYaw)) {
                         float yaw = (float) m.destYaw;
                         m.setYRot(yaw); m.setYHeadRot(yaw); m.yBodyRot = yaw;
                     }
                 }
-            } else m.getNavigation().stop();
+            } else stopNavigation();
         }
+    }
+
+    public record NavigationStats(long requests, long skippedDuplicateRequests, int activeBrains) {
     }
 }
