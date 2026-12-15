@@ -80,6 +80,19 @@ public final class SettleCommands {
                                 "Раса=" + colony.identityRace + ", культура=" + colony.identityCulture
                                         + ", правительство=" + colony.governmentId + ", форма=" + colony.polityFormationId
                                         + ", стиль=" + colony.architectureStyleId + ", тип=" + colony.settlementType))))
+                .then(Commands.literal("unittemplate").requires(SettleCommands::op)
+                        .then(Commands.argument("uid", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("template", StringArgumentType.word())
+                                        .executes(c -> order(c, colony -> {
+                                            int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            String template = StringArgumentType.getString(c, "template");
+                                            Building building = colony.s.building(uid);
+                                            if (building == null) throw new Settlement.OrderException("Здание не найдено: " + uid);
+                                            if (!template.equalsIgnoreCase("none") && !dev.worldforge.people.mc.NpcTemplateStore.ids(c.getSource().getServer()).contains(template))
+                                                throw new Settlement.OrderException("Шаблон NPC не найден: " + template);
+                                            building.setUnitTemplate(template.equalsIgnoreCase("none") ? "" : template);
+                                            return "Производство здания #" + uid + ": " + (template.equalsIgnoreCase("none") ? "шаблон по умолчанию отключён" : "шаблон " + template);
+                                        }))))
                 .then(Commands.literal("build").requires(SettleCommands::op)
                         .then(Commands.argument("def", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(SettleMod.DEFS == null ? java.util.List.of() : SettleMod.DEFS.buildings.keySet(), b))
