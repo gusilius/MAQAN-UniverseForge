@@ -73,12 +73,12 @@ final class MobCharacterAttributes {
      * Character; only explicitly recognized IDs receive generic additive effects.
      * Unknown mod-defined abilities remain data and require their registered executor.
      */
-    static void applyAbilities(Mob mob, java.util.Collection<String> abilities) {
-        if (mob == null || mob.level().isClientSide || abilities == null) return;
-        double oldMax = mob.getMaxHealth();
-        double healthRatio = oldMax > 0.0D ? mob.getHealth() / oldMax : 1.0D;
+    record AbilityModifiers(double attack, double armor, double speed, double health) {}
+
+    /** Deterministic projection for the small built-in ability vocabulary. Unknown IDs are inert. */
+    static AbilityModifiers abilityModifiers(java.util.Collection<String> abilities) {
         double attack = 0.0D, armor = 0.0D, speed = 0.0D, health = 0.0D;
-        for (String raw : abilities) {
+        if (abilities != null) for (String raw : abilities) {
             if (raw == null) continue;
             switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
                 case "power_strike", "martial_mastery" -> attack += 1.5D;
@@ -88,6 +88,16 @@ final class MobCharacterAttributes {
                 default -> { /* A mod-specific ability needs its registered executor. */ }
             }
         }
+        return new AbilityModifiers(attack, armor, speed, health);
+    }
+
+    static void applyAbilities(Mob mob, java.util.Collection<String> abilities) {
+        if (mob == null || mob.level().isClientSide) return;
+        double oldMax = mob.getMaxHealth();
+        double healthRatio = oldMax > 0.0D ? mob.getHealth() / oldMax : 1.0D;
+        AbilityModifiers modifiers = abilityModifiers(abilities);
+        double attack = modifiers.attack(), armor = modifiers.armor();
+        double speed = modifiers.speed(), health = modifiers.health();
         install(mob, Attributes.ATTACK_DAMAGE,
                 UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000105"),
                 "worldforge.ability.attack", attack);
