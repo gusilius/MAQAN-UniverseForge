@@ -133,11 +133,97 @@ final class PeopleCommands {
                                                                                                                                 StringArgumentType.getString(c, "profile"),
                                                                                                                                 StringArgumentType.getString(c, "attributes"),
                                                                                                                                 StringArgumentType.getString(c, "abilities"))))))))))))))))
+                .then(Commands.literal("template")
+                        .then(Commands.literal("save")
+                                .then(Commands.argument("id", StringArgumentType.word())
+                                        .then(Commands.argument("entity_type", StringArgumentType.word())
+                                                .then(Commands.argument("profession", StringArgumentType.word())
+                                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                                .then(Commands.argument("profile", StringArgumentType.word())
+                                                                        .then(Commands.argument("attributes", StringArgumentType.word())
+                                                                                .then(Commands.argument("abilities", StringArgumentType.word())
+                                                                                        .then(Commands.argument("skills", StringArgumentType.word())
+                                                                                                .then(Commands.argument("equipment", StringArgumentType.word())
+                                                                                                        .executes(c -> saveNpcTemplate(c.getSource(),
+                                                                                                                StringArgumentType.getString(c, "id"),
+                                                                                                                StringArgumentType.getString(c, "entity_type"),
+                                                                                                                StringArgumentType.getString(c, "profession"),
+                                                                                                                StringArgumentType.getString(c, "role"),
+                                                                                                                StringArgumentType.getString(c, "profile"),
+                                                                                                                StringArgumentType.getString(c, "attributes"),
+                                                                                                                StringArgumentType.getString(c, "abilities"),
+                                                                                                                StringArgumentType.getString(c, "skills"),
+                                                                                                                StringArgumentType.getString(c, "equipment")))))))))))))
+                        .then(Commands.literal("list").executes(c -> listNpcTemplates(c.getSource())))
+                        .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word())
+                                .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id")))))
+                .then(Commands.literal("createfromtemplate")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("id", StringArgumentType.word())
+                                        .executes(c -> createFromTemplate(c.getSource(),
+                                                StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "id"), "none"))
+                                        .then(Commands.argument("squad", StringArgumentType.word())
+                                                .executes(c -> createFromTemplate(c.getSource(),
+                                                        StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "id"),
+                                                        StringArgumentType.getString(c, "squad"))))))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
                 .then(Commands.literal("who").requires(s -> s.hasPermission(2)).executes(c -> who(c.getSource())))
                 .then(Commands.literal("kill").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> kill(c.getSource(), StringArgumentType.getString(c, "id")))))));
+    }
+
+    private static int saveNpcTemplate(CommandSourceStack source, String id, String entityType,
+                                        String profession, String role, String profile, String attributes,
+                                        String abilities, String skills, String equipment) {
+        try {
+            ServerPlayer player = source.getPlayerOrException();
+            if (!player.isCreative()) { source.sendFailure(Component.literal("Сохранять шаблоны может только игрок в Creative.")); return 0; }
+            var entityId = net.minecraft.resources.ResourceLocation.tryParse(entityType);
+            if (entityId == null || net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getValue(entityId) == null) {
+                source.sendFailure(Component.literal("Неизвестный EntityType: " + entityType)); return 0;
+            }
+            if (!profession.equals("none") && PeopleMod.PROFESSIONS.get(profession) == null) {
+                source.sendFailure(Component.literal("Неизвестная профессия: " + profession)); return 0;
+            }
+            if (!role.matches("[a-z0-9_.-]{1,32}") || !java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(profile)) {
+                source.sendFailure(Component.literal("Некорректная роль или профиль поведения.")); return 0;
+            }
+            java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("entity_type", entityId.toString()); payload.put("profession", profession);
+            payload.put("role", role); payload.put("profile", profile); payload.put("attributes", attributes);
+            payload.put("abilities", abilities); payload.put("skills", skills); payload.put("equipment", equipment);
+            NpcTemplateStore.save(source.getServer(), id, payload);
+            source.sendSuccess(() -> Component.literal("Шаблон NPC сохранён: " + id), true);
+            return 1;
+        } catch (Exception failure) { source.sendFailure(Component.literal("Не удалось сохранить шаблон: " + failure.getMessage())); return 0; }
+    }
+
+    private static int listNpcTemplates(CommandSourceStack source) {
+        var ids = NpcTemplateStore.ids(source.getServer());
+        source.sendSuccess(() -> Component.literal(ids.isEmpty() ? "Шаблонов NPC пока нет." : "Шаблоны NPC: " + String.join(", ", ids)), false);
+        return ids.size();
+    }
+
+    private static int deleteNpcTemplate(CommandSourceStack source, String id) {
+        boolean deleted = NpcTemplateStore.delete(source.getServer(), id);
+        if (deleted) source.sendSuccess(() -> Component.literal("Шаблон удалён: " + id), true);
+        else source.sendFailure(Component.literal("Шаблон не найден: " + id));
+        return deleted ? 1 : 0;
+    }
+
+    private static int createFromTemplate(CommandSourceStack source, String name, String id, String squad) {
+        java.util.Map<String, Object> template = NpcTemplateStore.get(source.getServer(), id);
+        if (template.isEmpty()) { source.sendFailure(Component.literal("Шаблон не найден: " + id)); return 0; }
+        return ModEntityNpcFactory.create(source, name,
+                String.valueOf(template.getOrDefault("profession", "none")), "m", "none", "none", 25,
+                "template:" + id, String.valueOf(template.get("entity_type")), squad,
+                String.valueOf(template.getOrDefault("role", "general")),
+                String.valueOf(template.getOrDefault("profile", "balanced")),
+                String.valueOf(template.getOrDefault("attributes", "5,5,5,5,5")),
+                String.valueOf(template.getOrDefault("abilities", "none")),
+                String.valueOf(template.getOrDefault("skills", "none")),
+                String.valueOf(template.getOrDefault("equipment", "none")));
     }
 
     /**
