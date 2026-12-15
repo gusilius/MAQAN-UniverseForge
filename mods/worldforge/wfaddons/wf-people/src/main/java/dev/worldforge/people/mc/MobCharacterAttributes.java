@@ -74,7 +74,8 @@ final class MobCharacterAttributes {
     static void applyEquipment(Mob mob, dev.worldforge.people.Character character) {
         if (mob == null || character == null || mob.level().isClientSide
                 || !character.props.containsKey("equipment.slots")) return;
-        java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment;
+
+        final java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment;
         try {
             equipment = dev.worldforge.people.CharacterInventory.equipment(character);
         } catch (RuntimeException corruptLedger) {
@@ -83,34 +84,72 @@ final class MobCharacterAttributes {
                     character.globalId, corruptLedger.getMessage());
             return;
         }
+
+        // Decode and validate every slot before touching the live Mob. A single bad
+        // modded stack must never leave a half-updated physical loadout.
+        java.util.Map<EquipmentSlot, ItemStack> desired = new java.util.EnumMap<>(EquipmentSlot.class);
         java.util.Map<String, EquipmentSlot> slots = java.util.Map.of(
                 "head", EquipmentSlot.HEAD, "chest", EquipmentSlot.CHEST,
                 "legs", EquipmentSlot.LEGS, "feet", EquipmentSlot.FEET,
                 "mainhand", EquipmentSlot.MAINHAND, "offhand", EquipmentSlot.OFFHAND);
-        for (var entry : slots.entrySet()) {
-            EquipmentSlot slot = entry.getValue();
-            var stored = equipment.get(entry.getKey());
-            ItemStack projected = ItemStack.EMPTY;
-            if (stored != null) {
-                try {
-                    if (!stored.data().isBlank()) {
-                        projected = ItemStack.of(TagParser.parseTag(stored.data()));
-                    }
-                    if (projected.isEmpty()) {
+        try {
+            for (var entry : slots.entrySet()) {
+                var stored = equipment.get(entry.getKey());
+                ItemStack projected = ItemStack.EMPTY;
+                if (stored != null) {
+                    if (stored.data() != null && !stored.data().isBlank()) {
+                        CompoundTag serialized = TagParser.parseTag(stored.data());
+                        if (!serialized.contains("id", net.minecraft.nbt.Tag.TAG_STRING)
+                                || !serialized.contains("Count", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)) {
+                            throw new IllegalArgumentException("Missing ItemStack id/Count for " + entry.getKey());
+                        }
+                        projected = ItemStack.of(serialized);
+                        ResourceLocation expectedId = ResourceLocation.tryParse(stored.id());
+                        ResourceLocation actualId = projected.isEmpty() ? null
+                                : ForgeRegistries.ITEMS.getKey(projected.getItem());
+                        if (projected.isEmpty() || projected.getCount() != 1
+                                || expectedId == null || !expectedId.equals(actualId)) {
+                            throw new IllegalArgumentException("Invalid ItemStack identity/count for " + entry.getKey());
+                        }
+                    } else {
                         ResourceLocation id = ResourceLocation.tryParse(stored.id());
                         var item = id == null ? null : ForgeRegistries.ITEMS.getValue(id);
-                        if (item != null) projected = new ItemStack(item, 1);
+                        if (item == null || item == net.minecraft.world.item.Items.AIR) {
+                            throw new IllegalArgumentException("Unknown equipment item " + stored.id());
+                        }
+                        projected = new ItemStack(item, 1);
                     }
-                    if (!projected.isEmpty()) projected.setCount(1);
-                } catch (Exception malformedStack) {
-                    System.getLogger(MobCharacterAttributes.class.getName()).log(
-                            System.Logger.Level.WARNING, "Invalid equipment stack {0} for {1}: {2}",
-                            stored.id(), character.globalId, malformedStack.getMessage());
-                    continue; // Preserve the current physical slot if its canonical stack cannot be decoded.
+                }
+                desired.put(slots.get(entry.getKey()), projected);
+            }
+        } catch (Exception malformedStack) {
+            System.getLogger(MobCharacterAttributes.class.getName()).log(
+                    System.Logger.Level.WARNING, "Rejected complete equipment projection for {0}: {1}",
+                    character.globalId, malformedStack.getMessage());
+            return;
+        }
+
+        java.util.Map<EquipmentSlot, ItemStack> previous = new java.util.EnumMap<>(EquipmentSlot.class);
+        java.util.Map<EquipmentSlot, Float> previousDropChances = new java.util.EnumMap<>(EquipmentSlot.class);
+        for (EquipmentSlot slot : slots.values()) {
+            previous.put(slot, mob.getItemBySlot(slot).copy());
+            previousDropChances.put(slot, mob.getEquipmentDropChance(slot));
+        }
+        try {
+            for (var entry : desired.entrySet()) {
+                mob.setItemSlot(entry.getKey(), entry.getValue().copy());
+                mob.setDropChance(entry.getKey(), 0.0F);
+            }
+        } catch (RuntimeException applyFailure) {
+            for (EquipmentSlot slot : slots.values()) {
+                try {
+                    mob.setItemSlot(slot, previous.get(slot).copy());
+                    mob.setDropChance(slot, previousDropChances.get(slot));
+                } catch (RuntimeException rollbackFailure) {
+                    applyFailure.addSuppressed(rollbackFailure);
                 }
             }
-            mob.setItemSlot(slot, projected);
-            mob.setDropChance(slot, 0.0F);
+            throw applyFailure;
         }
     }
 
