@@ -145,6 +145,11 @@ final class ModEntityNpcFactory {
                 player.sendSystemMessage(Component.literal("Способность отсутствует в каталоге: " + abilityId));
                 return 0;
             }
+            if (ability.requiredLevel() > dev.worldforge.people.CharacterDevelopment.level(
+                    PeopleMod.authority().acquireGlobal(globalId).get())) {
+                player.sendSystemMessage(Component.literal("Способность требует более высокий уровень: " + abilityId));
+                return 0;
+            }
             for (var requirement : ability.requiredAttributes().entrySet()) {
                 int index = java.util.Arrays.asList(dev.worldforge.people.CharacterStats.ATTRS).indexOf(requirement.getKey());
                 if (index < 0 || stats[index] < requirement.getValue()) {
@@ -370,10 +375,10 @@ final class ModEntityNpcFactory {
             for (String pair : skillsRaw.split(",", -1)) {
                 String[] parts = pair.trim().split(":", -1);
                 if (parts.length != 2 || dev.worldforge.people.CharacterStats.skill(parts[0]) == null || parsedSkills.containsKey(parts[0])) {
-                    mob.discard(); source.sendFailure(Component.literal("Навык должен иметь формат skill_id:0..100 и существовать в каталоге.")); return 0;
+                    mob.discard(); source.sendFailure(Component.literal("Навык должен иметь формат skill_id:0..20 и существовать в каталоге.")); return 0;
                 }
-                try { int rank = Integer.parseInt(parts[1]); if (rank < 0 || rank > 100) throw new NumberFormatException(); parsedSkills.put(parts[0], rank); }
-                catch (NumberFormatException invalid) { mob.discard(); source.sendFailure(Component.literal("Уровень навыка должен быть от 0 до 100.")); return 0; }
+                try { int rank = Integer.parseInt(parts[1]); if (rank < 0 || rank > dev.worldforge.people.PopulationSimulation.MAX_SKILL_RANK) throw new NumberFormatException(); parsedSkills.put(parts[0], rank); }
+                catch (NumberFormatException invalid) { mob.discard(); source.sendFailure(Component.literal("Уровень навыка должен быть от 0 до 20.")); return 0; }
             }
             if (parsedSkills.size() > 64) { mob.discard(); source.sendFailure(Component.literal("Слишком много навыков в профиле.")); return 0; }
         }
