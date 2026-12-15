@@ -57,5 +57,39 @@ final class MobCharacterAttributes {
         }
     }
 
+    /**
+     * Small built-in combat ability vocabulary. IDs remain persisted on the canonical
+     * Character; only explicitly recognized IDs receive generic additive effects.
+     * Unknown mod-defined abilities remain data and require their registered executor.
+     */
+    static void applyAbilities(Mob mob, java.util.Collection<String> abilities) {
+        if (mob == null || mob.level().isClientSide || abilities == null) return;
+        double attack = 0.0D, armor = 0.0D, speed = 0.0D, health = 0.0D;
+        for (String raw : abilities) {
+            if (raw == null) continue;
+            switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+                case "power_strike", "martial_mastery" -> attack += 1.5D;
+                case "iron_skin", "shield_training" -> armor += 2.0D;
+                case "swift", "fleet_footed" -> speed += 0.05D;
+                case "vitality", "toughness" -> health += 4.0D;
+                default -> { /* A mod-specific ability needs its registered executor. */ }
+            }
+        }
+        install(mob, Attributes.ATTACK_DAMAGE,
+                UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000105"),
+                "worldforge.ability.attack", attack);
+        install(mob, Attributes.ARMOR,
+                UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000106"),
+                "worldforge.ability.armor", armor);
+        install(mob, Attributes.MOVEMENT_SPEED,
+                UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000107"),
+                "worldforge.ability.speed", speed);
+        install(mob, Attributes.MAX_HEALTH,
+                UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000108"),
+                "worldforge.ability.health", health);
+        if (health != 0.0D && mob.getAttribute(Attributes.MAX_HEALTH) != null)
+            mob.setHealth((float)Math.min(mob.getMaxHealth(), mob.getHealth() + health));
+    }
+
     private static int clamp(int value) { return Math.max(0, Math.min(20, value)); }
 }
