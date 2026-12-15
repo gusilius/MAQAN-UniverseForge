@@ -1,0 +1,71 @@
+package dev.worldforge.people;
+
+import java.util.*;
+
+/**
+ * Immutable client projection of one canonical Character. It contains no Entity reference
+ * and can be refreshed without constructing, replacing or registering a Minecraft entity.
+ */
+public record CharacterProfileSnapshot(String entityUuid, String globalId, String name,
+                                       String profession, String visualProfile, int level,
+                                       Map<String, Integer> attributes, Map<String, Integer> skills,
+                                       List<Ability> abilities, Map<String, Equipment> equipment) {
+    public record Ability(String id, String name, String category, String effect) { }
+    public record Equipment(String id, int count, String data) { }
+
+    public CharacterProfileSnapshot {
+        entityUuid = clean(entityUuid, 64);
+        globalId = clean(globalId, 192);
+        name = clean(name, 96);
+        profession = clean(profession, 96);
+        visualProfile = clean(visualProfile, 96);
+        level = Math.max(1, Math.min(1000, level));
+        attributes = immutableMap(attributes, 32);
+        skills = immutableMap(skills, 96);
+        abilities = abilities == null ? List.of() : List.copyOf(abilities.subList(0, Math.min(64, abilities.size())));
+        equipment = equipment == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(equipment));
+    }
+
+    public static CharacterProfileSnapshot capture(String entityUuid, Character character) {
+        Objects.requireNonNull(character, "character");
+        Map<String, Integer> attributes = new TreeMap<>();
+        for (String attribute : CharacterStats.ATTRS)
+            attributes.put(attribute, CharacterStats.value(character, attribute));
+        Map<String, Integer> skills = new TreeMap<>();
+        for (CharacterStats.Skill skill : CharacterStats.allSkills())
+            skills.put(skill.id(), CharacterStats.skillRank(character, skill.id()));
+        Set<String> learned = new LinkedHashSet<>(CharacterDevelopment.abilities(character));
+        List<Ability> abilities = new ArrayList<>();
+        for (String id : learned) {
+            CharacterAbilityCatalog.find(id).ifPresentOrElse(definition ->
+                    abilities.add(new Ability(id, definition.name(), definition.category().name(),
+                            definition.effectSummary())),
+                    () -> abilities.add(new Ability(id, id, "MODDED", "Исполнитель не зарегистрирован на сервере")));
+        }
+        Map<String, Equipment> equipment = new TreeMap<>();
+        for (Map.Entry<String, CharacterInventory.Item> entry : CharacterInventory.equipment(character).entrySet()) {
+            CharacterInventory.Item item = entry.getValue();
+            equipment.put(entry.getKey(), new Equipment(item.id(), item.count(), item.data()));
+        }
+        Object visual = character.props.get("visual.model_profile");
+        return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
+                PopulationSimulation.profession(character), visual instanceof String value ? value : "",
+                CharacterDevelopment.level(character), attributes, skills, abilities, equipment);
+    }
+
+    private static Map<String, Integer> immutableMap(Map<String, Integer> source, int max) {
+        if (source == null || source.isEmpty()) return Map.of();
+        Map<String, Integer> result = new TreeMap<>();
+        source.entrySet().stream().limit(max).forEach(entry -> {
+            if (entry.getKey() != null && entry.getKey().length() <= 96 && entry.getValue() != null)
+                result.put(entry.getKey(), entry.getValue());
+        });
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static String clean(String value, int max) {
+        if (value == null) return "";
+        String safe = value.replaceAll("[\\r\\n\\t]", " ").trim();
+        return safe.length() > max ? safe.substring(0, max) : safe;
+    }
+}
