@@ -91,7 +91,7 @@ public final class SettleCommands {
                                             if (!template.equalsIgnoreCase("none") && !dev.worldforge.people.mc.NpcTemplateStore.ids(c.getSource().getServer()).contains(template))
                                                 throw new Settlement.OrderException("Шаблон NPC не найден: " + template);
                                             building.setUnitTemplate(template.equalsIgnoreCase("none") ? "" : template);
-                                            return "Производство здания #" + uid + ": " + (template.equalsIgnoreCase("none") ? "шаблон по умолчанию отключён" : "шаблон " + template);
+                                            return "Производство здания #" + uid + ": " + (template.equalsIgnoreCase("none") ? "шаблон по умолчанию отключён" : "шаблон " + template);)
                                         }))))
                 .then(Commands.literal("build").requires(SettleCommands::op)
                         .then(Commands.argument("def", StringArgumentType.word())
