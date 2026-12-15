@@ -680,7 +680,7 @@ public final class ExternalMobController {
                         navigation.stop();
                         return;
                     }
-                    Entity target = TroopsMod.find(parseUuid(active.target()));
+                    Entity target = findInMobLevel(mob, parseUuid(active.target()));
                     if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
                         navigation.stop();
                         return;
@@ -720,7 +720,7 @@ public final class ExternalMobController {
                 }
                 case FOLLOW, GUARD -> {
                     UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
-                    Entity followed = TroopsMod.find(followId);
+                    Entity followed = findInMobLevel(mob, followId);
                     if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
                             && (--repathDelay <= 0 || navigation.isDone())) {
                         repathDelay = 10;
@@ -733,7 +733,7 @@ public final class ExternalMobController {
             }
             boolean reached = switch (active.kind()) {
                 case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
-                case ATTACK -> { Entity target = TroopsMod.find(parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
+                case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
                 default -> false;
             };
             if (reached && active.kind() == Squads.Kind.REFORM) {
@@ -801,7 +801,7 @@ public final class ExternalMobController {
             // Non-attack orders do not seize target selection: a mod's native target
             // remains available while its own behavior is not in conflict with a command.
             if (active == null || active.kind() != Squads.Kind.ATTACK) return;
-            Entity target = TroopsMod.find(parseUuid(active.target()));
+            Entity target = findInMobLevel(mob, parseUuid(active.target()));
             LivingEntity authorized = target instanceof LivingEntity living && living.isAlive() && living != mob
                     ? living : null;
             if (authorized == null) clearOnlyCommandedTarget();
@@ -820,6 +820,16 @@ public final class ExternalMobController {
         return squad != null && !squad.transientSelection && owner.equals(squad.owner)
                 && TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
+    }
+
+    /**
+     * Command targets must be in the mob's current level to be attackable/followable.
+     * Avoid TroopsMod.find(UUID), which scans every server dimension on every Goal tick.
+     */
+    private static Entity findInMobLevel(Mob mob, UUID id) {
+        if (mob == null || id == null || (id.getMostSignificantBits() == 0L
+                && id.getLeastSignificantBits() == 0L)) return null;
+        return mob.level().getEntity(id);
     }
 
     private static UUID parseUuid(String value) {
