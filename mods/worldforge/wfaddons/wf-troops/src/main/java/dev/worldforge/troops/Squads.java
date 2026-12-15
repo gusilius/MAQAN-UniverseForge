@@ -122,7 +122,7 @@ public final class Squads {
         LinkedHashSet<String> troops = new LinkedHashSet<>();
         for (String id : troopIds) if (id != null && !id.isBlank()) troops.add(id);
         LinkedHashSet<MemberRef> others = new LinkedHashSet<>();
-        for (MemberRef member : otherMembers) { if (member == null || member.kind() == MemberKind.TROOP) throw new IllegalArgumentException("non-troop roster entries must be CHARACTER or WORKER"); others.add(member); }
+        for (MemberRef member : otherMembers) { if (member == null || member.kind() == MemberKind.TROOP) throw new IllegalArgumentException("non-troop roster entries must be CHARACTER, WORKER or EXTERNAL_MOB"); others.add(member); }
         if (troops.size() + others.size() < 2 || troops.size() + others.size() > MAX_SIZE) throw new IllegalArgumentException("mixed squad must contain 2.." + MAX_SIZE + " unique members");
         for (String id : troops) { Squad current = squadOf(id); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("troop belongs to another owner"); }
         for (MemberRef member : others) { Squad current = memberSquadOf(member); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("character or worker belongs to another owner"); }
