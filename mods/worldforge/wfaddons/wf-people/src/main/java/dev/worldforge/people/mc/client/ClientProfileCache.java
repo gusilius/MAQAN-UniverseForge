@@ -28,7 +28,7 @@ public final class ClientProfileCache {
             String rawUuid = id == null ? "" : String.valueOf(id);
             UUID uuid = rawUuid.isBlank() ? null : UUID.fromString(rawUuid);
             Map<String, Object> copy = new LinkedHashMap<>();
-            for (String key : List.of("globalId", "name", "profession", "visualProfile", "level",
+            for (String key : List.of("globalId", "name", "profession", "visualProfile", "role", "behaviorProfile", "level",
                     "attributes", "skills", "abilities", "equipment"))
                 if (raw.containsKey(key)) copy.put(key, raw.get(key));
             Map<String, Object> immutable = Collections.unmodifiableMap(copy);
