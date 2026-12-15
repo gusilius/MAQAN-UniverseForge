@@ -1110,7 +1110,7 @@ public class SettleMod {
                 if (plan == null || !plan.valid() || physical.placed < plan.blocks().size()) continue;
                 boolean trainer = colony.s.assigned(building.uid).stream()
                         .anyMatch(worker -> worker.lifeAction.isBlank() && "trainer".equals(worker.workRole()));
-                if (!trainer || colony.s.amount("unit:" + templateId) < 1.0D) continue;
+                if (!trainer || building.localStock.getOrDefault("unit:" + templateId, 0.0D) < 1.0D) continue;
                 double x = colony.worldX(building), z = colony.worldZ(building);
                 double distance = (x-playerX)*(x-playerX) + (z-playerZ)*(z-playerZ);
                 if (distance < bestDistance) { bestDistance = distance; bestColony = colony; bestBuilding = building; }
