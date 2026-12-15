@@ -458,6 +458,42 @@ class SquadRosterTest {
 
 
     @Test
+    void externalMobModelIdentityAndMixedRosterSurviveRepeatedSaveReload() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Cross-mod company", java.util.List.of("vanilla-soldier"));
+        Squads.MemberRef zombie = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB,
+                "8d4e4d3b-0d3c-4d2b-9a6f-efc02a2f5e71");
+        Squads.MemberRef modded = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB,
+                "2c7a9b81-6e54-4c0d-9f31-1b4a6d8e2f90");
+        assertTrue(squads.addMember(squad.id, zombie));
+        assertTrue(squads.addMember(squad.id, modded));
+        squad.formation = Formations.Type.WEDGE;
+        squad.formationLocked = true;
+        int zombieSlot = squads.ensureFormationSlot(squad.id, zombie);
+        int moddedSlot = squads.ensureFormationSlot(squad.id, modded);
+        squad.queue.addLast(new Squads.Order(Squads.Kind.MOVE, 42, 64, ""));
+
+        Squads firstReload = new Squads();
+        firstReload.fromJson(squads.toJson());
+        Squads.Squad first = firstReload.get(squad.id);
+        assertNotNull(first);
+        assertTrue(firstReload.rosterOf(squad.id).containsAll(java.util.List.of(zombie, modded)));
+        assertEquals(zombieSlot, firstReload.ensureFormationSlot(squad.id, zombie));
+        assertEquals(moddedSlot, firstReload.ensureFormationSlot(squad.id, modded));
+        assertTrue(first.formationLocked);
+        assertEquals(Formations.Type.WEDGE, first.formation);
+        assertEquals(Squads.Kind.MOVE, first.current().kind());
+
+        Squads secondReload = new Squads();
+        secondReload.fromJson(firstReload.toJson());
+        assertTrue(secondReload.rosterOf(squad.id).containsAll(java.util.List.of(zombie, modded)));
+        assertEquals(zombieSlot, secondReload.ensureFormationSlot(squad.id, zombie));
+        assertEquals(moddedSlot, secondReload.ensureFormationSlot(squad.id, modded));
+        assertEquals(1, secondReload.get(squad.id).members.size(),
+                "external model identities must never leak into the physical TroopEntity projection");
+    }
+
+    @Test
     void externalMobRosterIdentityAndOrdersSurviveSquadSaveReload() {
         Squads squads = new Squads();
         Squads.Squad squad = squads.create("owner", "Modded company", java.util.List.of("soldier-1"));
