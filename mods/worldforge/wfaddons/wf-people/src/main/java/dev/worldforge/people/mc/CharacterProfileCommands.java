@@ -26,35 +26,41 @@ final class CharacterProfileCommands {
     private CharacterProfileCommands() {}
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        var setStat = Commands.literal("setstat")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("attribute", StringArgumentType.word())
+                                .then(Commands.argument("value", IntegerArgumentType.integer(0, 20))
+                                        .executes(context -> setStat(context.getSource(),
+                                                StringArgumentType.getString(context, "character"),
+                                                StringArgumentType.getString(context, "attribute"),
+                                                IntegerArgumentType.getInteger(context, "value"))))));
+
+        var ability = Commands.literal("ability")
+                .then(Commands.argument("action", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            builder.suggest("add");
+                            builder.suggest("remove");
+                            return builder.buildFuture();
+                        })
+                        .then(Commands.argument("character", StringArgumentType.word())
+                                .then(Commands.argument("ability_id", StringArgumentType.word())
+                                        .executes(context -> ability(context.getSource(),
+                                                StringArgumentType.getString(context, "action"),
+                                                StringArgumentType.getString(context, "character"),
+                                                StringArgumentType.getString(context, "ability_id"))))));
+
+        var visualProfile = Commands.literal("visualprofile")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("profile", StringArgumentType.word())
+                                .executes(context -> visualProfile(context.getSource(),
+                                        StringArgumentType.getString(context, "character"),
+                                        StringArgumentType.getString(context, "profile")))));
+
         dispatcher.register(Commands.literal("wfpeople")
                 .requires(source -> source.hasPermission(2))
-                .then(Commands.literal("setstat")
-                        .then(Commands.argument("character", StringArgumentType.word())
-                                .then(Commands.argument("attribute", StringArgumentType.word())
-                                        .then(Commands.argument("value", IntegerArgumentType.integer(0, 20))
-                                                .executes(context -> setStat(context.getSource(),
-                                                        StringArgumentType.getString(context, "character"),
-                                                        StringArgumentType.getString(context, "attribute"),
-                                                        IntegerArgumentType.getInteger(context, "value"))))))
-                .then(Commands.literal("ability")
-                        .then(Commands.argument("action", StringArgumentType.word())
-                                .suggests((context, builder) -> {
-                                    builder.suggest("add");
-                                    builder.suggest("remove");
-                                    return builder.buildFuture();
-                                })
-                                .then(Commands.argument("character", StringArgumentType.word())
-                                        .then(Commands.argument("ability_id", StringArgumentType.word())
-                                                .executes(context -> ability(context.getSource(),
-                                                        StringArgumentType.getString(context, "action"),
-                                                        StringArgumentType.getString(context, "character"),
-                                                        StringArgumentType.getString(context, "ability_id")))))))
-                .then(Commands.literal("visualprofile")
-                        .then(Commands.argument("character", StringArgumentType.word())
-                                .then(Commands.argument("profile", StringArgumentType.word())
-                                        .executes(context -> visualProfile(context.getSource(),
-                                                StringArgumentType.getString(context, "character"),
-                                                StringArgumentType.getString(context, "profile")))))));
+                .then(setStat)
+                .then(ability)
+                .then(visualProfile));
     }
 
     private static int setStat(CommandSourceStack source, String globalId, String attribute, int value) {
