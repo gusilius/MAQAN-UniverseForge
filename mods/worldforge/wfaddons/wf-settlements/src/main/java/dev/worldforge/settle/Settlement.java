@@ -1614,18 +1614,22 @@ public final class Settlement {
     }
 
     /** Assigns one compatible porter/general worker to each active production buffer. */
+    private static boolean hasHaulStock(Building building) {
+        return building != null && building.localStock.keySet().stream().anyMatch(resource -> !resource.startsWith("unit:"));
+    }
+
     private void autoAssignHaulers() {
         for (Worker worker : workers) {
             if (!worker.workRole().equals("hauler")) continue;
             Building source = building(worker.building);
-            if ((source == null || source.localStock.isEmpty()) && !worker.manualHauler) {
+            if (!hasHaulStock(source) && !worker.manualHauler) {
                 worker.building = 0;
                 worker.assignedProfession = "";
                 if (!worker.manualOrder && !worker.manualFollow && worker.lifeAction.isBlank())
                     worker.status = "свободен";
             }
         }
-        for (Building source : byPriority(b -> b.state == Building.State.DONE && !b.localStock.isEmpty())) {
+        for (Building source : byPriority(b -> b.state == Building.State.DONE && hasHaulStock(b))) {
             if (assignedWith(source.uid, "hauler") > 0) continue;
             Worker pick = null;
             for (Worker worker : workers) {
@@ -1647,7 +1651,7 @@ public final class Settlement {
         Worker worker = worker(workerId);
         Building source = building(buildingId);
         if (worker == null || source == null) throw new OrderException("Нет рабочего или здания");
-        if (source.state != Building.State.DONE || (!source.def.produces() && source.localStock.isEmpty()))
+        if (source.state != Building.State.DONE || (!source.def.produces() && !hasHaulStock(source)))
             throw new OrderException("Носильщик назначается только на действующее производственное здание");
         if (!worker.canPerform("hauler")) throw new OrderException(worker.name + " не может переносить ресурсы");
         worker.building = buildingId;
@@ -1701,7 +1705,7 @@ public final class Settlement {
             worker.haulProgress = Math.min(100, worker.haulProgress + dt * HAUL_RATE * worker.productivity("hauler"));
             int capacity = (int) Math.floor(worker.haulProgress + 1e-9);
             if (capacity <= 0) {
-                worker.status = source.localStock.isEmpty() ? "ждёт груз" : "собирает груз";
+                worker.status = hasHaulStock(source) ? "собирает груз" : "ждёт груз";
                 continue;
             }
             for (String resource : new ArrayList<>(source.localStock.keySet())) {
