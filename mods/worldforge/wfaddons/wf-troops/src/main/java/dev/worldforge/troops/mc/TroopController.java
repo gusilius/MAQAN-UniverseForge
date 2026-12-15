@@ -32,19 +32,40 @@ final class TroopController {
         catch (IllegalArgumentException ignored) { return null; }
     }
 
+    private static long lastRosterStepNanos;
+    private static long maxRosterStepNanos;
+    private static long totalRosterStepNanos;
+    private static long rosterSamples;
+    private static int lastRosterParticipants;
+    private static int lastRosterSquads;
+
+    static RosterMetrics rosterMetrics() {
+        return new RosterMetrics(lastRosterStepNanos, maxRosterStepNanos,
+                rosterSamples == 0 ? 0 : totalRosterStepNanos / rosterSamples,
+                lastRosterParticipants, lastRosterSquads, rosterSamples);
+    }
+
+    record RosterMetrics(long lastStepNanos, long maxStepNanos, long averageStepNanos,
+                         int participants, int squads, long samples) {}
+
     static void step(MinecraftServer server) {
+        long rosterStartedAt = System.nanoTime();
+        int rosterParticipantCount = 0;
+        int rosterSquadCount = 0;
         controllerStep++;
         if (controllerStep % 100 == 0)
             COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
+            rosterSquadCount++;
             // Assign slots from the complete canonical roster, not from whichever
             // entity types happen to be loaded this tick.
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<TroopEntity> alive = new ArrayList<>();
             for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
             ExternalMobController.step(server, s);
+            rosterParticipantCount += alive.size();
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
             double liveX = 0, liveZ = 0;
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
@@ -208,6 +229,13 @@ final class TroopController {
                 default -> TroopsMod.SQUADS.completeCurrent(s.id);
             }
         }
+        long elapsed = Math.max(0L, System.nanoTime() - rosterStartedAt);
+        lastRosterStepNanos = elapsed;
+        maxRosterStepNanos = Math.max(maxRosterStepNanos, elapsed);
+        totalRosterStepNanos += elapsed;
+        rosterSamples++;
+        lastRosterParticipants = rosterParticipantCount;
+        lastRosterSquads = rosterSquadCount;
     }
 
     /**
