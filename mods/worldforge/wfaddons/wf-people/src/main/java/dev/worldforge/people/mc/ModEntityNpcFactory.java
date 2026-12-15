@@ -201,6 +201,18 @@ final class ModEntityNpcFactory {
                 player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения не считаются сохранёнными."));
                 return 0;
             }
+            // Reconcile the existing external-mob control projection too: the event handler
+            // updates the current squad role/profile or refreshes a standalone control lease.
+            if (net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) {
+                String squadId = mob.getPersistentData().getCompound("wf_army_member").getString("squad");
+                ExternalMobAdoptedEvent profileChanged = new ExternalMobAdoptedEvent(
+                        mob, player.getUUID().toString(), globalId, squadId, cleanRole, cleanBehavior);
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(profileChanged);
+                if (!profileChanged.handled() || !profileChanged.accepted())
+                    System.getLogger(ModEntityNpcFactory.class.getName()).log(System.Logger.Level.WARNING,
+                            "Canonical NPC profile saved, but wf_troops did not refresh role/control projection for {0}: {1}",
+                            uuid, profileChanged.rejectionReason());
+            }
             CharacterProfileNet.broadcast(mob,
                     dev.worldforge.people.CharacterProfileSnapshot.capture(uuid.toString(), character));
         } catch (RuntimeException failure) {
