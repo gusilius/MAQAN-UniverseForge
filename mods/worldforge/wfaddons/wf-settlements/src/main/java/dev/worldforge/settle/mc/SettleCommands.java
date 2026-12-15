@@ -90,8 +90,19 @@ public final class SettleCommands {
                                             if (building == null) throw new Settlement.OrderException("Здание не найдено: " + uid);
                                             if (!template.equalsIgnoreCase("none") && !dev.worldforge.people.mc.NpcTemplateStore.ids(c.getSource().getServer()).contains(template))
                                                 throw new Settlement.OrderException("Шаблон NPC не найден: " + template);
-                                            building.setUnitTemplate(template.equalsIgnoreCase("none") ? "" : template);
+                                            building.setUnitTemplate(template);
                                             return "Производство здания #" + uid + ": " + (template.equalsIgnoreCase("none") ? "шаблон по умолчанию отключён" : "шаблон " + template);
+                                        })))))
+                .then(Commands.literal("unitcycle").requires(SettleCommands::op)
+                        .then(Commands.argument("uid", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.0D, 86400.0D))
+                                        .executes(c -> order(c, colony -> {
+                                            int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            double seconds = com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "seconds");
+                                            Building building = colony.s.building(uid);
+                                            if (building == null) throw new Settlement.OrderException("Здание не найдено: " + uid);
+                                            building.setUnitCycle(seconds);
+                                            return "Цикл производства здания #" + uid + ": " + (seconds == 0.0D ? "базовый из определения" : seconds + " сек.");
                                         })))))
                 .then(Commands.literal("build").requires(SettleCommands::op)
                         .then(Commands.argument("def", StringArgumentType.word())
