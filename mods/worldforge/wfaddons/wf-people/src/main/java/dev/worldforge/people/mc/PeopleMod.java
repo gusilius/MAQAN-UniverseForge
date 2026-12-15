@@ -279,10 +279,25 @@ public class PeopleMod {
             CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
             if (registry == null) return;
             Map<String, String> bindings = registry.entityBindingUuidsForGlobal(globalId);
-            String entityUuid = bindings.values().stream().filter(raw -> {
-                try { UUID.fromString(raw); return true; }
-                catch (IllegalArgumentException ignored) { return false; }
-            }).findFirst().orElse("");
+            String entityUuid = "";
+            boolean visibleToRequester = player.hasPermissions(2);
+            for (String raw : bindings.values()) {
+                final UUID boundUuid;
+                try { boundUuid = UUID.fromString(raw); }
+                catch (IllegalArgumentException ignored) { continue; }
+                for (ServerLevel level : player.getServer().getAllLevels()) {
+                    net.minecraft.world.entity.Entity entity = level.getEntity(boundUuid);
+                    if (!(entity instanceof Mob mob)) continue;
+                    if (mob.level() == player.level() && mob.distanceToSqr(player) <= 64.0D) {
+                        visibleToRequester = true;
+                        entityUuid = boundUuid.toString();
+                        break;
+                    }
+                }
+                if (visibleToRequester) break;
+            }
+            // Global IDs are not bearer tokens: non-admin clients may only inspect a nearby loaded body.
+            if (!visibleToRequester) return;
             CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
                     entityUuid, lease.get()));
         } catch (RuntimeException invalidProfile) {
