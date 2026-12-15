@@ -1,6 +1,9 @@
 package dev.worldforge.troops.mc.client;
 
 import dev.worldforge.mod.client.ClientViews;
+import dev.worldforge.troops.mc.MobCompatibilityPacket;
+import dev.worldforge.troops.mc.MobCompatibilityRequestPacket;
+import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -19,6 +22,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Live browser of entity types contributed by every installed Forge mod.
@@ -40,6 +45,25 @@ public final class MobCatalogScreen extends Screen {
     private LivingEntity preview;
     private String compatibility = "Выберите существо для проверки совместимости.";
     private List<String> combatCapabilities = List.of();
+    private static final Map<String, MobCompatibilityPacket> SERVER_COMPATIBILITY = new ConcurrentHashMap<>();
+    private String requestedCompatibility = "";
+    public static void acceptCompatibility(MobCompatibilityPacket packet) {
+        if (packet == null || packet.entityType().isBlank()) return;
+        SERVER_COMPATIBILITY.put(packet.entityType(), packet);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.screen instanceof MobCatalogScreen screen
+                && screen.filtered.size() > screen.selected
+                && screen.filtered.get(screen.selected).id().toString().equals(packet.entityType())) {
+            screen.applyCompatibility(packet);
+        }
+    }
+    private void applyCompatibility(MobCompatibilityPacket packet) {
+        compatibility = "Движение: " + packet.movement() + " · Ближний бой: " + packet.melee()
+                + " · Дальний: " + packet.ranged() + " · Особые: " + packet.special()
+                + " · Цели: " + packet.targetControl();
+        combatCapabilities = packet.adapters();
+        requestedCompatibility = packet.entityType();
+    }
     private static final String[] PROFILES = { "balanced", "aggressive", "defensive", "passive" };
     private static final String[] ROLES = {
             "general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"
@@ -85,6 +109,7 @@ public final class MobCatalogScreen extends Screen {
         if (preview != null) preview.discard();
         preview = null;
         combatCapabilities = List.of();
+        requestedCompatibility = "";
         if (filtered.isEmpty()) { compatibility = "Нет выбранного существа."; return; }
         if (Minecraft.getInstance().level == null) {
             compatibility = "Предпросмотр доступен после входа в мир; реестр найден.";
@@ -100,7 +125,12 @@ public final class MobCatalogScreen extends Screen {
                 // catalogue must not inspect its own static registry and report a false
                 // "unsupported" result when an adapter exists only on the server.
                 combatCapabilities = List.of();
-                compatibility = "Mob-навигация обнаружена. Боевые возможности уточняются сервером.";
+                MobCompatibilityPacket cached = SERVER_COMPATIBILITY.get(filtered.get(selected).id().toString());
+                if (cached != null) applyCompatibility(cached);
+                else {
+                    compatibility = "Mob обнаружен. Запрашиваем серверную совместимость…";
+                    requestCompatibility(filtered.get(selected).id().toString());
+                }
             } else if (entity instanceof LivingEntity living) {
                 compatibility = "Не поддерживается: LivingEntity без Mob-навигации и GoalSelector.";
                 living.discard();
@@ -116,6 +146,12 @@ public final class MobCatalogScreen extends Screen {
             compatibility = "Предпросмотр/совместимость не определены: "
                     + previewFailure.getClass().getSimpleName();
         }
+    }
+
+    private void requestCompatibility(String entityType) {
+        if (entityType == null || entityType.isBlank() || entityType.equals(requestedCompatibility)) return;
+        requestedCompatibility = entityType;
+        TroopsMod.NET.sendToServer(new MobCompatibilityRequestPacket(entityType));
     }
 
     @Override protected void init() {
@@ -142,9 +178,9 @@ public final class MobCatalogScreen extends Screen {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ И ВКЛЮЧИТЬ"), b -> create())
-                .bounds(x + 236, y + 202, 118, 24).build());
+                .bounds(x + 236, y + 216, 118, 24).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(x + 10, y + 236, 344, 18).build());
+                .bounds(x + 10, y + 242, 344, 18).build());
     }
 
     private void create() {
@@ -189,9 +225,9 @@ public final class MobCatalogScreen extends Screen {
             Entry entry = filtered.get(selected);
             g.drawString(font, entry.id().toString(), x + 220, y + 144, 0xFFE4D6B8);
             g.drawString(font, compatibility, x + 220, y + 164, 0xFF8998A8);
-            for (int i = 0; i < Math.min(2, combatCapabilities.size()); i++)
+            for (int i = 0; i < Math.min(3, combatCapabilities.size()); i++)
                 g.drawString(font, font.plainSubstrByWidth(combatCapabilities.get(i), 208),
-                        x + 220, y + 176 + i * 10, 0xFF9ED7B0);
+                        x + 220, y + 178 + i * 10, 0xFF9ED7B0);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
