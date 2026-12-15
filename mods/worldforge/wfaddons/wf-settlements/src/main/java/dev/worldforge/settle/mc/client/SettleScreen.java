@@ -317,7 +317,7 @@ public class SettleScreen extends Screen {
         g.drawString(font, String.format("Цикл: %.1f сек. (0 = базовый)", b.unitCycleOverride), ix, cy, WFUi.MUTED);
         int bw = (iw - 6) / 3;
         int configY = cy + 5;
-        final int selectedBuildingId = b.selectedBuildingId;
+        final int selectedBuildingId = b.uid;
         btn(g, ix, configY, bw, "Шаблон ◀", !npcTemplates.isEmpty(), mx, my,
                 () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
         btn(g, ix + bw + 3, configY, bw, "Шаблон ▶", !npcTemplates.isEmpty(), mx, my,
@@ -334,14 +334,14 @@ public class SettleScreen extends Screen {
         int workerY = cycleY + 20;
         g.drawString(font, "РАБОТНИКИ", ix, workerY, WFUi.GOLD_DIM);
         workerY += 12;
-        for (Worker w : s.assigned(b.selectedBuildingId)) {
+        for (Worker w : s.assigned(selectedBuildingId)) {
             if (workerY > top + h - 60) break;
             g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, workerY, WFUi.TX);
             g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, workerY, WFUi.INFO);
             workerY += 10;
         }
         int by = top + h - 40;
-        final int selectedBuildingId = b.selectedBuildingId;
+
         btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
         btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority - 1)), "Ниже приоритет");
         by += 18;
