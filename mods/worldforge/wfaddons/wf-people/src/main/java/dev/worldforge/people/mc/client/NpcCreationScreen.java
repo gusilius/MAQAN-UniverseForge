@@ -25,7 +25,7 @@ public final class NpcCreationScreen extends Screen {
     private int mobTypeIndex = -1;
     private LivingEntity mobPreview;
     private int profileIndex, professionIndex;
-    private EditBox name;
+    private EditBox name;\n    private EditBox squadId;\n    private int roleIndex, behaviorProfileIndex;\n    private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};\n    private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
     private float yaw = 0.0F, zoom = 1.0F;
     private boolean dragging;
     private float previewSeconds;
@@ -64,6 +64,10 @@ public final class NpcCreationScreen extends Screen {
         name.setMaxLength(64);
         name.setValue("Новый персонаж");
         addRenderableWidget(name);
+        squadId = new EditBox(font, left + 12, top + 150, 190, 18, Component.literal("Отряд"));
+        squadId.setMaxLength(48);
+        squadId.setHint(Component.literal("ID отряда (необязательно)"));
+        addRenderableWidget(squadId);
         addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
             if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex - 1, profiles.size());
         }).bounds(left + 12, top + 66, 24, 20).build());
@@ -93,10 +97,18 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 250, top + 182, 24, 18).build());
         addRenderableWidget(Button.builder(Component.literal("+"), b -> zoom = Math.min(3.0F, zoom + 0.15F))
                 .bounds(left + 278, top + 182, 24, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Роль: " + NPC_ROLES[roleIndex]), b -> {
+            roleIndex = (roleIndex + 1) % NPC_ROLES.length;
+            b.setMessage(Component.literal("Роль: " + NPC_ROLES[roleIndex]));
+        }).bounds(left + 224, top + 144, 120, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]), b -> {
+            behaviorProfileIndex = (behaviorProfileIndex + 1) % BEHAVIOR_PROFILES.length;
+            b.setMessage(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]));
+        }).bounds(left + 224, top + 166, 120, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
-                .bounds(left + 12, top + 144, 190, 24).build());
+                .bounds(left + 12, top + 174, 190, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 12, top + 174, 190, 20).build());
+                .bounds(left + 12, top + 200, 190, 18).build());
     }
 
     private void cycleMob(int direction) {
@@ -132,8 +144,11 @@ public final class NpcCreationScreen extends Screen {
         String gender = message.startsWith("Пол: женский") ? "f" : "m";
         if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {
             ResourceLocation entityType = installedMobTypes.get(mobTypeIndex);
+            String squad = squadId == null ? "" : squadId.getValue().trim();
+            String assignment = squad.isBlank() ? "" : " " + squad + " " + NPC_ROLES[roleIndex]
+                    + " " + BEHAVIOR_PROFILES[behaviorProfileIndex];
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType);
+                    + " none none 25 creative_spawn " + entityType + assignment);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
