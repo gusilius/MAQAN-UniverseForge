@@ -2258,6 +2258,7 @@ public final class Settlement {
             m.put("uid", b.uid); m.put("def", b.def.id); m.put("x", b.x); m.put("z", b.z); m.put("state", b.state.name());
             m.put("progress", b.progress); m.put("cycle", b.cycleTime); m.put("priority", b.priority); m.put("status", b.status); m.put("paused", b.paused); m.put("external", b.externallyMaterialized);
             m.put("local_stock", new LinkedHashMap<>(b.localStock));
+            if (!b.unitTemplateOverride.isBlank()) m.put("unit_template_override", b.unitTemplateOverride);
             bs.add(m);
         }
         root.put("buildings", bs);
@@ -2359,6 +2360,10 @@ public final class Settlement {
             b.state = Building.State.valueOf((String) m.get("state"));
             b.progress = ((Number) m.get("progress")).doubleValue(); b.cycleTime = ((Number) m.get("cycle")).doubleValue();
             b.priority = ((Number) m.get("priority")).intValue(); b.status = (String) m.get("status"); b.paused = Boolean.TRUE.equals(m.get("paused")); b.externallyMaterialized = Boolean.TRUE.equals(m.get("external"));
+            if (m.get("unit_template_override") instanceof String template && !template.isBlank()) {
+                try { b.setUnitTemplate(template); }
+                catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid NPC template override for building " + b.uid, invalid); }
+            }
             if (m.get("local_stock") instanceof Map<?, ?> local)
                 for (Map.Entry<?, ?> entry : local.entrySet())
                     if (entry.getKey() instanceof String resource && entry.getValue() instanceof Number quantity
