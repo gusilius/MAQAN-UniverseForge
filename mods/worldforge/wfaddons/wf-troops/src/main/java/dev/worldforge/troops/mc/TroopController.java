@@ -63,9 +63,17 @@ final class TroopController {
             // entity types happen to be loaded this tick.
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<TroopEntity> alive = new ArrayList<>();
-            for (String id : TroopsMod.SQUADS.controlledMembers(s)) { TroopEntity t = TroopsMod.LIVE.get(id); if (t != null && t.isAlive()) alive.add(t); }
+            int externalParticipants = 0;
+            for (Squads.MemberRef member : TroopsMod.SQUADS.rosterOf(s.id)) {
+                if (member.kind() == Squads.MemberKind.TROOP) {
+                    TroopEntity troop = TroopsMod.LIVE.get(member.id());
+                    if (troop != null && troop.isAlive()) alive.add(troop);
+                } else if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
+                    externalParticipants++;
+                }
+            }
             ExternalMobController.step(server, s);
-            rosterParticipantCount += alive.size();
+            rosterParticipantCount += alive.size() + externalParticipants;
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
             double liveX = 0, liveZ = 0;
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
