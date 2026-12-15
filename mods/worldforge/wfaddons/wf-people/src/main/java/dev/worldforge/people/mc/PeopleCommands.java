@@ -225,8 +225,9 @@ final class PeopleCommands {
             source.sendFailure(Component.literal("Наведитесь на своего управляемого NPC в пределах 6 блоков."));
             return 0;
         }
-        CharacterProfileNet.openNpcEditor(player, selected.getUUID());
-        source.sendSuccess(() -> Component.literal("Открываю профиль NPC " + selected.getUUID()), false);
+        net.minecraft.world.entity.Mob selectedMob = selected;
+        CharacterProfileNet.openNpcEditor(player, selectedMob.getUUID());
+        source.sendSuccess(() -> Component.literal("Открываю профиль NPC " + selectedMob.getUUID()), false);
         return 1;
     }
 
