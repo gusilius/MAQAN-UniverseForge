@@ -29,6 +29,9 @@ public final class NpcCreationScreen extends Screen {
     private EditBox squadId;
     private EditBox attributes;
     private EditBox abilities;
+    private EditBox skills;
+    private EditBox equipment;
+    private EditBox templateId;
     private int roleIndex, behaviorProfileIndex;
     private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};
     private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
@@ -65,7 +68,7 @@ public final class NpcCreationScreen extends Screen {
     @Override
     protected void init() {
         int left = width / 2 - 178;
-        int top = height / 2 - 112;
+        int top = height / 2 - 165;
         name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
         name.setMaxLength(64);
         name.setValue("Новый персонаж");
@@ -120,8 +123,22 @@ public final class NpcCreationScreen extends Screen {
         abilities.setMaxLength(256);
         abilities.setHint(Component.literal("ID способностей через запятую"));
         addRenderableWidget(abilities);
+        skills = new EditBox(font, left + 12, top + 274, 330, 18, Component.literal("Навыки"));
+        skills.setMaxLength(1024);
+        skills.setHint(Component.literal("swordsmanship:10,archery:5"));
+        addRenderableWidget(skills);
+        equipment = new EditBox(font, left + 12, top + 298, 330, 18, Component.literal("Экипировка"));
+        equipment.setMaxLength(1024);
+        equipment.setHint(Component.literal("head=minecraft:iron_helmet,mainhand=minecraft:iron_sword"));
+        addRenderableWidget(equipment);
+        templateId = new EditBox(font, left + 12, top + 322, 150, 18, Component.literal("ID шаблона"));
+        templateId.setMaxLength(64);
+        templateId.setHint(Component.literal("my_guard"));
+        addRenderableWidget(templateId);
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
                 .bounds(left + 224, top + 226, 120, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
+                .bounds(left + 170, top + 322, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 252, 120, 18).build());
     }
@@ -164,8 +181,10 @@ public final class NpcCreationScreen extends Screen {
                     + " " + BEHAVIOR_PROFILES[behaviorProfileIndex];
             String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
             String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
+            String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
+            String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds);
+                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
@@ -173,6 +192,28 @@ public final class NpcCreationScreen extends Screen {
             ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
                     + " none none 25 creative_spawn " + profile());
         onClose();
+    }
+
+    private void saveTemplate() {
+        if (mobTypeIndex < 0 || mobTypeIndex >= installedMobTypes.size()) {
+            message = "Для шаблона выберите исходную модель моба.";
+            return;
+        }
+        String id = templateId == null ? "" : templateId.getValue().trim();
+        if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) {
+            message = "Введите корректный ID шаблона.";
+            return;
+        }
+        String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
+        String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
+        String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
+        String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
+        ClientViews.command("wfpeople template save " + id + " " + installedMobTypes.get(mobTypeIndex)
+                + " " + profession() + " " + NPC_ROLES[roleIndex] + " " + BEHAVIOR_PROFILES[behaviorProfileIndex]
+                + " " + statValues + " " + (abilityIds.isBlank() ? "none" : abilityIds)
+                + " " + (skillRanks.isBlank() ? "none" : skillRanks)
+                + " " + (equipmentSlots.isBlank() ? "none" : equipmentSlots));
+        message = "Отправлена команда сохранения шаблона " + id;
     }
 
     @Override
@@ -187,8 +228,8 @@ public final class NpcCreationScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
-        int left = width / 2 - 178, top = height / 2 - 112;
-        g.fill(left, top, left + 356, top + 282, 0xEE101821);
+        int left = width / 2 - 178, top = height / 2 - 165;
+        g.fill(left, top, left + 356, top + 350, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР", left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
@@ -201,6 +242,9 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
         g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
         g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
+        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-100)", left + 12, top + 266, 0xFFB9C7D8);
+        g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
+        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 314, 0xFFB9C7D8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
         if (mobPreview != null) {
