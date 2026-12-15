@@ -335,7 +335,15 @@ public final class ExternalMobController {
         if (mob == null || mob.level().isClientSide) return false;
         var data = mob.getPersistentData().getCompound(ROOT);
         String squadId = data.getString(SQUAD);
-        if (squadId.isBlank() || data.getString(OWNER).isBlank()) return false;
+        if (data.getString(OWNER).isBlank()) return false;
+        if (squadId.isBlank()) {
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+            data.remove(OWNER); data.remove(ROLE); data.remove(PROFILE); data.remove(CONTROL_MODE);
+            data.remove(DIRECT_ORDER); data.remove(QUEUED_ORDERS); data.remove(FORMATION_TARGET);
+            mob.getPersistentData().put(ROOT, data);
+            return true;
+        }
         Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
         if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
         detachCommandGoals(mob);
@@ -627,8 +635,13 @@ public final class ExternalMobController {
                     CompoundTag state = mob.getPersistentData().getCompound(ROOT);
                     state.remove(FORMATION_TARGET);
                     mob.getPersistentData().put(ROOT, state);
+                    if (!state.getString(SQUAD).isBlank()) {
+                        CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+                        if (lease != null) { lease.movement().update(null, state.getString(ROLE), state.getString(OWNER)); lease.targeting().update(null); }
+                    }
                 }
-                if (reached) advanceDirectQueue(mob);
+                if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank())
+                    advanceDirectQueue(mob);
             }
         }
 
