@@ -2,6 +2,8 @@ package dev.worldforge.people.mc.client;
 
 import dev.worldforge.mod.client.ClientViews;
 import dev.worldforge.people.mc.PeopleMod;
+import dev.worldforge.people.mc.CharacterProfileNet;
+import dev.worldforge.people.mc.client.NpcTemplateClientCache;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -32,6 +34,9 @@ public final class NpcCreationScreen extends Screen {
     private EditBox skills;
     private EditBox equipment;
     private EditBox templateId;
+    private int selectedTemplateIndex = -1;
+    private String pendingTemplateId = "";
+    private String appliedTemplateId = "";
     private int roleIndex, behaviorProfileIndex;
     private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};
     private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
@@ -67,6 +72,7 @@ public final class NpcCreationScreen extends Screen {
 
     @Override
     protected void init() {
+        CharacterProfileNet.requestNpcTemplates();
         int left = width / 2 - 178;
         int top = height / 2 - 165;
         name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
@@ -137,10 +143,60 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(templateId);
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
                 .bounds(left + 224, top + 226, 120, 22).build());
-        addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
+        addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
+                b -> cycleSavedTemplate())
                 .bounds(left + 170, top + 322, 174, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
+                .bounds(left + 12, top + 344, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 252, 120, 18).build());
+    }
+
+
+    private void cycleSavedTemplate() {
+        List<String> ids = NpcTemplateClientCache.ids();
+        if (ids.isEmpty()) {
+            CharacterProfileNet.requestNpcTemplates();
+            message = "Запрошен список шаблонов с сервера.";
+            return;
+        }
+        selectedTemplateIndex = Math.floorMod(selectedTemplateIndex + 1, ids.size());
+        pendingTemplateId = ids.get(selectedTemplateIndex);
+        appliedTemplateId = "";
+        if (templateId != null) templateId.setValue(pendingTemplateId);
+        CharacterProfileNet.requestNpcTemplate(pendingTemplateId);
+        applyCachedTemplate();
+    }
+
+    private void applyCachedTemplate() {
+        if (pendingTemplateId.isBlank() || pendingTemplateId.equals(appliedTemplateId)) return;
+        var data = NpcTemplateClientCache.get(pendingTemplateId);
+        if (data.isEmpty()) return;
+        String entity = data.getOrDefault("entity_type", "");
+        for (int i = 0; i < installedMobTypes.size(); i++) {
+            if (!installedMobTypes.get(i).toString().equals(entity)) continue;
+            mobTypeIndex = i;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            if (Minecraft.getInstance().level != null) {
+                Entity created = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(i)).create(Minecraft.getInstance().level);
+                if (created instanceof LivingEntity living) mobPreview = living;
+                else if (created != null) created.discard();
+            }
+            break;
+        }
+        int professionChoice = professions.indexOf(data.getOrDefault("profession", "none"));
+        if (professionChoice >= 0) professionIndex = professionChoice;
+        int roleChoice = java.util.Arrays.asList(NPC_ROLES).indexOf(data.getOrDefault("role", "general"));
+        if (roleChoice >= 0) roleIndex = roleChoice;
+        int behaviorChoice = java.util.Arrays.asList(BEHAVIOR_PROFILES).indexOf(data.getOrDefault("profile", "balanced"));
+        if (behaviorChoice >= 0) behaviorProfileIndex = behaviorChoice;
+        if (attributes != null) attributes.setValue(data.getOrDefault("attributes", "5,5,5,5,5"));
+        if (abilities != null) abilities.setValue(data.getOrDefault("abilities", "none"));
+        if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
+        if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
+        appliedTemplateId = pendingTemplateId;
+        message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
 
     private void cycleMob(int direction) {
@@ -220,6 +276,7 @@ public final class NpcCreationScreen extends Screen {
     public void tick() {
         super.tick();
         previewSeconds += 0.05F;
+        applyCachedTemplate();
     }
 
     @Override
