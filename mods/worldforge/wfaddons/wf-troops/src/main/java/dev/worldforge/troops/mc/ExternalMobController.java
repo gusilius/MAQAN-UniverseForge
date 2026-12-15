@@ -71,15 +71,42 @@ public final class ExternalMobController {
     private record CustomAiLease(Mob mob, java.util.List<CombatAdapter> adapters) {}
     private static final Map<UUID, CustomAiLease> CUSTOM_AI_LEASES = new ConcurrentHashMap<>();
 
-    public static void registerCombatAdapter(CombatAdapter adapter) {
+    public static synchronized void registerCombatAdapter(CombatAdapter adapter) {
         if (adapter == null || adapter.id() == null || adapter.id().isBlank())
             throw new IllegalArgumentException("Combat adapter must have a stable id");
-        COMBAT_ADAPTERS.removeIf(existing -> existing.id().equals(adapter.id()));
+        // Replacing an adapter with the same id must first release leases acquired
+        // by the old instance; otherwise its suspended native AI can remain disabled.
+        unregisterCombatAdapter(adapter.id());
         COMBAT_ADAPTERS.add(adapter);
     }
 
-    public static void unregisterCombatAdapter(String id) {
-        if (id != null) COMBAT_ADAPTERS.removeIf(adapter -> adapter.id().equals(id));
+    /**
+     * Unregister on the logical server thread. Active leases are restored immediately;
+     * a failed endControl remains in the lease so server shutdown can retry cleanup.
+     */
+    public static synchronized void unregisterCombatAdapter(String id) {
+        if (id == null || id.isBlank()) return;
+        for (Map.Entry<UUID, CustomAiLease> entry : CUSTOM_AI_LEASES.entrySet()) {
+            CustomAiLease lease = entry.getValue();
+            java.util.List<CombatAdapter> remaining = new java.util.ArrayList<>(lease.adapters());
+            boolean changed = false;
+            for (CombatAdapter active : lease.adapters()) {
+                if (!id.equals(active.id())) continue;
+                try {
+                    active.endControl(lease.mob());
+                    remaining.remove(active);
+                    changed = true;
+                } catch (RuntimeException failure) {
+                    TroopsMod.LOGGER.error("wf_troops: adapter {} failed to restore {} during unregister",
+                            active.id(), lease.mob().getType(), failure);
+                }
+            }
+            if (!changed) continue;
+            if (remaining.isEmpty()) CUSTOM_AI_LEASES.remove(entry.getKey(), lease);
+            else CUSTOM_AI_LEASES.replace(entry.getKey(), lease,
+                    new CustomAiLease(lease.mob(), java.util.List.copyOf(remaining)));
+        }
+        COMBAT_ADAPTERS.removeIf(adapter -> id.equals(adapter.id()));
     }
 
     /** Resolve an adopted third-party Mob to the same typed participant identity used by mixed squads. */
