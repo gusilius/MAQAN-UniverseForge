@@ -75,6 +75,8 @@ final class MobCharacterAttributes {
      */
     static void applyAbilities(Mob mob, java.util.Collection<String> abilities) {
         if (mob == null || mob.level().isClientSide || abilities == null) return;
+        double oldMax = mob.getMaxHealth();
+        double healthRatio = oldMax > 0.0D ? mob.getHealth() / oldMax : 1.0D;
         double attack = 0.0D, armor = 0.0D, speed = 0.0D, health = 0.0D;
         for (String raw : abilities) {
             if (raw == null) continue;
@@ -98,8 +100,28 @@ final class MobCharacterAttributes {
         install(mob, Attributes.MAX_HEALTH,
                 UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000108"),
                 "worldforge.ability.health", health);
-        if (health != 0.0D && mob.getAttribute(Attributes.MAX_HEALTH) != null)
-            mob.setHealth((float)Math.min(mob.getMaxHealth(), mob.getHealth() + health));
+        // Reapplying after chunk reload must never heal repeatedly. Preserve the
+        // current health ratio while the maximum-health modifier is rebuilt.
+        if (mob.getAttribute(Attributes.MAX_HEALTH) != null) {
+            double nextMax = mob.getMaxHealth();
+            mob.setHealth((float)Math.max(0.0D, Math.min(nextMax, nextMax * healthRatio)));
+        }
+    }
+
+    /** Reapplies the persisted canonical stat/ability projection when the original Mob loads. */
+    static boolean restore(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        var data = mob.getPersistentData();
+        if (!data.hasUUID("wf_people_character") && !data.contains("wf_people_character")) return false;
+        int[] stats = data.getIntArray("wf_people_character_stats");
+        if (stats.length == 5) apply(mob, stats);
+        String raw = data.getString("wf_people_character_abilities");
+        if (!raw.isBlank()) {
+            java.util.List<String> abilities = java.util.Arrays.stream(raw.split(","))
+                    .map(String::trim).filter(value -> !value.isBlank()).limit(16).toList();
+            applyAbilities(mob, abilities);
+        }
+        return stats.length == 5 || data.contains("wf_people_character_abilities");
     }
 
     private static int clamp(int value) { return Math.max(0, Math.min(20, value)); }
