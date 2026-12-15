@@ -43,13 +43,15 @@ public final class Defs {
         /** Раздел меню стройки: один из {@link Defs#CATEGORIES}. */
         public String category = "other";
         public double work = 30, cycle = 0, upkeep = 0;
+        /** Optional canonical wf-people NPC template produced as a unit token by this building. */
+        public String unitTemplate = "";
         public int housing, limit = 0, builders = 3, sizeX = 3, sizeZ = 3, trade = 0, safety = 0, approval = 0;
 
         Building(String id, String name, String blueprint) { this.id = id; this.name = name; this.blueprint = blueprint; }
 
         public int slots() { int n = 0; for (int v : jobs.values()) n += v; return n; }
 
-        public boolean produces() { return cycle > 0 && !out.isEmpty(); }
+        public boolean produces() { return cycle > 0 && (!out.isEmpty() || !unitTemplate.isBlank()); }
     }
 
     /** Разделы меню стройки (поле `category` здания) и их названия. */
@@ -156,6 +158,9 @@ public final class Defs {
                 if (m.get("effects") instanceof Map<?,?> effectMap) for (Map.Entry<?,?> effect : effectMap.entrySet()) {
                     if (effect.getKey() instanceof String key && effect.getValue() instanceof Number value) b.effects.put(key, value.doubleValue());
                 }
+                if (m.get("unit_template") instanceof String template) b.unitTemplate = template.trim();
+                if (!b.unitTemplate.isBlank() && !b.unitTemplate.matches("[a-zA-Z0-9_.:-]{1,64}"))
+                    throw new IllegalArgumentException("Здание " + b.id + ": некорректный unit_template");
                 if (m.get("work") instanceof Number n) b.work = n.doubleValue();
                 if (m.get("upkeep") instanceof Number n) b.upkeep = n.doubleValue();
                 if (m.get("trade") instanceof Number n) b.trade = n.intValue();
@@ -292,9 +297,10 @@ public final class Defs {
             if (!CATEGORIES.contains(b.category)) p.add(b.id + ": неизвестная категория '" + b.category + "'");
             for (String r : b.requires) if (!buildings.containsKey(r)) p.add(b.id + ": requires неизвестное здание '" + r + "'");
             for (String j : b.jobs.keySet()) if (!professions.containsKey(j) && !j.equals("hauler")) p.add(b.id + ": неизвестная профессия '" + j + "'");
-            for (Map<String, Integer> m : List.of(b.cost, b.in, b.out, b.storage)) for (String r : m.keySet()) if (!resourceNames.containsKey(r)) p.add(b.id + ": неизвестный ресурс '" + r + "'");
+            for (Map<String, Integer> m : List.of(b.cost, b.in, b.out, b.storage)) for (String r : m.keySet())
+                if (!r.startsWith("unit:") && !resourceNames.containsKey(r)) p.add(b.id + ": неизвестный ресурс '" + r + "'");
             if (!b.jobs.isEmpty() && !b.produces() && b.housing == 0 && b.storage.isEmpty() && b.trade == 0 && b.approval == 0 && b.safety == 0 && b.effects.isEmpty()) p.add("Предупреждение: " + b.id + " даёт рабочие места, но ничего не делает");
-            if (b.cycle > 0 && b.out.isEmpty()) p.add("Предупреждение: " + b.id + " имеет cycle, но нет out");
+            if (b.cycle > 0 && b.out.isEmpty() && b.unitTemplate.isBlank()) p.add("Предупреждение: " + b.id + " имеет cycle, но нет out или unit_template");
             if (b.upkeep < 0) p.add(b.id + ": upkeep не может быть отрицательным");
             if (b.trade > 0 && prices.isEmpty()) p.add("Предупреждение: " + b.id + " торгует, но нет цен (prices)");
             for (String r : b.in.keySet()) if (resourceNames.containsKey(r) && !produced.contains(r) && !r.equals(SILVER)) p.add("Предупреждение: " + b.id + " требует " + r + ", но его никто не производит");
