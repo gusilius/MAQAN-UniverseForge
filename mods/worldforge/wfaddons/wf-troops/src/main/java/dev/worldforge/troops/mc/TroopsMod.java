@@ -2162,15 +2162,8 @@ public class TroopsMod {
         installCampaignBattleBridges();
         if (ticks % 10 == 0) {
             TroopController.step(server);
-            // External vanilla/mod mobs share the canonical permanent squad roster.
-            // Run the adapter at the same bounded cadence as troop orders.
-            for (Squads.Squad squad : SQUADS.executionSquads()) {
-                try {
-                    ExternalMobController.step(server, squad);
-                } catch (RuntimeException failure) {
-                    LOGGER.error("wf_troops: external mob command step failed for squad {}", squad.id, failure);
-                }
-            }
+            // External mobs are processed once per squad inside TroopController.step,
+            // alongside native troops, so their shared roster is never advanced twice.
             processCampaignBattles();
             // Resume staged deployments at a bounded cadence; the muster journal is
             // authoritative, so this also recovers interrupted waves after restart.
