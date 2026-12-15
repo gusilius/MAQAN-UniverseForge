@@ -162,7 +162,7 @@ final class ModEntityNpcFactory {
             return 0;
         }
         String abilityList = rawAbilities == null ? "" : rawAbilities.trim();
-        if (!abilityList.isBlank()) {
+        if (!abilityList.isBlank() && !abilityList.equalsIgnoreCase("none")) {
             String[] selectedAbilities = abilityList.split(",", -1);
             if (selectedAbilities.length > 16) {
                 mob.discard();
@@ -209,7 +209,7 @@ final class ModEntityNpcFactory {
         }
         // Optional wf-troops integration is event-driven: wf-people remains the sole
         // owner of Character identity and does not link against the military addon.
-        String safeSquad = squadId == null ? "" : squadId.trim();
+        String safeSquad = squadId == null || squadId.equalsIgnoreCase("none") ? "" : squadId.trim();
         String safeRole = requestedRole == null ? "general" : requestedRole.trim().toLowerCase(java.util.Locale.ROOT);
         String safeProfile = requestedProfile == null ? "balanced" : requestedProfile.trim().toLowerCase(java.util.Locale.ROOT);
         if (!safeSquad.isEmpty() && (!safeSquad.matches("[a-zA-Z0-9_.:-]{1,48}")
