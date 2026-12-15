@@ -202,6 +202,11 @@ public final class ExternalMobController {
         if (!(entity instanceof Mob mob)) return;
         CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
         if (lease != null) {
+            // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
+            // old goal instances from their selectors so EntityJoinLevelEvent can
+            // attach exactly one fresh lease to the same canonical mob UUID.
+            mob.goalSelector.removeGoal(lease.movement());
+            mob.targetSelector.removeGoal(lease.targeting());
             lease.movement().stop();
             lease.targeting().stop();
         }
@@ -385,6 +390,15 @@ public final class ExternalMobController {
         private void update(Squads.Order next) { order = next; }
         @Override public boolean canUse() { return isControlled(mob); }
         @Override public boolean canContinueToUse() { return isControlled(mob); }
+        @Override public void stop() {
+            // Do not erase an unrelated target chosen by a native goal after release.
+            if (order != null && order.kind() == Squads.Kind.ATTACK) {
+                UUID commanded = parseUuid(order.target());
+                if (mob.getTarget() != null && commanded.equals(mob.getTarget().getUUID()))
+                    mob.setTarget(null);
+            }
+            order = null;
+        }
         @Override public void tick() {
             Squads.Order active = order;
             if (active == null || active.kind() != Squads.Kind.ATTACK) {
