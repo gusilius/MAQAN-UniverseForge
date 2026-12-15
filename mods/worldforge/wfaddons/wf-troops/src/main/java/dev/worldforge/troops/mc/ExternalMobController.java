@@ -381,7 +381,6 @@ public final class ExternalMobController {
             if (profile.isBlank()) profile = "balanced";
             if (active == null) {
                 navigation.stop();
-                mob.setTarget(null);
                 return;
             }
             switch (active.kind()) {
@@ -396,7 +395,6 @@ public final class ExternalMobController {
                 case ATTACK -> {
                     if ("passive".equals(profile)) {
                         navigation.stop();
-                        mob.setTarget(null);
                         return;
                     }
                     Entity target = TroopsMod.find(parseUuid(active.target()));
@@ -447,10 +445,7 @@ public final class ExternalMobController {
                     } else if (followed == null || followed == mob) navigation.stop();
                     if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
                 }
-                case HOLD, STOP -> {
-                    navigation.stop();
-                    if (active.kind() == Squads.Kind.STOP) mob.setTarget(null);
-                }
+                case HOLD, STOP -> navigation.stop();
                 default -> { }
             }
         }
