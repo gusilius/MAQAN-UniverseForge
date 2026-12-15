@@ -829,7 +829,8 @@ public final class ExternalMobController {
     private static Entity findInMobLevel(Mob mob, UUID id) {
         if (mob == null || id == null || (id.getMostSignificantBits() == 0L
                 && id.getLeastSignificantBits() == 0L)) return null;
-        return mob.level().getEntity(id);
+        if (!(mob.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return null;
+        return serverLevel.getEntity(id);
     }
 
     private static UUID parseUuid(String value) {
