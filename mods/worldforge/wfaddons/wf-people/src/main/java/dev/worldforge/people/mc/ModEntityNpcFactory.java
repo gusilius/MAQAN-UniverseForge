@@ -266,7 +266,8 @@ final class ModEntityNpcFactory {
         for (Map.Entry<String, Integer> skill : parsedSkills.entrySet())
             dev.worldforge.people.PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
         if (!parsedEquipment.isEmpty())
-            dev.worldforge.people.CharacterInventory.replaceSnapshot(character, java.util.List.of(), parsedEquipment);
+            dev.worldforge.people.CharacterInventory.replaceSnapshot(character,
+                    dev.worldforge.people.CharacterInventory.items(character), parsedEquipment);
         for (String ability : parsedAbilities)
             dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability);
         CharacterRegistry.recordCharacterMutation(character);
