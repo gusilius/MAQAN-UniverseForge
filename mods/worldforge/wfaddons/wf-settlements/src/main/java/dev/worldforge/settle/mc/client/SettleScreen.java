@@ -291,8 +291,8 @@ public class SettleScreen extends Screen {
             if (ch.slots > 0) g.drawString(font, ch.staffed + "/" + ch.slots, col[2], ry + 2, ch.staffed < ch.slots ? WFUi.GOLD : WFUi.GOOD);
             if (b.state == Building.State.DONE && b.def.produces()) g.drawString(font, Math.round(ch.efficiency * 100) + "%", col[3], ry + 2, ch.efficiency > 0.7 ? WFUi.GOOD : ch.efficiency > 0 ? WFUi.GOLD : WFUi.BAD);
             g.drawString(font, String.valueOf(b.priority), col[4], ry + 2, WFUi.TX);
-            final int uid = b.uid;
-            hit(x + 3, ry - 1, lw - 6, 14, () -> { selBuilding = uid; selWorker = 0; selectedResidentId = ""; }, null, null);
+            final int rowBuildingId = b.uid;
+            hit(x + 3, ry - 1, lw - 6, 14, () -> { selBuilding = rowBuildingId; selWorker = 0; selectedResidentId = ""; }, null, null);
             ry += 14;
         }
         if (s.buildings.isEmpty()) g.drawString(font, "Пока ничего нет: вкладка «Строить».", x + 8, top + 22, WFUi.MUTED);
@@ -317,37 +317,37 @@ public class SettleScreen extends Screen {
         g.drawString(font, String.format("Цикл: %.1f сек. (0 = базовый)", b.unitCycleOverride), ix, cy, WFUi.MUTED);
         int bw = (iw - 6) / 3;
         int configY = cy + 5;
-        final int uid = b.uid;
+        final int selectedBuildingId = b.selectedBuildingId;
         btn(g, ix, configY, bw, "Шаблон ◀", !npcTemplates.isEmpty(), mx, my,
-                () -> chooseNpcTemplate(uid, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
+                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
         btn(g, ix + bw + 3, configY, bw, "Шаблон ▶", !npcTemplates.isEmpty(), mx, my,
-                () -> chooseNpcTemplate(uid, b.unitTemplate(), 1), "Следующий сохранённый шаблон NPC");
+                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), 1), "Следующий сохранённый шаблон NPC");
         btn(g, ix + (bw + 3) * 2, configY, bw, "Отключить", !b.unitTemplate().isBlank(), mx, my,
-                () -> cmd.accept("wfsettle unittemplate " + uid + " none"), "Отключить пользовательский выпуск юнитов");
+                () -> cmd.accept("wfsettle unittemplate " + selectedBuildingId + " none"), "Отключить пользовательский выпуск юнитов");
         int cycleY = configY + 18;
         btn(g, ix, cycleY, bw, "− 5 сек.", b.unitCycleOverride > 0.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + uid + " " + Math.max(0.0D, b.unitCycleOverride - 5.0D)), "Ускорить выпуск: уменьшить цикл на 5 секунд");
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.max(0.0D, b.unitCycleOverride - 5.0D)), "Ускорить выпуск: уменьшить цикл на 5 секунд");
         btn(g, ix + bw + 3, cycleY, bw, "+ 5 сек.", b.cycle() < 86400.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + uid + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
         btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + uid + " 0"), "Вернуть базовый цикл из определения здания");
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
         int workerY = cycleY + 20;
         g.drawString(font, "РАБОТНИКИ", ix, workerY, WFUi.GOLD_DIM);
         workerY += 12;
-        for (Worker w : s.assigned(b.uid)) {
+        for (Worker w : s.assigned(b.selectedBuildingId)) {
             if (workerY > top + h - 60) break;
             g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, workerY, WFUi.TX);
             g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, workerY, WFUi.INFO);
             workerY += 10;
         }
         int by = top + h - 40;
-        final int uid = b.uid;
-        btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
-        btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority - 1)), "Ниже приоритет");
+        final int selectedBuildingId = b.selectedBuildingId;
+        btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
+        btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority - 1)), "Ниже приоритет");
         by += 18;
         boolean done = b.state == Building.State.DONE;
-        btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + uid + " " + !b.paused), "Остановить или запустить производство");
-        btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + uid); selBuilding = 0; }, "Снести здание или отменить стройку");
+        btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + selectedBuildingId + " " + !b.paused), "Остановить или запустить производство");
+        btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + selectedBuildingId); selBuilding = 0; }, "Снести здание или отменить стройку");
     }
 
     private void chooseNpcTemplate(int buildingId, String current, int direction) {
