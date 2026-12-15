@@ -47,6 +47,10 @@ public final class ClientProfileCache {
         long tick = mc.level.getGameTime();
         Long last = LAST_REQUEST.get(uuid);
         if (PROFILES.containsKey(uuid) && last != null && tick - last < 40L) return;
+        if (REQUESTED.contains(uuid)) {
+            if (last == null || tick - last < 40L) return;
+            REQUESTED.remove(uuid);
+        }
         if (!REQUESTED.add(uuid)) return;
         LAST_REQUEST.put(uuid, tick);
         CharacterProfileNet.request(uuid);
@@ -59,6 +63,10 @@ public final class ClientProfileCache {
         long tick = mc.level.getGameTime();
         Long last = LAST_GLOBAL_REQUEST.get(globalId);
         if (BY_GLOBAL_ID.containsKey(globalId) && last != null && tick - last < 40L) return;
+        if (REQUESTED_GLOBAL.contains(globalId)) {
+            if (last == null || tick - last < 40L) return;
+            REQUESTED_GLOBAL.remove(globalId);
+        }
         if (!REQUESTED_GLOBAL.add(globalId)) return;
         LAST_GLOBAL_REQUEST.put(globalId, tick);
         CharacterProfileNet.requestGlobal(globalId);
