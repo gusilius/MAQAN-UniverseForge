@@ -268,6 +268,12 @@ public class TroopsMod {
             NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
             NET.registerMessage(1, OrderResultPacket.class, OrderResultPacket::encode,
                     OrderResultPacket::decode, OrderResultPacket::handle);
+            NET.registerMessage(2, MobCompatibilityRequestPacket.class,
+                    MobCompatibilityRequestPacket::encode, MobCompatibilityRequestPacket::decode,
+                    MobCompatibilityRequestPacket::handle);
+            NET.registerMessage(3, MobCompatibilityPacket.class,
+                    MobCompatibilityPacket::encode, MobCompatibilityPacket::decode,
+                    MobCompatibilityPacket::handle);
         });
         MinecraftForge.EVENT_BUS.register(this);
         WorldForgeModSnapshotBridge.register();
