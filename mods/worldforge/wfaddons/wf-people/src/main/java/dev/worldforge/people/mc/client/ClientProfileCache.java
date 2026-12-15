@@ -24,17 +24,22 @@ public final class ClientProfileCache {
             if (!(parsed instanceof Map<?, ?> raw) || !(raw.get("version") instanceof Number version)
                     || version.intValue() != 1) return;
             Object id = raw.get("entityUuid");
-            UUID uuid = UUID.fromString(String.valueOf(id));
+            String rawUuid = id == null ? "" : String.valueOf(id);
+            UUID uuid = rawUuid.isBlank() ? null : UUID.fromString(rawUuid);
             Map<String, Object> copy = new LinkedHashMap<>();
             for (String key : List.of("globalId", "name", "profession", "visualProfile", "level",
                     "attributes", "skills", "abilities", "equipment"))
                 if (raw.containsKey(key)) copy.put(key, raw.get(key));
             Map<String, Object> immutable = Collections.unmodifiableMap(copy);
-            PROFILES.put(uuid, immutable);
+            if (uuid != null) {
+                PROFILES.put(uuid, immutable);
+                REQUESTED.remove(uuid);
+            }
             Object global = immutable.get("globalId");
-            if (global instanceof String id && !id.isBlank()) BY_GLOBAL_ID.put(id, immutable);
-            REQUESTED.remove(uuid);
-            if (global instanceof String id) REQUESTED_GLOBAL.remove(id);
+            if (global instanceof String id && !id.isBlank()) {
+                BY_GLOBAL_ID.put(id, immutable);
+                REQUESTED_GLOBAL.remove(id);
+            }
         } catch (RuntimeException malformed) {
             // A malformed or legacy payload never replaces a previously valid cache entry.
         }
