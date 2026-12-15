@@ -31,6 +31,7 @@ import dev.worldforge.people.Role;
 import dev.worldforge.people.RoleDefs;
 import dev.worldforge.people.bridge.DialogueBridge;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
