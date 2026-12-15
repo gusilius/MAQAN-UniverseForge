@@ -258,6 +258,10 @@ final class CharacterProfileCommands {
                 for (ServerLevel level : source.getServer().getAllLevels()) {
                     var entity = level.getEntity(uuid);
                     if (!(entity instanceof Mob mob)) continue;
+                    // The canonical Character remains authoritative; update every loaded original body in place.
+                    MobCharacterAttributes.apply(mob, character);
+                    mob.getPersistentData().putString("wf_people_character_abilities",
+                            String.join(",", CharacterDevelopment.abilities(character)));
                     dev.worldforge.people.CharacterProfileSnapshot snapshot =
                             dev.worldforge.people.CharacterProfileSnapshot.capture(mob.getUUID().toString(), character);
                     CharacterProfileNet.broadcast(mob, snapshot);
