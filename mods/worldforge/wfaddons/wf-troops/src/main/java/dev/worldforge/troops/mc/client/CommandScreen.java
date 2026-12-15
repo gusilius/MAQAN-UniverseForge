@@ -14,7 +14,6 @@ import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
 import dev.worldforge.troops.mc.TroopsMod;
-import dev.worldforge.mod.client.ClientViews;
 import dev.worldforge.troops.mc.TroopEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.client.Minecraft;
@@ -53,6 +52,19 @@ public final class CommandScreen extends Screen {
     }
 
     public static final String BUILD_VIEW = "wf_troops:builds";
+    private static final Map<String, String> CONFIRMED_MOB_PROFILES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Only a server receipt may change the profile displayed on an RTS card. */
+    public static void acceptMobProfileResult(String entityId, boolean accepted, String profile, String message) {
+        if (entityId != null && !entityId.isBlank() && accepted
+                && Set.of("balanced", "aggressive", "defensive", "passive").contains(profile))
+            CONFIRMED_MOB_PROFILES.put(entityId, profile);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) mc.player.displayClientMessage(Component.literal(
+                (accepted ? "Профиль подтверждён сервером: " : "Профиль не изменён: ")
+                        + (message == null || message.isBlank() ? profile : message)), true);
+    }
+
     private static final String[][] CATS = {{"housing", "Жильё"}, {"food", "Еда"}, {"industry", "Производство"}, {"storage", "Склад"}, {"military", "Армия"},
             {"trade", "Торговля"}, {"civic", "Общество"}, {"schem", "Схемы"}, {"other", "Прочее"}};
     private static final Map<String, String> RES = Map.of("wood", "дерево", "stone", "камень", "food", "еда", "iron", "железо", "gold", "золото", "planks", "доски", "bread", "хлеб", "tools", "инструменты");
@@ -3002,9 +3014,10 @@ public final class CommandScreen extends Screen {
             if (x < bx || x >= bx + 25 || y < by || y >= by + 13) continue;
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(i));
             if (!(entity instanceof Mob mob) || !mob.isAlive()) return true;
-            ClientViews.command("wftroops mobprofile " + mob.getUUID() + " next");
+            TroopsMod.NET.sendToServer(new OrderPacket(OrderPacket.MOB_PROFILE,
+                    List.of(mob.getUUID().toString()), 0, 0, 0, "", false, 0));
             minecraft.player.displayClientMessage(Component.literal(
-                    "Запрошено переключение боевого профиля: " + mob.getDisplayName().getString()), true);
+                    "Запрошено подтверждение боевого профиля: " + mob.getDisplayName().getString()), true);
             return true;
         }
         return false;
@@ -3217,7 +3230,15 @@ public final class CommandScreen extends Screen {
                 int bx = x + w - 29, by = y + 5;
                 g.fill(bx, by, bx + 25, by + 13, 0xE91C2934);
                 g.renderOutline(bx, by, 25, 13, 0xFFD6B36F);
-                g.drawCenteredString(font, "AI↻", bx + 12, by + 3, 0xFFFFE0A0);
+                String profile = CONFIRMED_MOB_PROFILES.getOrDefault(entity.getUUID().toString(), "AI↻");
+                String badge = switch (profile) {
+                    case "balanced" -> "BAL";
+                    case "aggressive" -> "AGG";
+                    case "defensive" -> "DEF";
+                    case "passive" -> "PAS";
+                    default -> profile;
+                };
+                g.drawCenteredString(font, badge, bx + 12, by + 3, 0xFFFFE0A0);
             }
             drawUnitFrame(g, x, y, w, h);
             String name = font.plainSubstrByWidth(unitName, Math.max(1, w - 24));
