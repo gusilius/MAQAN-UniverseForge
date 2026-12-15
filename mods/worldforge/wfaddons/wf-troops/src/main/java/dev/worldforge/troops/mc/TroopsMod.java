@@ -3131,6 +3131,7 @@ public class TroopsMod {
                         characterId = troop.characterId == null ? "" : troop.characterId;
                     } else {
                         member = NpcBodyOrders.memberRef(p, entity);
+                        if (member == null) member = ExternalMobController.memberRef(p, entity);
                         if (member != null) characterId = member.id();
                     }
                     if (member == null) continue;
@@ -3158,6 +3159,7 @@ public class TroopsMod {
                     Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(rawId)); } catch (RuntimeException invalid) { entity = null; }
                     if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) { troopMembers.add(troop.getUUID().toString()); continue; }
                     Squads.MemberRef npcRef = NpcBodyOrders.memberRef(p, entity); if (npcRef != null) { otherMembers.add(npcRef); continue; }
+                    Squads.MemberRef externalRef = ExternalMobController.memberRef(p, entity); if (externalRef != null) { otherMembers.add(externalRef); continue; }
                     if (ModList.get().isLoaded("wf_settle")) { Squads.MemberRef workerRef = WorkerControl.memberRef(p, entity); if (workerRef != null) otherMembers.add(workerRef); }
                 }
                 int total = troopMembers.size() + otherMembers.size();
@@ -3178,6 +3180,7 @@ public class TroopsMod {
                     Squads.MemberRef member = null;
                     if (entity instanceof TroopEntity troop && owner.equals(troop.ownerId())) member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
                     if (member == null) member = NpcBodyOrders.memberRef(p, entity);
+                    if (member == null) member = ExternalMobController.memberRef(p, entity);
                     if (member == null && ModList.get().isLoaded("wf_settle")) member = WorkerControl.memberRef(p, entity);
                     if (member == null) continue;
                     Squads.Squad current = member.kind() == Squads.MemberKind.TROOP ? SQUADS.squadOf(member.id()) : SQUADS.memberSquadOf(member);
