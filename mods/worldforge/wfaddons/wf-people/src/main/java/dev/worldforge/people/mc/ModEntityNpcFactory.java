@@ -195,6 +195,10 @@ final class ModEntityNpcFactory {
         mob.getPersistentData().putString("wf_people_character", character.globalId);
         mob.getPersistentData().putString("wf_people_owner", owner);
         mob.getPersistentData().putString("wf_people_entity_type", id.toString());
+        // Apply the canonical stat sheet to the original species through additive modifiers.
+        // The source mod's base attributes, renderer and AI remain intact.
+        MobCharacterAttributes.apply(mob, parsedAttributes);
+        mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", parsedAbilities));
         if (!registry.bindEntity(character.id, "npc", mob.getUUID().toString())) {
             character.alive = false;
             CharacterRegistry.recordCharacterMutation(character);
