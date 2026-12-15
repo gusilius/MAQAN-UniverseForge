@@ -151,6 +151,8 @@ public final class ExternalMobController {
         if (!previousOwner.isBlank() && !previousOwner.equals(owner)) return false;
         data.putString(OWNER, owner);
         data.putString(ROLE, normalizeRole(role));
+        String characterGlobalId = mob.getPersistentData().getString("wf_people_character");
+        if (!characterGlobalId.isBlank()) data.putString("character_global_id", characterGlobalId);
         data.putString(CONTROL_MODE, CONTROLLED);
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
@@ -217,7 +219,8 @@ public final class ExternalMobController {
         if (!java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(normalized))
             return false;
         var data = mob.getPersistentData().getCompound(ROOT);
-        if (data.getString(SQUAD).isBlank()) return false;
+        // Standalone adopted NPCs have no permanent squad; their profile is still durable.
+        if (data.getString(OWNER).isBlank()) return false;
         data.putString(PROFILE, normalized);
         mob.getPersistentData().put(ROOT, data);
         return true;
@@ -232,6 +235,12 @@ public final class ExternalMobController {
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
         String controlMode = data.getString(CONTROL_MODE);
         if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
+        if (squadId.isBlank()) {
+            // A standalone participant retains its role/profile in entity NBT. It is not
+            // attached to a squad goal lease; native AI remains available until an RTS
+            // selection explicitly issues an order.
+            return;
+        }
         if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
                 || !TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
@@ -362,9 +371,9 @@ public final class ExternalMobController {
         // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
         // including ATTACK. Native wandering/follow/attack movement goals cannot
         // override a WorldForge order; attacks are issued by the controlled branch below.
-        @Override public boolean canUse() { return isControlled(mob); }
+        @Override public boolean canUse() { return isControlled(mob) && order != null; }
 
-        @Override public boolean canContinueToUse() { return isControlled(mob); }
+        @Override public boolean canContinueToUse() { return isControlled(mob) && order != null; }
 
         @Override public void start() { repathDelay = 0; }
 
@@ -485,8 +494,12 @@ public final class ExternalMobController {
                 lastCommandedTarget = requested;
             }
         }
-        @Override public boolean canUse() { return isControlled(mob); }
-        @Override public boolean canContinueToUse() { return isControlled(mob); }
+        @Override public boolean canUse() {
+            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+        }
+        @Override public boolean canContinueToUse() {
+            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+        }
         private void clearOnlyCommandedTarget() {
             if (lastCommandedTarget != null && mob.getTarget() != null
                     && lastCommandedTarget.equals(mob.getTarget().getUUID())) mob.setTarget(null);
