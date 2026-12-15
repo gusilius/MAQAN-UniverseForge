@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc.client;
 
 import dev.worldforge.mod.Json;
+import dev.worldforge.people.mc.CharacterProfileNet;
 import net.minecraft.client.Minecraft;
 
 import java.util.*;
@@ -36,9 +37,9 @@ public final class ClientProfileCache {
                 REQUESTED.remove(uuid);
             }
             Object global = immutable.get("globalId");
-            if (global instanceof String id && !id.isBlank()) {
-                BY_GLOBAL_ID.put(id, immutable);
-                REQUESTED_GLOBAL.remove(id);
+            if (global instanceof String globalId && !globalId.isBlank()) {
+                BY_GLOBAL_ID.put(globalId, immutable);
+                REQUESTED_GLOBAL.remove(globalId);
             }
         } catch (RuntimeException malformed) {
             // A malformed or legacy payload never replaces a previously valid cache entry.
