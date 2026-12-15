@@ -636,6 +636,7 @@ public final class ExternalMobController {
         private int repathDelay;
         private BlockPos lastNavigationTarget;
         private UUID lastNavigationEntity;
+        private double lastNavigationSpeed = Double.NaN;
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
@@ -672,6 +673,7 @@ public final class ExternalMobController {
             order = null;
             lastNavigationTarget = null;
             lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
         }
 
         private void requestNavigation(double x, double y, double z, double speed, Entity target) {
@@ -679,17 +681,20 @@ public final class ExternalMobController {
             UUID targetId = target == null ? null : target.getUUID();
             if (destination.equals(lastNavigationTarget)
                     && java.util.Objects.equals(targetId, lastNavigationEntity)
+                    && Math.abs(speed - lastNavigationSpeed) < 0.001
                     && !mob.getNavigation().isDone()) return;
             if (target == null) mob.getNavigation().moveTo(x, y, z, speed);
             else mob.getNavigation().moveTo(target, speed);
             lastNavigationTarget = destination.immutable();
             lastNavigationEntity = targetId;
+            lastNavigationSpeed = speed;
         }
 
         private void stopCommandNavigation() {
-            mob.getNavigation().stop();
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
             lastNavigationTarget = null;
             lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
         }
 
         @Override public void tick() {
@@ -717,7 +722,7 @@ public final class ExternalMobController {
                     }
                     Entity target = findInMobLevel(mob, parseUuid(active.target()));
                     if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
-                        navigation.stop();
+                        stopCommandNavigation();
                         return;
                     }
                     boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
@@ -737,7 +742,7 @@ public final class ExternalMobController {
                             requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
                         }
                     } else {
-                        navigation.stop();
+                        stopCommandNavigation();
                         if (attackCooldown-- <= 0) {
                             mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                             if (!executeAdaptedAttack(mob, living, 1.0F)) {
