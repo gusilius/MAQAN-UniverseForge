@@ -37,7 +37,7 @@ public final class FormationSlotAvailability {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
                     int x = baseX + dx, z = baseZ + dz;
                     BlockPos probe = new BlockPos(x, level.getMinBuildHeight() + 1, z);
-                    if (!level.hasChunkAt(probe)) continue;
+                    if (level.getChunk(x >> 4, z >> 4, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null) continue;
                     int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
                     if (y <= level.getMinBuildHeight() || y >= level.getMaxBuildHeight() - 2) continue;
                     BlockPos feet = new BlockPos(x, y, z), floor = feet.below();
