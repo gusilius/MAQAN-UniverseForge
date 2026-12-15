@@ -129,14 +129,20 @@ public final class NpcCreationScreen extends Screen {
         abilities.setMaxLength(256);
         abilities.setHint(Component.literal("ID способностей через запятую"));
         addRenderableWidget(abilities);
-        skills = new EditBox(font, left + 12, top + 274, 330, 18, Component.literal("Навыки"));
+        addRenderableWidget(Button.builder(Component.literal("+ Способность"), b -> addCatalogAbility())
+                .bounds(left + 208, top + 250, 136, 18).build());
+        skills = new EditBox(font, left + 12, top + 274, 250, 18, Component.literal("Навыки"));
         skills.setMaxLength(1024);
         skills.setHint(Component.literal("swordsmanship:10,archery:5"));
         addRenderableWidget(skills);
-        equipment = new EditBox(font, left + 12, top + 298, 330, 18, Component.literal("Экипировка"));
+        addRenderableWidget(Button.builder(Component.literal("+ Навык"), b -> addCatalogSkill())
+                .bounds(left + 266, top + 274, 78, 18).build());
+        equipment = new EditBox(font, left + 12, top + 298, 250, 18, Component.literal("Экипировка"));
         equipment.setMaxLength(1024);
         equipment.setHint(Component.literal("head=minecraft:iron_helmet,mainhand=minecraft:iron_sword"));
         addRenderableWidget(equipment);
+        addRenderableWidget(Button.builder(Component.literal("+ Предмет"), b -> addCatalogEquipment())
+                .bounds(left + 266, top + 298, 78, 18).build());
         templateId = new EditBox(font, left + 12, top + 322, 150, 18, Component.literal("ID шаблона"));
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
@@ -147,11 +153,67 @@ public final class NpcCreationScreen extends Screen {
                 b -> cycleSavedTemplate())
                 .bounds(left + 170, top + 322, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
-                .bounds(left + 12, top + 344, 150, 18).build());
+                .bounds(left + 12, top + 252, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 252, 120, 18).build());
     }
 
+
+    private void addCatalogAbility() {
+        var catalog = dev.worldforge.people.CharacterAbilityCatalog.snapshot();
+        if (catalog.isEmpty()) { message = "Каталог способностей пуст."; return; }
+        java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+        if (abilities != null && !abilities.getValue().isBlank() && !abilities.getValue().equalsIgnoreCase("none"))
+            selected.addAll(java.util.Arrays.stream(abilities.getValue().split(",")).map(String::trim).filter(v -> !v.isBlank()).toList());
+        String next = catalog.stream().map(dev.worldforge.people.CharacterAbilityCatalog.Definition::id)
+                .filter(id -> !selected.contains(id)).findFirst().orElse(null);
+        if (next == null) { message = "Все доступные способности уже добавлены."; return; }
+        selected.add(next);
+        abilities.setValue(String.join(",", selected));
+        message = "Добавлена способность " + next;
+    }
+
+    private void addCatalogSkill() {
+        var catalog = dev.worldforge.people.CharacterStats.allSkills();
+        if (catalog.isEmpty()) { message = "Каталог навыков пуст."; return; }
+        java.util.Map<String, Integer> selected = new java.util.LinkedHashMap<>();
+        if (skills != null && !skills.getValue().isBlank() && !skills.getValue().equalsIgnoreCase("none")) {
+            for (String entry : skills.getValue().split(",")) {
+                String[] pair = entry.trim().split(":", 2);
+                if (pair.length == 2) try { selected.put(pair[0], Math.max(0, Math.min(100, Integer.parseInt(pair[1])))); }
+                catch (NumberFormatException ignored) { }
+            }
+        }
+        String next = catalog.stream().map(dev.worldforge.people.CharacterStats.Skill::id)
+                .filter(id -> !selected.containsKey(id)).findFirst().orElse(null);
+        if (next == null) { message = "Все доступные навыки уже добавлены."; return; }
+        selected.put(next, 10);
+        skills.setValue(selected.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",")));
+        message = "Добавлен навык " + next + " · уровень 10";
+    }
+
+    private void addCatalogEquipment() {
+        var items = ForgeRegistries.ITEMS.getKeys().stream().filter(id -> !id.getNamespace().equals("air"))
+                .sorted().toList();
+        if (items.isEmpty()) { message = "Каталог предметов пуст."; return; }
+        String current = equipment == null ? "" : equipment.getValue();
+        java.util.Map<String, String> slots = new java.util.LinkedHashMap<>();
+        if (!current.isBlank() && !current.equalsIgnoreCase("none")) {
+            for (String entry : current.split(",")) {
+                String[] pair = entry.trim().split("=", 2);
+                if (pair.length == 2) slots.put(pair[0], pair[1]);
+            }
+        }
+        String[] order = {"mainhand", "offhand", "head", "chest", "legs", "feet"};
+        String slot = java.util.Arrays.stream(order).filter(value -> !slots.containsKey(value)).findFirst().orElse("mainhand");
+        String next = items.stream().map(Object::toString).filter(id -> !id.equals("minecraft:air"))
+                .filter(id -> !id.equals(slots.get(slot))).findFirst().orElse("minecraft:iron_sword");
+        slots.put(slot, next);
+        equipment.setValue(slots.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",")));
+        message = "Для слота " + slot + " выбран " + next + ". Можно вручную заменить ID предмета.";
+    }
 
     private void cycleSavedTemplate() {
         List<String> ids = NpcTemplateClientCache.ids();
