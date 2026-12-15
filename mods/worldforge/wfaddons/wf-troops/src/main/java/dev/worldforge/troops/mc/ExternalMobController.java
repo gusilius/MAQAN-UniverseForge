@@ -193,8 +193,10 @@ public final class ExternalMobController {
     }
 
     private static Squads.Order decodeOrder(CompoundTag tag) {
-        int kind = tag.getInt("kind"); double x = tag.getDouble("x"), z = tag.getDouble("z");
-        if (kind < 0 || kind >= Squads.Kind.values().length || !Double.isFinite(x) || !Double.isFinite(z)) return null;
+        int kind = tag.getInt("kind");
+        double x = tag.getDouble("x"), z = tag.getDouble("z");
+        if (!ExternalOrderQueuePolicy.validPersistedOrder(kind, Squads.Kind.values().length,
+                Squads.Kind.STOP.ordinal(), x, z)) return null;
         return new Squads.Order(Squads.Kind.values()[kind], x, z, tag.getString("target"));
     }
 
