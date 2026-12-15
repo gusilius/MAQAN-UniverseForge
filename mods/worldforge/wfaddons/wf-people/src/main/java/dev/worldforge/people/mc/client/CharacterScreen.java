@@ -524,10 +524,23 @@ public class CharacterScreen extends Screen {
             String a = CharacterStats.ATTRS[i];
             int v = CharacterStats.value(c, a), bon = CharacterStats.bonus(c, a);
             int sx = ix + (i % 2) * (colW + 12), sy = cy + (i / 2) * 12;
-            WFUi.stat(g, font, sx, sy, colW, shortN[i], v, v >= 14 ? WFUi.GOOD : v <= 6 ? WFUi.BAD : WFUi.INFO);
+            boolean canEditProfile = Minecraft.getInstance().player != null
+                    && Minecraft.getInstance().player.hasPermissions(2);
+            WFUi.stat(g, font, sx, sy, canEditProfile ? colW - 22 : colW,
+                    shortN[i], v, v >= 14 ? WFUi.GOOD : v <= 6 ? WFUi.BAD : WFUi.INFO);
+            if (canEditProfile) {
+                int controlX = sx + colW - 20;
+                WFUi.button(g, font, controlX, sy - 2, 9, 10, "-", true, false,
+                        WFUi.over(mx, my, controlX, sy - 2, 9, 10));
+                WFUi.button(g, font, controlX + 10, sy - 2, 9, 10, "+", true, false,
+                        WFUi.over(mx, my, controlX + 10, sy - 2, 9, 10));
+                hits.add(new Hit(controlX, sy - 2, 9, 10, "stat-adjust", a, "-"));
+                hits.add(new Hit(controlX + 10, sy - 2, 9, 10, "stat-adjust", a, "+"));
+            }
             if (WFUi.over(mx, my, sx, sy - 1, colW, 10)) {
                 tip.add(CharacterStats.ATTR_NAMES[i] + ": " + v + "/20");
                 tip.add("Базовое " + CharacterStats.base(c, a) + (bon == 0 ? "" : ", черты " + (bon > 0 ? "+" : "") + bon));
+                if (canEditProfile) tip.add("Кнопки − / + изменяют базовое значение");
             }
         }
         cy += 3 * 12 + 4;
@@ -788,6 +801,14 @@ public class CharacterScreen extends Screen {
                 case "roster-filter" -> rosterFilter=(rosterFilter+1)%3;
                 case "back" -> { if (!history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; } }
                 case "focus" -> goTo(h.a);
+                case "stat-adjust" -> {
+                    if (c == null || Minecraft.getInstance().player == null
+                            || !Minecraft.getInstance().player.hasPermissions(2)) return true;
+                    int current = CharacterStats.base(c, h.a);
+                    int nextValue = Math.max(0, Math.min(20, current + ("+".equals(h.b) ? 1 : -1)));
+                    if (nextValue != current && c.globalId != null && !c.globalId.isBlank())
+                        cmd.accept("wfpeople setstat " + c.globalId + " " + h.a + " " + nextValue);
+                }
                 case "slot" -> {
                     if (c == null || actor == null) return true;
                     for (CharacterActions.Slot s : CharacterActions.slots(reg, defs, actor, c))
