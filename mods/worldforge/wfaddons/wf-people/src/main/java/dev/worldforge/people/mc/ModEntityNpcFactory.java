@@ -21,6 +21,164 @@ import java.util.Map;
 final class ModEntityNpcFactory {
     private ModEntityNpcFactory() {}
 
+    /** Applies an edited profile to an existing bound Mob; it never creates or replaces an Entity. */
+    static int update(ServerPlayer player, String rawUuid, String rawName, String profession,
+                      String role, String behavior, String rawAttributes, String rawAbilities,
+                      String rawSkills, String rawEquipment) {
+        if (player == null || player.getServer() == null) return 0;
+        final java.util.UUID uuid;
+        try { uuid = java.util.UUID.fromString(rawUuid); }
+        catch (RuntimeException invalid) {
+            player.sendSystemMessage(Component.literal("Некорректный UUID NPC."));
+            return 0;
+        }
+        Mob mob = null;
+        for (var level : player.getServer().getAllLevels()) {
+            Entity entity = level.getEntity(uuid);
+            if (entity instanceof Mob candidate) { mob = candidate; break; }
+        }
+        if (mob == null || mob.level() != player.serverLevel() || mob.distanceToSqr(player) > 64.0D) {
+            player.sendSystemMessage(Component.literal("NPC не найден рядом с игроком. Выберите существующего моба заново."));
+            return 0;
+        }
+        String globalId = mob.getPersistentData().getString("wf_people_character");
+        String owner = mob.getPersistentData().getString("wf_people_owner");
+        if (globalId.isBlank() || !owner.equals(player.getUUID().toString())) {
+            player.sendSystemMessage(Component.literal("Нет прав на редактирование этого NPC."));
+            return 0;
+        }
+        var authority = PeopleMod.authority();
+        var registry = authority.registryForGlobal(globalId);
+        if (registry == null || !registry.entityBindingUuidsForGlobal(globalId).values().contains(uuid.toString())) {
+            player.sendSystemMessage(Component.literal("Связь Mob ↔ Character не подтверждена; изменения отменены."));
+            return 0;
+        }
+        String cleanName = rawName == null ? "" : rawName.trim();
+        String cleanProfession = profession == null ? "none" : profession.trim().toLowerCase(java.util.Locale.ROOT);
+        String cleanRole = role == null ? "" : role.trim().toLowerCase(java.util.Locale.ROOT);
+        String cleanBehavior = behavior == null ? "" : behavior.trim().toLowerCase(java.util.Locale.ROOT);
+        if (cleanName.isBlank() || cleanName.length() > 64
+                || (!cleanProfession.equals("none") && PeopleMod.PROFESSIONS.get(cleanProfession) == null)
+                || !cleanRole.matches("[a-z0-9_.-]{1,32}")
+                || !java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(cleanBehavior)) {
+            player.sendSystemMessage(Component.literal("Имя, профессия, роль или профиль поведения некорректны."));
+            return 0;
+        }
+        final int[] stats = new int[5];
+        String[] statParts = (rawAttributes == null ? "" : rawAttributes).split(",", -1);
+        if (statParts.length != stats.length) {
+            player.sendSystemMessage(Component.literal("Нужно указать пять характеристик."));
+            return 0;
+        }
+        try {
+            for (int i = 0; i < stats.length; i++) {
+                stats[i] = Integer.parseInt(statParts[i].trim());
+                if (stats[i] < 0 || stats[i] > 20) throw new NumberFormatException();
+            }
+        } catch (NumberFormatException invalid) {
+            player.sendSystemMessage(Component.literal("Характеристики должны быть от 0 до 20."));
+            return 0;
+        }
+        java.util.List<String> abilities = new java.util.ArrayList<>();
+        if (rawAbilities != null && !rawAbilities.isBlank() && !rawAbilities.equalsIgnoreCase("none")) {
+            for (String token : rawAbilities.split(",", -1)) {
+                String id = token.trim();
+                if (id.isBlank() || abilities.contains(id)
+                        || dev.worldforge.people.CharacterAbilityCatalog.find(id).isEmpty()
+                        || abilities.size() >= 16) {
+                    player.sendSystemMessage(Component.literal("Способность неизвестна, повторяется или превышен лимит: " + id));
+                    return 0;
+                }
+                abilities.add(id);
+            }
+        }
+        java.util.Map<String, Integer> skills = new java.util.TreeMap<>();
+        if (rawSkills != null && !rawSkills.isBlank() && !rawSkills.equalsIgnoreCase("none")) {
+            for (String token : rawSkills.split(",", -1)) {
+                String[] pair = token.trim().split(":", -1);
+                if (pair.length != 2 || dev.worldforge.people.CharacterStats.skill(pair[0]) == null
+                        || skills.containsKey(pair[0])) {
+                    player.sendSystemMessage(Component.literal("Неизвестный или повторяющийся навык: " + token));
+                    return 0;
+                }
+                try {
+                    int rank = Integer.parseInt(pair[1]);
+                    if (rank < 0 || rank > 100) throw new NumberFormatException();
+                    skills.put(pair[0], rank);
+                } catch (NumberFormatException invalid) {
+                    player.sendSystemMessage(Component.literal("Уровень навыка должен быть от 0 до 100."));
+                    return 0;
+                }
+            }
+        }
+        java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment = new java.util.TreeMap<>();
+        if (rawEquipment != null && !rawEquipment.isBlank() && !rawEquipment.equalsIgnoreCase("none")) {
+            for (String token : rawEquipment.split(",", -1)) {
+                String[] pair = token.trim().split("=", 2);
+                if (pair.length != 2 || equipment.containsKey(pair[0])
+                        || !java.util.Set.of("head", "chest", "legs", "feet", "mainhand", "offhand").contains(pair[0])) {
+                    player.sendSystemMessage(Component.literal("Некорректный слот экипировки: " + token));
+                    return 0;
+                }
+                var itemId = net.minecraft.resources.ResourceLocation.tryParse(pair[1]);
+                var item = itemId == null ? null : ForgeRegistries.ITEMS.getValue(itemId);
+                if (item == null) {
+                    player.sendSystemMessage(Component.literal("Предмет не найден: " + pair[1]));
+                    return 0;
+                }
+                equipment.put(pair[0], new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
+            }
+        }
+        try (var lease = authority.acquireGlobal(globalId)) {
+            if (lease == null || !lease.get().alive) {
+                player.sendSystemMessage(Component.literal("Канонический Character недоступен."));
+                return 0;
+            }
+            Character character = lease.get();
+            character.name = cleanName;
+            for (int i = 0; i < stats.length; i++)
+                character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
+            for (var skill : dev.worldforge.people.CharacterStats.allSkills())
+                dev.worldforge.people.PopulationSimulation.setSkillRank(character, skill.id(), skills.getOrDefault(skill.id(), 0));
+            for (String old : new java.util.ArrayList<>(dev.worldforge.people.CharacterDevelopment.abilities(character)))
+                dev.worldforge.people.CharacterDevelopment.forgetAbility(character, old);
+            for (String id : abilities) dev.worldforge.people.CharacterDevelopment.learnAbility(character, id);
+            var definition = cleanProfession.equals("none") ? null : PeopleMod.PROFESSIONS.get(cleanProfession);
+            if (definition != null) {
+                for (var requirement : definition.requiredSkills.entrySet()) {
+                    if (skills.getOrDefault(requirement.getKey(), 0) < requirement.getValue()) {
+                        player.sendSystemMessage(Component.literal("Профессия требует навык " + requirement.getKey()
+                                + " уровня " + requirement.getValue()));
+                        return 0;
+                    }
+                }
+                dev.worldforge.people.PopulationSimulation.assignProfession(character, cleanProfession, PeopleMod.YEAR);
+            } else {
+                character.props.put("population.profession", "");
+                dev.worldforge.people.PopulationSimulation.removeDuty(character, dev.worldforge.people.PopulationSimulation.Duty.WORKER);
+                dev.worldforge.people.PopulationSimulation.removeDuty(character, dev.worldforge.people.PopulationSimulation.Duty.SPECIALIST);
+            }
+            dev.worldforge.people.CharacterInventory.replaceSnapshot(character,
+                    dev.worldforge.people.CharacterInventory.items(character), equipment);
+            character.props.put("npc.role", cleanRole);
+            character.props.put("npc.behavior_profile", cleanBehavior);
+            CharacterRegistry.recordCharacterMutation(character);
+            MobCharacterAttributes.apply(mob, character);
+            mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", abilities));
+            if (!PeopleMod.persistCharacter(character, player.getServer())) {
+                player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения не считаются сохранёнными."));
+                return 0;
+            }
+            CharacterProfileNet.broadcast(mob,
+                    dev.worldforge.people.CharacterProfileSnapshot.capture(uuid.toString(), character));
+        } catch (RuntimeException failure) {
+            player.sendSystemMessage(Component.literal("Не удалось обновить NPC: " + failure.getMessage()));
+            return 0;
+        }
+        player.sendSystemMessage(Component.literal("Профиль NPC обновлён и сохранён. Сущность не пересоздавалась."));
+        return 1;
+    }
+
     static int create(CommandSourceStack source, String requestedName, String requestedProfession,
                       String requestedGender, String requestedCulture, String requestedTraits,
                       int requestedAge, String requestedOrigin, String rawEntityType) {
