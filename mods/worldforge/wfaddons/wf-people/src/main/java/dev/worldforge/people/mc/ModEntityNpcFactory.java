@@ -124,13 +124,45 @@ final class ModEntityNpcFactory {
                     player.sendSystemMessage(Component.literal("Некорректный слот экипировки: " + token));
                     return 0;
                 }
-                var itemId = net.minecraft.resources.ResourceLocation.tryParse(itemName);
+                // Optional SNBT payload: slot=namespace:item@{id:"namespace:item",Count:1b,tag:{...}}
+                // Keeping the serialized stack lets custom names, enchantments, damage and mod data survive edits.
+                String itemSpec = itemName;
+                String stackData = "";
+                int dataSeparator = itemName.indexOf('@');
+                if (dataSeparator >= 0) {
+                    itemSpec = itemName.substring(0, dataSeparator).trim();
+                    String rawSnbt = itemName.substring(dataSeparator + 1).trim();
+                    if (rawSnbt.isBlank() || rawSnbt.length() > 32_768) {
+                        player.sendSystemMessage(Component.literal("Некорректные данные предмета: " + pair[1]));
+                        return 0;
+                    }
+                    try {
+                        net.minecraft.nbt.CompoundTag stackTag = net.minecraft.nbt.TagParser.parseTag(rawSnbt);
+                        String taggedId = stackTag.getString("id");
+                        int taggedCount = stackTag.contains("Count", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
+                                ? stackTag.getByte("Count") : 1;
+                        if (!taggedId.equals(itemSpec) || taggedCount != 1) {
+                            player.sendSystemMessage(Component.literal("SNBT предмета должен содержать тот же id и Count:1."));
+                            return 0;
+                        }
+                        net.minecraft.world.item.ItemStack decoded = net.minecraft.world.item.ItemStack.of(stackTag);
+                        if (decoded.isEmpty()) {
+                            player.sendSystemMessage(Component.literal("SNBT не содержит допустимый предмет."));
+                            return 0;
+                        }
+                        stackData = stackTag.toString();
+                    } catch (Exception malformedSnbt) {
+                        player.sendSystemMessage(Component.literal("Некорректный SNBT предмета: " + malformedSnbt.getMessage()));
+                        return 0;
+                    }
+                }
+                var itemId = net.minecraft.resources.ResourceLocation.tryParse(itemSpec);
                 var item = itemId == null ? null : ForgeRegistries.ITEMS.getValue(itemId);
                 if (item == null || item == net.minecraft.world.item.Items.AIR) {
-                    player.sendSystemMessage(Component.literal("Предмет не найден: " + pair[1]));
+                    player.sendSystemMessage(Component.literal("Предмет не найден: " + itemSpec));
                     return 0;
                 }
-                equipment.put(slot, new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
+                equipment.put(slot, new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, stackData));
             }
         }
         var professionDefinition = cleanProfession.equals("none") ? null : PeopleMod.PROFESSIONS.get(cleanProfession);
