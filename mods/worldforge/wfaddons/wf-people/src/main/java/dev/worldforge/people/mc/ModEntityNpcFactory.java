@@ -98,6 +98,46 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Некорректные параметры пола, культуры, черт, происхождения или возраста."));
             return 0;
         }
+        // Validate all deep-configuration input before allocating a canonical Character.
+        // A malformed stat/ability must never leave an orphaned living record in the registry.
+        final int[] parsedAttributes = new int[dev.worldforge.people.CharacterStats.ATTRS.length];
+        String[] statValues = (rawAttributes == null ? "" : rawAttributes).split(",", -1);
+        if (statValues.length != parsedAttributes.length) {
+            mob.discard();
+            source.sendFailure(Component.literal("Нужно указать пять характеристик через запятую."));
+            return 0;
+        }
+        try {
+            for (int i = 0; i < statValues.length; i++) {
+                parsedAttributes[i] = Integer.parseInt(statValues[i].trim());
+                if (parsedAttributes[i] < 0 || parsedAttributes[i] > 20) throw new NumberFormatException();
+            }
+        } catch (NumberFormatException invalid) {
+            mob.discard();
+            source.sendFailure(Component.literal("Характеристики должны быть целыми числами от 0 до 20."));
+            return 0;
+        }
+        String abilityList = rawAbilities == null ? "" : rawAbilities.trim();
+        final java.util.List<String> parsedAbilities = new java.util.ArrayList<>();
+        if (!abilityList.isBlank() && !abilityList.equalsIgnoreCase("none")) {
+            String[] selectedAbilities = abilityList.split(",", -1);
+            if (selectedAbilities.length > 16) {
+                mob.discard();
+                source.sendFailure(Component.literal("Можно назначить не более 16 способностей."));
+                return 0;
+            }
+            java.util.Set<String> uniqueAbilities = new java.util.HashSet<>();
+            for (String rawAbility : selectedAbilities) {
+                String ability = rawAbility.trim();
+                if (!ability.matches("[A-Za-z0-9_.:-]{1,96}") || !uniqueAbilities.add(ability)) {
+                    mob.discard();
+                    source.sendFailure(Component.literal("Некорректный или повторяющийся ID способности."));
+                    return 0;
+                }
+                parsedAbilities.add(ability);
+            }
+        }
+
         CharacterRegistry registry = PeopleMod.registryFor(level);
         if (registry == null || !PeopleMod.playerRegistryAvailable()) {
             mob.discard();
@@ -142,43 +182,12 @@ final class ModEntityNpcFactory {
             dev.worldforge.people.PopulationSimulation.assignProfession(
                     character, PeopleMod.PROFESSIONS, profession, PeopleMod.YEAR);
         }
-        // Deep NPC authoring: persist the five canonical character stats and learned
-        // ability identifiers on the same Character record. They are not transient mob buffs.
-        String[] statValues = (rawAttributes == null ? "" : rawAttributes).split(",", -1);
-        if (statValues.length != dev.worldforge.people.CharacterStats.ATTRS.length) {
-            mob.discard();
-            source.sendFailure(Component.literal("Нужно указать пять характеристик через запятую."));
-            return 0;
-        }
-        try {
-            for (int i = 0; i < statValues.length; i++) {
-                int value = Integer.parseInt(statValues[i].trim());
-                if (value < 0 || value > 20) throw new NumberFormatException();
-                character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], value);
-            }
-        } catch (NumberFormatException invalid) {
-            mob.discard();
-            source.sendFailure(Component.literal("Характеристики должны быть целыми числами от 0 до 20."));
-            return 0;
-        }
-        String abilityList = rawAbilities == null ? "" : rawAbilities.trim();
-        if (!abilityList.isBlank() && !abilityList.equalsIgnoreCase("none")) {
-            String[] selectedAbilities = abilityList.split(",", -1);
-            if (selectedAbilities.length > 16) {
-                mob.discard();
-                source.sendFailure(Component.literal("Можно назначить не более 16 способностей."));
-                return 0;
-            }
-            try {
-                for (String ability : selectedAbilities)
-                    if (!dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability.trim()))
-                        throw new IllegalArgumentException("duplicate ability");
-            } catch (RuntimeException invalid) {
-                mob.discard();
-                source.sendFailure(Component.literal("Некорректный или повторяющийся ID способности."));
-                return 0;
-            }
-        }
+        // Deep NPC authoring: persist the five canonical stats and learned abilities
+        // on the same Character record, without changing the source mob's native attributes.
+        for (int i = 0; i < parsedAttributes.length; i++)
+            character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], parsedAttributes[i]);
+        for (String ability : parsedAbilities)
+            dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability);
         CharacterRegistry.recordCharacterMutation(character);
 
         mob.moveTo(x + 0.5D, y, z + 0.5D, player.getYRot(), 0.0F);
