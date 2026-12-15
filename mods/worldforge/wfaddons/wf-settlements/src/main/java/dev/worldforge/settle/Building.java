@@ -17,8 +17,15 @@ public final class Building {
     public String status = "";
     /** Per-building owner override; blank means use the data-pack definition. */
     public String unitTemplateOverride = "";
+    public double unitCycleOverride;
     public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : unitTemplateOverride; }
-    public boolean produces() { return def.produces() || (def.cycle > 0 && !unitTemplate().isBlank()); }
+    public double cycle() { return unitCycleOverride > 0.0D ? unitCycleOverride : def.cycle; }
+    public boolean produces() { return cycle() > 0.0D && (!def.out.isEmpty() || !unitTemplate().isBlank()); }
+    public void setUnitCycle(double seconds) {
+        if (!Double.isFinite(seconds) || seconds < 0.0D || seconds > 86400.0D)
+            throw new IllegalArgumentException("Цикл производства должен быть от 0 до 86400 секунд");
+        unitCycleOverride = seconds;
+    }
     public void setUnitTemplate(String id) {
         if (id == null || id.isBlank()) { unitTemplateOverride = ""; return; }
         if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) throw new IllegalArgumentException("Некорректный ID шаблона NPC");
