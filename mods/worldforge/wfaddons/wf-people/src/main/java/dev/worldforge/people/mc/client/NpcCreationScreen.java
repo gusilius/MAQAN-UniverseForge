@@ -227,7 +227,7 @@ public final class NpcCreationScreen extends Screen {
         if (skills != null && !skills.getValue().isBlank() && !skills.getValue().equalsIgnoreCase("none")) {
             for (String entry : skills.getValue().split(",")) {
                 String[] pair = entry.trim().split(":", 2);
-                if (pair.length == 2) try { selected.put(pair[0], Math.max(0, Math.min(100, Integer.parseInt(pair[1])))); }
+                if (pair.length == 2) try { selected.put(pair[0], Math.max(0, Math.min(20, Integer.parseInt(pair[1])))); }
                 catch (NumberFormatException ignored) { }
             }
         }
@@ -349,7 +349,7 @@ public final class NpcCreationScreen extends Screen {
         if (data.isEmpty()) return;
         name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
         if (Minecraft.getInstance().level != null) {
-            Entity selected = Minecraft.getInstance().level.getEntity(editingEntityUuid);
+            Entity selected = Minecraft.getInstance().level.getEntities().get(editingEntityUuid);
             if (selected instanceof LivingEntity living) {
                 // Render a detached preview clone; never let model cycling or screen cleanup
                 // discard the actual selected entity from the live world.
@@ -402,12 +402,12 @@ public final class NpcCreationScreen extends Screen {
                     .map(entry -> {
                         Object raw = entry.getValue();
                         if (!(raw instanceof java.util.Map<?, ?> row)) return "";
-                        String id = String.valueOf(row.getOrDefault("id", ""));
-                        String data = String.valueOf(row.getOrDefault("data", ""));
+                        String id = String.valueOf(row.get("id") == null ? "" : row.get("id"));
+                        String itemData = String.valueOf(row.get("data") == null ? "" : row.get("data"));
                         // Preserve the complete canonical ItemStack payload (enchantments,
                         // damage, custom name and modded NBT) when loading an existing profile.
                         return id.isBlank() ? "" : entry.getKey() + "=" + id
-                                + (data.isBlank() ? "" : "@" + data);
+                                + (itemData.isBlank() ? "" : "@" + itemData);
                     }).filter(value -> !value.endsWith("="))
                     .collect(java.util.stream.Collectors.joining(",")));
         }
