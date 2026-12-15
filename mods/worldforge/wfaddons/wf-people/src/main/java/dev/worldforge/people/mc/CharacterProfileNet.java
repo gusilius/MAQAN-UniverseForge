@@ -2,6 +2,7 @@ package dev.worldforge.people.mc;
 
 import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.people.CharacterProfileSnapshot;
+import dev.worldforge.people.mc.client.NpcTemplateClientCache;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,12 +14,15 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-/** Server-authoritative profile request/response over Forge's existing mod networking layer. */
+/** Server-authoritative character profile and NPC-template synchronization. */
 public final class CharacterProfileNet {
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(WorldForgeMod.MOD_ID, "character_profile"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
@@ -30,6 +34,8 @@ public final class CharacterProfileNet {
         if (registered) return;
         CHANNEL.registerMessage(0, Request.class, Request::encode, Request::decode, Request::handle);
         CHANNEL.registerMessage(1, Response.class, Response::encode, Response::decode, Response::handle);
+        CHANNEL.registerMessage(2, TemplateRequest.class, TemplateRequest::encode, TemplateRequest::decode, TemplateRequest::handle);
+        CHANNEL.registerMessage(3, TemplateResponse.class, TemplateResponse::encode, TemplateResponse::decode, TemplateResponse::handle);
         registered = true;
     }
 
@@ -40,6 +46,32 @@ public final class CharacterProfileNet {
     public static void requestGlobal(String globalId) {
         if (globalId != null && !globalId.isBlank() && registered)
             CHANNEL.sendToServer(new Request(null, globalId));
+    }
+
+    public static void requestNpcTemplates() {
+        if (registered) CHANNEL.sendToServer(new TemplateRequest(""));
+    }
+
+    public static void requestNpcTemplate(String id) {
+        if (registered && id != null && !id.isBlank()) CHANNEL.sendToServer(new TemplateRequest(id));
+    }
+
+    /** Sends only the template index when id is blank, or the selected template payload otherwise. */
+    public static void sendNpcTemplates(ServerPlayer player, String id) {
+        if (player == null || !registered) return;
+        List<String> ids = NpcTemplateStore.ids(player.getServer());
+        Map<String, Object> template = id == null || id.isBlank()
+                ? Map.of() : NpcTemplateStore.get(player.getServer(), id);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                new TemplateResponse(ids, template.isEmpty() ? "" : id,
+                        field(template, "entity_type"), field(template, "profession"),
+                        field(template, "role"), field(template, "profile"),
+                        field(template, "attributes"), field(template, "abilities"),
+                        field(template, "skills"), field(template, "equipment")));
+    }
+
+    private static String field(Map<String, Object> template, String key) {
+        return String.valueOf(template.getOrDefault(key, ""));
     }
 
     public static void send(ServerPlayer player, CharacterProfileSnapshot snapshot) {
@@ -78,14 +110,64 @@ public final class CharacterProfileNet {
     }
 
     private record Response(String payload) {
-        static void encode(Response message, FriendlyByteBuf buffer) {
-            buffer.writeUtf(message.payload, 64_000);
-        }
+        static void encode(Response message, FriendlyByteBuf buffer) { buffer.writeUtf(message.payload, 64_000); }
         static Response decode(FriendlyByteBuf buffer) { return new Response(buffer.readUtf(64_000)); }
         static void handle(Response message, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> dev.worldforge.people.mc.client.ClientProfileCache.accept(message.payload)));
+            context.setPacketHandled(true);
+        }
+    }
+
+    private record TemplateRequest(String id) {
+        static void encode(TemplateRequest message, FriendlyByteBuf buffer) { buffer.writeUtf(message.id, 64); }
+        static TemplateRequest decode(FriendlyByteBuf buffer) { return new TemplateRequest(buffer.readUtf(64)); }
+        static void handle(TemplateRequest message, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            ServerPlayer sender = context.getSender();
+            context.enqueueWork(() -> {
+                if (sender != null) sendNpcTemplates(sender, message.id);
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    private record TemplateResponse(List<String> ids, String id, String entityType, String profession,
+                                    String role, String profile, String attributes, String abilities,
+                                    String skills, String equipment) {
+        static void encode(TemplateResponse message, FriendlyByteBuf buffer) {
+            buffer.writeVarInt(message.ids.size());
+            for (String value : message.ids) buffer.writeUtf(value, 64);
+            buffer.writeUtf(message.id, 64);
+            if (!message.id.isBlank()) {
+                buffer.writeUtf(message.entityType, 128);
+                buffer.writeUtf(message.profession, 64);
+                buffer.writeUtf(message.role, 32);
+                buffer.writeUtf(message.profile, 32);
+                buffer.writeUtf(message.attributes, 64);
+                buffer.writeUtf(message.abilities, 1024);
+                buffer.writeUtf(message.skills, 2048);
+                buffer.writeUtf(message.equipment, 2048);
+            }
+        }
+        static TemplateResponse decode(FriendlyByteBuf buffer) {
+            int count = buffer.readVarInt();
+            if (count < 0 || count > 512) throw new IllegalArgumentException("Invalid NPC template count");
+            List<String> ids = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) ids.add(buffer.readUtf(64));
+            String id = buffer.readUtf(64);
+            if (id.isBlank()) return new TemplateResponse(List.copyOf(ids), "", "", "", "", "", "", "", "", "");
+            return new TemplateResponse(List.copyOf(ids), id, buffer.readUtf(128), buffer.readUtf(64),
+                    buffer.readUtf(32), buffer.readUtf(32), buffer.readUtf(64), buffer.readUtf(1024),
+                    buffer.readUtf(2048), buffer.readUtf(2048));
+        }
+        static void handle(TemplateResponse message, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                    NpcTemplateClientCache.accept(message.ids, message.id, message.entityType,
+                            message.profession, message.role, message.profile, message.attributes,
+                            message.abilities, message.skills, message.equipment)));
             context.setPacketHandled(true);
         }
     }
