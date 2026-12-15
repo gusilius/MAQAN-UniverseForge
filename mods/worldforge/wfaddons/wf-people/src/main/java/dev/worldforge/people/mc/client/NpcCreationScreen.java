@@ -27,6 +27,8 @@ public final class NpcCreationScreen extends Screen {
     private int profileIndex, professionIndex;
     private EditBox name;
     private EditBox squadId;
+    private EditBox attributes;
+    private EditBox abilities;
     private int roleIndex, behaviorProfileIndex;
     private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};
     private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
@@ -109,10 +111,19 @@ public final class NpcCreationScreen extends Screen {
             behaviorProfileIndex = (behaviorProfileIndex + 1) % BEHAVIOR_PROFILES.length;
             b.setMessage(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]));
         }).bounds(left + 224, top + 166, 120, 18).build());
+        attributes = new EditBox(font, left + 12, top + 226, 190, 18, Component.literal("Характеристики"));
+        attributes.setMaxLength(32);
+        attributes.setValue("5,5,5,5,5");
+        attributes.setHint(Component.literal("Дипл., воен., интр., упр., знания"));
+        addRenderableWidget(attributes);
+        abilities = new EditBox(font, left + 12, top + 250, 190, 18, Component.literal("Способности"));
+        abilities.setMaxLength(256);
+        abilities.setHint(Component.literal("ID способностей через запятую"));
+        addRenderableWidget(abilities);
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
-                .bounds(left + 12, top + 174, 190, 22).build());
+                .bounds(left + 224, top + 226, 120, 22).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 12, top + 200, 190, 18).build());
+                .bounds(left + 224, top + 252, 120, 18).build());
     }
 
     private void cycleMob(int direction) {
@@ -151,8 +162,10 @@ public final class NpcCreationScreen extends Screen {
             String squad = squadId == null ? "" : squadId.getValue().trim();
             String assignment = squad.isBlank() ? "" : " " + squad + " " + NPC_ROLES[roleIndex]
                     + " " + BEHAVIOR_PROFILES[behaviorProfileIndex];
+            String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
+            String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType + assignment);
+                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
@@ -175,7 +188,7 @@ public final class NpcCreationScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
         int left = width / 2 - 178, top = height / 2 - 112;
-        g.fill(left, top, left + 356, top + 224, 0xEE101821);
+        g.fill(left, top, left + 356, top + 282, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР", left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
@@ -185,7 +198,9 @@ public final class NpcCreationScreen extends Screen {
         String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
                 ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";
         g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
-        g.drawString(font, "ЛКМ + движение — вращение · колесо — масштаб", left + 12, top + 207, 0xFF8998A8);
+        g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
+        g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
+        g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
         if (mobPreview != null) {
@@ -213,14 +228,14 @@ public final class NpcCreationScreen extends Screen {
             } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
         }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
-        g.drawString(font, message, left + 12, top + 218, 0xFFE4D6B8);
+        g.drawString(font, message, left + 12, top + 274, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (button == 0 && x >= width / 2 + 46 && x <= width / 2 + 166
-                && y >= height / 2 - 84 && y <= height / 2 + 78) {
+                && y >= height / 2 - 122 && y <= height / 2 + 40) {
             dragging = true; lastMouseX = x; return true;
         }
         return super.mouseClicked(x, y, button);
