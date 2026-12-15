@@ -151,7 +151,7 @@ final class PeopleCommands {
                                                                                                                                         StringArgumentType.getString(c, "attributes"),
                                                                                                                                         StringArgumentType.getString(c, "abilities"),
                                                                                                                                         StringArgumentType.getString(c, "skills"),
-                                                                                                                                        StringArgumentType.getString(c, "equipment"))))))))))))))))))
+                                                                                                                                        StringArgumentType.getString(c, "equipment"))))))))))))))))))))
                 .then(Commands.literal("template")
                         .then(Commands.literal("save")
                                 .then(Commands.argument("id", StringArgumentType.word())
