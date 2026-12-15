@@ -1092,6 +1092,33 @@ public class SettleMod {
         return new RecruitmentSite(bestColony, bestBuilding, bestColony.workPoint(level, bestBuilding));
     }
 
+    /** Resolve an owned, completed, physically materialized unit-production building. */
+    public static RecruitmentSite unitProductionSite(ServerLevel level, String owner, String templateId,
+                                                      double playerX, double playerZ) {
+        if (level == null || owner == null || templateId == null || templateId.isBlank()) return null;
+        String dimension = level.dimension().location().toString();
+        Colony bestColony = null; Building bestBuilding = null;
+        double bestDistance = 128.0D * 128.0D;
+        for (Colony colony : COLONIES.values()) {
+            if (!dimension.equals(colony.dim) || !owner.equals(colony.owner)) continue;
+            for (Building building : colony.s.buildings) {
+                if (building.state != Building.State.DONE || building.paused
+                        || !templateId.equals(building.def.unitTemplate)) continue;
+                Colony.Site physical = colony.sites.get(building.uid);
+                if (physical == null) continue;
+                Blueprints.Plan plan = Blueprints.get(level, building.def);
+                if (plan == null || !plan.valid() || physical.placed < plan.blocks().size()) continue;
+                boolean trainer = colony.s.assigned(building.uid).stream()
+                        .anyMatch(worker -> worker.lifeAction.isBlank() && "trainer".equals(worker.workRole()));
+                if (!trainer || colony.s.amount("unit:" + templateId) < 1.0D) continue;
+                double x = colony.worldX(building), z = colony.worldZ(building);
+                double distance = (x-playerX)*(x-playerX) + (z-playerZ)*(z-playerZ);
+                if (distance < bestDistance) { bestDistance = distance; bestColony = colony; bestBuilding = building; }
+            }
+        }
+        if (bestColony == null) return null;
+        return new RecruitmentSite(bestColony, bestBuilding, bestColony.workPoint(level, bestBuilding));
+    }
     /** Deducts materials only after the caller has prepared the whole recruit batch. */
     public static boolean payRecruitment(RecruitmentSite site, java.util.Map<String, Integer> cost) {
         return site != null && site.colony().s.spend(cost);
