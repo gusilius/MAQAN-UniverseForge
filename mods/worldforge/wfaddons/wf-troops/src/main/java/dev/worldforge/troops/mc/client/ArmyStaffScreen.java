@@ -571,6 +571,31 @@ public final class ArmyStaffScreen extends Screen {
                 if(a==null){line(g,"Стратегическая армия не выбрана.",x,y,0xFFBEC9D5);break;}
                 line(g,a.name+"  /  "+a.realm+"  ·  "+formationKindTitle(a.formationKind),x,y,0xFFFFD993);y+=22;
                 line(g,"Командующий: "+shortId(a.commander),x,y,0xFFE2E8EF);y+=17;
+                if (!a.commander.isBlank()) {
+                    dev.worldforge.people.mc.client.ClientProfileCache.requestGlobal(a.commander);
+                    Map<String,Object> commanderProfile =
+                            dev.worldforge.people.mc.client.ClientProfileCache.getGlobal(a.commander);
+                    if (!commanderProfile.isEmpty()) {
+                        Object profession = commanderProfile.get("profession");
+                        Object level = commanderProfile.get("level");
+                        line(g,"Досье командира: "+String.valueOf(commanderProfile.getOrDefault("name", a.commander)),x,y,0xFF9FC7E8);y+=15;
+                        line(g,"Профессия: "+String.valueOf(profession==null?"—":profession)
+                                +" · уровень "+String.valueOf(level==null?"—":level),x,y,0xFFB9C7D8);y+=15;
+                        Object skills = commanderProfile.get("skills");
+                        if (skills instanceof Map<?,?> skillMap) {
+                            line(g,"Командование "+String.valueOf(skillMap.getOrDefault("command",0))
+                                    +" · лидерство "+String.valueOf(skillMap.getOrDefault("leadership",0)),x,y,0xFFB9C7D8);y+=15;
+                        }
+                        Object abilities = commanderProfile.get("abilities");
+                        if (abilities instanceof List<?> abilityRows && !abilityRows.isEmpty()) {
+                            List<String> names = new ArrayList<>();
+                            for (Object raw : abilityRows) if (raw instanceof Map<?,?> ability
+                                    && ability.get("name") != null && names.size() < 3)
+                                names.add(String.valueOf(ability.get("name")));
+                            if (!names.isEmpty()) { line(g,"Способности: "+String.join(", ",names),x,y,0xFFB9C7D8);y+=15; }
+                        }
+                    }
+                }
                 line(g,"Стратегическая численность: "+a.strategicMen,x,y,0xFFE2E8EF);y+=18;
                 java.util.Set<String> armyModels = new java.util.TreeSet<>();
                 for(CorpsRow cr:a.corps) {
