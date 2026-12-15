@@ -159,6 +159,14 @@ public final class ExternalMobController {
     private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
+        if (order.kind() == Squads.Kind.STOP) {
+            data.remove(DIRECT_ORDER);
+            data.remove(QUEUED_ORDERS);
+            mob.getPersistentData().put(ROOT, data);
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+            return;
+        }
         if (queued && data.contains(DIRECT_ORDER)) {
             ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
             if (queue.size() < 32) queue.add(encoded); data.put(QUEUED_ORDERS, queue);
@@ -291,7 +299,7 @@ public final class ExternalMobController {
                 || (!currentSquad.isBlank() && !currentSquad.equals(squadId))) return false;
         Squads.MemberRef ref = new Squads.MemberRef(
                 Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
-        if (!TroopsMod.SQUADS.addMember(squadId, ref)) return false;
+        if (!TroopsMod.SQUADS.rosterOf(squadId).contains(ref) && !TroopsMod.SQUADS.addMember(squadId, ref)) return false;
         data.putString(OWNER, owner);
         data.putString(SQUAD, squadId);
         data.putString(ROLE, normalizeRole(role));
@@ -473,6 +481,13 @@ public final class ExternalMobController {
                 data.remove(FORMATION_TARGET);
                 mob.getPersistentData().put(ROOT, data);
             }
+            if (memberOrder != null && memberOrder.kind() == Squads.Kind.REFORM && data.contains(FORMATION_TARGET)) {
+                CompoundTag formation = data.getCompound(FORMATION_TARGET);
+                memberOrder = new Squads.Order(Squads.Kind.REFORM, formation.getDouble("x"), formation.getDouble("z"), "");
+            } else if (memberOrder == null || memberOrder.kind() != Squads.Kind.REFORM) {
+                data.remove(FORMATION_TARGET);
+                mob.getPersistentData().put(ROOT, data);
+            }
             attach(mob, squad, memberOrder);
         }
     }
@@ -595,6 +610,14 @@ public final class ExternalMobController {
                 }
                 case HOLD, STOP -> navigation.stop();
                 default -> { }
+            }
+            if (mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) {
+                boolean reached = switch (active.kind()) {
+                    case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
+                    case ATTACK -> { Entity target = TroopsMod.find(parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
+                    default -> false;
+                };
+                if (reached) advanceDirectQueue(mob);
             }
         }
 
