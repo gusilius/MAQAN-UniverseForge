@@ -1670,7 +1670,7 @@ public final class Settlement {
         if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
         return mutate(() -> {
             Building building = building(buildingId);
-            if (building == null || building.state != Building.State.DONE || !templateId.equals(building.def.unitTemplate)) return false;
+            if (building == null || building.state != Building.State.DONE || !templateId.equals(building.unitTemplate())) return false;
             String token = "unit:" + templateId;
             double available = building.localStock.getOrDefault(token, 0.0D);
             if (available >= LOCAL_BUFFER_CAP) return false;
@@ -1685,7 +1685,7 @@ public final class Settlement {
         return mutate(() -> {
             Building building = building(buildingId);
             if (building == null || building.state != Building.State.DONE || building.paused
-                    || !templateId.equals(building.def.unitTemplate)) return false;
+                    || !templateId.equals(building.unitTemplate())) return false;
             String token = "unit:" + templateId;
             double available = building.localStock.getOrDefault(token, 0.0D);
             if (available < 1.0D) return false;
@@ -1785,8 +1785,8 @@ public final class Settlement {
                 boolean room = true;
                 for (Map.Entry<String, Integer> o : b.def.out.entrySet())
                     if (b.localStock.getOrDefault(o.getKey(), 0.0) + o.getValue() > LOCAL_BUFFER_CAP + 1e-9) room = false;
-                if (!b.def.unitTemplate.isBlank()
-                        && b.localStock.getOrDefault("unit:" + b.def.unitTemplate, 0.0) + 1.0 > LOCAL_BUFFER_CAP + 1e-9) room = false;
+                if (!b.unitTemplate().isBlank()
+                        && b.localStock.getOrDefault("unit:" + b.unitTemplate(), 0.0) + 1.0 > LOCAL_BUFFER_CAP + 1e-9) room = false;
                 if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.def.cycle; break; }
                 if (!pay(b.def.in, "production-input", "building:" + b.uid)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
                 for (Map.Entry<String,Integer> input : b.def.in.entrySet())
@@ -1797,8 +1797,8 @@ public final class Settlement {
                     if (b.def.in.isEmpty()) taskGraph.extract(b.uid, producerId, o.getKey(), o.getValue(), time);
                     else taskGraph.produce(b.uid, producerId, o.getKey(), o.getValue(), time);
                 }
-                if (!b.def.unitTemplate.isBlank())
-                    b.localStock.merge("unit:" + b.def.unitTemplate, 1.0D, Double::sum);
+                if (!b.unitTemplate().isBlank())
+                    b.localStock.merge("unit:" + b.unitTemplate(), 1.0D, Double::sum);
                 b.cycleTime -= b.def.cycle;
                 b.status = "работает";
             }
