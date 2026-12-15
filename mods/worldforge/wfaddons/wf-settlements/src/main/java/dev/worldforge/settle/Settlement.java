@@ -1661,6 +1661,23 @@ public final class Settlement {
         worker.status = "переносит ресурсы";
     }
 
+    /** Consume one completed unit token from a production building; called only after owner authorization. */
+    public boolean consumeUnitOutput(int buildingId, String templateId) {
+        if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
+        return mutate(() -> {
+            Building building = building(buildingId);
+            if (building == null || building.state != Building.State.DONE || building.paused
+                    || !templateId.equals(building.def.unitTemplate)) return false;
+            String token = "unit:" + templateId;
+            double available = building.localStock.getOrDefault(token, 0.0D);
+            if (available < 1.0D) return false;
+            if (available <= 1.0D) building.localStock.remove(token);
+            else building.localStock.put(token, available - 1.0D);
+            markMutation();
+            return true;
+        });
+    }
+
     /** Executes the haul leg: local production buffers become canonical stock only after a worker delivery. */
     private void haul(double dt) {
         for (Worker worker : workers) {
@@ -1674,6 +1691,7 @@ public final class Settlement {
                 continue;
             }
             for (String resource : new ArrayList<>(source.localStock.keySet())) {
+                if (resource.startsWith("unit:")) continue; // Unit tokens are consumed only by the owner recruitment order.
                 if (capacity <= 0) break;
                 double available = source.localStock.getOrDefault(resource, 0.0);
                 if (available <= 1e-9) { source.localStock.remove(resource); continue; }
@@ -1749,6 +1767,8 @@ public final class Settlement {
                 boolean room = true;
                 for (Map.Entry<String, Integer> o : b.def.out.entrySet())
                     if (b.localStock.getOrDefault(o.getKey(), 0.0) + o.getValue() > LOCAL_BUFFER_CAP + 1e-9) room = false;
+                if (!b.def.unitTemplate.isBlank()
+                        && b.localStock.getOrDefault("unit:" + b.def.unitTemplate, 0.0) + 1.0 > LOCAL_BUFFER_CAP + 1e-9) room = false;
                 if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.def.cycle; break; }
                 if (!pay(b.def.in, "production-input", "building:" + b.uid)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
                 for (Map.Entry<String,Integer> input : b.def.in.entrySet())
@@ -1759,6 +1779,8 @@ public final class Settlement {
                     if (b.def.in.isEmpty()) taskGraph.extract(b.uid, producerId, o.getKey(), o.getValue(), time);
                     else taskGraph.produce(b.uid, producerId, o.getKey(), o.getValue(), time);
                 }
+                if (!b.def.unitTemplate.isBlank())
+                    b.localStock.merge("unit:" + b.def.unitTemplate, 1.0D, Double::sum);
                 b.cycleTime -= b.def.cycle;
                 b.status = "работает";
             }
