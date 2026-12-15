@@ -99,7 +99,23 @@ final class PeopleCommands {
                                                                                                 StringArgumentType.getString(c, "traits"),
                                                                                                 IntegerArgumentType.getInteger(c, "age"),
                                                                                                 StringArgumentType.getString(c, "origin"),
-                                                                                                StringArgumentType.getString(c, "entity_type"))))))))))))
+                                                                                                StringArgumentType.getString(c, "entity_type")))
+                                                                                        .then(Commands.argument("squad", StringArgumentType.word())
+                                                                                                .then(Commands.argument("role", StringArgumentType.word())
+                                                                                                        .then(Commands.argument("profile", StringArgumentType.word())
+                                                                                                                .executes(c -> ModEntityNpcFactory.create(
+                                                                                                                        c.getSource(),
+                                                                                                                        StringArgumentType.getString(c, "name"),
+                                                                                                                        StringArgumentType.getString(c, "profession"),
+                                                                                                                        StringArgumentType.getString(c, "gender"),
+                                                                                                                        StringArgumentType.getString(c, "culture"),
+                                                                                                                        StringArgumentType.getString(c, "traits"),
+                                                                                                                        IntegerArgumentType.getInteger(c, "age"),
+                                                                                                                        StringArgumentType.getString(c, "origin"),
+                                                                                                                        StringArgumentType.getString(c, "entity_type"),
+                                                                                                                        StringArgumentType.getString(c, "squad"),
+                                                                                                                        StringArgumentType.getString(c, "role"),
+                                                                                                                        StringArgumentType.getString(c, "profile"))))))))))))))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
