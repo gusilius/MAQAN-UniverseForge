@@ -173,6 +173,10 @@ public final class ArmyStaffScreen extends Screen {
                     decimal(m.get("x"), 0), decimal(m.get("z"), 0), stringList(m.get("modelTypes"))));
         }
     }
+    private static String modelTypeLabel(String id) {
+        int split = id.indexOf(':');
+        return split < 0 ? id : id.substring(split + 1).replace('_', ' ');
+    }
     private static List<String> stringList(Object value) {
         if (!(value instanceof List<?> values)) return List.of();
         List<String> result = new ArrayList<>();
@@ -574,7 +578,7 @@ public final class ArmyStaffScreen extends Screen {
                     for(DivisionRow dr:cr.divisions) for(SquadRow sr:dr.squads) armyModels.addAll(sr.modelTypes());
                 }
                 if(!armyModels.isEmpty()) {
-                    line(g,"Модели модов: "+String.join(", ",armyModels),x,y,0xFF9FC7E8);y+=16;
+                    line(g,"Модели модов: "+String.join(", ",armyModels.stream().map(ArmyStaffScreen::modelTypeLabel).toList()),x,y,0xFF9FC7E8);y+=16;
                 }
                 for(StrategicUnitRow entry:a.strategicRoster){line(g,entry.name()+" × "+entry.count(),x+8,y,0xFFB9C7D8);y+=15;}
                 int squads=0,soldiers=0,broken=0;
@@ -620,7 +624,7 @@ public final class ArmyStaffScreen extends Screen {
                     line(g,"Строй: "+squad.formation+"  ·  стойка: "+squad.stance,x,y,0xFFB9C7D8);y+=16;
                     line(g,"Текущий приказ: "+squad.order,x,y,0xFFB9C7D8);y+=16;
                     if(!squad.modelTypes().isEmpty()) {
-                        line(g,"Оригинальные модели: "+String.join(", ",squad.modelTypes()),x,y,0xFF9FC7E8);y+=16;
+                        line(g,"Оригинальные модели: "+String.join(", ",squad.modelTypes().stream().map(ArmyStaffScreen::modelTypeLabel).toList()),x,y,0xFF9FC7E8);y+=16;
                     } else {
                         line(g,"Модели: сведения появятся при загрузке участников",x,y,0xFF8793A0);y+=16;
                     }
