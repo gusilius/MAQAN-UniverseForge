@@ -180,6 +180,27 @@ final class ModEntityNpcFactory {
             if (parsedEquipment.size() > 6) { mob.discard(); source.sendFailure(Component.literal("Слишком много слотов экипировки.")); return 0; }
         }
 
+        java.util.Map<String, Integer> effectiveSkills = new java.util.TreeMap<>();
+        var professionDefinition = profession.equals("none") ? null : PeopleMod.PROFESSIONS.get(profession);
+        if (professionDefinition != null) effectiveSkills.putAll(professionDefinition.requiredSkills);
+        effectiveSkills.putAll(parsedSkills);
+        for (String ability : parsedAbilities) {
+            var definition = dev.worldforge.people.CharacterAbilityCatalog.find(ability).orElse(null);
+            if (definition == null) { mob.discard(); source.sendFailure(Component.literal("Способность отсутствует в каталоге: " + ability)); return 0; }
+            if (definition.requiredLevel() > 1) { mob.discard(); source.sendFailure(Component.literal("Способность требует уровень персонажа " + definition.requiredLevel() + ": " + ability)); return 0; }
+            for (var requirement : definition.requiredAttributes().entrySet()) {
+                int index = java.util.Arrays.asList(dev.worldforge.people.CharacterStats.ATTRS).indexOf(requirement.getKey());
+                if (index < 0 || parsedAttributes[index] < requirement.getValue()) {
+                    mob.discard(); source.sendFailure(Component.literal("Не хватает характеристики " + requirement.getKey() + " для способности " + ability)); return 0;
+                }
+            }
+            for (var requirement : definition.requiredSkills().entrySet()) {
+                if (effectiveSkills.getOrDefault(requirement.getKey(), 0) < requirement.getValue()) {
+                    mob.discard(); source.sendFailure(Component.literal("Не хватает навыка " + requirement.getKey() + " для способности " + ability)); return 0;
+                }
+            }
+        }
+
         CharacterRegistry registry = PeopleMod.registryFor(level);
         if (registry == null || !PeopleMod.playerRegistryAvailable()) {
             mob.discard();
@@ -232,14 +253,8 @@ final class ModEntityNpcFactory {
             dev.worldforge.people.PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
         if (!parsedEquipment.isEmpty())
             dev.worldforge.people.CharacterInventory.replaceSnapshot(character, java.util.List.of(), parsedEquipment);
-        for (String ability : parsedAbilities) {
-            var definition = dev.worldforge.people.CharacterAbilityCatalog.find(ability).orElse(null);
-            if (definition == null || !dev.worldforge.people.CharacterAbilityCatalog.canLearn(character, definition)) {
-                character.alive = false; CharacterRegistry.recordCharacterMutation(character);
-                mob.discard(); source.sendFailure(Component.literal("Способность отсутствует в каталоге или не выполнены требования: " + ability)); return 0;
-            }
+        for (String ability : parsedAbilities)
             dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability);
-        }
         CharacterRegistry.recordCharacterMutation(character);
 
         mob.moveTo(x + 0.5D, y, z + 0.5D, player.getYRot(), 0.0F);
