@@ -33,9 +33,12 @@ public final class SettleClient {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
+                sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
                 SettleScreen sc = new SettleScreen(s, ClientViews::command);
-                sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents); mc.setScreen(sc);
+                sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
+                sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
+                mc.setScreen(sc);
             }
         } catch (RuntimeException e) {
             dev.worldforge.settle.mc.SettleMod.LOGGER.error("wf_settle: не удалось открыть окно: {}", e.toString());
