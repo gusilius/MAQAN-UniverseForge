@@ -316,6 +316,20 @@ public final class ExternalMobController {
         return true;
     }
 
+    /** Rebind a physical external Mob after a canonical mixed-roster split/merge. */
+    static boolean rebindSquad(Mob mob, String owner, String squadId) {
+        if (mob == null || mob.level().isClientSide || owner == null || squadId == null) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || !owner.equals(squad.owner)) return false;
+        Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+        if (!squad.roster.contains(ref)) return false;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!owner.equals(data.getString(OWNER))) return false;
+        data.putString(SQUAD, squadId);
+        mob.getPersistentData().put(ROOT, data);
+        restore(mob);
+        return true;
+    }
     /** Release command ownership without killing, replacing, or changing the mob UUID. */
     static boolean release(Mob mob) {
         if (mob == null || mob.level().isClientSide) return false;
