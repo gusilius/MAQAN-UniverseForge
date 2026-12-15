@@ -116,7 +116,7 @@ final class ModEntityNpcFactory {
         if (!java.util.Set.of("m", "f", "x").contains(gender)
                 || !culture.matches("[a-zA-Z0-9_.-]{1,48}")
                 || !traits.matches("[a-zA-Z0-9_.,-]{1,256}")
-                || !origin.matches("[a-z0-9_.-]{1,48}")
+                || !origin.matches("[a-z0-9_.:-]{1,80}")
                 || requestedAge < 1 || requestedAge > 120) {
             mob.discard();
             source.sendFailure(Component.literal("Некорректные параметры пола, культуры, черт, происхождения или возраста."));
