@@ -155,7 +155,7 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
                 .bounds(left + 12, top + 252, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 224, top + 252, 120, 18).build());
+                .bounds(left + 224, top + 344, 120, 18).build());
     }
 
 
@@ -348,7 +348,7 @@ public final class NpcCreationScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
         int left = width / 2 - 178, top = height / 2 - 165;
-        g.fill(left, top, left + 356, top + 350, 0xEE101821);
+        g.fill(left, top, left + 356, top + 364, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР", left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
