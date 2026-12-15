@@ -583,8 +583,8 @@ public final class ArmyStaffScreen extends Screen {
                                 +" · уровень "+String.valueOf(level==null?"—":level),x,y,0xFFB9C7D8);y+=15;
                         Object skills = commanderProfile.get("skills");
                         if (skills instanceof Map<?,?> skillMap) {
-                            line(g,"Командование "+String.valueOf(skillMap.getOrDefault("command",0))
-                                    +" · лидерство "+String.valueOf(skillMap.getOrDefault("leadership",0)),x,y,0xFFB9C7D8);y+=15;
+                            line(g,"Командование "+String.valueOf(skillMap.get("command") == null ? 0 : skillMap.get("command"))
+                                    +" · лидерство "+String.valueOf(skillMap.get("leadership") == null ? 0 : skillMap.get("leadership")),x,y,0xFFB9C7D8);y+=15;
                         }
                         Object abilities = commanderProfile.get("abilities");
                         if (abilities instanceof List<?> abilityRows && !abilityRows.isEmpty()) {
