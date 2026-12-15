@@ -5,6 +5,12 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.UUID;
 
@@ -36,6 +42,7 @@ final class MobCharacterAttributes {
             values[i] = dev.worldforge.people.CharacterStats.value(character, attributes[i]);
         apply(mob, values);
         applyAbilities(mob, dev.worldforge.people.CharacterDevelopment.abilities(character));
+        applyEquipment(mob, character);
     }
 
     static void apply(Mob mob, int[] stats) {
@@ -56,6 +63,55 @@ final class MobCharacterAttributes {
             mob.setHealth((float) Math.max(0.0D, Math.min(nextMax, nextMax * healthRatio)));
         }
         mob.getPersistentData().putIntArray("wf_people_character_stats", stats.clone());
+    }
+
+
+    /**
+     * Projects the canonical Character equipment ledger onto the original Mob body.
+     * Missing equipment metadata means legacy/uninitialized state and is deliberately
+     * left untouched; an explicitly present empty map clears the projection.
+     */
+    static void applyEquipment(Mob mob, dev.worldforge.people.Character character) {
+        if (mob == null || character == null || mob.level().isClientSide
+                || !character.props.containsKey("equipment.slots")) return;
+        java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment;
+        try {
+            equipment = dev.worldforge.people.CharacterInventory.equipment(character);
+        } catch (RuntimeException corruptLedger) {
+            System.getLogger(MobCharacterAttributes.class.getName()).log(
+                    System.Logger.Level.WARNING, "Skipping invalid canonical equipment for {0}: {1}",
+                    character.globalId, corruptLedger.getMessage());
+            return;
+        }
+        java.util.Map<String, EquipmentSlot> slots = java.util.Map.of(
+                "head", EquipmentSlot.HEAD, "chest", EquipmentSlot.CHEST,
+                "legs", EquipmentSlot.LEGS, "feet", EquipmentSlot.FEET,
+                "mainhand", EquipmentSlot.MAINHAND, "offhand", EquipmentSlot.OFFHAND);
+        for (var entry : slots.entrySet()) {
+            EquipmentSlot slot = entry.getValue();
+            var stored = equipment.get(entry.getKey());
+            ItemStack projected = ItemStack.EMPTY;
+            if (stored != null) {
+                try {
+                    if (!stored.data().isBlank()) {
+                        projected = ItemStack.of(TagParser.parseTag(stored.data()));
+                    }
+                    if (projected.isEmpty()) {
+                        ResourceLocation id = ResourceLocation.tryParse(stored.id());
+                        var item = id == null ? null : ForgeRegistries.ITEMS.getValue(id);
+                        if (item != null) projected = new ItemStack(item, 1);
+                    }
+                    if (!projected.isEmpty()) projected.setCount(1);
+                } catch (Exception malformedStack) {
+                    System.getLogger(MobCharacterAttributes.class.getName()).log(
+                            System.Logger.Level.WARNING, "Invalid equipment stack {0} for {1}: {2}",
+                            stored.id(), character.globalId, malformedStack.getMessage());
+                    continue; // Preserve the current physical slot if its canonical stack cannot be decoded.
+                }
+            }
+            mob.setItemSlot(slot, projected);
+            mob.setDropChance(slot, 0.0F);
+        }
     }
 
     private static void install(Mob mob, Attribute attribute, UUID id, String name, double amount) {
