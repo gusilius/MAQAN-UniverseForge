@@ -198,6 +198,7 @@ final class ModEntityNpcFactory {
         // Apply the canonical stat sheet to the original species through additive modifiers.
         // The source mod's base attributes, renderer and AI remain intact.
         MobCharacterAttributes.apply(mob, parsedAttributes);
+        MobCharacterAttributes.applyAbilities(mob, parsedAbilities);
         mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", parsedAbilities));
         if (!registry.bindEntity(character.id, "npc", mob.getUUID().toString())) {
             character.alive = false;
