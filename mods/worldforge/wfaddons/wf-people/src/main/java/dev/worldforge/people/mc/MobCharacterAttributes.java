@@ -27,6 +27,17 @@ final class MobCharacterAttributes {
     static double attackBonus(int martial) { return (clamp(martial) - BASELINE) * 0.04D; }
     static double followRangeBonus(int learning) { return (clamp(learning) - BASELINE) * 0.75D; }
 
+    /** Rebuilds all physical modifiers from the canonical Character record. */
+    static void apply(Mob mob, dev.worldforge.people.Character character) {
+        if (mob == null || character == null) return;
+        String[] attributes = dev.worldforge.people.CharacterStats.ATTRS;
+        int[] values = new int[attributes.length];
+        for (int i = 0; i < attributes.length; i++)
+            values[i] = dev.worldforge.people.CharacterStats.value(character, attributes[i]);
+        apply(mob, values);
+        applyAbilities(mob, dev.worldforge.people.CharacterDevelopment.abilities(character));
+    }
+
     static void apply(Mob mob, int[] stats) {
         if (mob == null || mob.level().isClientSide || stats == null || stats.length != 5) return;
         double oldHealth = mob.getHealth();
