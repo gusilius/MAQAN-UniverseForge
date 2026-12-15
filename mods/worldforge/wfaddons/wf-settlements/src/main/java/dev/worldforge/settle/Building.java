@@ -15,6 +15,15 @@ public final class Building {
     /** Existing Minecraft structure adopted into the simulation; do not place a duplicate blueprint. */
     public boolean externallyMaterialized;
     public String status = "";
+    /** Per-building owner override; blank means use the data-pack definition. */
+    public String unitTemplateOverride = "";
+    public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : unitTemplateOverride; }
+    public boolean produces() { return def.produces() || (def.cycle > 0 && !unitTemplate().isBlank()); }
+    public void setUnitTemplate(String id) {
+        if (id == null || id.isBlank()) { unitTemplateOverride = ""; return; }
+        if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) throw new IllegalArgumentException("Некорректный ID шаблона NPC");
+        unitTemplateOverride = id;
+    }
     /** Produced goods waiting for a resident hauler to deliver them to the shared settlement store. */
     public final java.util.Map<String, Double> localStock = new java.util.TreeMap<>();
 
