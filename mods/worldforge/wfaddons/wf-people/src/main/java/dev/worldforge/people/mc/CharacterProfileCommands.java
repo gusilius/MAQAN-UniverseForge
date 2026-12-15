@@ -6,6 +6,8 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.CharacterDevelopment;
+import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterStats;
 import net.minecraft.commands.CommandSourceStack;
