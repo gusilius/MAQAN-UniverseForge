@@ -14,6 +14,8 @@ import dev.worldforge.people.RoleDefs;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -70,6 +72,8 @@ public class CharacterScreen extends Screen {
     private java.util.Map<String, CharacterInventory.Item> equipmentCache = java.util.Map.of();
     private int inventoryRefreshTicks;
     /** 0 roster, 1 dossier, 2 actions/inventory when the viewport is too narrow for three columns. */
+    private Entity modelPreview;
+    private String modelPreviewType = "";
     private int compactTab;
     private int rosterFilter; // 0 all, 1 living, 2 deceased
 
@@ -266,9 +270,35 @@ public class CharacterScreen extends Screen {
         if (!modelPortrait && professionValue instanceof String profession && !profession.isBlank())
             modelPortrait = dev.worldforge.mod.client.WorldObjectModelPreview.renderByTag(
                     g, "profession", profession, x + 6, y + 6, 42, 52, "BUST", 0.0F);
-        if (!modelPortrait)
+        String entityType = c.props.get("npc.entity_type") instanceof String value ? value.trim()
+                : c.props.get("visual.entity_type") instanceof String value ? value.trim() : "";
+        boolean entityPortrait = false;
+        if (!entityType.isBlank() && Minecraft.getInstance().level != null) {
+            if (!entityType.equals(modelPreviewType)) {
+                if (modelPreview != null) modelPreview.discard();
+                modelPreview = null;
+                modelPreviewType = entityType;
+                try {
+                    ResourceLocation key = ResourceLocation.tryParse(entityType);
+                    var type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
+                    if (type != null) modelPreview = type.create(Minecraft.getInstance().level);
+                } catch (RuntimeException ignored) { modelPreview = null; }
+            }
+            if (modelPreview != null) {
+                try {
+                    InventoryScreen.renderEntityInInventoryFollowsMouse(g, x + 27, y + 58, 23,
+                            (float)(mx - (x + 27)), (float)(my - (y + 34)), modelPreview);
+                    entityPortrait = true;
+                } catch (RuntimeException ignored) { entityPortrait = false; }
+            }
+        }
+        if (!modelPortrait && !entityPortrait)
             WFUi.portrait(g, font, x + 6, y + 6, 42, 52,
                     c.alive ? rgb : 0x4A4A50, initials(c.name));
+        if (!entityType.isBlank()) {
+            String modelLabel = font.plainSubstrByWidth(entityType, 150);
+            g.drawString(font, modelLabel, x + 56, y + 59, 0xFF9FC7E8);
+        }
         if (!c.alive) g.drawString(font, "+", x + 24, y + 44, WFUi.TX);
         int tx = x + 56, right = x + w - 8;
         g.drawString(font, c.name, tx, y + 6, c.alive ? WFUi.GOLD : WFUi.OFF);
@@ -514,6 +544,27 @@ public class CharacterScreen extends Screen {
             g.drawString(font,level,sx+skillW-font.width(level),sy,rank>=8?WFUi.GOOD:WFUi.TX);
         }
         cy+=3*11+4;
+        List<String> abilities = CharacterDevelopment.abilities(c);
+        cy += WFUi.section(g,font,ix,cy,"Способности");
+        if (abilities.isEmpty()) {
+            g.drawString(font,"Не назначены",ix,cy,WFUi.OFF);
+            cy += 12;
+        } else {
+            int shown = 0, ax = ix, ay = cy;
+            for (String ability : abilities) {
+                String label = font.plainSubstrByWidth(ability, Math.max(36, iw - 12));
+                int badgeWidth = Math.min(iw, font.width(label) + 10);
+                if (ax + badgeWidth > ix + iw) { ax = ix; ay += 13; }
+                WFUi.badge(g,font,ax,ay,label,WFUi.INFO);
+                ax += badgeWidth + 4;
+                if (++shown >= 12) break;
+            }
+            cy = ay + 14;
+            if (abilities.size() > shown) {
+                g.drawString(font,"+"+(abilities.size()-shown)+" ещё",ix,cy,WFUi.MUTED);
+                cy += 11;
+            }
+        }
         Object lifeStage=c.props.get("population.life_stage");
         if(lifeStage instanceof String stage&&!stage.isBlank()){
             kvLine(g,ix,cy,iw,"Этап жизни",stage,WFUi.MUTED);cy+=11;
@@ -827,6 +878,8 @@ public class CharacterScreen extends Screen {
 
     @Override
     public void removed() {
+        if (modelPreview != null) { modelPreview.discard(); modelPreview = null; }
+        modelPreviewType = "";
         closeAccessLeases();
         publishWorkspaceSelection(null);
         super.removed();
