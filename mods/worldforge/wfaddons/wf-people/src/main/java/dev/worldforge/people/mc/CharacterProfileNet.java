@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 
 /** Server-authoritative character profile and NPC-template synchronization. */
 public final class CharacterProfileNet {
-    private static final String PROTOCOL = "2";
+    private static final String PROTOCOL = "3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(WorldForgeMod.MOD_ID, "character_profile"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
