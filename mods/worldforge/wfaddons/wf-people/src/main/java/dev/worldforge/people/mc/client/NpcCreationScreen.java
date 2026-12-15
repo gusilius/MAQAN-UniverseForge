@@ -68,6 +68,23 @@ public final class NpcCreationScreen extends Screen {
         return profiles.isEmpty() ? "" : profiles.get(Math.floorMod(profileIndex, profiles.size()));
     }
 
+    void selectEntityType(ResourceLocation id) {
+        if (id == null || !installedMobTypes.contains(id)) return;
+        mobTypeIndex = installedMobTypes.indexOf(id);
+        if (mobPreview != null) mobPreview.discard();
+        mobPreview = null;
+        if (Minecraft.getInstance().level != null) {
+            try {
+                Entity entity = ForgeRegistries.ENTITY_TYPES.getValue(id).create(Minecraft.getInstance().level);
+                if (entity instanceof LivingEntity living) mobPreview = living;
+                else if (entity != null) entity.discard();
+            } catch (RuntimeException failure) {
+                message = "Модель не удалось создать для предпросмотра: " + id;
+            }
+        }
+        message = "Выбрана сущность " + id;
+    }
+
     private String profession() {
         return professions.isEmpty() ? "none" : professions.get(Math.floorMod(professionIndex, professions.size()));
     }
@@ -103,6 +120,9 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Мобы модов ▶"), b -> {
             cycleMob(1);
         }).bounds(left + 108, top + 122, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("КАТАЛОГ"), b ->
+                Minecraft.getInstance().setScreen(new NpcEntityCatalogScreen(this)))
+                .bounds(left + 208, top + 122, 136, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Сброс модели"), b -> {
             cycleMob(0);
         }).bounds(left + 138, top + 66, 94, 20).build());
