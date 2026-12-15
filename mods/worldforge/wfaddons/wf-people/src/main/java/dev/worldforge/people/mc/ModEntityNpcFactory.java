@@ -152,7 +152,7 @@ final class ModEntityNpcFactory {
                         }
                         net.minecraft.world.item.ItemStack decoded = net.minecraft.world.item.ItemStack.of(stackTag);
                         if (decoded.isEmpty() || decoded.getCount() != 1
-                                || !net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(decoded.getItem())
+                                || !net.minecraft.core.registries.Registries.ITEM.getKey(decoded.getItem())
                                         .toString().equals(itemSpec)) {
                             player.sendSystemMessage(Component.literal("SNBT должен описывать ровно один предмет с указанным ID."));
                             return 0;
