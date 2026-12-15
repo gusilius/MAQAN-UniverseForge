@@ -112,6 +112,18 @@ public final class ExternalMobController {
                     }
                 } catch (RuntimeException invalid) { rejected++; if (diagnostics.size() < 4) diagnostics.add(raw + ": неверный UUID цели"); continue; }
             } else if (kind == Squads.Kind.FOLLOW && target.isBlank()) target = player.getUUID().toString();
+
+            if (!Double.isFinite(packet.x()) || !Double.isFinite(packet.z())) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(raw + ": координаты приказа некорректны");
+                continue;
+            }
+            if (packet.queue() && data.contains(DIRECT_ORDER)
+                    && data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND).size() >= 32) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(raw + ": очередь приказов заполнена (32)");
+                continue;
+            }
             setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.z(), target), packet.queue());
             accepted++;
         }
