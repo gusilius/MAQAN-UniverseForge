@@ -13,4 +13,10 @@ final class ExternalOrderQueuePolicy {
     static boolean canAppend(boolean hasActiveOrder, int queuedCount) {
         return queuedCount >= 0 && (!hasActiveOrder || queuedCount < MAX_QUEUED_ORDERS);
     }
+
+    static boolean validPersistedOrder(int kindOrdinal, int kindCount, int stopOrdinal,
+            double x, double z) {
+        return kindOrdinal >= 0 && kindOrdinal < kindCount && kindOrdinal != stopOrdinal
+                && validCoordinates(x, z);
+    }
 }
