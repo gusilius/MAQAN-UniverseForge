@@ -414,10 +414,10 @@ public class TroopEntity extends PathfinderMob {
 
         Brain(TroopEntity m) { this.m = m; setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
 
-        @Override public void start() { activeBrains++; }
+        @Override public void start() { if (!m.level().isClientSide) activeBrains++; }
 
         @Override public void stop() {
-            activeBrains = Math.max(0, activeBrains - 1);
+            if (!m.level().isClientSide) activeBrains = Math.max(0, activeBrains - 1);
             lastNavigationTarget = null;
             lastNavigationEntity = null;
             lastNavigationSpeed = Double.NaN;
