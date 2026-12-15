@@ -599,6 +599,30 @@ public class CharacterScreen extends Screen {
                 cy += 11;
             }
         }
+        boolean canEditAbilities = Minecraft.getInstance().player != null
+                && Minecraft.getInstance().player.hasPermissions(2);
+        if (canEditAbilities) {
+            cy += WFUi.section(g,font,ix,cy,"Доступные способности");
+            int listed = 0;
+            for (dev.worldforge.people.CharacterAbilityCatalog.Definition definition
+                    : dev.worldforge.people.CharacterAbilityCatalog.snapshot()) {
+                if (abilities.contains(definition.id())
+                        || !dev.worldforge.people.CharacterAbilityCatalog.canLearn(c, definition)) continue;
+                int rowY = cy + listed * 13;
+                String abilityLabel = font.plainSubstrByWidth(definition.name(), Math.max(40, iw - 66));
+                g.drawString(font, abilityLabel, ix, rowY + 2, WFUi.TX);
+                String requirements = "Ур. " + definition.requiredLevel();
+                g.drawString(font, requirements, ix + iw - font.width(requirements) - 30, rowY + 2, WFUi.MUTED);
+                WFUi.button(g, font, ix + iw - 25, rowY, 24, 11, "+", true, false,
+                        WFUi.over(mx, my, ix + iw - 25, rowY, 24, 11));
+                hits.add(new Hit(ix + iw - 25, rowY, 24, 11, "ability-add", definition.id(), null));
+                if (++listed >= 4) break;
+            }
+            if (listed == 0) {
+                g.drawString(font,"Нет доступных по требованиям способностей",ix,cy + 2,WFUi.OFF);
+                cy += 12;
+            } else cy += listed * 13;
+        }
         Object lifeStage=c.props.get("population.life_stage");
         if(lifeStage instanceof String stage&&!stage.isBlank()){
             kvLine(g,ix,cy,iw,"Этап жизни",stage,WFUi.MUTED);cy+=11;
@@ -822,6 +846,11 @@ public class CharacterScreen extends Screen {
                     if (c != null && c.globalId != null && !c.globalId.isBlank()
                             && Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2))
                         cmd.accept("wfpeople ability remove " + c.globalId + " " + h.a);
+                }
+                case "ability-add" -> {
+                    if (c != null && c.globalId != null && !c.globalId.isBlank()
+                            && Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2))
+                        cmd.accept("wfpeople ability add " + c.globalId + " " + h.a);
                 }
                 case "visual-profile" -> {
                     if (c == null || c.globalId == null || c.globalId.isBlank()
