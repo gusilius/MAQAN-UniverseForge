@@ -38,6 +38,7 @@ public final class CharacterAbilityCatalog {
     }
 
     private static final Map<String, Definition> DEFINITIONS = new ConcurrentHashMap<>();
+    private static final System.Logger LOGGER = System.getLogger(CharacterAbilityCatalog.class.getName());
     private CharacterAbilityCatalog() {}
 
     static {
@@ -97,7 +98,7 @@ public final class CharacterAbilityCatalog {
                 definition.executor().apply(mob, active.contains(definition.id()));
             } catch (RuntimeException failure) {
                 // One incompatible addon must not prevent other abilities or vanilla attributes.
-                mob.level().getServer().getLogger().warn("WorldForge ability executor failed for {}: {}",
+                LOGGER.log(System.Logger.Level.WARNING, "WorldForge ability executor failed for {0}: {1}",
                         definition.id(), failure.getMessage());
             }
         }
