@@ -663,7 +663,25 @@ public final class ArmyStaffScreen extends Screen {
                 for(Appointment ap:appointments) {
                     if(!ap.army().equals(a.key)) continue;
                     line(g,officeName(ap.office())+"  ·  "+shortId(ap.character())+"  ·  день "+ap.day(),x,y,0xFFE2E8EF);
-                    y+=18;shown++;
+                    y+=15;
+                    dev.worldforge.people.mc.client.ClientProfileCache.requestGlobal(ap.character());
+                    Map<String,Object> staffProfile = dev.worldforge.people.mc.client.ClientProfileCache.getGlobal(ap.character());
+                    if (!staffProfile.isEmpty()) {
+                        Object profession = staffProfile.get("profession"), level = staffProfile.get("level");
+                        line(g,"    "+String.valueOf(staffProfile.getOrDefault("name", ap.character()))
+                                +" · "+String.valueOf(profession == null ? "профессия не задана" : profession)
+                                +" · ур. "+String.valueOf(level == null ? "—" : level),x,y,0xFF9FC7E8);
+                        y+=15;
+                        Object abilities = staffProfile.get("abilities");
+                        if (abilities instanceof List<?> rows && !rows.isEmpty()) {
+                            List<String> names = new ArrayList<>();
+                            for (Object raw : rows) if (raw instanceof Map<?,?> ability
+                                    && ability.get("name") != null && names.size() < 2)
+                                names.add(String.valueOf(ability.get("name")));
+                            if (!names.isEmpty()) { line(g,"    Способности: "+String.join(", ",names),x,y,0xFFB9C7D8); y+=14; }
+                        }
+                    }
+                    shown++;
                 }
                 if(shown==0)line(g,"Штаб пока не укомплектован. Назначьте специалистов справа.",x,y,0xFFBEC9D5);
                 y+=12;line(g,"Начальник штаба координирует приказы; интендант отвечает за снабжение;",x,y,0xFFB9C7D8);y+=15;
