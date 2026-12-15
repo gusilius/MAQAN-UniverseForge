@@ -132,7 +132,26 @@ final class PeopleCommands {
                                                                                                                                 StringArgumentType.getString(c, "role"),
                                                                                                                                 StringArgumentType.getString(c, "profile"),
                                                                                                                                 StringArgumentType.getString(c, "attributes"),
-                                                                                                                                StringArgumentType.getString(c, "abilities"))))))))))))))))
+                                                                                                                                StringArgumentType.getString(c, "abilities"))
+                                                                                                                .then(Commands.argument("skills", StringArgumentType.word())
+                                                                                                                        .then(Commands.argument("equipment", StringArgumentType.word())
+                                                                                                                                .executes(c -> ModEntityNpcFactory.create(
+                                                                                                                                        c.getSource(),
+                                                                                                                                        StringArgumentType.getString(c, "name"),
+                                                                                                                                        StringArgumentType.getString(c, "profession"),
+                                                                                                                                        StringArgumentType.getString(c, "gender"),
+                                                                                                                                        StringArgumentType.getString(c, "culture"),
+                                                                                                                                        StringArgumentType.getString(c, "traits"),
+                                                                                                                                        IntegerArgumentType.getInteger(c, "age"),
+                                                                                                                                        StringArgumentType.getString(c, "origin"),
+                                                                                                                                        StringArgumentType.getString(c, "entity_type"),
+                                                                                                                                        StringArgumentType.getString(c, "squad"),
+                                                                                                                                        StringArgumentType.getString(c, "role"),
+                                                                                                                                        StringArgumentType.getString(c, "profile"),
+                                                                                                                                        StringArgumentType.getString(c, "attributes"),
+                                                                                                                                        StringArgumentType.getString(c, "abilities"),
+                                                                                                                                        StringArgumentType.getString(c, "skills"),
+                                                                                                                                        StringArgumentType.getString(c, "equipment"))))))))))))))))))
                 .then(Commands.literal("template")
                         .then(Commands.literal("save")
                                 .then(Commands.argument("id", StringArgumentType.word())
