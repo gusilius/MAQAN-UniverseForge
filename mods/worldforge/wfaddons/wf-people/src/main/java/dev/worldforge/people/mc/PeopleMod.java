@@ -1873,6 +1873,7 @@ public class PeopleMod {
     @SubscribeEvent
     public void onCommands(RegisterCommandsEvent e) {
         PeopleCommands.register(e.getDispatcher());
+        CharacterProfileCommands.register(e.getDispatcher());
     }
 
     // ------------------------------------------------------------------ вспомогательное
