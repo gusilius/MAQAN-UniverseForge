@@ -77,6 +77,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -1379,6 +1380,17 @@ public class TroopsMod {
         if (e.getLevel().isClientSide) return;
         ExternalMobController.forget(e.getEntity());
         if (e.getEntity() instanceof TroopEntity t) removeLive(t.getUUID().toString());
+    }
+
+    /**
+     * A dead external mob may remain in its level until entity removal is processed.
+     * Release its temporary AI/goal leases immediately; the later leave event is safe
+     * because forget() is idempotent.
+     */
+    @SubscribeEvent
+    public void externalMobDeath(LivingDeathEvent event) {
+        if (event.getEntity().level().isClientSide) return;
+        if (event.getEntity() instanceof Mob mob) ExternalMobController.forget(mob);
     }
 
     /** Removes a dead fort defender from the durable roster without treating chunk unload as death. */
