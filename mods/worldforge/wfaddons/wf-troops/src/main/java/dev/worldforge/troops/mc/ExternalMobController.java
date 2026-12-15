@@ -355,9 +355,8 @@ public final class ExternalMobController {
         String controlMode = data.getString(CONTROL_MODE);
         if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
         if (squadId.isBlank()) {
-            // A standalone participant retains its role/profile in entity NBT. It is not
-            // attached to a squad goal lease; native AI remains available until an RTS
-            // selection explicitly issues an order.
+            Squads.Order direct = data.contains(DIRECT_ORDER) ? decodeOrder(data.getCompound(DIRECT_ORDER)) : null;
+            if (direct != null && !owner.isBlank()) attachStandalone(mob, direct, owner);
             return;
         }
         if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
@@ -367,6 +366,19 @@ public final class ExternalMobController {
         attach(mob, squad, squad.current());
     }
 
+    private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
+        CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+            acquireCustomAi(mob);
+            CommandGoal movement = new CommandGoal(mob);
+            CommandTargetGoal targeting = new CommandTargetGoal(mob);
+            mob.goalSelector.addGoal(0, movement);
+            mob.targetSelector.addGoal(0, targeting);
+            return new CommandLease(movement, targeting);
+        });
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        lease.movement().update(order, data.getString(ROLE), owner);
+        lease.targeting().update(order);
+    }
     private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
             acquireCustomAi(mob);
@@ -453,7 +465,15 @@ public final class ExternalMobController {
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.id.equals(data.getString(SQUAD))
                     || !squad.owner.equals(data.getString(OWNER))) continue;
-            attach(mob, squad, order);
+            Squads.Order memberOrder = order;
+            if (order != null && order.kind() == Squads.Kind.REFORM && data.contains(FORMATION_TARGET)) {
+                CompoundTag target = data.getCompound(FORMATION_TARGET);
+                memberOrder = new Squads.Order(Squads.Kind.REFORM, target.getDouble("x"), target.getDouble("z"), "");
+            } else if (order == null || order.kind() != Squads.Kind.REFORM) {
+                data.remove(FORMATION_TARGET);
+                mob.getPersistentData().put(ROOT, data);
+            }
+            attach(mob, squad, memberOrder);
         }
     }
 
@@ -647,9 +667,9 @@ public final class ExternalMobController {
         String squadId = data.getString(SQUAD);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
         String controlMode = data.getString(CONTROL_MODE);
-        return (controlMode.isBlank() || CONTROLLED.equals(controlMode))
-                && !owner.isBlank() && squad != null && !squad.transientSelection
-                && owner.equals(squad.owner) && squadId.equals(data.getString(SQUAD))
+        if (!(controlMode.isBlank() || CONTROLLED.equals(controlMode)) || owner.isBlank()) return false;
+        if (squadId.isBlank()) return true;
+        return squad != null && !squad.transientSelection && owner.equals(squad.owner)
                 && TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
     }
