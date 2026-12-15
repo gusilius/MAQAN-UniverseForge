@@ -2447,6 +2447,55 @@ public class TroopsMod {
     }
 
     // ---- приказы от клиента ----
+    /** Server-authoritative profile cycle requested by an existing RTS unit card. */
+    private static void handleExternalMobProfilePacket(ServerPlayer player, OrderPacket request) {
+        String id = request.ids().get(0);
+        Entity entity;
+        try { entity = player.serverLevel().getEntity(UUID.fromString(id)); }
+        catch (IllegalArgumentException invalid) { entity = null; }
+        if (!(entity instanceof Mob mob) || !mob.isAlive()) {
+            sendMobProfileReceipt(player, request, false, "Моб не загружен в текущем измерении", "");
+            return;
+        }
+        var data = mob.getPersistentData().getCompound("wf_army_member");
+        String owner = data.getString("owner");
+        String squadId = data.getString("squad");
+        Squads.Squad squad = SQUADS.get(squadId);
+        Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, id);
+        if (squad == null || !player.getUUID().toString().equals(owner)
+                || !player.getUUID().toString().equals(squad.owner)
+                || !SQUADS.rosterOf(squadId).contains(ref)) {
+            sendMobProfileReceipt(player, request, false, "Моб не принадлежит вашему постоянному отряду", "");
+            return;
+        }
+        if (actionPersistenceBlocked) {
+            sendMobProfileReceipt(player, request, false, "Военные данные заблокированы после ошибки сохранения", "");
+            return;
+        }
+        String[] profiles = { "balanced", "aggressive", "defensive", "passive" };
+        String previous = ExternalMobController.profile(mob);
+        int index = java.util.Arrays.asList(profiles).indexOf(previous);
+        String next = profiles[(index + 1 + profiles.length) % profiles.length];
+        if (!ExternalMobController.setProfile(mob, next)) {
+            sendMobProfileReceipt(player, request, false, "Не удалось применить профиль моба", previous);
+            return;
+        }
+        if (!saveDurably()) {
+            ExternalMobController.setProfile(mob, previous);
+            sendMobProfileReceipt(player, request, false, "Сохранение профиля не удалось; прежнее значение восстановлено", previous);
+            return;
+        }
+        sendMobProfileReceipt(player, request, true,
+                "Боевой профиль сохранён: " + next, next);
+    }
+
+    private static void sendMobProfileReceipt(ServerPlayer player, OrderPacket request,
+                                              boolean accepted, String message, String profile) {
+        NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                request.requestId(), accepted, message, request.action(), request.kind(), request.arg(),
+                request.ids(), 0, player.getY(), 0, profile == null ? "" : profile, false));
+    }
+
     static void handleOrder(ServerPlayer p, OrderPacket o) {
         // Campaign management is a server-authoritative, read-only/action RPC surface for the in-game workspace.
         if (o.action() == OrderPacket.CAMPAIGN_BATTLE_LIST) { sendCampaignBattleList(p, o); return; }
@@ -2563,6 +2612,7 @@ public class TroopsMod {
         // Read-only permanent-squad queries do not require a physical selection.
         if (o.action() == OrderPacket.SQUAD_LIST) { sendSquadList(p, o); return; }
         if (o.action() == OrderPacket.SQUAD_SELECT) { selectPersistentSquad(p, o); return; }
+        if (o.action() == OrderPacket.MOB_PROFILE) { handleExternalMobProfilePacket(p, o); return; }
         // BUILD_LIST is the one intentional empty-ID request. All mutations need
         // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
         // with an order that should have moved units.
