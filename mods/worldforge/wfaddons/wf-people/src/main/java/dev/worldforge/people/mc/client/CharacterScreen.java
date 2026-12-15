@@ -273,7 +273,7 @@ public class CharacterScreen extends Screen {
         String entityType = c.props.get("npc.entity_type") instanceof String value ? value.trim()
                 : c.props.get("visual.entity_type") instanceof String visualValue ? visualValue.trim() : "";
         boolean entityPortrait = false;
-        if (!entityType.isBlank() && Minecraft.getInstance().level != null) {
+        if (!modelPortrait && !entityType.isBlank() && Minecraft.getInstance().level != null) {
             if (!entityType.equals(modelPreviewType)) {
                 if (modelPreview != null) modelPreview.discard();
                 modelPreview = null;
