@@ -130,21 +130,17 @@ final class MobCharacterAttributes {
         }
 
         java.util.Map<EquipmentSlot, ItemStack> previous = new java.util.EnumMap<>(EquipmentSlot.class);
-        java.util.Map<EquipmentSlot, Float> previousDropChances = new java.util.EnumMap<>(EquipmentSlot.class);
         for (EquipmentSlot slot : slots.values()) {
             previous.put(slot, mob.getItemBySlot(slot).copy());
-            previousDropChances.put(slot, mob.getEquipmentDropChance(slot));
         }
         try {
             for (var entry : desired.entrySet()) {
                 mob.setItemSlot(entry.getKey(), entry.getValue().copy());
-                mob.setDropChance(entry.getKey(), 0.0F);
             }
         } catch (RuntimeException applyFailure) {
             for (EquipmentSlot slot : slots.values()) {
                 try {
                     mob.setItemSlot(slot, previous.get(slot).copy());
-                    mob.setDropChance(slot, previousDropChances.get(slot));
                 } catch (RuntimeException rollbackFailure) {
                     applyFailure.addSuppressed(rollbackFailure);
                 }
