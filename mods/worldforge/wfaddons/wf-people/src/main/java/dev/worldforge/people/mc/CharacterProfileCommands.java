@@ -238,10 +238,40 @@ final class CharacterProfileCommands {
                 source.sendFailure(Component.literal("Изменение модели не подтверждено сохранением Character."));
                 return 0;
             }
+            publishProfile(source, character);
             source.sendSuccess(() -> Component.literal("Визуальный профиль " + profile
                     + " назначен персонажу " + character.name + ". Физическая сущность не заменялась."), false);
             return 1;
         }
+    }
+
+    /** Publish one canonical projection to the editor and clients tracking every loaded physical binding. */
+    private static void publishProfile(CommandSourceStack source, Character character) {
+        CharacterRegistry registry = PeopleMod.authority().registryForGlobal(character.globalId);
+        boolean sentToViewer = false;
+        if (registry != null) {
+            Map<String, String> bindings = registry.entityBindingUuidsForGlobal(character.globalId);
+            for (String rawUuid : bindings.values()) {
+                final UUID uuid;
+                try { uuid = UUID.fromString(rawUuid); }
+                catch (IllegalArgumentException malformed) { continue; }
+                for (ServerLevel level : source.getServer().getAllLevels()) {
+                    var entity = level.getEntity(uuid);
+                    if (!(entity instanceof Mob mob)) continue;
+                    dev.worldforge.people.CharacterProfileSnapshot snapshot =
+                            dev.worldforge.people.CharacterProfileSnapshot.capture(mob.getUUID().toString(), character);
+                    CharacterProfileNet.broadcast(mob, snapshot);
+                    if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer viewer
+                            && viewer.level() == mob.level() && viewer.distanceToSqr(mob) <= 64.0D) {
+                        CharacterProfileNet.send(viewer, snapshot);
+                        sentToViewer = true;
+                    }
+                }
+            }
+        }
+        if (!sentToViewer && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer viewer)
+            CharacterProfileNet.send(viewer,
+                    dev.worldforge.people.CharacterProfileSnapshot.capture("", character));
     }
 
     private static boolean persistAndApply(CommandSourceStack source, Character character) {
@@ -249,26 +279,7 @@ final class CharacterProfileCommands {
             source.sendFailure(Component.literal("Изменение не подтверждено сохранением Character; физический моб не обновлён."));
             return false;
         }
-        CharacterRegistry registry = PeopleMod.authority().registryForGlobal(character.globalId);
-        if (registry == null) return true; // Character remains canonical; physical body may be unloaded.
-        Map<String, String> bindings = registry.entityBindingUuidsForGlobal(character.globalId);
-        for (String rawUuid : bindings.values()) {
-            final UUID uuid;
-            try { uuid = UUID.fromString(rawUuid); }
-            catch (IllegalArgumentException malformed) { continue; }
-            for (ServerLevel level : source.getServer().getAllLevels()) {
-                var entity = level.getEntity(uuid);
-                if (!(entity instanceof Mob mob)) continue;
-                MobCharacterAttributes.apply(mob, character);
-                mob.getPersistentData().putString("wf_people_character_abilities",
-                        String.join(",", CharacterDevelopment.abilities(character)));
-                dev.worldforge.people.CharacterProfileSnapshot snapshot =
-                        dev.worldforge.people.CharacterProfileSnapshot.capture(mob.getUUID().toString(), character);
-                CharacterProfileNet.broadcast(mob, snapshot);
-                if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer viewer)
-                    CharacterProfileNet.send(viewer, snapshot);
-            }
-        }
+        publishProfile(source, character);
         // Unloaded bodies restore from their canonical Character when they next join.
         // The canonical record is already persisted; no replacement Entity is created.
         return true;
