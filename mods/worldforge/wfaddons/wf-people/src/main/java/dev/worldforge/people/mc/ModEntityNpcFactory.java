@@ -96,15 +96,17 @@ final class ModEntityNpcFactory {
         if (rawSkills != null && !rawSkills.isBlank() && !rawSkills.equalsIgnoreCase("none")) {
             for (String token : rawSkills.split(",", -1)) {
                 String[] pair = token.trim().split(":", -1);
-                if (pair.length != 2 || dev.worldforge.people.CharacterStats.skill(pair[0]) == null
-                        || skills.containsKey(pair[0])) {
+                String skillId = pair.length == 2 ? pair[0].trim() : "";
+                if (pair.length != 2 || skillId.isBlank()
+                        || dev.worldforge.people.CharacterStats.skill(skillId) == null
+                        || skills.containsKey(skillId)) {
                     player.sendSystemMessage(Component.literal("Неизвестный или повторяющийся навык: " + token));
                     return 0;
                 }
                 try {
-                    int rank = Integer.parseInt(pair[1]);
+                    int rank = Integer.parseInt(pair[1].trim());
                     if (rank < 0 || rank > dev.worldforge.people.PopulationSimulation.MAX_SKILL_RANK) throw new NumberFormatException();
-                    skills.put(pair[0], rank);
+                    skills.put(skillId, rank);
                 } catch (NumberFormatException invalid) {
                     player.sendSystemMessage(Component.literal("Уровень навыка должен быть от 0 до 20."));
                     return 0;
@@ -115,18 +117,20 @@ final class ModEntityNpcFactory {
         if (rawEquipment != null && !rawEquipment.isBlank() && !rawEquipment.equalsIgnoreCase("none")) {
             for (String token : rawEquipment.split(",", -1)) {
                 String[] pair = token.trim().split("=", 2);
-                if (pair.length != 2 || equipment.containsKey(pair[0])
-                        || !java.util.Set.of("head", "chest", "legs", "feet", "mainhand", "offhand").contains(pair[0])) {
+                String slot = pair.length == 2 ? pair[0].trim().toLowerCase(java.util.Locale.ROOT) : "";
+                String itemName = pair.length == 2 ? pair[1].trim() : "";
+                if (pair.length != 2 || equipment.containsKey(slot)
+                        || !java.util.Set.of("head", "chest", "legs", "feet", "mainhand", "offhand").contains(slot)) {
                     player.sendSystemMessage(Component.literal("Некорректный слот экипировки: " + token));
                     return 0;
                 }
-                var itemId = net.minecraft.resources.ResourceLocation.tryParse(pair[1]);
+                var itemId = net.minecraft.resources.ResourceLocation.tryParse(itemName);
                 var item = itemId == null ? null : ForgeRegistries.ITEMS.getValue(itemId);
-                if (item == null) {
+                if (item == null || item == net.minecraft.world.item.Items.AIR) {
                     player.sendSystemMessage(Component.literal("Предмет не найден: " + pair[1]));
                     return 0;
                 }
-                equipment.put(pair[0], new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
+                equipment.put(slot, new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
             }
         }
         var professionDefinition = cleanProfession.equals("none") ? null : PeopleMod.PROFESSIONS.get(cleanProfession);
