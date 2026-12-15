@@ -76,6 +76,25 @@ public final class ExternalMobController {
         return java.util.List.copyOf(capabilities);
     }
 
+    /** Build a bounded capability description on the logical server for the selected entity type. */
+    static MobCompatibilityPacket compatibilitySnapshot(Mob mob) {
+        if (mob == null) return new MobCompatibilityPacket("", "нет", "нет", "нет", "нет", "нет", java.util.List.of());
+        boolean navigation = mob.getNavigation() != null;
+        boolean movementAttribute = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) != null;
+        boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+        java.util.List<String> adapters = adapterCapabilitiesFor(mob);
+        String special = adapters.isEmpty() ? "не обнаружены зарегистрированные адаптеры"
+                : "поддерживается через адаптер";
+        return new MobCompatibilityPacket(
+                net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()).toString(),
+                navigation && movementAttribute ? "поддерживается (навигация + скорость)" : "ограничено (нет навигации или атрибута скорости)",
+                "доступен оригинальный doHurtTarget; фактическая атака зависит от AI сущности",
+                ranged ? "поддерживается через оригинальный RangedAttackMob" : "интерфейс дальнего боя не найден",
+                special,
+                mob.targetSelector != null ? "GoalSelector доступен; совместимость сторонних целей требует проверки" : "нет TargetSelector",
+                adapters);
+    }
+
     private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
         for (CombatAdapter adapter : COMBAT_ADAPTERS) {
             try {
