@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class GlbPreviewRenderer {
     private static final ResourceLocation WHITE_TEXTURE =
-            new ResourceLocation("wf_people", "textures/misc/model_preview_white");
+            ResourceLocation.fromNamespaceAndPath("wf_people", "textures/misc/model_preview_white");
     private static boolean textureReady;
     private static final Map<String, ResourceLocation> TEXTURES = new ConcurrentHashMap<>();
     public enum View { FULL_BODY, BUST, HEAD }
@@ -250,7 +250,7 @@ public final class GlbPreviewRenderer {
     private static Minecraft minecraft() { return Minecraft.getInstance(); }
 
     private static ResourceLocation previewTextureId(String key) {
-        return new ResourceLocation("wf_people",
+        return ResourceLocation.fromNamespaceAndPath("wf_people",
                 "preview/" + Integer.toUnsignedString(key.hashCode(), 36));
     }
 
