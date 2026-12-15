@@ -633,22 +633,19 @@ public final class ExternalMobController {
                 case HOLD, STOP -> navigation.stop();
                 default -> { }
             }
-            if (mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) {
-                boolean reached = switch (active.kind()) {
-                    case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
-                    case ATTACK -> { Entity target = TroopsMod.find(parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
-                    default -> false;
-                };
-                if (reached && active.kind() == Squads.Kind.REFORM) {
-                    CompoundTag state = mob.getPersistentData().getCompound(ROOT);
-                    state.remove(FORMATION_TARGET);
-                    if (!state.getString(SQUAD).isBlank()) state.putBoolean("formation_completed", true);
-                    mob.getPersistentData().put(ROOT, state);
-                    if (!state.getString(SQUAD).isBlank()) { detachCommandGoals(mob); restoreCustomAi(mob); }
-                }
-                if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank())
-                    advanceDirectQueue(mob);
+            boolean reached = switch (active.kind()) {
+                case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
+                case ATTACK -> { Entity target = TroopsMod.find(parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
+                default -> false;
+            };
+            if (reached && active.kind() == Squads.Kind.REFORM) {
+                CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+                state.remove(FORMATION_TARGET);
+                if (!state.getString(SQUAD).isBlank()) state.putBoolean("formation_completed", true);
+                mob.getPersistentData().put(ROOT, state);
+                if (!state.getString(SQUAD).isBlank()) { detachCommandGoals(mob); restoreCustomAi(mob); }
             }
+            if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) advanceDirectQueue(mob);
         }
 
         private double movementSpeed() {
