@@ -25,4 +25,36 @@ class MobCharacterAttributesTest {
         assertEquals(-0.4D, MobCharacterAttributes.attackBonus(-1));
         assertEquals(0.4D, MobCharacterAttributes.attackBonus(21));
     }
+    @Test
+    void abilityProjectionIsDeterministicAndUnknownIdsAreInert() {
+        var none = MobCharacterAttributes.abilityModifiers(java.util.List.of());
+        assertEquals(0.0D, none.attack());
+        assertEquals(0.0D, none.armor());
+        assertEquals(0.0D, none.speed());
+        assertEquals(0.0D, none.health());
+
+        var configured = MobCharacterAttributes.abilityModifiers(java.util.List.of(
+                "power_strike", "iron_skin", "swift", "vitality", "modded:shadow_blink"));
+        assertEquals(1.5D, configured.attack());
+        assertEquals(2.0D, configured.armor());
+        assertEquals(0.05D, configured.speed());
+        assertEquals(4.0D, configured.health());
+
+        var unknownOnly = MobCharacterAttributes.abilityModifiers(java.util.List.of("modded:shadow_blink"));
+        assertEquals(0.0D, unknownOnly.attack());
+        assertEquals(0.0D, unknownOnly.armor());
+        assertEquals(0.0D, unknownOnly.speed());
+        assertEquals(0.0D, unknownOnly.health());
+    }
+
+    @Test
+    void removingLastAbilityProducesAnEmptyModifierProjection() {
+        var before = MobCharacterAttributes.abilityModifiers(java.util.List.of("vitality", "power_strike"));
+        var after = MobCharacterAttributes.abilityModifiers(java.util.List.of());
+        assertEquals(4.0D, before.health());
+        assertEquals(1.5D, before.attack());
+        assertEquals(0.0D, after.health());
+        assertEquals(0.0D, after.attack());
+    }
+
 }
