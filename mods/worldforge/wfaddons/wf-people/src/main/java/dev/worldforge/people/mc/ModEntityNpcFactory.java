@@ -11,6 +11,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import java.util.Map;
+
 /**
  * Creates a canonical wf_people Character backed by an original installed-mod Mob.
  * The EntityType, renderer, model, animation controller, equipment and native attributes
@@ -248,6 +250,7 @@ final class ModEntityNpcFactory {
         // Apply the canonical stat sheet to the original species through additive modifiers.
         // The source mod's base attributes, renderer and AI remain intact.
         MobCharacterAttributes.apply(mob, parsedAttributes);
+        MobCharacterAttributes.applyEquipment(mob, character);
         MobCharacterAttributes.applyAbilities(mob, parsedAbilities);
         mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", parsedAbilities));
         if (!registry.bindEntity(character.id, "npc", mob.getUUID().toString())) {
