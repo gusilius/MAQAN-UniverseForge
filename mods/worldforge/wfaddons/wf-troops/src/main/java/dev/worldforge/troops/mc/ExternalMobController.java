@@ -498,11 +498,19 @@ public final class ExternalMobController {
             if (!squad.id.equals(data.getString(SQUAD))
                     || !squad.owner.equals(data.getString(OWNER))) continue;
             Squads.Order memberOrder = order;
-            if (data.contains(FORMATION_TARGET)) {
-                CompoundTag formation = data.getCompound(FORMATION_TARGET);
-                memberOrder = new Squads.Order(Squads.Kind.REFORM, formation.getDouble("x"), formation.getDouble("z"), "");
+            if (order != null && order.kind() == Squads.Kind.REFORM) {
+                if (data.getBoolean("formation_completed")) memberOrder = null;
+                else if (data.contains(FORMATION_TARGET)) {
+                    CompoundTag formation = data.getCompound(FORMATION_TARGET);
+                    memberOrder = new Squads.Order(Squads.Kind.REFORM, formation.getDouble("x"), formation.getDouble("z"), "");
+                }
+            } else {
+                data.remove(FORMATION_TARGET);
+                data.remove("formation_completed");
+                mob.getPersistentData().put(ROOT, data);
             }
-            attach(mob, squad, memberOrder);
+            if (memberOrder == null) { detachCommandGoals(mob); restoreCustomAi(mob); }
+            else attach(mob, squad, memberOrder);
         }
     }
 
@@ -634,11 +642,9 @@ public final class ExternalMobController {
                 if (reached && active.kind() == Squads.Kind.REFORM) {
                     CompoundTag state = mob.getPersistentData().getCompound(ROOT);
                     state.remove(FORMATION_TARGET);
+                    if (!state.getString(SQUAD).isBlank()) state.putBoolean("formation_completed", true);
                     mob.getPersistentData().put(ROOT, state);
-                    if (!state.getString(SQUAD).isBlank()) {
-                        CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
-                        if (lease != null) { lease.movement().update(null, state.getString(ROLE), state.getString(OWNER)); lease.targeting().update(null); }
-                    }
+                    if (!state.getString(SQUAD).isBlank()) { detachCommandGoals(mob); restoreCustomAi(mob); }
                 }
                 if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank())
                     advanceDirectQueue(mob);
