@@ -511,13 +511,27 @@ public final class ExternalMobController {
     }
 
     private static void restoreCustomAi(Mob mob) {
-        CustomAiLease lease = CUSTOM_AI_LEASES.remove(mob.getUUID());
+        if (mob == null) return;
+        UUID id = mob.getUUID();
+        CustomAiLease lease = CUSTOM_AI_LEASES.get(id);
         if (lease == null) return;
+
+        java.util.List<CombatAdapter> failed = new java.util.ArrayList<>();
         for (CombatAdapter adapter : lease.adapters()) {
-            try { adapter.endControl(mob); }
-            catch (RuntimeException failure) {
-                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} failed to restore {}", adapter.id(), mob.getType(), failure);
+            try {
+                adapter.endControl(mob);
+            } catch (RuntimeException failure) {
+                failed.add(adapter);
+                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} failed to restore {}; lease retained for retry",
+                        adapter.id(), mob.getType(), failure);
             }
+        }
+
+        if (failed.isEmpty()) {
+            CUSTOM_AI_LEASES.remove(id, lease);
+        } else {
+            CUSTOM_AI_LEASES.replace(id, lease,
+                    new CustomAiLease(mob, java.util.List.copyOf(failed)));
         }
     }
 
