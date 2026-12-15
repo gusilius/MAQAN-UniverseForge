@@ -21,6 +21,8 @@ import java.util.List;
 
 /** Canonical NPC authoring screen with a full-body, mouse-orbit GLB preview. */
 public final class NpcCreationScreen extends Screen {
+    private final java.util.UUID editingEntityUuid;
+    private boolean editingProfileLoaded;
     private final List<String> profiles = new ArrayList<>();
     private final List<String> professions = new ArrayList<>();
     private final List<ResourceLocation> installedMobTypes = new ArrayList<>();
@@ -48,8 +50,11 @@ public final class NpcCreationScreen extends Screen {
     private double lastMouseX;
     private String message = "Выберите модель и настройте внешний вид.";
 
-    public NpcCreationScreen() {
-        super(Component.literal("Создание персонажа"));
+    public NpcCreationScreen() { this(null); }
+
+    private NpcCreationScreen(java.util.UUID editingEntityUuid) {
+        super(Component.literal(editingEntityUuid == null ? "Создание персонажа" : "Редактирование NPC"));
+        this.editingEntityUuid = editingEntityUuid;
         profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
         professions.add("none");
         PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
@@ -62,6 +67,10 @@ public final class NpcCreationScreen extends Screen {
 
     public static void open(String payload) {
         Minecraft.getInstance().setScreen(new NpcCreationScreen());
+    }
+
+    public static void openEditor(java.util.UUID entityUuid) {
+        Minecraft.getInstance().setScreen(new NpcCreationScreen(entityUuid));
     }
 
     private String profile() {
@@ -92,11 +101,12 @@ public final class NpcCreationScreen extends Screen {
     @Override
     protected void init() {
         CharacterProfileNet.requestNpcTemplates();
+        if (editingEntityUuid != null) CharacterProfileNet.request(editingEntityUuid);
         int left = width / 2 - 178;
         int top = height / 2 - 165;
         name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
         name.setMaxLength(64);
-        name.setValue("Новый персонаж");
+        name.setValue(editingEntityUuid == null ? "Новый персонаж" : "Загрузка профиля...");
         addRenderableWidget(name);
         squadId = new EditBox(font, left + 12, top + 150, 190, 18, Component.literal("Отряд"));
         squadId.setMaxLength(48);
@@ -183,7 +193,8 @@ public final class NpcCreationScreen extends Screen {
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
         addRenderableWidget(templateId);
-        addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ NPC"), b -> create())
+        addRenderableWidget(Button.builder(Component.literal(editingEntityUuid == null ? "СОЗДАТЬ NPC" : "СОХРАНИТЬ ИЗМЕНЕНИЯ"),
+                        b -> { if (editingEntityUuid == null) create(); else saveExistingNpc(); })
                 .bounds(left + 224, top + 226, 120, 22).build());
         addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
                 b -> cycleSavedTemplate())
@@ -332,6 +343,64 @@ public final class NpcCreationScreen extends Screen {
         }
     }
 
+    private void applyExistingProfile() {
+        if (editingEntityUuid == null || editingProfileLoaded) return;
+        var data = ClientProfileCache.get(editingEntityUuid);
+        if (data.isEmpty()) return;
+        name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
+        String professionId = String.valueOf(data.getOrDefault("profession", "none"));
+        int professionChoice = professions.indexOf(professionId);
+        if (professionChoice >= 0) professionIndex = professionChoice;
+        roleIndex = Math.max(0, java.util.Arrays.asList(NPC_ROLES)
+                .indexOf(String.valueOf(data.getOrDefault("role", "general"))));
+        behaviorProfileIndex = Math.max(0, java.util.Arrays.asList(BEHAVIOR_PROFILES)
+                .indexOf(String.valueOf(data.getOrDefault("behaviorProfile", "balanced"))));
+        Object rawAttributes = data.get("attributes");
+        if (rawAttributes instanceof java.util.Map<?, ?> values) {
+            attributes.setValue(java.util.Arrays.stream(dev.worldforge.people.CharacterStats.ATTRS)
+                    .map(key -> String.valueOf(values.getOrDefault(key, 5)))
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawAbilities = data.get("abilities");
+        if (rawAbilities instanceof java.util.List<?> values) {
+            abilities.setValue(values.stream().filter(java.util.Map.class::isInstance)
+                    .map(java.util.Map.class::cast).map(row -> String.valueOf(row.get("id")))
+                    .filter(id -> !id.isBlank()).collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawSkills = data.get("skills");
+        if (rawSkills instanceof java.util.Map<?, ?> values) {
+            skills.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
+                    .map(entry -> entry.getKey() + ":" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawEquipment = data.get("equipment");
+        if (rawEquipment instanceof java.util.Map<?, ?> values) {
+            equipment.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
+                    .map(entry -> {
+                        Object raw = entry.getValue();
+                        String id = raw instanceof java.util.Map<?, ?> row ? String.valueOf(row.get("id")) : "";
+                        return entry.getKey() + "=" + id;
+                    }).filter(value -> !value.endsWith("="))
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        editingProfileLoaded = true;
+        message = "Профиль загружен по UUID. Изменения применятся к этому же мобу.";
+    }
+
+    private void saveExistingNpc() {
+        if (editingEntityUuid == null || !editingProfileLoaded) {
+            message = "Профиль ещё загружается; сохранение недоступно.";
+            return;
+        }
+        CharacterProfileNet.saveNpcProfile(editingEntityUuid, name.getValue().trim(), profession(),
+                NPC_ROLES[roleIndex], BEHAVIOR_PROFILES[behaviorProfileIndex],
+                attributes.getValue().trim(),
+                abilities.getValue().isBlank() ? "none" : abilities.getValue().trim(),
+                skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
+                equipment.getValue().isBlank() ? "none" : equipment.getValue().trim());
+        message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
+    }
+
     private void create() {
         String profile = profile();
         String value = name == null ? "" : name.getValue().trim();
@@ -385,6 +454,7 @@ public final class NpcCreationScreen extends Screen {
         super.tick();
         previewSeconds += 0.05F;
         applyCachedTemplate();
+        applyExistingProfile();
     }
 
     @Override
@@ -396,7 +466,8 @@ public final class NpcCreationScreen extends Screen {
         int left = width / 2 - 178, top = height / 2 - 165;
         g.fill(left, top, left + 356, top + 364, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
-        g.drawString(font, "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР", left + 12, top + 9, 0xFFF1D9A4);
+        g.drawString(font, editingEntityUuid == null ? "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР"
+                : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
         g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
         g.drawString(font, profile().isBlank() ? "Нет GLB-моделей" : profile(), left + 42, top + 72, 0xFFE4D6B8);
