@@ -5,6 +5,7 @@ import dev.worldforge.people.CharacterProfileSnapshot;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
@@ -44,6 +45,13 @@ public final class CharacterProfileNet {
     public static void send(ServerPlayer player, CharacterProfileSnapshot snapshot) {
         if (player != null && snapshot != null && registered)
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Response(snapshot.toPayload()));
+    }
+
+    /** Push a changed canonical profile to every client currently tracking this original entity. */
+    public static void broadcast(Entity entity, CharacterProfileSnapshot snapshot) {
+        if (entity != null && snapshot != null && registered)
+            CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity),
+                    new Response(snapshot.toPayload()));
     }
 
     private record Request(UUID entityUuid, String globalId) {
