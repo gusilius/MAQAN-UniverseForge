@@ -22,6 +22,14 @@ final class ModEntityNpcFactory {
     static int create(CommandSourceStack source, String requestedName, String requestedProfession,
                       String requestedGender, String requestedCulture, String requestedTraits,
                       int requestedAge, String requestedOrigin, String rawEntityType) {
+        return create(source, requestedName, requestedProfession, requestedGender, requestedCulture,
+                requestedTraits, requestedAge, requestedOrigin, rawEntityType, "", "general", "balanced");
+    }
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType,
+                      String squadId, String requestedRole, String requestedProfile) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception unavailable) {
@@ -154,8 +162,22 @@ final class ModEntityNpcFactory {
         }
         // Optional wf-troops integration is event-driven: wf-people remains the sole
         // owner of Character identity and does not link against the military addon.
+        String safeSquad = squadId == null ? "" : squadId.trim();
+        String safeRole = requestedRole == null ? "general" : requestedRole.trim().toLowerCase(java.util.Locale.ROOT);
+        String safeProfile = requestedProfile == null ? "balanced" : requestedProfile.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!safeSquad.isEmpty() && (!safeSquad.matches("[a-zA-Z0-9_.:-]{1,48}")
+                || !safeRole.matches("[a-z0-9_.-]{1,32}")
+                || !java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(safeProfile))) {
+            registry.unbindEntity(character.id, "npc", mob.getUUID().toString());
+            character.alive = false;
+            CharacterRegistry.recordCharacterMutation(character);
+            PeopleMod.persistCharacter(character, source.getServer());
+            mob.discard();
+            source.sendFailure(Component.literal("Некорректный отряд, роль или профиль управления."));
+            return 0;
+        }
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
-                new ExternalMobAdoptedEvent(mob, owner, character.globalId));
+                new ExternalMobAdoptedEvent(mob, owner, character.globalId, safeSquad, safeRole, safeProfile));
         source.sendSuccess(() -> Component.literal("Создан модовый NPC " + id
                 + " · Character " + character.globalId
                 + " · профессия " + profession
