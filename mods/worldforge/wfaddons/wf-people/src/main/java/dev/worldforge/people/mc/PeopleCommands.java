@@ -175,7 +175,7 @@ final class PeopleCommands {
                                                                                                                 StringArgumentType.getString(c, "equipment")))))))))))))
                         .then(Commands.literal("list").executes(c -> listNpcTemplates(c.getSource())))
                         .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word())
-                                .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id")))))
+                                .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id"))))))
                 .then(Commands.literal("createfromtemplate")
                         .then(Commands.argument("name", StringArgumentType.string())
                                 .then(Commands.argument("id", StringArgumentType.word())
@@ -184,7 +184,7 @@ final class PeopleCommands {
                                         .then(Commands.argument("squad", StringArgumentType.word())
                                                 .executes(c -> createFromTemplate(c.getSource(),
                                                         StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "id"),
-                                                        StringArgumentType.getString(c, "squad"))))))
+                                                        StringArgumentType.getString(c, "squad")))))))
                 .then(Commands.literal("edit")
                         .executes(c -> openLookedAtNpc(c.getSource())))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
