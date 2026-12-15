@@ -36,6 +36,9 @@ public final class SettleCommands {
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> found(c.getSource(), StringArgumentType.getString(c, "name")))))
                 .then(Commands.literal("list").executes(c -> list(c.getSource())))
                 .then(Commands.literal("info").executes(c -> info(c.getSource())))
+                .then(Commands.literal("recruit")
+                        .then(Commands.argument("template", StringArgumentType.word())
+                                .executes(c -> recruit(c.getSource(), StringArgumentType.getString(c, "template")))))
                 .then(Commands.literal("workers")
                         .then(Commands.literal("add")
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
@@ -259,6 +262,35 @@ public final class SettleCommands {
                 }))));
     }
 
+    /** Recruits one user-authored NPC from a completed, owned, staffed production building. */
+    private static int recruit(CommandSourceStack source, String templateId) {
+        net.minecraft.server.level.ServerPlayer player;
+        try { player = source.getPlayerOrException(); }
+        catch (Exception unavailable) { source.sendFailure(Component.literal("Найм доступен только игроку.")); return 0; }
+        String owner = player.getUUID().toString();
+        SettleMod.RecruitmentSite site = SettleMod.unitProductionSite(player.serverLevel(), owner, templateId,
+                player.getX(), player.getZ());
+        if (site == null) { source.sendFailure(Component.literal("Нет готового принадлежащего вам производственного здания с тренером и готовым юнитом по шаблону " + templateId)); return 0; }
+        Colony colony = site.colony();
+        if (SettleMod.actionsBlocked()) { source.sendFailure(Component.literal("Изменения поселений заблокированы до восстановления сохранения.")); return 0; }
+        if (!colony.s.consumeUnitOutput(site.building().uid, templateId)) {
+            source.sendFailure(Component.literal("Готовый юнит уже забран или отсутствует.")); return 0;
+        }
+        if (!SettleMod.persistActionMutation(source.getServer(), colony)) {
+            colony.s.refundUnitOutput(site.building().uid, templateId);
+            source.sendFailure(Component.literal("Не удалось сохранить списание юнита; найм остановлен.")); return 0;
+        }
+        String generatedName = templateId.replace('_', ' ') + " " + java.util.UUID.randomUUID().toString().substring(0, 8);
+        boolean created = net.minecraftforge.fml.ModList.get().isLoaded("wf_people")
+                && dev.worldforge.people.mc.PeopleMod.createProductionNpc(player, generatedName, templateId, site.spawn());
+        if (!created) {
+            if (colony.s.refundUnitOutput(site.building().uid, templateId)) SettleMod.persistActionMutation(source.getServer(), colony);
+            source.sendFailure(Component.literal("NPC не создан. Производственный юнит возвращён в буфер здания, если сохранение доступно."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Нанят юнит по шаблону " + templateId + " из здания " + site.building().def.name), true);
+        return 1;
+    }
     private static int order(CommandContext<CommandSourceStack> c, Order o) {
         CommandSourceStack source = c.getSource();
         Colony colony = SettleMod.nearest(source.getLevel(), source.getPosition().x, source.getPosition().z);
