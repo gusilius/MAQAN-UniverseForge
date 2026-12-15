@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.goal.Goal;
 import java.util.EnumSet;
 import java.util.Map;
@@ -44,6 +45,14 @@ public final class ExternalMobController {
     private static final String FORMATION_TARGET = "formation_target";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
+    private static int activeCommandMovementGoals;
+    private static int activeCommandTargetGoals;
+
+    static CommandGoalMetrics commandGoalMetrics() {
+        return new CommandGoalMetrics(COMMAND_GOALS.size(), activeCommandMovementGoals, activeCommandTargetGoals);
+    }
+
+    record CommandGoalMetrics(int attachedLeases, int activeMovementGoals, int activeTargetGoals) {}
 
     /**
      * Extension point for mod-specific attacks which are not exposed through
@@ -625,6 +634,8 @@ public final class ExternalMobController {
         private String owner = "";
         private UUID attackTarget;
         private int repathDelay;
+        private BlockPos lastNavigationTarget;
+        private UUID lastNavigationEntity;
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
@@ -649,12 +660,36 @@ public final class ExternalMobController {
 
         @Override public boolean canContinueToUse() { return isControlled(mob) && order != null; }
 
-        @Override public void start() { repathDelay = 0; }
+        @Override public void start() {
+            repathDelay = 0;
+            activeCommandMovementGoals++;
+        }
 
         @Override public void stop() {
+            activeCommandMovementGoals = Math.max(0, activeCommandMovementGoals - 1);
             // Do not cancel a navigation path created by a native controller after the
             // WorldForge lease ends. The current commanded path is replaced by native AI.
             order = null;
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+        }
+
+        private void requestNavigation(double x, double y, double z, double speed, Entity target) {
+            BlockPos destination = BlockPos.containing(x, y, z);
+            UUID targetId = target == null ? null : target.getUUID();
+            if (destination.equals(lastNavigationTarget)
+                    && java.util.Objects.equals(targetId, lastNavigationEntity)
+                    && !mob.getNavigation().isDone()) return;
+            if (target == null) mob.getNavigation().moveTo(x, y, z, speed);
+            else mob.getNavigation().moveTo(target, speed);
+            lastNavigationTarget = destination.immutable();
+            lastNavigationEntity = targetId;
+        }
+
+        private void stopCommandNavigation() {
+            mob.getNavigation().stop();
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
         }
 
         @Override public void tick() {
@@ -663,7 +698,7 @@ public final class ExternalMobController {
             String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
             if (profile.isBlank()) profile = "balanced";
             if (active == null) {
-                navigation.stop();
+                stopCommandNavigation();
                 return;
             }
             switch (active.kind()) {
@@ -671,13 +706,13 @@ public final class ExternalMobController {
                     if (--repathDelay <= 0 || navigation.isDone()) {
                         double x = active.x(), z = active.z();
                         repathDelay = 10;
-                        navigation.moveTo(x, mob.getY(), z, movementSpeed());
+                        requestNavigation(x, mob.getY(), z, movementSpeed(), null);
                     }
                     mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
                 }
                 case ATTACK -> {
                     if ("passive".equals(profile)) {
-                        navigation.stop();
+                        stopCommandNavigation();
                         return;
                     }
                     Entity target = findInMobLevel(mob, parseUuid(active.target()));
@@ -696,10 +731,10 @@ public final class ExternalMobController {
                     if (distanceSq > attackRange * attackRange) {
                         if (defensive) {
                             // Defensive profile holds its ground instead of chasing beyond its guard radius.
-                            navigation.stop();
+                            stopCommandNavigation();
                         } else if (--repathDelay <= 0 || navigation.isDone()) {
                             repathDelay = 5;
-                            navigation.moveTo(living, movementSpeed());
+                            requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
                         }
                     } else {
                         navigation.stop();
@@ -724,11 +759,11 @@ public final class ExternalMobController {
                     if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
                             && (--repathDelay <= 0 || navigation.isDone())) {
                         repathDelay = 10;
-                        navigation.moveTo(followed, movementSpeed());
-                    } else if (followed == null || followed == mob) navigation.stop();
+                        requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
+                    } else if (followed == null || followed == mob) stopCommandNavigation();
                     if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
                 }
-                case HOLD, STOP -> navigation.stop();
+                case HOLD, STOP -> stopCommandNavigation();
                 default -> { }
             }
             boolean reached = switch (active.kind()) {
@@ -772,6 +807,8 @@ public final class ExternalMobController {
             this.mob = mob;
             setFlags(EnumSet.of(Flag.TARGET));
         }
+        @Override public void start() { activeCommandTargetGoals++; }
+        @Override public void stop() { activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1); }
         private void update(Squads.Order next) {
             order = next;
             UUID requested = next != null && next.kind() == Squads.Kind.ATTACK
