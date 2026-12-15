@@ -145,11 +145,6 @@ final class ModEntityNpcFactory {
                 player.sendSystemMessage(Component.literal("Способность отсутствует в каталоге: " + abilityId));
                 return 0;
             }
-            if (ability.requiredLevel() > dev.worldforge.people.CharacterDevelopment.level(
-                    PeopleMod.authority().acquireGlobal(globalId).get())) {
-                player.sendSystemMessage(Component.literal("Способность требует более высокий уровень: " + abilityId));
-                return 0;
-            }
             for (var requirement : ability.requiredAttributes().entrySet()) {
                 int index = java.util.Arrays.asList(dev.worldforge.people.CharacterStats.ATTRS).indexOf(requirement.getKey());
                 if (index < 0 || stats[index] < requirement.getValue()) {
@@ -172,6 +167,13 @@ final class ModEntityNpcFactory {
                 return 0;
             }
             Character character = lease.get();
+            for (String abilityId : abilities) {
+                var ability = dev.worldforge.people.CharacterAbilityCatalog.find(abilityId).orElse(null);
+                if (ability == null || ability.requiredLevel() > dev.worldforge.people.CharacterDevelopment.level(character)) {
+                    player.sendSystemMessage(Component.literal("Способность недоступна на текущем уровне: " + abilityId));
+                    return 0;
+                }
+            }
             character.name = cleanName;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
