@@ -13,7 +13,7 @@ class FormationAssignmentTest {
         List<Formations.Slot> slots = Formations.slots(Formations.Type.LINE, 3, 1.7);
 
         int[] assignment = Formations.assign(roles, slots,
-                List.of(new double[]{Double.NaN}, null));
+                java.util.Arrays.asList(new double[]{Double.NaN}, null));
 
         assertEquals(3, assignment.length);
         assertEquals(3, java.util.Arrays.stream(assignment).distinct().count());
