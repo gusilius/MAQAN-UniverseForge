@@ -28,7 +28,7 @@ public final class Building {
     }
     public void setUnitTemplate(String id) {
         if (id == null || id.isBlank()) { unitTemplateOverride = ""; return; }
-        if (id.equalsIgnoreCase("none")) { unitTemplateOverride = "__disabled__"; return; }
+        if (id.equalsIgnoreCase("none") || id.equals("__disabled__")) { unitTemplateOverride = "__disabled__"; return; }
         if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) throw new IllegalArgumentException("Некорректный ID шаблона NPC");
         unitTemplateOverride = id;
     }
