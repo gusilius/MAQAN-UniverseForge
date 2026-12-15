@@ -149,7 +149,7 @@ public class TroopEntity extends PathfinderMob {
             throw new IllegalArgumentException("supply multipliers must be finite");
         supplyCombatMultiplier = Math.max(0.65, Math.min(1.0, combatMultiplier));
         supplyMovementMultiplier = Math.max(0.70, Math.min(1.0, movementMultiplier));
-        if (Math.abs(supplyCombatMultiplier - appliedSupplyCombatMultiplier) > 0.001) {
+        if (Double.isNaN(appliedSupplyCombatMultiplier) || Math.abs(supplyCombatMultiplier - appliedSupplyCombatMultiplier) > 0.001) {
             var attack = getAttribute(Attributes.ATTACK_DAMAGE);
             if (attack != null) {
                 attack.removeModifier(SUPPLY_DAMAGE_MOD);
@@ -160,7 +160,7 @@ public class TroopEntity extends PathfinderMob {
             }
             appliedSupplyCombatMultiplier = supplyCombatMultiplier;
         }
-        if (Math.abs(supplyMovementMultiplier - appliedSupplyMovementMultiplier) > 0.001) {
+        if (Double.isNaN(appliedSupplyMovementMultiplier) || Math.abs(supplyMovementMultiplier - appliedSupplyMovementMultiplier) > 0.001) {
             var speed = getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null) {
                 speed.removeModifier(SUPPLY_SPEED_MOD);
@@ -181,7 +181,7 @@ public class TroopEntity extends PathfinderMob {
     public void setDamageMult(double m) {
         double injury=TroopsMod.injuryCombatMultiplier(this);
         double effective=m*injury;
-        if (Math.abs(effective - appliedDamageMultiplier) > 0.01) {
+        if (Double.isNaN(appliedDamageMultiplier) || Math.abs(effective - appliedDamageMultiplier) > 0.01) {
             var ai = getAttribute(Attributes.ATTACK_DAMAGE);
             if (ai != null) {
                 ai.removeModifier(MORALE_MOD);
@@ -192,7 +192,7 @@ public class TroopEntity extends PathfinderMob {
             appliedDamageMultiplier = effective;
         }
         double speedFactor = Math.max(0.70, injury);
-        if (Math.abs(speedFactor - appliedInjurySpeedFactor) > 0.01) {
+        if (Double.isNaN(appliedInjurySpeedFactor) || Math.abs(speedFactor - appliedInjurySpeedFactor) > 0.01) {
             var speed = getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null) {
                 speed.removeModifier(INJURY_SPEED_MOD);
