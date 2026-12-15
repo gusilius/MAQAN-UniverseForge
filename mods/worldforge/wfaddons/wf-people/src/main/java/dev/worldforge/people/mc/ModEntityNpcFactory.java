@@ -115,7 +115,7 @@ final class ModEntityNpcFactory {
         }
         java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment = new java.util.TreeMap<>();
         if (rawEquipment != null && !rawEquipment.isBlank() && !rawEquipment.equalsIgnoreCase("none")) {
-            for (String token : rawEquipment.split(",", -1)) {
+            for (String token : splitEquipmentEntries(rawEquipment)) {
                 String[] pair = token.trim().split("=", 2);
                 String slot = pair.length == 2 ? pair[0].trim().toLowerCase(java.util.Locale.ROOT) : "";
                 String itemName = pair.length == 2 ? pair[1].trim() : "";
@@ -295,6 +295,47 @@ final class ModEntityNpcFactory {
         }
         player.sendSystemMessage(Component.literal("Профиль NPC обновлён и сохранён. Сущность не пересоздавалась."));
         return 1;
+    }
+
+    /**
+     * Splits equipment assignments on commas outside SNBT compounds and quoted strings.
+     * SNBT itself commonly contains commas, so String.split(",") corrupts valid stacks.
+     */
+    private static java.util.List<String> splitEquipmentEntries(String input) {
+        java.util.List<String> entries = new java.util.ArrayList<>();
+        StringBuilder token = new StringBuilder();
+        int compoundDepth = 0;
+        boolean quoted = false;
+        boolean escaped = false;
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            if (quoted) {
+                token.append(ch);
+                if (escaped) escaped = false;
+                else if (ch == '\\\\') escaped = true;
+                else if (ch == '"') quoted = false;
+                continue;
+            }
+            if (ch == '"') {
+                quoted = true;
+                token.append(ch);
+            } else if (ch == '{') {
+                compoundDepth++;
+                token.append(ch);
+            } else if (ch == '}') {
+                compoundDepth--;
+                if (compoundDepth < 0) throw new IllegalArgumentException("Unexpected closing SNBT brace");
+                token.append(ch);
+            } else if (ch == ',' && compoundDepth == 0) {
+                if (!token.toString().isBlank()) entries.add(token.toString().trim());
+                token.setLength(0);
+            } else {
+                token.append(ch);
+            }
+        }
+        if (quoted || compoundDepth != 0) throw new IllegalArgumentException("Unclosed quote or SNBT compound");
+        if (!token.toString().isBlank()) entries.add(token.toString().trim());
+        return entries;
     }
 
     /**
