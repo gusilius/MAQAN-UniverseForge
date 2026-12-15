@@ -3144,6 +3144,31 @@ public final class CommandScreen extends Screen {
                 : "wf_settle:worker".equals(type)
                 ? new String[]{"professionId", "statusLabel", "workAreaLabel"}
                 : entity instanceof TroopEntity ? new String[]{"unitId", "moralePct"} : new String[0];
+        if (entity instanceof Mob) {
+            UUID uuid = entity.getUUID();
+            dev.worldforge.people.mc.client.ClientProfileCache.request(uuid);
+            Map<String, Object> profile = dev.worldforge.people.mc.client.ClientProfileCache.get(uuid);
+            if (!profile.isEmpty()) {
+                String profession = dev.worldforge.people.mc.client.ClientProfileCache.text(uuid, "profession");
+                String globalName = dev.worldforge.people.mc.client.ClientProfileCache.text(uuid, "name");
+                if (!globalName.isBlank()) details.add("Персонаж: " + globalName);
+                if (!profession.isBlank()) details.add("Профессия: " + profession);
+                Object level = profile.get("level");
+                if (level instanceof Number number) details.add("Уровень: " + number.intValue());
+                int command = dev.worldforge.people.mc.client.ClientProfileCache.number(uuid, "skills", "command");
+                int archery = dev.worldforge.people.mc.client.ClientProfileCache.number(uuid, "skills", "archery");
+                if (command > 0 || archery > 0) details.add("Командование " + command + " · Стрельба " + archery);
+                Object abilities = profile.get("abilities");
+                if (abilities instanceof List<?> list && !list.isEmpty()) {
+                    List<String> names = new ArrayList<>();
+                    for (Object raw : list) if (raw instanceof Map<?, ?> ability) {
+                        Object name = ability.get("name");
+                        if (name != null && names.size() < 3) names.add(String.valueOf(name));
+                    }
+                    if (!names.isEmpty()) details.add("Способности: " + String.join(", ", names));
+                }
+            }
+        }
         for (String method : methods) {
             try {
                 Object value = entity.getClass().getMethod(method).invoke(entity);
@@ -5702,6 +5727,11 @@ public final class CommandScreen extends Screen {
         int y = h - cardH - 8;
 
         int moraleSum = 0, moraleCount = 0;
+        for (String id : selected) {
+            LivingEntity selectedEntity = visible.get(id);
+            if (selectedEntity instanceof Mob)
+                dev.worldforge.people.mc.client.ClientProfileCache.request(selectedEntity.getUUID());
+        }
         for (int i = 0; i < shown; i++) {
             String id = selected.get(i);
             LivingEntity entity = visible.get(id);
