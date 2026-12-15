@@ -348,6 +348,10 @@ public final class NpcCreationScreen extends Screen {
         var data = ClientProfileCache.get(editingEntityUuid);
         if (data.isEmpty()) return;
         name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
+        if (Minecraft.getInstance().level != null) {
+            Entity selected = Minecraft.getInstance().level.getEntity(editingEntityUuid);
+            if (selected instanceof LivingEntity living) mobPreview = living;
+        }
         String professionId = String.valueOf(data.getOrDefault("profession", "none"));
         int professionChoice = professions.indexOf(professionId);
         if (professionChoice >= 0) professionIndex = professionChoice;
@@ -358,7 +362,7 @@ public final class NpcCreationScreen extends Screen {
         Object rawAttributes = data.get("attributes");
         if (rawAttributes instanceof java.util.Map<?, ?> values) {
             attributes.setValue(java.util.Arrays.stream(dev.worldforge.people.CharacterStats.ATTRS)
-                    .map(key -> String.valueOf(values.getOrDefault(key, 5)))
+                    .map(key -> { Object raw = values.get(key); return String.valueOf(raw == null ? 5 : raw); })
                     .collect(java.util.stream.Collectors.joining(",")));
         }
         Object rawAbilities = data.get("abilities");
