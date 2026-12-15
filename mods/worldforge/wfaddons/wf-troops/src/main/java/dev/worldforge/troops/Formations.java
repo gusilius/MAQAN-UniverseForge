@@ -159,15 +159,41 @@ public final class Formations {
      * чтобы строй не перекрещивался. roles[i] - роль i-го солдата; возвращает индекс места для каждого солдата.
      */
     public static int[] assign(List<String> roles, List<Slot> slots, List<double[]> currentLocal) {
+        if (roles == null || roles.isEmpty()) return new int[0];
         int n = roles.size();
+        if (slots == null || slots.size() < n)
+            throw new IllegalArgumentException("formation slots must cover every role");
+        for (int i = 0; i < n; i++) {
+            if (slots.get(i) == null || !Double.isFinite(slots.get(i).x())
+                    || !Double.isFinite(slots.get(i).z()))
+                throw new IllegalArgumentException("formation slot coordinates must be finite");
+        }
+
         Integer[] unitOrder = new Integer[n], slotOrder = new Integer[n];
         for (int i = 0; i < n; i++) { unitOrder[i] = i; slotOrder[i] = i; }
-        Arrays.sort(unitOrder, Comparator.<Integer>comparingInt(i -> rank(roles.get(i))).thenComparingDouble(i -> currentLocal == null ? 0 : currentLocal.get(i)[0]));
-        Arrays.sort(slotOrder, Comparator.<Integer>comparingDouble(i -> -slots.get(i).z()).thenComparingDouble(i -> slots.get(i).x()));
+        Arrays.sort(unitOrder, Comparator.<Integer>comparingInt(i -> rank(roles.get(i)))
+                .thenComparingDouble(i -> currentX(currentLocal, i)));
+        Arrays.sort(slotOrder, Comparator.<Integer>comparingDouble(i -> -slots.get(i).z())
+                .thenComparingDouble(i -> slots.get(i).x()));
         int[] res = new int[n];
         for (int k = 0; k < n; k++) res[unitOrder[k]] = slotOrder[k];
         return res;
     }
 
-    private static int rank(String role) { return switch (role) { case "melee" -> 0; case "cavalry" -> 1; case "ranged" -> 2; default -> 3; }; }
+    private static double currentX(List<double[]> currentLocal, int index) {
+        if (currentLocal == null || index >= currentLocal.size()) return 0.0;
+        double[] position = currentLocal.get(index);
+        return position != null && position.length > 0 && Double.isFinite(position[0])
+                ? position[0] : 0.0;
+    }
+
+    private static int rank(String role) {
+        if (role == null) return 3;
+        return switch (role.trim().toLowerCase(Locale.ROOT)) {
+            case "melee" -> 0;
+            case "cavalry" -> 1;
+            case "ranged" -> 2;
+            default -> 3;
+        };
+    }
 }
