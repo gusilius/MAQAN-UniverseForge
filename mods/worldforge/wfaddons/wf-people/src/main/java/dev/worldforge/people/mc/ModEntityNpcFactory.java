@@ -40,6 +40,16 @@ final class ModEntityNpcFactory {
                       int requestedAge, String requestedOrigin, String rawEntityType,
                       String squadId, String requestedRole, String requestedProfile,
                       String rawAttributes, String rawAbilities) {
+        return create(source, requestedName, requestedProfession, requestedGender, requestedCulture, requestedTraits,
+                requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole, requestedProfile,
+                rawAttributes, rawAbilities, "", "");
+    }
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType,
+                      String squadId, String requestedRole, String requestedProfile,
+                      String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception unavailable) {
@@ -138,6 +148,36 @@ final class ModEntityNpcFactory {
             }
         }
 
+        final java.util.Map<String, Integer> parsedSkills = new java.util.TreeMap<>();
+        String skillsRaw = rawSkills == null ? "" : rawSkills.trim();
+        if (!skillsRaw.isBlank() && !skillsRaw.equalsIgnoreCase("none")) {
+            for (String pair : skillsRaw.split(",", -1)) {
+                String[] parts = pair.trim().split(":", -1);
+                if (parts.length != 2 || dev.worldforge.people.CharacterStats.skill(parts[0]) == null || parsedSkills.containsKey(parts[0])) {
+                    mob.discard(); source.sendFailure(Component.literal("Навык должен иметь формат skill_id:0..100 и существовать в каталоге.")); return 0;
+                }
+                try { int rank = Integer.parseInt(parts[1]); if (rank < 0 || rank > 100) throw new NumberFormatException(); parsedSkills.put(parts[0], rank); }
+                catch (NumberFormatException invalid) { mob.discard(); source.sendFailure(Component.literal("Уровень навыка должен быть от 0 до 100.")); return 0; }
+            }
+            if (parsedSkills.size() > 64) { mob.discard(); source.sendFailure(Component.literal("Слишком много навыков в профиле.")); return 0; }
+        }
+        final java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> parsedEquipment = new java.util.TreeMap<>();
+        String equipmentRaw = rawEquipment == null ? "" : rawEquipment.trim();
+        if (!equipmentRaw.isBlank() && !equipmentRaw.equalsIgnoreCase("none")) {
+            for (String pair : equipmentRaw.split(",", -1)) {
+                String[] parts = pair.trim().split("=", 2);
+                if (parts.length != 2 || parsedEquipment.containsKey(parts[0])
+                        || !java.util.Set.of("head", "chest", "legs", "feet", "mainhand", "offhand").contains(parts[0])) {
+                    mob.discard(); source.sendFailure(Component.literal("Экипировка: slot=item_id; допустимы head/chest/legs/feet/mainhand/offhand.")); return 0;
+                }
+                var itemId = net.minecraft.resources.ResourceLocation.tryParse(parts[1]);
+                var item = itemId == null ? null : ForgeRegistries.ITEMS.getValue(itemId);
+                if (item == null) { mob.discard(); source.sendFailure(Component.literal("Предмет экипировки не найден: " + parts[1])); return 0; }
+                parsedEquipment.put(parts[0], new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
+            }
+            if (parsedEquipment.size() > 6) { mob.discard(); source.sendFailure(Component.literal("Слишком много слотов экипировки.")); return 0; }
+        }
+
         CharacterRegistry registry = PeopleMod.registryFor(level);
         if (registry == null || !PeopleMod.playerRegistryAvailable()) {
             mob.discard();
@@ -186,8 +226,18 @@ final class ModEntityNpcFactory {
         // on the same Character record, without changing the source mob's native attributes.
         for (int i = 0; i < parsedAttributes.length; i++)
             character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], parsedAttributes[i]);
-        for (String ability : parsedAbilities)
+        for (Map.Entry<String, Integer> skill : parsedSkills.entrySet())
+            dev.worldforge.people.PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
+        if (!parsedEquipment.isEmpty())
+            dev.worldforge.people.CharacterInventory.replaceSnapshot(character, java.util.List.of(), parsedEquipment);
+        for (String ability : parsedAbilities) {
+            var definition = dev.worldforge.people.CharacterAbilityCatalog.find(ability).orElse(null);
+            if (definition == null || !dev.worldforge.people.CharacterAbilityCatalog.canLearn(character, definition)) {
+                character.alive = false; CharacterRegistry.recordCharacterMutation(character);
+                mob.discard(); source.sendFailure(Component.literal("Способность отсутствует в каталоге или не выполнены требования: " + ability)); return 0;
+            }
             dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability);
+        }
         CharacterRegistry.recordCharacterMutation(character);
 
         mob.moveTo(x + 0.5D, y, z + 0.5D, player.getYRot(), 0.0F);
