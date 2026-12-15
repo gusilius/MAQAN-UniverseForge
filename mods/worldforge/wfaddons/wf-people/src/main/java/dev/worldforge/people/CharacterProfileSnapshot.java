@@ -7,7 +7,7 @@ import java.util.*;
  * and can be refreshed without constructing, replacing or registering a Minecraft entity.
  */
 public record CharacterProfileSnapshot(String entityUuid, String globalId, String name,
-                                       String profession, String visualProfile, int level,
+                                       String profession, String visualProfile, String role, String behaviorProfile, int level,
                                        Map<String, Integer> attributes, Map<String, Integer> skills,
                                        List<Ability> abilities, Map<String, Equipment> equipment) {
     public record Ability(String id, String name, String category, String effect) { }
@@ -19,6 +19,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         name = clean(name, 96);
         profession = clean(profession, 96);
         visualProfile = clean(visualProfile, 96);
+        role = clean(role, 32);
+        behaviorProfile = clean(behaviorProfile, 32);
         level = Math.max(1, Math.min(1000, level));
         attributes = immutableMap(attributes, 32);
         skills = immutableMap(skills, 96);
@@ -50,6 +52,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         Object visual = character.props.get("visual.model_profile");
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
                 PopulationSimulation.profession(character), visual instanceof String value ? value : "",
+                String.valueOf(character.props.getOrDefault("npc.role", "general")),
+                String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
                 CharacterDevelopment.level(character), attributes, skills, abilities, equipment);
     }
 
@@ -62,6 +66,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         root.put("name", name);
         root.put("profession", profession);
         root.put("visualProfile", visualProfile);
+        root.put("role", role);
+        root.put("behaviorProfile", behaviorProfile);
         root.put("level", level);
         root.put("attributes", attributes);
         root.put("skills", skills);
