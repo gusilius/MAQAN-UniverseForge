@@ -3672,7 +3672,8 @@ public final class CommandScreen extends Screen {
         int blockX = net.minecraft.util.Mth.floor(point.x);
         int blockZ = net.minecraft.util.Mth.floor(point.z);
         BlockPos column = new BlockPos(blockX, minecraft.level.getMinBuildHeight() + 1, blockZ);
-        if (!minecraft.level.hasChunkAt(column)) return null;
+        if (minecraft.level.getChunk(blockX >> 4, blockZ >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null) return null;
         // Use the very same resolved cursor point that RTS hover/highlight uses.
         // Replacing its Y with a second heightmap query made the formation anchor
         // jump to a different block column (often below an overhang or onto a trunk).
