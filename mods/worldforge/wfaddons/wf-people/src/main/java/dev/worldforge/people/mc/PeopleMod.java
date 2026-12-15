@@ -666,7 +666,7 @@ public class PeopleMod {
 
     /** Creates a settlement-produced unit through the same canonical Character + original Mob factory. */
     public static boolean createProductionNpc(ServerPlayer player, String name, String templateId, BlockPos spawn) {
-        if (player == null || player.server == null || spawn == null || templateId == null) return false;
+        if (player == null || player.getServer() == null || spawn == null || templateId == null) return false;
         try {
             Map<String, Object> template = NpcTemplateStore.get(player.getServer(), templateId);
             if (template.isEmpty()) return false;
