@@ -42,6 +42,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -199,6 +200,18 @@ public class PeopleMod {
         MinecraftForge.EVENT_BUS.register(new PlayerInventoryBridge());
         MinecraftForge.EVENT_BUS.register(new CharacterInventoryEvents());
         MinecraftForge.EVENT_BUS.register(new RuntimeStressLab());
+        MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreModMobCharacterAttributes);
+    }
+
+    /**
+     * Source mod entities keep their own EntityType and UUID. When an already configured
+     * body re-enters a level (including after chunk reload), rebuild only WorldForge's
+     * additive modifiers from the entity's persisted projection.
+     */
+    private static void restoreModMobCharacterAttributes(EntityJoinLevelEvent event) {
+        if (event == null || event.getLevel().isClientSide()) return;
+        if (event.getEntity() instanceof net.minecraft.world.entity.Mob mob)
+            MobCharacterAttributes.restore(mob);
     }
 
     private static void onAttributes(EntityAttributeCreationEvent e) {
