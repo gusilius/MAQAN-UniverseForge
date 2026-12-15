@@ -33,7 +33,12 @@ public final class CharacterProfileNet {
     }
 
     public static void request(UUID entityUuid) {
-        if (entityUuid != null && registered) CHANNEL.sendToServer(new Request(entityUuid));
+        if (entityUuid != null && registered) CHANNEL.sendToServer(new Request(entityUuid, ""));
+    }
+
+    public static void requestGlobal(String globalId) {
+        if (globalId != null && !globalId.isBlank() && registered)
+            CHANNEL.sendToServer(new Request(null, globalId));
     }
 
     public static void send(ServerPlayer player, CharacterProfileSnapshot snapshot) {
@@ -41,14 +46,24 @@ public final class CharacterProfileNet {
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Response(snapshot.toPayload()));
     }
 
-    private record Request(UUID entityUuid) {
-        static void encode(Request message, FriendlyByteBuf buffer) { buffer.writeUUID(message.entityUuid); }
-        static Request decode(FriendlyByteBuf buffer) { return new Request(buffer.readUUID()); }
+    private record Request(UUID entityUuid, String globalId) {
+        static void encode(Request message, FriendlyByteBuf buffer) {
+            buffer.writeBoolean(message.entityUuid != null);
+            if (message.entityUuid != null) buffer.writeUUID(message.entityUuid);
+            buffer.writeUtf(message.globalId == null ? "" : message.globalId, 192);
+        }
+        static Request decode(FriendlyByteBuf buffer) {
+            UUID uuid = buffer.readBoolean() ? buffer.readUUID() : null;
+            return new Request(uuid, buffer.readUtf(192));
+        }
         static void handle(Request message, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
             ServerPlayer sender = context.getSender();
             context.enqueueWork(() -> {
-                if (sender != null) PeopleMod.sendCharacterProfile(sender, message.entityUuid);
+                if (sender != null) {
+                    if (message.entityUuid != null) PeopleMod.sendCharacterProfile(sender, message.entityUuid);
+                    else PeopleMod.sendCharacterProfile(sender, message.globalId);
+                }
             });
             context.setPacketHandled(true);
         }
