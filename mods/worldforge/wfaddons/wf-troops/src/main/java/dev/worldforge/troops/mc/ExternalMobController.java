@@ -41,10 +41,22 @@ public final class ExternalMobController {
         boolean supports(Mob mob);
         default String displayName() { return id(); }
         default String capabilities() { return "custom attack"; }
+        /** Explicit capability flags used by the server-authoritative mob catalogue. */
+        default boolean supportsMelee(Mob mob) { return false; }
+        default boolean supportsRanged(Mob mob) { return false; }
+        default boolean supportsSpecial(Mob mob) { return true; }
+        /** True only when this adapter can safely suspend a mod's non-GoalSelector AI. */
+        default boolean supportsCustomAi(Mob mob) { return false; }
+        /** Called once when WorldForge takes control; true means native custom AI was suspended. */
+        default boolean beginControl(Mob mob) { return false; }
+        /** Must restore exactly the state captured by beginControl. */
+        default void endControl(Mob mob) {}
         /** Return true when the adapter handled this attack request. */
         boolean attack(Mob attacker, LivingEntity target, float distanceFactor);
     }
     private static final CopyOnWriteArrayList<CombatAdapter> COMBAT_ADAPTERS = new CopyOnWriteArrayList<>();
+    private record CustomAiLease(Mob mob, java.util.List<CombatAdapter> adapters) {}
+    private static final Map<UUID, CustomAiLease> CUSTOM_AI_LEASES = new ConcurrentHashMap<>();
 
     public static void registerCombatAdapter(CombatAdapter adapter) {
         if (adapter == null || adapter.id() == null || adapter.id().isBlank())
@@ -83,16 +95,31 @@ public final class ExternalMobController {
         boolean movementAttribute = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) != null;
         boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
         java.util.List<String> adapters = adapterCapabilitiesFor(mob);
-        String special = adapters.isEmpty() ? "не обнаружены зарегистрированные адаптеры"
-                : "поддерживается через адаптер";
+        boolean adapterMelee = false, adapterRanged = false, adapterSpecial = false, customAi = false;
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (!adapter.supports(mob)) continue;
+                adapterMelee |= adapter.supportsMelee(mob);
+                adapterRanged |= adapter.supportsRanged(mob);
+                adapterSpecial |= adapter.supportsSpecial(mob);
+                customAi |= adapter.supportsCustomAi(mob);
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.warn("wf_troops: compatibility probe failed for adapter {}", adapter.id(), failure);
+            }
+        }
+        String melee = adapterMelee ? "адаптерная оригинальная атака"
+                : "доступен doHurtTarget; особые удары требуют адаптера";
+        String rangedStatus = ranged || adapterRanged ? "поддерживается штатным интерфейсом/адаптером"
+                : "не обнаружен RangedAttackMob или адаптер дальнего боя";
+        String special = adapterSpecial ? "зарегистрирован специальный адаптер"
+                : "специальная атака не обнаружена";
+        String targetControl = mob.targetSelector == null ? "нет стандартного TargetSelector"
+                : customAi ? "GoalSelector + адаптер нестандартного AI"
+                : "стандартный GoalSelector; нестандартный AI требует отдельного адаптера";
         return new MobCompatibilityPacket(
                 net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()).toString(),
                 navigation && movementAttribute ? "поддерживается (навигация + скорость)" : "ограничено (нет навигации или атрибута скорости)",
-                "доступен оригинальный doHurtTarget; фактическая атака зависит от AI сущности",
-                ranged ? "поддерживается через оригинальный RangedAttackMob" : "интерфейс дальнего боя не найден",
-                special,
-                mob.targetSelector != null ? "GoalSelector доступен; совместимость сторонних целей требует проверки" : "нет TargetSelector",
-                adapters);
+                melee, rangedStatus, special, targetControl, adapters);
     }
 
     private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
@@ -160,13 +187,8 @@ public final class ExternalMobController {
         if (squadId.isBlank() || data.getString(OWNER).isBlank()) return false;
         Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
         if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
-        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
-        if (lease != null) {
-            mob.goalSelector.removeGoal(lease.movement());
-            mob.targetSelector.removeGoal(lease.targeting());
-            lease.movement().stop();
-            lease.targeting().stop();
-        }
+        detachCommandGoals(mob);
+        restoreCustomAi(mob);
         data.remove(OWNER);
         data.remove(SQUAD);
         data.remove(ROLE);
@@ -210,6 +232,7 @@ public final class ExternalMobController {
 
     private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+            acquireCustomAi(mob);
             CommandGoal movement = new CommandGoal(mob);
             CommandTargetGoal targeting = new CommandTargetGoal(mob);
             mob.goalSelector.addGoal(0, movement);
@@ -221,19 +244,46 @@ public final class ExternalMobController {
         lease.targeting().update(order);
     }
 
+    private static void acquireCustomAi(Mob mob) {
+        java.util.List<CombatAdapter> acquired = new java.util.ArrayList<>();
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob) && adapter.supportsCustomAi(mob) && adapter.beginControl(mob))
+                    acquired.add(adapter);
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} could not acquire {}", adapter.id(), mob.getType(), failure);
+            }
+        }
+        if (!acquired.isEmpty()) CUSTOM_AI_LEASES.put(mob.getUUID(), new CustomAiLease(mob, java.util.List.copyOf(acquired)));
+    }
+
+    private static void restoreCustomAi(Mob mob) {
+        CustomAiLease lease = CUSTOM_AI_LEASES.remove(mob.getUUID());
+        if (lease == null) return;
+        for (CombatAdapter adapter : lease.adapters()) {
+            try { adapter.endControl(mob); }
+            catch (RuntimeException failure) {
+                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} failed to restore {}", adapter.id(), mob.getType(), failure);
+            }
+        }
+    }
+
+    private static void detachCommandGoals(Mob mob) {
+        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
+        if (lease == null) return;
+        mob.goalSelector.removeGoal(lease.movement());
+        mob.targetSelector.removeGoal(lease.targeting());
+        lease.movement().stop();
+        lease.targeting().stop();
+    }
+
     /** Drop cached controller references when an entity unloads; UUID is stable across reloads. */
     static void forget(Entity entity) {
         if (!(entity instanceof Mob mob)) return;
-        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
-        if (lease != null) {
-            // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
-            // old goal instances from their selectors so EntityJoinLevelEvent can
-            // attach exactly one fresh lease to the same canonical mob UUID.
-            mob.goalSelector.removeGoal(lease.movement());
-            mob.targetSelector.removeGoal(lease.targeting());
-            lease.movement().stop();
-            lease.targeting().stop();
-        }
+        // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
+        // old goal instances and restore adapter-owned AI before a fresh lease is attached.
+        detachCommandGoals(mob);
+        restoreCustomAi(mob);
     }
 
     static void clear() {
@@ -242,6 +292,15 @@ public final class ExternalMobController {
             lease.targeting().stop();
         }
         COMMAND_GOALS.clear();
+        for (CustomAiLease lease : CUSTOM_AI_LEASES.values()) {
+            for (CombatAdapter adapter : lease.adapters()) {
+                try { adapter.endControl(lease.mob()); }
+                catch (RuntimeException failure) {
+                    TroopsMod.LOGGER.error("wf_troops: failed to restore custom AI adapter {}", adapter.id(), failure);
+                }
+            }
+        }
+        CUSTOM_AI_LEASES.clear();
     }
 
     static void step(MinecraftServer server, Squads.Squad squad) {
