@@ -138,19 +138,21 @@ final class ModEntityNpcFactory {
                     }
                     try {
                         net.minecraft.nbt.CompoundTag stackTag = net.minecraft.nbt.TagParser.parseTag(rawSnbt);
-                        String taggedId = stackTag.getString("id");
-                        int taggedCount = stackTag.contains("Count", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
-                                ? stackTag.getByte("Count") : 1;
-                        if (!taggedId.equals(itemSpec) || taggedCount != 1) {
-                            player.sendSystemMessage(Component.literal("SNBT предмета должен содержать тот же id и Count:1."));
+                        if (!stackTag.contains("id", net.minecraft.nbt.Tag.TAG_STRING)
+                                || !stackTag.contains("Count", net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)) {
+                            player.sendSystemMessage(Component.literal("SNBT должен содержать строковый id и числовой Count."));
                             return 0;
                         }
                         net.minecraft.world.item.ItemStack decoded = net.minecraft.world.item.ItemStack.of(stackTag);
-                        if (decoded.isEmpty()) {
-                            player.sendSystemMessage(Component.literal("SNBT не содержит допустимый предмет."));
+                        if (decoded.isEmpty() || decoded.getCount() != 1
+                                || !net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(decoded.getItem())
+                                        .toString().equals(itemSpec)) {
+                            player.sendSystemMessage(Component.literal("SNBT должен описывать ровно один предмет с указанным ID."));
                             return 0;
                         }
-                        stackData = stackTag.toString();
+                        // Persist the normalized 1.20.1 ItemStack serialization, including tag/components
+                        // represented by the target Forge version, rather than the untrusted input text.
+                        stackData = decoded.save(new net.minecraft.nbt.CompoundTag()).toString();
                     } catch (Exception malformedSnbt) {
                         player.sendSystemMessage(Component.literal("Некорректный SNBT предмета: " + malformedSnbt.getMessage()));
                         return 0;
