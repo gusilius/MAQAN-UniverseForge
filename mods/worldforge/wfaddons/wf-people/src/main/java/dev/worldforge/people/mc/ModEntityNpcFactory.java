@@ -151,9 +151,9 @@ final class ModEntityNpcFactory {
                             return 0;
                         }
                         net.minecraft.world.item.ItemStack decoded = net.minecraft.world.item.ItemStack.of(stackTag);
-                        if (decoded.isEmpty() || decoded.getCount() != 1
-                                || !net.minecraft.core.registries.Registries.ITEM.getKey(decoded.getItem())
-                                        .toString().equals(itemSpec)) {
+                        var decodedItemId = ForgeRegistries.ITEMS.getKey(decoded.getItem());
+                        if (decoded.isEmpty() || decoded.getCount() != 1 || decodedItemId == null
+                                || !decodedItemId.toString().equals(itemSpec)) {
                             player.sendSystemMessage(Component.literal("SNBT должен описывать ровно один предмет с указанным ID."));
                             return 0;
                         }
