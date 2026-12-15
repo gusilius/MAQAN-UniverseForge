@@ -16,6 +16,8 @@ public final class SettleViews {
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
+        m.put("npc_templates", net.minecraftforge.fml.ModList.get().isLoaded("wf_people")
+                ? dev.worldforge.people.mc.NpcTemplateStore.ids(sp.getServer()) : java.util.List.of());
         m.put("s", c.s.toJson());
         java.util.List<dev.worldforge.settle.CityRow> rows = new java.util.ArrayList<>();
         for (Colony x : SettleMod.COLONIES.values()) rows.add(dev.worldforge.settle.CityRow.of(x.s));
