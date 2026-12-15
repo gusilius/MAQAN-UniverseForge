@@ -52,13 +52,25 @@ final class ModEntityNpcFactory {
                       int requestedAge, String requestedOrigin, String rawEntityType,
                       String squadId, String requestedRole, String requestedProfile,
                       String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment) {
+        return create(source, requestedName, requestedProfession, requestedGender, requestedCulture, requestedTraits,
+                requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole, requestedProfile,
+                rawAttributes, rawAbilities, rawSkills, rawEquipment, null);
+    }
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType,
+                      String squadId, String requestedRole, String requestedProfile,
+                      String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment,
+                      BlockPos requestedSpawn) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception unavailable) {
             source.sendFailure(Component.literal("Создание модового NPC доступно только игроку."));
             return 0;
         }
-        if (!player.isCreative()) {
+        boolean productionSpawn = requestedOrigin != null && requestedOrigin.startsWith("production:");
+        if (!player.isCreative() && !productionSpawn) {
             source.sendFailure(Component.literal("Создание модовых NPC доступно в творческом режиме."));
             return 0;
         }
@@ -207,9 +219,11 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Реестр Character не готов; моб не создан."));
             return 0;
         }
-        BlockPos originPos = player.blockPosition();
-        int x = originPos.getX() + (player.getDirection().getStepX() * 2);
-        int z = originPos.getZ() + (player.getDirection().getStepZ() * 2);
+        BlockPos originPos = requestedSpawn == null ? player.blockPosition() : requestedSpawn;
+        int x = requestedSpawn == null
+                ? originPos.getX() + (player.getDirection().getStepX() * 2) : originPos.getX();
+        int z = requestedSpawn == null
+                ? originPos.getZ() + (player.getDirection().getStepZ() * 2) : originPos.getZ();
         BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
         if (level.getChunkSource().getChunkNow(sample.getX() >> 4, sample.getZ() >> 4) == null) {
             mob.discard();
