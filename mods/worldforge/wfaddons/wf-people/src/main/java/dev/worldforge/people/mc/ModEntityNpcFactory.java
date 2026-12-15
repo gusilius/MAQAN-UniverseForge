@@ -178,7 +178,8 @@ final class ModEntityNpcFactory {
             // Keep an in-memory rollback image until the forced WAL receipt is confirmed.
             // Character props are replaced, not mutated in-place, by the profile setters below.
             String previousName = character.name;
-            java.util.Map<String, Object> previousProps = new java.util.LinkedHashMap<>(character.props);
+            java.util.Map<String, Object> previousProps = deepCopyProperties(character.props);
+            String previousAbilityProjection = mob.getPersistentData().getString("wf_people_character_abilities");
             character.name = cleanName;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
@@ -205,7 +206,8 @@ final class ModEntityNpcFactory {
             if (!PeopleMod.persistCharacter(character, player.getServer())) {
                 character.name = previousName;
                 character.props.clear();
-                character.props.putAll(previousProps);
+                character.props.putAll(deepCopyProperties(previousProps));
+                mob.getPersistentData().putString("wf_people_character_abilities", previousAbilityProjection);
                 CharacterRegistry.recordCharacterMutation(character);
                 MobCharacterAttributes.apply(mob, character);
                 player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения отменены в памяти; повторите сохранение после восстановления хранилища."));
@@ -231,6 +233,35 @@ final class ModEntityNpcFactory {
         }
         player.sendSystemMessage(Component.literal("Профиль NPC обновлён и сохранён. Сущность не пересоздавалась."));
         return 1;
+    }
+
+    /**
+     * WAL rollback snapshot must not share nested mutable maps/lists with Character.props:
+     * skill and inventory writers mutate those containers in place.
+     */
+    private static java.util.Map<String, Object> deepCopyProperties(java.util.Map<String, Object> source) {
+        java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>();
+        source.forEach((key, value) -> copy.put(key, deepCopyProperty(value)));
+        return copy;
+    }
+
+    private static Object deepCopyProperty(Object value) {
+        if (value instanceof java.util.Map<?, ?> map) {
+            java.util.Map<Object, Object> copy = new java.util.LinkedHashMap<>();
+            map.forEach((key, nested) -> copy.put(key, deepCopyProperty(nested)));
+            return copy;
+        }
+        if (value instanceof java.util.List<?> list) {
+            java.util.List<Object> copy = new java.util.ArrayList<>(list.size());
+            for (Object nested : list) copy.add(deepCopyProperty(nested));
+            return copy;
+        }
+        if (value instanceof java.util.Set<?> set) {
+            java.util.Set<Object> copy = new java.util.LinkedHashSet<>();
+            for (Object nested : set) copy.add(deepCopyProperty(nested));
+            return copy;
+        }
+        return value;
     }
 
     static int create(CommandSourceStack source, String requestedName, String requestedProfession,
