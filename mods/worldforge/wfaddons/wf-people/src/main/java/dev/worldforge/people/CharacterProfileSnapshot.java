@@ -53,6 +53,36 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
                 CharacterDevelopment.level(character), attributes, skills, abilities, equipment);
     }
 
+    /** Bounded, versioned JSON projection used only on the network. */
+    public String toPayload() {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("version", 1);
+        root.put("entityUuid", entityUuid);
+        root.put("globalId", globalId);
+        root.put("name", name);
+        root.put("profession", profession);
+        root.put("visualProfile", visualProfile);
+        root.put("level", level);
+        root.put("attributes", attributes);
+        root.put("skills", skills);
+        List<Object> abilityRows = new ArrayList<>();
+        for (Ability ability : abilities) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", ability.id()); row.put("name", ability.name());
+            row.put("category", ability.category()); row.put("effect", ability.effect());
+            abilityRows.add(row);
+        }
+        root.put("abilities", abilityRows);
+        Map<String, Object> equipmentRows = new TreeMap<>();
+        equipment.forEach((slot, item) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", item.id()); row.put("count", item.count()); row.put("data", item.data());
+            equipmentRows.put(slot, row);
+        });
+        root.put("equipment", equipmentRows);
+        return dev.worldforge.mod.Json.write(root);
+    }
+
     private static Map<String, Integer> immutableMap(Map<String, Integer> source, int max) {
         if (source == null || source.isEmpty()) return Map.of();
         Map<String, Integer> result = new TreeMap<>();
