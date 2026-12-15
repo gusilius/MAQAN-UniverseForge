@@ -25,7 +25,11 @@ public final class NpcCreationScreen extends Screen {
     private int mobTypeIndex = -1;
     private LivingEntity mobPreview;
     private int profileIndex, professionIndex;
-    private EditBox name;\n    private EditBox squadId;\n    private int roleIndex, behaviorProfileIndex;\n    private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};\n    private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
+    private EditBox name;
+    private EditBox squadId;
+    private int roleIndex, behaviorProfileIndex;
+    private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};
+    private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
     private float yaw = 0.0F, zoom = 1.0F;
     private boolean dragging;
     private float previewSeconds;
