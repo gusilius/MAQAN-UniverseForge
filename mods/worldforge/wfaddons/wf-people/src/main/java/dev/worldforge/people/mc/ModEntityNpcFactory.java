@@ -313,7 +313,7 @@ final class ModEntityNpcFactory {
         if (input.length() > 196_608) throw new IllegalArgumentException("Equipment list exceeds size limit");
         java.util.List<String> entries = new java.util.ArrayList<>();
         StringBuilder token = new StringBuilder();
-        java.util.ArrayDeque<Character> nesting = new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<java.lang.Character> nesting = new java.util.ArrayDeque<>();
         boolean quoted = false;
         boolean escaped = false;
         for (int i = 0; i < input.length(); i++) {
