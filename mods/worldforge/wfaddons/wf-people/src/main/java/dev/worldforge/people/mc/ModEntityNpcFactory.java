@@ -161,6 +161,11 @@ final class ModEntityNpcFactory {
                 }
             }
         }
+        Character rollbackCharacter = null;
+        String rollbackName = null;
+        java.util.Map<String, Object> rollbackProps = null;
+        String rollbackAbilityProjection = null;
+        boolean durableProfileCommitted = false;
         try (var lease = authority.acquireGlobal(globalId)) {
             if (lease == null || !lease.get().alive) {
                 player.sendSystemMessage(Component.literal("Канонический Character недоступен."));
@@ -180,6 +185,10 @@ final class ModEntityNpcFactory {
             String previousName = character.name;
             java.util.Map<String, Object> previousProps = deepCopyProperties(character.props);
             String previousAbilityProjection = mob.getPersistentData().getString("wf_people_character_abilities");
+            rollbackCharacter = character;
+            rollbackName = previousName;
+            rollbackProps = previousProps;
+            rollbackAbilityProjection = previousAbilityProjection;
             character.name = cleanName;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
@@ -213,6 +222,7 @@ final class ModEntityNpcFactory {
                 player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения отменены в памяти; повторите сохранение после восстановления хранилища."));
                 return 0;
             }
+            durableProfileCommitted = true;
             // Reconcile the existing external-mob control projection too: the event handler
             // updates the current squad role/profile or refreshes a standalone control lease.
             if (net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) {
@@ -228,6 +238,20 @@ final class ModEntityNpcFactory {
             CharacterProfileNet.broadcast(mob,
                     dev.worldforge.people.CharacterProfileSnapshot.capture(uuid.toString(), character));
         } catch (RuntimeException failure) {
+            // Failures before the forced WAL receipt must restore both the canonical record
+            // and its live Mob projection. Once WAL is durable, never roll memory back behind it.
+            if (!durableProfileCommitted && rollbackCharacter != null && rollbackProps != null) {
+                rollbackCharacter.name = rollbackName;
+                rollbackCharacter.props.clear();
+                rollbackCharacter.props.putAll(deepCopyProperties(rollbackProps));
+                mob.getPersistentData().putString("wf_people_character_abilities", rollbackAbilityProjection);
+                CharacterRegistry.recordCharacterMutation(rollbackCharacter);
+                try {
+                    MobCharacterAttributes.apply(mob, rollbackCharacter);
+                } catch (RuntimeException projectionFailure) {
+                    failure.addSuppressed(projectionFailure);
+                }
+            }
             player.sendSystemMessage(Component.literal("Не удалось обновить NPC: " + failure.getMessage()));
             return 0;
         }
