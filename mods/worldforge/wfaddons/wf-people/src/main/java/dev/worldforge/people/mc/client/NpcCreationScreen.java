@@ -160,7 +160,7 @@ public final class NpcCreationScreen extends Screen {
         if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {
             ResourceLocation entityType = installedMobTypes.get(mobTypeIndex);
             String squad = squadId == null ? "" : squadId.getValue().trim();
-            String assignment = squad.isBlank() ? "" : " " + squad + " " + NPC_ROLES[roleIndex]
+            String assignment = " " + (squad.isBlank() ? "none" : squad) + " " + NPC_ROLES[roleIndex]
                     + " " + BEHAVIOR_PROFILES[behaviorProfileIndex];
             String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
             String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
