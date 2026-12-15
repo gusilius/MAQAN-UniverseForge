@@ -401,8 +401,13 @@ public final class NpcCreationScreen extends Screen {
             equipment.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
                     .map(entry -> {
                         Object raw = entry.getValue();
-                        String id = raw instanceof java.util.Map<?, ?> row ? String.valueOf(row.get("id")) : "";
-                        return entry.getKey() + "=" + id;
+                        if (!(raw instanceof java.util.Map<?, ?> row)) return "";
+                        String id = String.valueOf(row.getOrDefault("id", ""));
+                        String data = String.valueOf(row.getOrDefault("data", ""));
+                        // Preserve the complete canonical ItemStack payload (enchantments,
+                        // damage, custom name and modded NBT) when loading an existing profile.
+                        return id.isBlank() ? "" : entry.getKey() + "=" + id
+                                + (data.isBlank() ? "" : "@" + data);
                     }).filter(value -> !value.endsWith("="))
                     .collect(java.util.stream.Collectors.joining(",")));
         }
@@ -504,7 +509,7 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
         g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
         g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
-        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-100)", left + 12, top + 266, 0xFFB9C7D8);
+        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 266, 0xFFB9C7D8);
         g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
         g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 314, 0xFFB9C7D8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
