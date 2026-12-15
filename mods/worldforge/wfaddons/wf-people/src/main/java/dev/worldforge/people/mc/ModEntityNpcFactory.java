@@ -336,7 +336,8 @@ final class ModEntityNpcFactory {
         ExternalMobAdoptedEvent adoption = new ExternalMobAdoptedEvent(
                 mob, owner, character.globalId, safeSquad, safeRole, safeProfile);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(adoption);
-        if (!safeSquad.isEmpty() && (!adoption.handled() || !adoption.accepted())) {
+        if (net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")
+                && (!adoption.handled() || !adoption.accepted())) {
             registry.unbindEntity(character.id, "npc", mob.getUUID().toString());
             character.alive = false;
             CharacterRegistry.recordCharacterMutation(character);
