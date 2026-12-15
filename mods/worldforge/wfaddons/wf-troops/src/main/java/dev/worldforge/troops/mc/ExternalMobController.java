@@ -29,6 +29,10 @@ public final class ExternalMobController {
     private static final String ROLE = "role";
     private static final String LAST_ORDER = "last_order";
     private static final String PROFILE = "behavior_profile";
+    private static final String CONTROL_MODE = "control_mode";
+    private static final String CONTROL_VANILLA = "VANILLA";
+    private static final String CONTROLLED = "WORLD_FORGE_CONTROLLED";
+    private static final String CONTROL_UNSUPPORTED = "UNSUPPORTED";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
 
@@ -147,6 +151,7 @@ public final class ExternalMobController {
         if (!previousOwner.isBlank() && !previousOwner.equals(owner)) return false;
         data.putString(OWNER, owner);
         data.putString(ROLE, normalizeRole(role));
+        data.putString(CONTROL_MODE, CONTROLLED);
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
         return true;
@@ -169,6 +174,7 @@ public final class ExternalMobController {
         data.putString(OWNER, owner);
         data.putString(SQUAD, squadId);
         data.putString(ROLE, normalizeRole(role));
+        data.putString(CONTROL_MODE, CONTROLLED);
         // Keep the canonical wf-people identity alongside the physical UUID roster ref.
         // The mob remains the original entity; this is a cross-system identity pointer,
         // not a second participant record.
@@ -193,6 +199,7 @@ public final class ExternalMobController {
         data.remove(SQUAD);
         data.remove(ROLE);
         data.remove(PROFILE);
+        data.remove(CONTROL_MODE);
         mob.getPersistentData().put(ROOT, data);
         return true;
     }
@@ -223,6 +230,8 @@ public final class ExternalMobController {
         String squadId = data.getString(SQUAD);
         String owner = data.getString(OWNER);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        String controlMode = data.getString(CONTROL_MODE);
+        if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
         if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
                 || !TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
@@ -360,7 +369,8 @@ public final class ExternalMobController {
         @Override public void start() { repathDelay = 0; }
 
         @Override public void stop() {
-            mob.getNavigation().stop();
+            // Do not cancel a navigation path created by a native controller after the
+            // WorldForge lease ends. The current commanded path is replaced by native AI.
             order = null;
         }
 
@@ -484,8 +494,10 @@ public final class ExternalMobController {
         }
         @Override public void tick() {
             Squads.Order active = order;
+            // Only a direct ATTACK order owns target selection. For MOVE/HOLD/FOLLOW,
+            // clear only a target that WorldForge itself assigned; never erase a native
+            // mod AI target merely because the unit is enlisted.
             if (active == null || active.kind() != Squads.Kind.ATTACK) {
-                mob.setTarget(null);
                 return;
             }
             Entity target = TroopsMod.find(parseUuid(active.target()));
@@ -499,7 +511,9 @@ public final class ExternalMobController {
         String owner = data.getString(OWNER);
         String squadId = data.getString(SQUAD);
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
-        return !owner.isBlank() && squad != null && !squad.transientSelection
+        String controlMode = data.getString(CONTROL_MODE);
+        return (controlMode.isBlank() || CONTROLLED.equals(controlMode))
+                && !owner.isBlank() && squad != null && !squad.transientSelection
                 && owner.equals(squad.owner) && squadId.equals(data.getString(SQUAD))
                 && TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
