@@ -201,18 +201,41 @@ public final class ExternalMobController {
     private static void advanceDirectQueue(Mob mob) {
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
-        if (queue.isEmpty()) {
-            data.remove(DIRECT_ORDER); data.remove(QUEUED_ORDERS); mob.getPersistentData().put(ROOT, data);
-            CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+        Squads.Order nextOrder = null;
+        CompoundTag nextEncoded = null;
+
+        // Old/corrupt saves may contain malformed entries. Never leave the completed
+        // command installed when the next queue item cannot be decoded.
+        while (!queue.isEmpty()) {
+            CompoundTag candidate = queue.getCompound(0).copy();
+            queue.remove(0);
+            Squads.Order decoded = decodeOrder(candidate);
+            if (decoded != null && decoded.kind() != Squads.Kind.STOP) {
+                nextEncoded = candidate;
+                nextOrder = decoded;
+                break;
+            }
+        }
+
+        if (nextOrder == null) {
+            data.remove(DIRECT_ORDER);
+            data.remove(QUEUED_ORDERS);
+            mob.getPersistentData().put(ROOT, data);
             detachCommandGoals(mob);
             restoreCustomAi(mob);
             return;
         }
-        CompoundTag next = queue.getCompound(0).copy(); queue.remove(0); data.put(DIRECT_ORDER, next);
-        if (queue.isEmpty()) data.remove(QUEUED_ORDERS); else data.put(QUEUED_ORDERS, queue);
+
+        data.put(DIRECT_ORDER, nextEncoded);
+        if (queue.isEmpty()) data.remove(QUEUED_ORDERS);
+        else data.put(QUEUED_ORDERS, queue);
         mob.getPersistentData().put(ROOT, data);
-        Squads.Order order = decodeOrder(next); CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
-        if (lease != null && order != null) { lease.movement().update(order, data.getString(ROLE), data.getString(OWNER)); lease.targeting().update(order); }
+
+        CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+        if (lease != null) {
+            lease.movement().update(nextOrder, data.getString(ROLE), data.getString(OWNER));
+            lease.targeting().update(nextOrder);
+        }
     }
     /** Read-only capability inventory used by the existing mob catalog. */
     public static java.util.List<String> adapterCapabilitiesFor(Mob mob) {
@@ -400,7 +423,15 @@ public final class ExternalMobController {
         if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
         if (squadId.isBlank()) {
             Squads.Order direct = data.contains(DIRECT_ORDER) ? decodeOrder(data.getCompound(DIRECT_ORDER)) : null;
-            if (direct != null && !owner.isBlank()) attachStandalone(mob, direct, owner);
+            if (direct == null || direct.kind() == Squads.Kind.STOP) {
+                if (data.contains(DIRECT_ORDER) || data.contains(QUEUED_ORDERS)) {
+                    data.remove(DIRECT_ORDER);
+                    data.remove(QUEUED_ORDERS);
+                    mob.getPersistentData().put(ROOT, data);
+                }
+                return;
+            }
+            if (!owner.isBlank()) attachStandalone(mob, direct, owner);
             return;
         }
         if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
