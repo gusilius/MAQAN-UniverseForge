@@ -115,13 +115,17 @@ final class MobCharacterAttributes {
         if (!data.hasUUID("wf_people_character") && !data.contains("wf_people_character")) return false;
         int[] stats = data.getIntArray("wf_people_character_stats");
         if (stats.length == 5) apply(mob, stats);
-        String raw = data.getString("wf_people_character_abilities");
-        if (!raw.isBlank()) {
-            java.util.List<String> abilities = java.util.Arrays.stream(raw.split(","))
-                    .map(String::trim).filter(value -> !value.isBlank()).limit(16).toList();
+        // Presence is significant even when the value is empty: an empty canonical
+        // ability set must remove modifiers left by an older profile after a reload.
+        boolean hasAbilityProjection = data.contains("wf_people_character_abilities", net.minecraft.nbt.Tag.TAG_STRING);
+        if (hasAbilityProjection) {
+            String raw = data.getString("wf_people_character_abilities");
+            java.util.List<String> abilities = raw.isBlank() ? java.util.List.of()
+                    : java.util.Arrays.stream(raw.split(","))
+                            .map(String::trim).filter(value -> !value.isBlank()).limit(16).toList();
             applyAbilities(mob, abilities);
         }
-        return stats.length == 5 || data.contains("wf_people_character_abilities");
+        return stats.length == 5 || hasAbilityProjection;
     }
 
     private static int clamp(int value) { return Math.max(0, Math.min(20, value)); }
