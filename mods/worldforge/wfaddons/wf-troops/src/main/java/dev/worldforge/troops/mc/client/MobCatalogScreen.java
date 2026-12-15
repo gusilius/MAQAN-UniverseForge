@@ -178,9 +178,9 @@ public final class MobCatalogScreen extends Screen {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
         addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ И ВКЛЮЧИТЬ"), b -> create())
-                .bounds(x + 236, y + 216, 118, 24).build());
+                .bounds(x + 236, y + 244, 118, 24).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(x + 10, y + 242, 344, 18).build());
+                .bounds(x + 10, y + 278, 344, 18).build());
     }
 
     private void create() {
@@ -203,7 +203,7 @@ public final class MobCatalogScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
         int x = width / 2 - 220, y = height / 2 - 128;
-        g.fill(x, y, x + 440, y + 260, 0xEE101821);
+        g.fill(x, y, x + 440, y + 300, 0xEE101821);
         g.fill(x, y, x + 440, y + 2, 0xFFD4AD68);
         g.drawString(font, "КАТАЛОГ МОБОВ · ВСЕ УСТАНОВЛЕННЫЕ МОДЫ", x + 10, y + 10, 0xFFF1D9A4);
         String mod = mods.isEmpty() ? "Нет модов" : mods.get(Math.min(selectedMod, mods.size() - 1));
