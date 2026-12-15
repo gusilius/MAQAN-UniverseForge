@@ -12,6 +12,8 @@ public final class ClientProfileCache {
     private static final Set<UUID> REQUESTED = ConcurrentHashMap.newKeySet();
     private static final Map<String, Map<String, Object>> BY_GLOBAL_ID = new ConcurrentHashMap<>();
     private static final Set<String> REQUESTED_GLOBAL = ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Long> LAST_REQUEST = new ConcurrentHashMap<>();
+    private static final Map<String, Long> LAST_GLOBAL_REQUEST = new ConcurrentHashMap<>();
 
     private ClientProfileCache() { }
 
@@ -39,17 +41,26 @@ public final class ClientProfileCache {
     }
 
     public static void request(UUID uuid) {
-        if (uuid == null || PROFILES.containsKey(uuid) || !REQUESTED.add(uuid)) return;
+        if (uuid == null) return;
         var mc = Minecraft.getInstance();
-        if (mc.getConnection() == null) { REQUESTED.remove(uuid); return; }
+        if (mc.getConnection() == null || mc.level == null) return;
+        long tick = mc.level.getGameTime();
+        Long last = LAST_REQUEST.get(uuid);
+        if (PROFILES.containsKey(uuid) && last != null && tick - last < 40L) return;
+        if (!REQUESTED.add(uuid)) return;
+        LAST_REQUEST.put(uuid, tick);
         CharacterProfileNet.request(uuid);
     }
 
     public static void requestGlobal(String globalId) {
-        if (globalId == null || globalId.isBlank() || BY_GLOBAL_ID.containsKey(globalId)
-                || !REQUESTED_GLOBAL.add(globalId)) return;
+        if (globalId == null || globalId.isBlank()) return;
         var mc = Minecraft.getInstance();
-        if (mc.getConnection() == null) { REQUESTED_GLOBAL.remove(globalId); return; }
+        if (mc.getConnection() == null || mc.level == null) return;
+        long tick = mc.level.getGameTime();
+        Long last = LAST_GLOBAL_REQUEST.get(globalId);
+        if (BY_GLOBAL_ID.containsKey(globalId) && last != null && tick - last < 40L) return;
+        if (!REQUESTED_GLOBAL.add(globalId)) return;
+        LAST_GLOBAL_REQUEST.put(globalId, tick);
         CharacterProfileNet.requestGlobal(globalId);
     }
 
@@ -77,5 +88,7 @@ public final class ClientProfileCache {
         REQUESTED.clear();
         BY_GLOBAL_ID.clear();
         REQUESTED_GLOBAL.clear();
+        LAST_REQUEST.clear();
+        LAST_GLOBAL_REQUEST.clear();
     }
 }
