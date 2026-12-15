@@ -123,6 +123,11 @@ public class TroopEntity extends PathfinderMob {
             UUID.fromString("c0a4f7b2-6d9e-4e31-9c21-7b6f2d8a1045");
     private double supplyCombatMultiplier = 1.0;
     private double supplyMovementMultiplier = 1.0;
+    private double appliedSupplyCombatMultiplier = Double.NaN;
+    private double appliedSupplyMovementMultiplier = Double.NaN;
+    private double appliedDamageMultiplier = Double.NaN;
+    private double appliedInjurySpeedFactor = Double.NaN;
+    private double appliedCampaignSupportMultiplier = Double.NaN;
     /** Cached from the canonical Character; combat ticks must not resolve or lease NPCs repeatedly. */
     private double canonicalInjuryCombatMultiplier = 1.0;
     /** Last Character morale synchronized; prevents a per-controller-cycle UUID lease when unchanged. */
@@ -144,21 +149,27 @@ public class TroopEntity extends PathfinderMob {
             throw new IllegalArgumentException("supply multipliers must be finite");
         supplyCombatMultiplier = Math.max(0.65, Math.min(1.0, combatMultiplier));
         supplyMovementMultiplier = Math.max(0.70, Math.min(1.0, movementMultiplier));
-        var attack = getAttribute(Attributes.ATTACK_DAMAGE);
-        if (attack != null) {
-            attack.removeModifier(SUPPLY_DAMAGE_MOD);
-            if (Math.abs(supplyCombatMultiplier - 1.0) > 0.001)
-                attack.addTransientModifier(new AttributeModifier(SUPPLY_DAMAGE_MOD,
-                        "wf_field_supply_combat", supplyCombatMultiplier - 1.0,
-                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Math.abs(supplyCombatMultiplier - appliedSupplyCombatMultiplier) > 0.001) {
+            var attack = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (attack != null) {
+                attack.removeModifier(SUPPLY_DAMAGE_MOD);
+                if (Math.abs(supplyCombatMultiplier - 1.0) > 0.001)
+                    attack.addTransientModifier(new AttributeModifier(SUPPLY_DAMAGE_MOD,
+                            "wf_field_supply_combat", supplyCombatMultiplier - 1.0,
+                            AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedSupplyCombatMultiplier = supplyCombatMultiplier;
         }
-        var speed = getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.removeModifier(SUPPLY_SPEED_MOD);
-            if (Math.abs(supplyMovementMultiplier - 1.0) > 0.001)
-                speed.addTransientModifier(new AttributeModifier(SUPPLY_SPEED_MOD,
-                        "wf_field_supply_mobility", supplyMovementMultiplier - 1.0,
-                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Math.abs(supplyMovementMultiplier - appliedSupplyMovementMultiplier) > 0.001) {
+            var speed = getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null) {
+                speed.removeModifier(SUPPLY_SPEED_MOD);
+                if (Math.abs(supplyMovementMultiplier - 1.0) > 0.001)
+                    speed.addTransientModifier(new AttributeModifier(SUPPLY_SPEED_MOD,
+                            "wf_field_supply_mobility", supplyMovementMultiplier - 1.0,
+                            AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedSupplyMovementMultiplier = supplyMovementMultiplier;
         }
     }
 
@@ -170,18 +181,26 @@ public class TroopEntity extends PathfinderMob {
     public void setDamageMult(double m) {
         double injury=TroopsMod.injuryCombatMultiplier(this);
         double effective=m*injury;
-        var ai = getAttribute(Attributes.ATTACK_DAMAGE);
-        if (ai != null) {
-            ai.removeModifier(MORALE_MOD);
-            if (Math.abs(effective - 1) > 0.01)
-                ai.addTransientModifier(new AttributeModifier(MORALE_MOD, "wf_morale_and_injury", effective - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Math.abs(effective - appliedDamageMultiplier) > 0.01) {
+            var ai = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (ai != null) {
+                ai.removeModifier(MORALE_MOD);
+                if (Math.abs(effective - 1) > 0.01)
+                    ai.addTransientModifier(new AttributeModifier(MORALE_MOD, "wf_morale_and_injury",
+                            effective - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedDamageMultiplier = effective;
         }
-        var speed=getAttribute(Attributes.MOVEMENT_SPEED);
-        if(speed!=null){
-            speed.removeModifier(INJURY_SPEED_MOD);
-            double speedFactor=Math.max(0.70,injury);
-            if(Math.abs(speedFactor-1)>0.01)
-                speed.addTransientModifier(new AttributeModifier(INJURY_SPEED_MOD,"wf_injury_mobility",speedFactor-1,AttributeModifier.Operation.MULTIPLY_TOTAL));
+        double speedFactor = Math.max(0.70, injury);
+        if (Math.abs(speedFactor - appliedInjurySpeedFactor) > 0.01) {
+            var speed = getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null) {
+                speed.removeModifier(INJURY_SPEED_MOD);
+                if (Math.abs(speedFactor - 1) > 0.01)
+                    speed.addTransientModifier(new AttributeModifier(INJURY_SPEED_MOD,
+                            "wf_injury_mobility", speedFactor - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedInjurySpeedFactor = speedFactor;
         }
         dmgMult = effective;
     }
@@ -194,6 +213,7 @@ public class TroopEntity extends PathfinderMob {
     public void setCampaignSupportDamageMultiplier(double multiplier) {
         if (!Double.isFinite(multiplier) || multiplier < 1.0 || multiplier > 1.35)
             throw new IllegalArgumentException("campaign support multiplier must be in [1.0, 1.35]");
+        if (Math.abs(multiplier - appliedCampaignSupportMultiplier) <= 0.001) return;
         var attack = getAttribute(Attributes.ATTACK_DAMAGE);
         if (attack == null) return;
         attack.removeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD);
@@ -201,6 +221,7 @@ public class TroopEntity extends PathfinderMob {
             attack.addTransientModifier(new AttributeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD,
                     "wf_campaign_virtual_support", multiplier - 1.0,
                     AttributeModifier.Operation.MULTIPLY_TOTAL));
+        appliedCampaignSupportMultiplier = multiplier;
     }
 
     /** Враги вокруг точки: {сколько, x центра, z центра}. */
@@ -378,6 +399,8 @@ public class TroopEntity extends PathfinderMob {
     }
 
     /** Один мозг: идти к точке отряда / драться по режиму боя. */
+    public static NavigationStats navigationStats() { return Brain.navigationStats(); }
+
     static final class Brain extends Goal {
         private final TroopEntity m;
         private LivingEntity target;
