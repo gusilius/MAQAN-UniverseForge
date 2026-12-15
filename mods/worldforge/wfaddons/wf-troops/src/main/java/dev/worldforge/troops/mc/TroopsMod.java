@@ -624,7 +624,23 @@ public class TroopsMod {
     public void onCanonicalExternalNpcCreated(ExternalMobAdoptedEvent event) {
         if (event == null || event.mob() == null || event.mob().level().isClientSide) return;
         Mob mob = event.mob();
-        if (event.squadId().isBlank()) return; // A standalone NPC remains a people participant until assigned.
+        if (event.squadId().isBlank()) {
+            // Standalone canonical NPCs receive the same control lease without a fabricated squad.
+            net.minecraft.nbt.CompoundTag before = mob.getPersistentData().copy();
+            if (!ExternalMobController.adopt(mob, event.ownerUuid(), event.role())
+                    || !ExternalMobController.setProfile(mob, event.behaviorProfile())) {
+                for (String key : new ArrayList<>(mob.getPersistentData().getAllKeys()))
+                    mob.getPersistentData().remove(key);
+                mob.getPersistentData().merge(before);
+                ExternalMobController.restore(mob);
+                event.reject("Не удалось назначить роль и профиль управления одиночному NPC.");
+                return;
+            }
+            event.accept();
+            LOGGER.info("wf_troops: standalone canonical Character {} / Mob {} adopted as {} ({})",
+                    event.characterGlobalId(), mob.getUUID(), event.role(), event.behaviorProfile());
+            return;
+        }
         Squads.Squad squad = SQUADS.get(event.squadId());
         if (squad == null || !event.ownerUuid().equals(squad.owner)) {
             event.reject("Отряд не найден или принадлежит другому владельцу: " + event.squadId());
@@ -2803,13 +2819,13 @@ public class TroopsMod {
                                 ? (o.target().isBlank() ? p.getUUID().toString() : o.target()) : "",
                                 o.queue(), 0, o.requestId()));
                     }
-                    if (plan.troops()) {
+                    if (plan.troops() || plan.externalMobs()) {
                         Squads.Order command = kind == Squads.Kind.ATTACK
                                 ? new Squads.Order(kind, 0, 0, o.target())
                                 : new Squads.Order(kind, o.x(), o.z(), o.target());
                         SQUADS.command(squad.id, command, o.queue());
                     }
-                    boolean anyAccepted = plan.troops()
+                    boolean anyAccepted = plan.troops() || plan.externalMobs()
                             || npcResult != null && npcResult.ok
                             || workerResult != null && workerResult.ok;
                     if (!anyAccepted) return ActionResult.fail("Ни один исполнитель отряда не принял приказ");
