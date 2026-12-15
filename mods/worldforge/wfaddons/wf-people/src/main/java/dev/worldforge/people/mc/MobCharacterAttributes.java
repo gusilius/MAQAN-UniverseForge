@@ -116,6 +116,7 @@ final class MobCharacterAttributes {
             double nextMax = mob.getMaxHealth();
             mob.setHealth((float)Math.max(0.0D, Math.min(nextMax, nextMax * healthRatio)));
         }
+        dev.worldforge.people.CharacterAbilityCatalog.applyExecutors(mob, abilities);
     }
 
     /** Reapplies the persisted canonical stat/ability projection when the original Mob loads. */
