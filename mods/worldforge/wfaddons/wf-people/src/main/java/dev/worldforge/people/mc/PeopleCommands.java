@@ -132,7 +132,7 @@ final class PeopleCommands {
                                                                                                                                 StringArgumentType.getString(c, "role"),
                                                                                                                                 StringArgumentType.getString(c, "profile"),
                                                                                                                                 StringArgumentType.getString(c, "attributes"),
-                                                                                                                                StringArgumentType.getString(c, "abilities"))
+                                                                                                                                StringArgumentType.getString(c, "abilities")))
                                                                                                                 .then(Commands.argument("skills", StringArgumentType.word())
                                                                                                                         .then(Commands.argument("equipment", StringArgumentType.word())
                                                                                                                                 .executes(c -> ModEntityNpcFactory.create(
