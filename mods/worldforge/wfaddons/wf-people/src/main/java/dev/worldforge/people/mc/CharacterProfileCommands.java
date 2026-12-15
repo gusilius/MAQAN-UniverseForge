@@ -56,11 +56,102 @@ final class CharacterProfileCommands {
                                         StringArgumentType.getString(context, "character"),
                                         StringArgumentType.getString(context, "profile")))));
 
+        var setSkill = Commands.literal("setskill")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("skill", StringArgumentType.word())
+                                .then(Commands.argument("rank", IntegerArgumentType.integer(0, PopulationSimulation.MAX_SKILL_RANK))
+                                        .executes(context -> setSkill(context.getSource(),
+                                                StringArgumentType.getString(context, "character"),
+                                                StringArgumentType.getString(context, "skill"),
+                                                IntegerArgumentType.getInteger(context, "rank"))))));
+
+        var setProfession = Commands.literal("setprofession")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("profession", StringArgumentType.word())
+                                .executes(context -> setProfession(context.getSource(),
+                                        StringArgumentType.getString(context, "character"),
+                                        StringArgumentType.getString(context, "profession")))));
+
+        var equip = Commands.literal("equip")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .then(Commands.argument("item", StringArgumentType.word())
+                                        .executes(context -> equipment(context.getSource(),
+                                                StringArgumentType.getString(context, "character"),
+                                                StringArgumentType.getString(context, "slot"),
+                                                StringArgumentType.getString(context, "item"), true)))));
+
+        var unequip = Commands.literal("unequip")
+                .then(Commands.argument("character", StringArgumentType.word())
+                        .then(Commands.argument("slot", StringArgumentType.word())
+                                .executes(context -> equipment(context.getSource(),
+                                        StringArgumentType.getString(context, "character"),
+                                        StringArgumentType.getString(context, "slot"), "", false))));
+
         dispatcher.register(Commands.literal("wfpeople")
                 .requires(source -> source.hasPermission(2))
                 .then(setStat)
                 .then(ability)
-                .then(visualProfile));
+                .then(visualProfile)
+                .then(setSkill)
+                .then(setProfession)
+                .then(equip)
+                .then(unequip));
+    }
+
+    private static int setSkill(CommandSourceStack source, String globalId, String skillId, int rank) {
+        if (CharacterStats.skill(skillId) == null) {
+            source.sendFailure(Component.literal("Неизвестный навык: " + skillId));
+            return 0;
+        }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) { source.sendFailure(Component.literal("Персонаж не найден: " + globalId)); return 0; }
+            Character character = lease.get();
+            PopulationSimulation.setSkillRank(character, skillId, rank);
+            if (!persistAndApply(source, character)) return 0;
+            source.sendSuccess(() -> Component.literal("Навык " + skillId + " установлен: " + rank + "/"
+                    + PopulationSimulation.MAX_SKILL_RANK + " у " + character.name), false);
+            return 1;
+        }
+    }
+
+    private static int setProfession(CommandSourceStack source, String globalId, String professionId) {
+        if (!professionId.matches("[A-Za-z0-9_.:-]{1,96}")) {
+            source.sendFailure(Component.literal("Некорректный ID профессии.")); return 0;
+        }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) { source.sendFailure(Component.literal("Персонаж не найден: " + globalId)); return 0; }
+            Character character = lease.get();
+            try {
+                PopulationSimulation.assignProfession(character, professionId, PeopleMod.YEAR);
+            } catch (RuntimeException invalid) {
+                source.sendFailure(Component.literal("Профессию изменить не удалось: " + invalid.getMessage()));
+                return 0;
+            }
+            if (!persistAndApply(source, character)) return 0;
+            source.sendSuccess(() -> Component.literal("Профессия " + professionId + " назначена " + character.name), false);
+            return 1;
+        }
+    }
+
+    private static int equipment(CommandSourceStack source, String globalId, String slot, String itemId, boolean equip) {
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) { source.sendFailure(Component.literal("Персонаж не найден: " + globalId)); return 0; }
+            Character character = lease.get();
+            boolean changed;
+            try {
+                changed = equip ? CharacterInventory.equip(character, slot, itemId)
+                        : CharacterInventory.unequip(character, slot);
+            } catch (RuntimeException invalid) {
+                source.sendFailure(Component.literal("Экипировку изменить не удалось: " + invalid.getMessage()));
+                return 0;
+            }
+            if (!changed) { source.sendFailure(Component.literal("Операция с экипировкой не выполнена: проверь слот и наличие предмета в инвентаре.")); return 0; }
+            if (!persistAndApply(source, character)) return 0;
+            source.sendSuccess(() -> Component.literal((equip ? "Экипирован слот " : "Снят предмет из слота ")
+                    + slot + " у " + character.name), false);
+            return 1;
+        }
     }
 
     private static int setStat(CommandSourceStack source, String globalId, String attribute, int value) {
