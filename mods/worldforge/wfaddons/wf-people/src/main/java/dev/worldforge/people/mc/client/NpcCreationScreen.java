@@ -153,7 +153,7 @@ public final class NpcCreationScreen extends Screen {
                 b -> cycleSavedTemplate())
                 .bounds(left + 170, top + 322, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
-                .bounds(left + 12, top + 252, 150, 18).build());
+                .bounds(left + 12, top + 344, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 344, 120, 18).build());
     }
@@ -391,7 +391,7 @@ public final class NpcCreationScreen extends Screen {
             } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
         }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
-        g.drawString(font, message, left + 12, top + 274, 0xFFE4D6B8);
+        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 360, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
 
