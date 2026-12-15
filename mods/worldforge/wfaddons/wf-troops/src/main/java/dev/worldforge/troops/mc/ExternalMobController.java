@@ -123,6 +123,11 @@ public final class ExternalMobController {
         data.putString(OWNER, owner);
         data.putString(SQUAD, squadId);
         data.putString(ROLE, normalizeRole(role));
+        // Keep the canonical wf-people identity alongside the physical UUID roster ref.
+        // The mob remains the original entity; this is a cross-system identity pointer,
+        // not a second participant record.
+        String characterGlobalId = mob.getPersistentData().getString("wf_people_character");
+        if (!characterGlobalId.isBlank()) data.putString("character_global_id", characterGlobalId);
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
         return true;
