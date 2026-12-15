@@ -1661,6 +1661,20 @@ public final class Settlement {
         worker.status = "переносит ресурсы";
     }
 
+    /** Refund a unit token when canonical Character/Mob creation fails before recruitment is committed. */
+    public boolean refundUnitOutput(int buildingId, String templateId) {
+        if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
+        return mutate(() -> {
+            Building building = building(buildingId);
+            if (building == null || building.state != Building.State.DONE || !templateId.equals(building.def.unitTemplate)) return false;
+            String token = "unit:" + templateId;
+            double available = building.localStock.getOrDefault(token, 0.0D);
+            if (available >= LOCAL_BUFFER_CAP) return false;
+            building.localStock.put(token, available + 1.0D);
+            markMutation();
+            return true;
+        });
+    }
     /** Consume one completed unit token from a production building; called only after owner authorization. */
     public boolean consumeUnitOutput(int buildingId, String templateId) {
         if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
