@@ -18,11 +18,11 @@ public final class MixedOrders {
      * player-owned wf_people bodies; TROOP entries are military entities.
      * Workers are deliberately assigned a restricted non-combat action.
      */
-    public record RosterPlan(boolean troops, boolean characters, WorkerAction workers) {
+    public record RosterPlan(boolean troops, boolean characters, boolean externalMobs, WorkerAction workers) {
         public boolean hasWork() {
-            return troops || characters || workers != WorkerAction.NONE;
+            return troops || characters || externalMobs || workers != WorkerAction.NONE;
         }
-        public boolean hasParticipants() { return troops || characters || workers != WorkerAction.NONE; }
+        public boolean hasParticipants() { return troops || characters || externalMobs || workers != WorkerAction.NONE; }
     }
 
     public static RosterPlan plan(Squads.Kind order, java.util.Collection<Squads.MemberRef> roster) {
@@ -31,16 +31,18 @@ public final class MixedOrders {
         boolean troops = false;
         boolean characters = false;
         boolean workers = false;
+        boolean externalMobs = false;
         for (Squads.MemberRef member : roster) {
             if (member == null) continue;
             switch (member.kind()) {
                 case TROOP -> troops = true;
                 case CHARACTER -> characters = true;
+                case EXTERNAL_MOB -> externalMobs = true;
                 case WORKER -> workers = true;
             }
         }
         WorkerAction workerAction = workers ? workerAction(order) : WorkerAction.NONE;
-        return new RosterPlan(troops, characters, workerAction);
+        return new RosterPlan(troops, characters, externalMobs, workerAction);
     }
 
     private static WorkerAction workerAction(Squads.Kind order) {
