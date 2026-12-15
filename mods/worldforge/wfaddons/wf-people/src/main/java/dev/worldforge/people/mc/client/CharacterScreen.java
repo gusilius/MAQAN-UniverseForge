@@ -303,6 +303,17 @@ public class CharacterScreen extends Screen {
             String modelLabel = font.plainSubstrByWidth(entityType, 150);
             g.drawString(font, modelLabel, x + 56, y + 59, 0xFF9FC7E8);
         }
+        if (Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2)) {
+            int modelCount = dev.worldforge.people.mc.client.NpcModelCatalog.snapshot().size();
+            if (modelCount > 0) {
+                WFUi.button(g, font, x + w - 38, y + 56, 14, 12, "<", true, false,
+                        WFUi.over(mx, my, x + w - 38, y + 56, 14, 12));
+                WFUi.button(g, font, x + w - 22, y + 56, 14, 12, ">", true, false,
+                        WFUi.over(mx, my, x + w - 22, y + 56, 14, 12));
+                hits.add(new Hit(x + w - 38, y + 56, 14, 12, "visual-profile", "previous", null));
+                hits.add(new Hit(x + w - 22, y + 56, 14, 12, "visual-profile", "next", null));
+            }
+        }
         if (!c.alive) g.drawString(font, "+", x + 24, y + 44, WFUi.TX);
         int tx = x + 56, right = x + w - 8;
         g.drawString(font, c.name, tx, y + 6, c.alive ? WFUi.GOLD : WFUi.OFF);
@@ -574,6 +585,12 @@ public class CharacterScreen extends Screen {
                 if (ax + badgeWidth > ix + iw) { ax = ix; ay += 13; }
                 WFUi.badge(g,font,ax,ay,label,WFUi.INFO);
                 ax += badgeWidth + 4;
+                if (Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2)) {
+                    int removeX = Math.min(ix + iw - 9, ax - 2);
+                    WFUi.button(g, font, removeX, ay, 9, 10, "x", true, false,
+                            WFUi.over(mx, my, removeX, ay, 9, 10));
+                    hits.add(new Hit(removeX, ay, 9, 10, "ability-remove", ability, null));
+                }
                 if (++shown >= 12) break;
             }
             cy = ay + 14;
@@ -801,6 +818,25 @@ public class CharacterScreen extends Screen {
                 case "roster-filter" -> rosterFilter=(rosterFilter+1)%3;
                 case "back" -> { if (!history.isEmpty()) { focus = history.remove(history.size() - 1); famScroll = 0; appointOpen = false; } }
                 case "focus" -> goTo(h.a);
+                case "ability-remove" -> {
+                    if (c != null && c.globalId != null && !c.globalId.isBlank()
+                            && Minecraft.getInstance().player != null && Minecraft.getInstance().player.hasPermissions(2))
+                        cmd.accept("wfpeople ability remove " + c.globalId + " " + h.a);
+                }
+                case "visual-profile" -> {
+                    if (c == null || c.globalId == null || c.globalId.isBlank()
+                            || Minecraft.getInstance().player == null || !Minecraft.getInstance().player.hasPermissions(2)) return true;
+                    List<String> profiles = new ArrayList<>(NpcModelCatalog.snapshot().keySet());
+                    profiles.sort(String::compareTo);
+                    if (!profiles.isEmpty()) {
+                        String current = c.props.get("visual.model_profile") instanceof String value ? value : "";
+                        int index = profiles.indexOf(current);
+                        int nextIndex = "next".equals(h.a)
+                                ? (index + 1) % profiles.size()
+                                : (index <= 0 ? profiles.size() - 1 : index - 1);
+                        cmd.accept("wfpeople visualprofile " + c.globalId + " " + profiles.get(nextIndex));
+                    }
+                }
                 case "stat-adjust" -> {
                     if (c == null || Minecraft.getInstance().player == null
                             || !Minecraft.getInstance().player.hasPermissions(2)) return true;
