@@ -1,0 +1,162 @@
+package dev.worldforge.people.mc;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterAccessService;
+import dev.worldforge.people.CharacterDevelopment;
+import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterStats;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Mob;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Server-authoritative edits for an existing canonical Character and its original Mob.
+ * The commands intentionally edit the same Character record used by the dossier; they
+ * never create a replacement NPC or swap the physical EntityType.
+ */
+final class CharacterProfileCommands {
+    private CharacterProfileCommands() {}
+
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("wfpeople")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("setstat")
+                        .then(Commands.argument("character", StringArgumentType.word())
+                                .then(Commands.argument("attribute", StringArgumentType.word())
+                                        .then(Commands.argument("value", IntegerArgumentType.integer(0, 20))
+                                                .executes(context -> setStat(context.getSource(),
+                                                        StringArgumentType.getString(context, "character"),
+                                                        StringArgumentType.getString(context, "attribute"),
+                                                        IntegerArgumentType.getInteger(context, "value"))))))
+                .then(Commands.literal("ability")
+                        .then(Commands.argument("action", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    builder.suggest("add");
+                                    builder.suggest("remove");
+                                    return builder.buildFuture();
+                                })
+                                .then(Commands.argument("character", StringArgumentType.word())
+                                        .then(Commands.argument("ability_id", StringArgumentType.word())
+                                                .executes(context -> ability(context.getSource(),
+                                                        StringArgumentType.getString(context, "action"),
+                                                        StringArgumentType.getString(context, "character"),
+                                                        StringArgumentType.getString(context, "ability_id")))))))
+                .then(Commands.literal("visualprofile")
+                        .then(Commands.argument("character", StringArgumentType.word())
+                                .then(Commands.argument("profile", StringArgumentType.word())
+                                        .executes(context -> visualProfile(context.getSource(),
+                                                StringArgumentType.getString(context, "character"),
+                                                StringArgumentType.getString(context, "profile")))))));
+    }
+
+    private static int setStat(CommandSourceStack source, String globalId, String attribute, int value) {
+        if (!java.util.Arrays.asList(CharacterStats.ATTRS).contains(attribute)) {
+            source.sendFailure(Component.literal("Неизвестная характеристика: " + attribute));
+            return 0;
+        }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) {
+                source.sendFailure(Component.literal("Персонаж не найден: " + globalId));
+                return 0;
+            }
+            Character character = lease.get();
+            character.props.put("stat." + attribute, value);
+            CharacterRegistry.recordCharacterMutation(character);
+            if (!persistAndApply(source, character)) return 0;
+            source.sendSuccess(() -> Component.literal("Характеристика " + attribute + " персонажа "
+                    + character.name + " установлена: " + value + "/20"), false);
+            return 1;
+        }
+    }
+
+    private static int ability(CommandSourceStack source, String action, String globalId, String abilityId) {
+        if (!abilityId.matches("[A-Za-z0-9_.:-]{1,96}")) {
+            source.sendFailure(Component.literal("Некорректный ID способности."));
+            return 0;
+        }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) {
+                source.sendFailure(Component.literal("Персонаж не найден: " + globalId));
+                return 0;
+            }
+            Character character = lease.get();
+            boolean changed;
+            try {
+                if ("add".equalsIgnoreCase(action)) changed = CharacterDevelopment.learnAbility(character, abilityId);
+                else if ("remove".equalsIgnoreCase(action)) changed = CharacterDevelopment.forgetAbility(character, abilityId);
+                else {
+                    source.sendFailure(Component.literal("Действие должно быть add или remove."));
+                    return 0;
+                }
+            } catch (IllegalArgumentException invalid) {
+                source.sendFailure(Component.literal("Не удалось изменить способность: " + invalid.getMessage()));
+                return 0;
+            }
+            if (!changed) {
+                source.sendFailure(Component.literal("Способность уже имеет требуемое состояние: " + abilityId));
+                return 0;
+            }
+            if (!persistAndApply(source, character)) return 0;
+            source.sendSuccess(() -> Component.literal(("add".equalsIgnoreCase(action) ? "Добавлена" : "Удалена")
+                    + " способность " + abilityId + " у " + character.name), false);
+            return 1;
+        }
+    }
+
+    private static int visualProfile(CommandSourceStack source, String globalId, String profile) {
+        if (!profile.matches("[A-Za-z0-9_.:-]{1,96}")) {
+            source.sendFailure(Component.literal("Некорректный ID визуального профиля."));
+            return 0;
+        }
+        try (CharacterAccessService.Lease lease = PeopleMod.authority().acquireGlobal(globalId)) {
+            if (lease == null) {
+                source.sendFailure(Component.literal("Персонаж не найден: " + globalId));
+                return 0;
+            }
+            Character character = lease.get();
+            character.props.put("visual.model_profile", profile);
+            CharacterRegistry.recordCharacterMutation(character);
+            if (!PeopleMod.persistCharacter(character, source.getServer())) {
+                source.sendFailure(Component.literal("Изменение модели не подтверждено сохранением Character."));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Визуальный профиль " + profile
+                    + " назначен персонажу " + character.name + ". Физическая сущность не заменялась."), false);
+            return 1;
+        }
+    }
+
+    private static boolean persistAndApply(CommandSourceStack source, Character character) {
+        if (!PeopleMod.persistCharacter(character, source.getServer())) {
+            source.sendFailure(Component.literal("Изменение не подтверждено сохранением Character; физический моб не обновлён."));
+            return false;
+        }
+        CharacterRegistry registry = PeopleMod.authority().registryForGlobal(character.globalId);
+        if (registry == null) return true; // Character remains canonical; physical body may be unloaded.
+        Map<String, String> bindings = registry.entityBindingUuidsForGlobal(character.globalId);
+        String rawUuid = bindings.getOrDefault("npc", "");
+        if (rawUuid.isBlank()) return true;
+        final UUID uuid;
+        try { uuid = UUID.fromString(rawUuid); }
+        catch (IllegalArgumentException malformed) { return true; }
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            var entity = level.getEntity(uuid);
+            if (entity instanceof Mob mob) {
+                MobCharacterAttributes.apply(mob, character);
+                mob.getPersistentData().putString("wf_people_character_abilities",
+                        String.join(",", CharacterDevelopment.abilities(character)));
+                return true;
+            }
+        }
+        // Unloaded bodies restore from their canonical Character when they next join.
+        return true;
+    }
+}
