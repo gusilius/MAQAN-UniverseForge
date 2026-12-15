@@ -191,6 +191,8 @@ public class CharacterScreen extends Screen {
         WFUi.beginInterfaceFrame("wf_people",W0,H0);
         hits.clear();
         Character c = ch(focus);
+        if (c != null && c.globalId != null && !c.globalId.isBlank())
+            ClientProfileCache.requestGlobal(c.globalId);
         publishWorkspaceSelection(c);
         int W = Math.max(1,Math.min(W0,width-8)), H = Math.max(1,Math.min(H0,height-8));
         int x = Math.max(0,(width-W)/2), y = Math.max(0,(height-H)/2);
