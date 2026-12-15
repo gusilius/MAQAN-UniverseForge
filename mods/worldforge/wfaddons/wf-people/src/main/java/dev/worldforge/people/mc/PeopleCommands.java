@@ -185,11 +185,49 @@ final class PeopleCommands {
                                                 .executes(c -> createFromTemplate(c.getSource(),
                                                         StringArgumentType.getString(c, "name"), StringArgumentType.getString(c, "id"),
                                                         StringArgumentType.getString(c, "squad"))))))
+                .then(Commands.literal("edit")
+                        .executes(c -> openLookedAtNpc(c.getSource())))
                 .then(Commands.literal("professions").executes(c -> listProfessions(c.getSource())))
                 .then(Commands.literal("court").requires(s -> s.hasPermission(2)).then(Commands.argument("realm", StringArgumentType.greedyString()).executes(c -> court(c.getSource(), StringArgumentType.getString(c, "realm")))))
                 .then(Commands.literal("org").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).then(Commands.argument("org", StringArgumentType.word()).executes(c -> setOrg(c.getSource(), StringArgumentType.getString(c, "id"), StringArgumentType.getString(c, "org"))))))
                 .then(Commands.literal("who").requires(s -> s.hasPermission(2)).executes(c -> who(c.getSource())))
                 .then(Commands.literal("kill").requires(s -> s.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word()).executes(c -> kill(c.getSource(), StringArgumentType.getString(c, "id"))))))));
+    }
+
+
+    /** Opens the canonical editor for the original Mob under the player's crosshair. */
+    private static int openLookedAtNpc(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        var level = player.serverLevel();
+        Vec3 eye = player.getEyePosition();
+        Vec3 direction = player.getLookAngle().normalize();
+        net.minecraft.world.entity.Mob selected = null;
+        double bestAlong = 6.0D;
+        for (net.minecraft.world.entity.Mob mob : level.getEntitiesOfClass(
+                net.minecraft.world.entity.Mob.class, player.getBoundingBox().inflate(6.0D),
+                candidate -> candidate.isAlive()
+                        && !candidate.getPersistentData().getString("wf_people_character").isBlank())) {
+            Vec3 delta = mob.getBoundingBox().getCenter().subtract(eye);
+            double along = delta.dot(direction);
+            if (along < 0.0D || along > 6.0D || along >= bestAlong) continue;
+            double perpendicular = delta.subtract(direction.scale(along)).lengthSqr();
+            if (perpendicular > 0.65D * 0.65D) continue;
+            String globalId = mob.getPersistentData().getString("wf_people_character");
+            String owner = mob.getPersistentData().getString("wf_people_owner");
+            if (!owner.equals(player.getUUID().toString())) continue;
+            CharacterRegistry registry = PeopleMod.authority().registryForGlobal(globalId);
+            if (registry == null || !registry.entityBindingUuidsForGlobal(globalId)
+                    .values().contains(mob.getUUID().toString())) continue;
+            bestAlong = along;
+            selected = mob;
+        }
+        if (selected == null) {
+            source.sendFailure(Component.literal("Наведитесь на своего управляемого NPC в пределах 6 блоков."));
+            return 0;
+        }
+        CharacterProfileNet.openNpcEditor(player, selected.getUUID());
+        source.sendSuccess(() -> Component.literal("Открываю профиль NPC " + selected.getUUID()), false);
+        return 1;
     }
 
     private static int saveNpcTemplate(CommandSourceStack source, String id, String entityType,
