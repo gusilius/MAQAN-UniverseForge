@@ -1,0 +1,161 @@
+package dev.worldforge.people.mc;
+
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterRegistry;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraftforge.registries.ForgeRegistries;
+
+/**
+ * Creates a canonical wf_people Character backed by an original installed-mod Mob.
+ * The EntityType, renderer, model, animation controller, equipment and native attributes
+ * remain owned by the source mod. WorldForge stores identity/configuration metadata only.
+ */
+final class ModEntityNpcFactory {
+    private ModEntityNpcFactory() {}
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType) {
+        ServerPlayer player;
+        try { player = source.getPlayerOrException(); }
+        catch (Exception unavailable) {
+            source.sendFailure(Component.literal("Создание модового NPC доступно только игроку."));
+            return 0;
+        }
+        if (!player.isCreative()) {
+            source.sendFailure(Component.literal("Создание модовых NPC доступно в творческом режиме."));
+            return 0;
+        }
+        String name = requestedName == null ? "" : requestedName.trim();
+        if (name.isBlank() || name.length() > 64) {
+            source.sendFailure(Component.literal("Имя должно содержать от 1 до 64 символов."));
+            return 0;
+        }
+        var id = net.minecraft.resources.ResourceLocation.tryParse(rawEntityType);
+        if (id == null) {
+            source.sendFailure(Component.literal("Некорректный ID EntityType."));
+            return 0;
+        }
+        var type = ForgeRegistries.ENTITY_TYPES.getValue(id);
+        if (type == null) {
+            source.sendFailure(Component.literal("EntityType не зарегистрирован: " + id));
+            return 0;
+        }
+        var level = player.serverLevel();
+        Entity created;
+        try { created = type.create(level); }
+        catch (RuntimeException failure) {
+            source.sendFailure(Component.literal("Мод не смог создать выбранную сущность: "
+                    + failure.getClass().getSimpleName()));
+            return 0;
+        }
+        if (!(created instanceof Mob mob)) {
+            if (created != null) created.discard();
+            source.sendFailure(Component.literal("Выбранная сущность не является Mob с навигацией. Она доступна только как визуальная модель, но не как управляемый NPC."));
+            return 0;
+        }
+        String profession = requestedProfession == null ? "none"
+                : requestedProfession.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!profession.equals("none") && PeopleMod.PROFESSIONS.get(profession) == null) {
+            mob.discard();
+            source.sendFailure(Component.literal("Неизвестная профессия: " + profession));
+            return 0;
+        }
+        String gender = requestedGender == null ? "m" : requestedGender.trim().toLowerCase(java.util.Locale.ROOT);
+        String culture = requestedCulture == null ? "none" : requestedCulture.trim();
+        String traits = requestedTraits == null ? "none" : requestedTraits.trim();
+        String origin = requestedOrigin == null ? "mod_entity" : requestedOrigin.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("m", "f", "x").contains(gender)
+                || !culture.matches("[a-zA-Z0-9_.-]{1,48}")
+                || !traits.matches("[a-zA-Z0-9_.,-]{1,256}")
+                || !origin.matches("[a-z0-9_.-]{1,48}")
+                || requestedAge < 1 || requestedAge > 120) {
+            mob.discard();
+            source.sendFailure(Component.literal("Некорректные параметры пола, культуры, черт, происхождения или возраста."));
+            return 0;
+        }
+        CharacterRegistry registry = PeopleMod.registryFor(level);
+        if (registry == null || !PeopleMod.playerRegistryAvailable()) {
+            mob.discard();
+            source.sendFailure(Component.literal("Реестр Character не готов; моб не создан."));
+            return 0;
+        }
+        BlockPos originPos = player.blockPosition();
+        int x = originPos.getX() + (player.getDirection().getStepX() * 2);
+        int z = originPos.getZ() + (player.getDirection().getStepZ() * 2);
+        BlockPos sample = new BlockPos(x, level.getMinBuildHeight() + 1, z);
+        if (level.getChunkSource().getChunkNow(sample.getX() >> 4, sample.getZ() >> 4) == null) {
+            mob.discard();
+            source.sendFailure(Component.literal("Чанк точки появления не загружен."));
+            return 0;
+        }
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        if (y <= level.getMinBuildHeight() + 1 || y >= level.getMaxBuildHeight() - 2) {
+            mob.discard();
+            source.sendFailure(Component.literal("Не найдена безопасная точка появления."));
+            return 0;
+        }
+
+        Character character = registry.create(name, "", "", gender, PeopleMod.YEAR);
+        character.gender = gender;
+        if (!culture.equalsIgnoreCase("none")) character.culture = culture;
+        if (!traits.equalsIgnoreCase("none")) {
+            for (String trait : traits.split(",")) if (!trait.isBlank()) character.traits.add(trait.trim());
+        }
+        character.birthYear = PeopleMod.YEAR - requestedAge;
+        String owner = player.getUUID().toString();
+        character.props.put("npc.owner_uuid", owner);
+        character.props.put("npc.origin", origin);
+        character.props.put("npc.entity_type", id.toString());
+        character.props.put("npc.visual_source", "forge_entity_renderer");
+        character.props.put("npc.control_profile", "worldforge");
+        character.props.put("population.command", "follow_command");
+        if (!profession.equals("none")) {
+            var definition = PeopleMod.PROFESSIONS.get(profession);
+            for (var requirement : definition.requiredSkills.entrySet())
+                dev.worldforge.people.PopulationSimulation.setSkillRank(character,
+                        requirement.getKey(), requirement.getValue());
+            dev.worldforge.people.PopulationSimulation.assignProfession(
+                    character, PeopleMod.PROFESSIONS, profession, PeopleMod.YEAR);
+        }
+        CharacterRegistry.recordCharacterMutation(character);
+
+        mob.moveTo(x + 0.5D, y, z + 0.5D, player.getYRot(), 0.0F);
+        mob.setPersistenceRequired();
+        mob.getPersistentData().putString("wf_people_character", character.globalId);
+        mob.getPersistentData().putString("wf_people_owner", owner);
+        mob.getPersistentData().putString("wf_people_entity_type", id.toString());
+        if (!registry.bindEntity(character.id, "npc", mob.getUUID().toString())) {
+            character.alive = false;
+            CharacterRegistry.recordCharacterMutation(character);
+            PeopleMod.persistCharacter(character, source.getServer());
+            mob.discard();
+            source.sendFailure(Component.literal("Не удалось связать Character с модовым мобом."));
+            return 0;
+        }
+        if (!level.addFreshEntity(mob)) {
+            registry.unbindEntity(character.id, "npc", mob.getUUID().toString());
+            character.alive = false;
+            CharacterRegistry.recordCharacterMutation(character);
+            PeopleMod.persistCharacter(character, source.getServer());
+            mob.discard();
+            source.sendFailure(Component.literal("Мир отклонил создание моба; запись Character отменена."));
+            return 0;
+        }
+        if (!PeopleMod.persistCharacter(character, source.getServer())) {
+            source.sendFailure(Component.literal("Моб создан, но сохранение Character не подтверждено. Не повторяйте создание до проверки журнала."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Создан модовый NPC " + id
+                + " · Character " + character.globalId
+                + " · профессия " + profession
+                + " · исходная модель и AI сущности сохранены."), true);
+        return 1;
+    }
+}
