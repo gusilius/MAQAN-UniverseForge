@@ -269,7 +269,7 @@ public class PeopleMod {
         }
     }
 
-    /** Resolve an existing canonical identity for a dossier request; never spawns or loads a body. */
+    /** Resolve a canonical Character by ID without loading or creating its physical body. */
     public static void sendCharacterProfile(ServerPlayer player, String globalId) {
         if (player == null || globalId == null || globalId.isBlank()
                 || globalId.length() > 192 || !identityPartitionsReady) return;
@@ -278,20 +278,12 @@ public class PeopleMod {
             CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
             if (registry == null) return;
             Map<String, String> bindings = registry.entityBindingUuidsForGlobal(globalId);
-            for (String rawUuid : bindings.values()) {
-                UUID uuid;
-                try { uuid = UUID.fromString(rawUuid); }
-                catch (IllegalArgumentException ignored) { continue; }
-                for (ServerLevel level : player.getServer().getAllLevels()) {
-                    net.minecraft.world.entity.Entity entity = level.getEntity(uuid);
-                    if (!(entity instanceof Mob mob) || mob.level() != player.level()
-                            || mob.distanceToSqr(player) > 64.0D) continue;
-                    if (!globalId.equals(mob.getPersistentData().getString("wf_people_character"))) continue;
-                    CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
-                            uuid.toString(), lease.get()));
-                    return;
-                }
-            }
+            String entityUuid = bindings.values().stream().filter(raw -> {
+                try { UUID.fromString(raw); return true; }
+                catch (IllegalArgumentException ignored) { return false; }
+            }).findFirst().orElse("");
+            CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
+                    entityUuid, lease.get()));
         } catch (RuntimeException invalidProfile) {
             LOGGER.warn("wf_people: profile snapshot unavailable for {}: {}", globalId, invalidProfile.toString());
         }
