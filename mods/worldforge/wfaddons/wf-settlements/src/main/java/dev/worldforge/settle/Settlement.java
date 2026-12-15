@@ -1399,7 +1399,7 @@ public final class Settlement {
         if (b == null) throw new OrderException("Нет здания " + uid);
         if (b.state != Building.State.DONE) throw new OrderException(b.def.name + ": пауза только для готового здания");
         b.paused = paused;
-        b.status = paused ? "пауза" : b.def.produces() ? "работает" : "готово";
+        b.status = paused ? "пауза" : b.produces() ? "работает" : "готово";
     }
 
     /** Отправляет нескольких рабочих в здание; кому места не хватило или профессия не подошла - пропускаются. Возвращает, сколько назначено; 0 - ошибка с причиной первого отказа. */
@@ -1651,7 +1651,7 @@ public final class Settlement {
         Worker worker = worker(workerId);
         Building source = building(buildingId);
         if (worker == null || source == null) throw new OrderException("Нет рабочего или здания");
-        if (source.state != Building.State.DONE || (!source.def.produces() && !hasHaulStock(source)))
+        if (source.state != Building.State.DONE || (!source.produces() && !hasHaulStock(source)))
             throw new OrderException("Носильщик назначается только на действующее производственное здание");
         if (!worker.canPerform("hauler")) throw new OrderException(worker.name + " не может переносить ресурсы");
         worker.building = buildingId;
@@ -1760,7 +1760,7 @@ public final class Settlement {
             if (b.progress >= b.def.work) {
                 b.state = Building.State.DONE;
                 b.progress = b.def.work;
-                b.status = b.def.produces() ? "работает" : "готово";
+                b.status = b.produces() ? "работает" : "готово";
                 taskGraph.built(b.uid, workerForRole(b.uid, Set.of("builder")), time);
                 for (Worker w : assigned(b.uid)) { w.building = 0; w.assignedProfession = ""; clearLifeAction(w); w.status = "свободен"; }
                 say("Построено: " + b.def.name);
@@ -1773,7 +1773,7 @@ public final class Settlement {
             if (b.state != Building.State.DONE) continue;
             if (b.paused) { b.status = "пауза"; continue; }
             if (b.unpaid) { b.status = "нет серебра"; continue; }
-            if (!b.def.produces()) continue;
+            if (!b.produces()) continue;
             double slots = b.def.slots(), eff = 0;
             for (Map.Entry<String, Integer> j : b.def.jobs.entrySet())
                 eff += Math.min(assignedEfficiency(b.uid, j.getKey()), j.getValue());
@@ -2109,7 +2109,7 @@ public final class Settlement {
                 if (assignedWith(b.uid, "builder") == 0) l.add(new Alert(1, "workers", b.def.name + ": стройка без строителей", b.uid));
             } else if (!b.paused) {
                 if (b.def.slots() > 0 && assigned(b.uid).isEmpty()) l.add(new Alert(1, "workers", b.def.name + " без работников", b.uid));
-                else if (b.def.produces()) {
+                else if (b.produces()) {
                     Chain c = chain(b);
                     if (c.blocker.equals("inputs")) l.add(new Alert(1, "inputs", b.def.name + ": " + c.bottleneck.toLowerCase(), b.uid));
                 }
@@ -2117,7 +2117,7 @@ public final class Settlement {
         }
         Set<String> seen = new HashSet<>();
         for (Building b : buildings) {
-            if (b.state != Building.State.DONE || b.paused || !b.def.produces()) continue;
+            if (b.state != Building.State.DONE || b.paused || !b.produces()) continue;
             for (String r : b.def.out.keySet()) {
                 if (amount(r) >= capacity(r) - 1.5 && seen.add(r)) l.add(new Alert(1, "storage", "Склад полон: " + resourceName(r).toLowerCase() + " (" + (int) amount(r) + "/" + (int) capacity(r) + "), " + b.def.name + " стоит", b.uid));
             }
