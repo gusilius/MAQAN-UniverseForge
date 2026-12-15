@@ -1787,7 +1787,7 @@ public final class Settlement {
                     if (b.localStock.getOrDefault(o.getKey(), 0.0) + o.getValue() > LOCAL_BUFFER_CAP + 1e-9) room = false;
                 if (!b.unitTemplate().isBlank()
                         && b.localStock.getOrDefault("unit:" + b.unitTemplate(), 0.0) + 1.0 > LOCAL_BUFFER_CAP + 1e-9) room = false;
-                if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.def.cycle; break; }
+                if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.cycle(); break; }
                 if (!pay(b.def.in, "production-input", "building:" + b.uid)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
                 for (Map.Entry<String,Integer> input : b.def.in.entrySet())
                     taskGraph.consume(ResidentTaskGraph.Stage.PROCESSED, b.uid, workerForRole(b.uid, b.def.jobs.keySet()), input.getKey(), input.getValue(), time);
@@ -2180,10 +2180,13 @@ public final class Settlement {
         else if (b.produces() && !canPay(d.in)) {
             String m = missing(d.in);
             c.blocker = "inputs"; c.bottleneck = "Нет сырья: " + resourceName(m).toLowerCase(); c.efficiency = 0;
-        } else if (b.produces() && !roomFor(d.out)) {
+        } else if (b.produces() && (!roomFor(d.out) || (!b.unitTemplate().isBlank()
+                && b.localStock.getOrDefault("unit:" + b.unitTemplate(), 0.0D) + 1.0D > LOCAL_BUFFER_CAP + 1e-9))) {
             String full = "";
             for (Map.Entry<String, Integer> o : d.out.entrySet()) if (amount(o.getKey()) + o.getValue() > capacity(o.getKey()) + 1e-9) { full = o.getKey(); break; }
-            c.blocker = "storage"; c.bottleneck = "Склад полон: " + resourceName(full).toLowerCase(); c.efficiency = 0;
+            c.blocker = "storage";
+            c.bottleneck = full.isBlank() ? "Буфер готовых юнитов заполнен" : "Склад полон: " + resourceName(full).toLowerCase();
+            c.efficiency = 0;
         } else if (lack.length() > 0) c.bottleneck = "Не хватает работников: " + lack;
         return c;
     }
