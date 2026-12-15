@@ -129,6 +129,38 @@ final class ModEntityNpcFactory {
                 equipment.put(pair[0], new dev.worldforge.people.CharacterInventory.Item(itemId.toString(), 1, ""));
             }
         }
+        var professionDefinition = cleanProfession.equals("none") ? null : PeopleMod.PROFESSIONS.get(cleanProfession);
+        if (professionDefinition != null) {
+            for (var requirement : professionDefinition.requiredSkills.entrySet()) {
+                if (skills.getOrDefault(requirement.getKey(), 0) < requirement.getValue()) {
+                    player.sendSystemMessage(Component.literal("Профессия требует навык " + requirement.getKey()
+                            + " уровня " + requirement.getValue()));
+                    return 0;
+                }
+            }
+        }
+        for (String abilityId : abilities) {
+            var ability = dev.worldforge.people.CharacterAbilityCatalog.find(abilityId).orElse(null);
+            if (ability == null) {
+                player.sendSystemMessage(Component.literal("Способность отсутствует в каталоге: " + abilityId));
+                return 0;
+            }
+            for (var requirement : ability.requiredAttributes().entrySet()) {
+                int index = java.util.Arrays.asList(dev.worldforge.people.CharacterStats.ATTRS).indexOf(requirement.getKey());
+                if (index < 0 || stats[index] < requirement.getValue()) {
+                    player.sendSystemMessage(Component.literal("Не хватает характеристики " + requirement.getKey()
+                            + " для способности " + abilityId));
+                    return 0;
+                }
+            }
+            for (var requirement : ability.requiredSkills().entrySet()) {
+                if (skills.getOrDefault(requirement.getKey(), 0) < requirement.getValue()) {
+                    player.sendSystemMessage(Component.literal("Не хватает навыка " + requirement.getKey()
+                            + " для способности " + abilityId));
+                    return 0;
+                }
+            }
+        }
         try (var lease = authority.acquireGlobal(globalId)) {
             if (lease == null || !lease.get().alive) {
                 player.sendSystemMessage(Component.literal("Канонический Character недоступен."));
