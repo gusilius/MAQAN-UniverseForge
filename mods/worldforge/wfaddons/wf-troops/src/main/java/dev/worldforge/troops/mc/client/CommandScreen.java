@@ -3137,6 +3137,8 @@ public final class CommandScreen extends Screen {
         if (entity == null) return "";
         List<String> details = new ArrayList<>();
         String type = ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()).toString();
+        if (entity instanceof Mob && !(entity instanceof TroopEntity))
+            details.add("Модель / EntityType: " + type);
         String[] methods = "wf_people:npc".equals(type)
                 ? new String[]{"inspectorProfession", "inspectorRace", "inspectorCulture", "inspectorTraits"}
                 : "wf_settle:worker".equals(type)
