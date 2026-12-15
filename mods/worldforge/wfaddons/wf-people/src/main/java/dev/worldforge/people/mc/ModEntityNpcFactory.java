@@ -115,7 +115,14 @@ final class ModEntityNpcFactory {
         }
         java.util.Map<String, dev.worldforge.people.CharacterInventory.Item> equipment = new java.util.TreeMap<>();
         if (rawEquipment != null && !rawEquipment.isBlank() && !rawEquipment.equalsIgnoreCase("none")) {
-            for (String token : splitEquipmentEntries(rawEquipment)) {
+            final java.util.List<String> equipmentEntries;
+            try {
+                equipmentEntries = splitEquipmentEntries(rawEquipment);
+            } catch (IllegalArgumentException malformedList) {
+                player.sendSystemMessage(Component.literal("Некорректный список экипировки: " + malformedList.getMessage()));
+                return 0;
+            }
+            for (String token : equipmentEntries) {
                 String[] pair = token.trim().split("=", 2);
                 String slot = pair.length == 2 ? pair[0].trim().toLowerCase(java.util.Locale.ROOT) : "";
                 String itemName = pair.length == 2 ? pair[1].trim() : "";
@@ -305,6 +312,7 @@ final class ModEntityNpcFactory {
         java.util.List<String> entries = new java.util.ArrayList<>();
         StringBuilder token = new StringBuilder();
         int compoundDepth = 0;
+        int listDepth = 0;
         boolean quoted = false;
         boolean escaped = false;
         for (int i = 0; i < input.length(); i++) {
@@ -312,7 +320,7 @@ final class ModEntityNpcFactory {
             if (quoted) {
                 token.append(ch);
                 if (escaped) escaped = false;
-                else if (ch == '\\\\') escaped = true;
+                else if (ch == '\\') escaped = true;
                 else if (ch == '"') quoted = false;
                 continue;
             }
@@ -326,14 +334,22 @@ final class ModEntityNpcFactory {
                 compoundDepth--;
                 if (compoundDepth < 0) throw new IllegalArgumentException("Unexpected closing SNBT brace");
                 token.append(ch);
-            } else if (ch == ',' && compoundDepth == 0) {
+            } else if (ch == '[') {
+                listDepth++;
+                token.append(ch);
+            } else if (ch == ']') {
+                listDepth--;
+                if (listDepth < 0) throw new IllegalArgumentException("Unexpected closing SNBT list");
+                token.append(ch);
+            } else if (ch == ',' && compoundDepth == 0 && listDepth == 0) {
                 if (!token.toString().isBlank()) entries.add(token.toString().trim());
                 token.setLength(0);
             } else {
                 token.append(ch);
             }
         }
-        if (quoted || compoundDepth != 0) throw new IllegalArgumentException("Unclosed quote or SNBT compound");
+        if (quoted || compoundDepth != 0 || listDepth != 0)
+            throw new IllegalArgumentException("Unclosed quote, compound or list");
         if (!token.toString().isBlank()) entries.add(token.toString().trim());
         return entries;
     }
