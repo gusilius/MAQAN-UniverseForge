@@ -20,7 +20,8 @@ import java.util.UUID;
  */
 public final class ArmyStaffScreen extends Screen {
     private record SquadRow(String id, String name, int count, String formation, String stance,
-                            String order, String leader, double morale, boolean routed, double x, double z) {}
+                            String order, String leader, double morale, boolean routed, double x, double z,
+                            List<String> modelTypes) {}
     private static final class DivisionRow {
         String id, name, commander;
         final List<SquadRow> squads = new ArrayList<>();
@@ -169,8 +170,15 @@ public final class ArmyStaffScreen extends Screen {
             out.add(new SquadRow(string(m.get("id")), string(m.get("name")), integer(m.get("n")),
                     string(m.get("formation")), string(m.get("stance")), string(m.get("order")),
                     string(m.get("leader")), decimal(m.get("morale"), 0), Boolean.TRUE.equals(m.get("routed")),
-                    decimal(m.get("x"), 0), decimal(m.get("z"), 0)));
+                    decimal(m.get("x"), 0), decimal(m.get("z"), 0), stringList(m.get("modelTypes"))));
         }
+    }
+    private static List<String> stringList(Object value) {
+        if (!(value instanceof List<?> values)) return List.of();
+        List<String> result = new ArrayList<>();
+        for (Object item : values) if (item instanceof String text && !text.isBlank() && result.size() < 8)
+            result.add(text);
+        return List.copyOf(result);
     }
     private static String string(Object v) { return v instanceof String s ? s : ""; }
     private static int integer(Object v) { return v instanceof Number n ? n.intValue() : 0; }
@@ -560,6 +568,14 @@ public final class ArmyStaffScreen extends Screen {
                 line(g,a.name+"  /  "+a.realm+"  ·  "+formationKindTitle(a.formationKind),x,y,0xFFFFD993);y+=22;
                 line(g,"Командующий: "+shortId(a.commander),x,y,0xFFE2E8EF);y+=17;
                 line(g,"Стратегическая численность: "+a.strategicMen,x,y,0xFFE2E8EF);y+=18;
+                java.util.Set<String> armyModels = new java.util.TreeSet<>();
+                for(CorpsRow cr:a.corps) {
+                    for(SquadRow sr:cr.squads) armyModels.addAll(sr.modelTypes());
+                    for(DivisionRow dr:cr.divisions) for(SquadRow sr:dr.squads) armyModels.addAll(sr.modelTypes());
+                }
+                if(!armyModels.isEmpty()) {
+                    line(g,"Модели модов: "+String.join(", ",armyModels),x,y,0xFF9FC7E8);y+=16;
+                }
                 for(StrategicUnitRow entry:a.strategicRoster){line(g,entry.name()+" × "+entry.count(),x+8,y,0xFFB9C7D8);y+=15;}
                 int squads=0,soldiers=0,broken=0;
                 for(CorpsRow cr:a.corps){for(SquadRow sr:cr.squads){squads++;soldiers+=sr.count;if(sr.routed)broken++;}
@@ -602,7 +618,13 @@ public final class ArmyStaffScreen extends Screen {
                 if(d!=null){line(g,"Командир дивизии: "+shortId(d.commander),x,y,0xFFB9C7D8);y+=16;}
                 if(squad!=null){line(g,"Командир отряда: "+shortId(squad.leader),x,y,0xFFB9C7D8);y+=16;
                     line(g,"Строй: "+squad.formation+"  ·  стойка: "+squad.stance,x,y,0xFFB9C7D8);y+=16;
-                    line(g,"Текущий приказ: "+squad.order,x,y,0xFFB9C7D8);y+=16;}
+                    line(g,"Текущий приказ: "+squad.order,x,y,0xFFB9C7D8);y+=16;
+                    if(!squad.modelTypes().isEmpty()) {
+                        line(g,"Оригинальные модели: "+String.join(", ",squad.modelTypes()),x,y,0xFF9FC7E8);y+=16;
+                    } else {
+                        line(g,"Модели: сведения появятся при загрузке участников",x,y,0xFF8793A0);y+=16;
+                    }
+                }
                 y+=8;line(g,"Координаты цели задаются справа. Приказ передаётся существующей RTS-иерархии.",x,y,0xFFE8C78B);
             }
             case STAFF -> {
