@@ -621,6 +621,7 @@ public class TroopsMod {
         if (event.squadId().isBlank()) return; // A standalone NPC remains a people participant until assigned.
         Squads.Squad squad = SQUADS.get(event.squadId());
         if (squad == null || !event.ownerUuid().equals(squad.owner)) {
+            event.reject("Отряд не найден или принадлежит другому владельцу: " + event.squadId());
             LOGGER.warn("wf_troops: canonical NPC {} references missing/foreign squad {}; leaving it un-enlisted",
                     mob.getUUID(), event.squadId());
             return;
@@ -635,10 +636,12 @@ public class TroopsMod {
                 mob.getPersistentData().remove(key);
             mob.getPersistentData().merge(before);
             ExternalMobController.restore(mob);
+            event.reject("Не удалось сохранить включение NPC в отряд.");
             LOGGER.error("wf_troops: could not durably enlist canonical NPC {} into squad {}",
                     mob.getUUID(), event.squadId());
             return;
         }
+        event.accept();
         LOGGER.info("wf_troops: canonical Character {} / Mob {} enlisted into squad {} as {} ({})",
                 event.characterGlobalId(), mob.getUUID(), squad.id, event.role(), event.behaviorProfile());
     }
