@@ -37,6 +37,7 @@ public final class CharacterProfileNet {
         CHANNEL.registerMessage(2, TemplateRequest.class, TemplateRequest::encode, TemplateRequest::decode, TemplateRequest::handle);
         CHANNEL.registerMessage(3, TemplateResponse.class, TemplateResponse::encode, TemplateResponse::decode, TemplateResponse::handle);
         CHANNEL.registerMessage(4, OpenEditor.class, OpenEditor::encode, OpenEditor::decode, OpenEditor::handle);
+        CHANNEL.registerMessage(5, SaveNpcProfile.class, SaveNpcProfile::encode, SaveNpcProfile::decode, SaveNpcProfile::handle);
         registered = true;
     }
 
@@ -81,6 +82,14 @@ public final class CharacterProfileNet {
     }
 
     /** Push a changed canonical profile to every client currently tracking this original entity. */
+    public static void saveNpcProfile(UUID entityUuid, String name, String profession, String role,
+                                       String behavior, String attributes, String abilities,
+                                       String skills, String equipment) {
+        if (entityUuid == null || !registered) return;
+        CHANNEL.sendToServer(new SaveNpcProfile(entityUuid, name, profession, role, behavior,
+                attributes, abilities, skills, equipment));
+    }
+
     public static void openNpcEditor(ServerPlayer player, UUID entityUuid) {
         if (player != null && entityUuid != null && registered)
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new OpenEditor(entityUuid));
@@ -133,6 +142,34 @@ public final class CharacterProfileNet {
             NetworkEvent.Context context = supplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () ->
                     () -> dev.worldforge.people.mc.client.NpcCreationScreen.openEditor(message.entityUuid)));
+            context.setPacketHandled(true);
+        }
+    }
+
+    private record SaveNpcProfile(UUID entityUuid, String name, String profession, String role,
+                                   String behavior, String attributes, String abilities,
+                                   String skills, String equipment) {
+        static void encode(SaveNpcProfile m, FriendlyByteBuf b) {
+            b.writeUUID(m.entityUuid);
+            b.writeUtf(m.name, 128); b.writeUtf(m.profession, 96); b.writeUtf(m.role, 48);
+            b.writeUtf(m.behavior, 48); b.writeUtf(m.attributes, 128);
+            b.writeUtf(m.abilities, 1024); b.writeUtf(m.skills, 4096); b.writeUtf(m.equipment, 4096);
+        }
+        static SaveNpcProfile decode(FriendlyByteBuf b) {
+            return new SaveNpcProfile(b.readUUID(), b.readUtf(128), b.readUtf(96), b.readUtf(48),
+                    b.readUtf(48), b.readUtf(128), b.readUtf(1024), b.readUtf(4096), b.readUtf(4096));
+        }
+        static void handle(SaveNpcProfile m, Supplier<NetworkEvent.Context> supplier) {
+            NetworkEvent.Context context = supplier.get();
+            ServerPlayer sender = context.getSender();
+            context.enqueueWork(() -> {
+                if (sender == null) return;
+                boolean saved = PeopleMod.updateNpcProfile(sender, m.entityUuid, m.name, m.profession,
+                        m.role, m.behavior, m.attributes, m.abilities, m.skills, m.equipment);
+                sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(saved
+                        ? "Профиль NPC сохранён через Character WAL."
+                        : "Не удалось сохранить профиль NPC. Проверьте права, дистанцию и данные."));
+            });
             context.setPacketHandled(true);
         }
     }
