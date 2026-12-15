@@ -350,7 +350,26 @@ public final class NpcCreationScreen extends Screen {
         name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
         if (Minecraft.getInstance().level != null) {
             Entity selected = Minecraft.getInstance().level.getEntity(editingEntityUuid);
-            if (selected instanceof LivingEntity living) mobPreview = living;
+            if (selected instanceof LivingEntity living) {
+                // Render a detached preview clone; never let model cycling or screen cleanup
+                // discard the actual selected entity from the live world.
+                Entity preview = living.getType().create(Minecraft.getInstance().level);
+                if (preview instanceof LivingEntity clone) {
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND).copy());
+                    mobPreview = clone;
+                } else if (preview != null) preview.discard();
+            }
         }
         String professionId = String.valueOf(data.getOrDefault("profession", "none"));
         int professionChoice = professions.indexOf(professionId);
