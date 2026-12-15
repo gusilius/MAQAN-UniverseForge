@@ -38,6 +38,7 @@ public final class GlbPreviewRenderer {
             ResourceLocation.fromNamespaceAndPath("wf_people", "textures/misc/model_preview_white");
     private static boolean textureReady;
     private static final Map<String, ResourceLocation> TEXTURES = new ConcurrentHashMap<>();
+    private static volatile long textureGeneration = -1L;
     public enum View { FULL_BODY, BUST, HEAD }
 
     private GlbPreviewRenderer() {}
@@ -207,7 +208,43 @@ public final class GlbPreviewRenderer {
         return renderProfile(graphics, profile, x, y, width, height, view, 0.0F, 1.0F, partialTick);
     }
 
+    /**
+     * GL textures are owned by TextureManager, not by the CPU model catalog.
+     * Drop the previous generation when resource reload replaces decoded GLBs;
+     * otherwise every reload leaves all prior DynamicTextures registered forever.
+     * This method is render-thread-only, like the preview draw path.
+     */
+    private static void ensureTextureGeneration(Minecraft minecraft) {
+        if (!RenderSystem.isOnRenderThread()) return;
+        long generation = NpcModelCatalog.generation();
+        if (textureGeneration == generation) return;
+        synchronized (GlbPreviewRenderer.class) {
+            if (textureGeneration == generation) return;
+            for (ResourceLocation texture : TEXTURES.values())
+                minecraft.getTextureManager().release(texture);
+            TEXTURES.clear();
+            if (textureReady) minecraft.getTextureManager().release(WHITE_TEXTURE);
+            textureReady = false;
+            textureGeneration = generation;
+        }
+    }
+
+    /** Explicit cleanup hook for client shutdown and preview lifecycle owners. */
+    public static void releaseCachedTextures() {
+        if (!RenderSystem.isOnRenderThread()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        synchronized (GlbPreviewRenderer.class) {
+            for (ResourceLocation texture : TEXTURES.values())
+                minecraft.getTextureManager().release(texture);
+            TEXTURES.clear();
+            if (textureReady) minecraft.getTextureManager().release(WHITE_TEXTURE);
+            textureReady = false;
+            textureGeneration = -1L;
+        }
+    }
+
     private static ResourceLocation textureFor(Minecraft minecraft, String modelId, int materialIndex) {
+        ensureTextureGeneration(minecraft);
         ensureWhiteTexture(minecraft);
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
         if (definition == null) return WHITE_TEXTURE;
