@@ -176,11 +176,24 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Некорректный отряд, роль или профиль управления."));
             return 0;
         }
-        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
-                new ExternalMobAdoptedEvent(mob, owner, character.globalId, safeSquad, safeRole, safeProfile));
+        ExternalMobAdoptedEvent adoption = new ExternalMobAdoptedEvent(
+                mob, owner, character.globalId, safeSquad, safeRole, safeProfile);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(adoption);
+        if (!safeSquad.isEmpty() && (!adoption.handled() || !adoption.accepted())) {
+            registry.unbindEntity(character.id, "npc", mob.getUUID().toString());
+            character.alive = false;
+            CharacterRegistry.recordCharacterMutation(character);
+            PeopleMod.persistCharacter(character, source.getServer());
+            mob.discard();
+            source.sendFailure(Component.literal(adoption.rejectionReason().isBlank()
+                    ? "Мод отрядов не подтвердил включение NPC. Создание отменено."
+                    : adoption.rejectionReason() + " Создание отменено."));
+            return 0;
+        }
         source.sendSuccess(() -> Component.literal("Создан модовый NPC " + id
                 + " · Character " + character.globalId
                 + " · профессия " + profession
+                + (safeSquad.isEmpty() ? "" : " · отряд " + safeSquad + " · роль " + safeRole)
                 + " · исходная модель и AI сущности сохранены."), true);
         return 1;
     }
