@@ -476,33 +476,41 @@ public final class ExternalMobController {
     private static final class CommandTargetGoal extends Goal {
         private final Mob mob;
         private Squads.Order order;
+        private UUID lastCommandedTarget;
         private CommandTargetGoal(Mob mob) {
             this.mob = mob;
             setFlags(EnumSet.of(Flag.TARGET));
         }
-        private void update(Squads.Order next) { order = next; }
+        private void update(Squads.Order next) {
+            order = next;
+            UUID requested = next != null && next.kind() == Squads.Kind.ATTACK
+                    ? parseUuid(next.target()) : null;
+            if (!java.util.Objects.equals(lastCommandedTarget, requested)) {
+                clearOnlyCommandedTarget();
+                lastCommandedTarget = requested;
+            }
+        }
         @Override public boolean canUse() { return isControlled(mob); }
         @Override public boolean canContinueToUse() { return isControlled(mob); }
+        private void clearOnlyCommandedTarget() {
+            if (lastCommandedTarget != null && mob.getTarget() != null
+                    && lastCommandedTarget.equals(mob.getTarget().getUUID())) mob.setTarget(null);
+        }
         @Override public void stop() {
-            // Do not erase an unrelated target chosen by a native goal after release.
-            if (order != null && order.kind() == Squads.Kind.ATTACK) {
-                UUID commanded = parseUuid(order.target());
-                if (mob.getTarget() != null && commanded.equals(mob.getTarget().getUUID()))
-                    mob.setTarget(null);
-            }
+            clearOnlyCommandedTarget();
+            lastCommandedTarget = null;
             order = null;
         }
         @Override public void tick() {
             Squads.Order active = order;
-            // Only a direct ATTACK order owns target selection. For MOVE/HOLD/FOLLOW,
-            // clear only a target that WorldForge itself assigned; never erase a native
-            // mod AI target merely because the unit is enlisted.
-            if (active == null || active.kind() != Squads.Kind.ATTACK) {
-                return;
-            }
+            // Non-attack orders do not seize target selection: a mod's native target
+            // remains available while its own behavior is not in conflict with a command.
+            if (active == null || active.kind() != Squads.Kind.ATTACK) return;
             Entity target = TroopsMod.find(parseUuid(active.target()));
-            mob.setTarget(target instanceof LivingEntity living && living.isAlive() && living != mob
-                    ? living : null);
+            LivingEntity authorized = target instanceof LivingEntity living && living.isAlive() && living != mob
+                    ? living : null;
+            if (authorized == null) clearOnlyCommandedTarget();
+            else if (mob.getTarget() != authorized) mob.setTarget(authorized);
         }
     }
 
