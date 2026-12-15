@@ -18,7 +18,7 @@ public final class Building {
     /** Per-building owner override; blank means use the data-pack definition. */
     public String unitTemplateOverride = "";
     public double unitCycleOverride;
-    public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : unitTemplateOverride; }
+    public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : "__disabled__".equals(unitTemplateOverride) ? "" : unitTemplateOverride; }
     public double cycle() { return unitCycleOverride > 0.0D ? unitCycleOverride : def.cycle; }
     public boolean produces() { return cycle() > 0.0D && (!def.out.isEmpty() || !unitTemplate().isBlank()); }
     public void setUnitCycle(double seconds) {
@@ -28,6 +28,7 @@ public final class Building {
     }
     public void setUnitTemplate(String id) {
         if (id == null || id.isBlank()) { unitTemplateOverride = ""; return; }
+        if (id.equalsIgnoreCase("none")) { unitTemplateOverride = "__disabled__"; return; }
         if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) throw new IllegalArgumentException("Некорректный ID шаблона NPC");
         unitTemplateOverride = id;
     }
