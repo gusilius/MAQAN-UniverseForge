@@ -252,23 +252,25 @@ final class CharacterProfileCommands {
         CharacterRegistry registry = PeopleMod.authority().registryForGlobal(character.globalId);
         if (registry == null) return true; // Character remains canonical; physical body may be unloaded.
         Map<String, String> bindings = registry.entityBindingUuidsForGlobal(character.globalId);
-        String rawUuid = bindings.getOrDefault("npc", "");
-        if (rawUuid.isBlank()) return true;
-        final UUID uuid;
-        try { uuid = UUID.fromString(rawUuid); }
-        catch (IllegalArgumentException malformed) { return true; }
-        for (ServerLevel level : source.getServer().getAllLevels()) {
-            var entity = level.getEntity(uuid);
-            if (entity instanceof Mob mob) {
+        for (String rawUuid : bindings.values()) {
+            final UUID uuid;
+            try { uuid = UUID.fromString(rawUuid); }
+            catch (IllegalArgumentException malformed) { continue; }
+            for (ServerLevel level : source.getServer().getAllLevels()) {
+                var entity = level.getEntity(uuid);
+                if (!(entity instanceof Mob mob)) continue;
                 MobCharacterAttributes.apply(mob, character);
                 mob.getPersistentData().putString("wf_people_character_abilities",
                         String.join(",", CharacterDevelopment.abilities(character)));
+                dev.worldforge.people.CharacterProfileSnapshot snapshot =
+                        dev.worldforge.people.CharacterProfileSnapshot.capture(mob.getUUID().toString(), character);
+                CharacterProfileNet.broadcast(mob, snapshot);
                 if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer viewer)
-                    PeopleMod.sendCharacterProfile(viewer, mob.getUUID());
-                return true;
+                    CharacterProfileNet.send(viewer, snapshot);
             }
         }
         // Unloaded bodies restore from their canonical Character when they next join.
+        // The canonical record is already persisted; no replacement Entity is created.
         return true;
     }
 }
