@@ -349,7 +349,13 @@ public final class NpcCreationScreen extends Screen {
         if (data.isEmpty()) return;
         name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
         if (Minecraft.getInstance().level != null) {
-            Entity selected = Minecraft.getInstance().level.getEntities().get(editingEntityUuid);
+            Entity selected = null;
+            for (Entity candidate : Minecraft.getInstance().level.entitiesForRendering()) {
+                if (editingEntityUuid.equals(candidate.getUUID())) {
+                    selected = candidate;
+                    break;
+                }
+            }
             if (selected instanceof LivingEntity living) {
                 // Render a detached preview clone; never let model cycling or screen cleanup
                 // discard the actual selected entity from the live world.
