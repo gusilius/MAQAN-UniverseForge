@@ -152,6 +152,10 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Моб создан, но сохранение Character не подтверждено. Не повторяйте создание до проверки журнала."));
             return 0;
         }
+        // Optional wf-troops integration is event-driven: wf-people remains the sole
+        // owner of Character identity and does not link against the military addon.
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                new ExternalMobAdoptedEvent(mob, owner, character.globalId));
         source.sendSuccess(() -> Component.literal("Создан модовый NPC " + id
                 + " · Character " + character.globalId
                 + " · профессия " + profession
