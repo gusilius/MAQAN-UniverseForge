@@ -167,6 +167,7 @@ final class ModEntityNpcFactory {
                 return 0;
             }
             Character character = lease.get();
+            // Complete every level-dependent validation before mutating the canonical object.
             for (String abilityId : abilities) {
                 var ability = dev.worldforge.people.CharacterAbilityCatalog.find(abilityId).orElse(null);
                 if (ability == null || ability.requiredLevel() > dev.worldforge.people.CharacterDevelopment.level(character)) {
@@ -174,6 +175,10 @@ final class ModEntityNpcFactory {
                     return 0;
                 }
             }
+            // Keep an in-memory rollback image until the forced WAL receipt is confirmed.
+            // Character props are replaced, not mutated in-place, by the profile setters below.
+            String previousName = character.name;
+            java.util.Map<String, Object> previousProps = new java.util.LinkedHashMap<>(character.props);
             character.name = cleanName;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
@@ -184,13 +189,6 @@ final class ModEntityNpcFactory {
             for (String id : abilities) dev.worldforge.people.CharacterDevelopment.learnAbility(character, id);
             var definition = cleanProfession.equals("none") ? null : PeopleMod.PROFESSIONS.get(cleanProfession);
             if (definition != null) {
-                for (var requirement : definition.requiredSkills.entrySet()) {
-                    if (skills.getOrDefault(requirement.getKey(), 0) < requirement.getValue()) {
-                        player.sendSystemMessage(Component.literal("Профессия требует навык " + requirement.getKey()
-                                + " уровня " + requirement.getValue()));
-                        return 0;
-                    }
-                }
                 dev.worldforge.people.PopulationSimulation.assignProfession(character, cleanProfession, PeopleMod.YEAR);
             } else {
                 character.props.put("population.profession", "");
@@ -205,7 +203,12 @@ final class ModEntityNpcFactory {
             MobCharacterAttributes.apply(mob, character);
             mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", abilities));
             if (!PeopleMod.persistCharacter(character, player.getServer())) {
-                player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения не считаются сохранёнными."));
+                character.name = previousName;
+                character.props.clear();
+                character.props.putAll(previousProps);
+                CharacterRegistry.recordCharacterMutation(character);
+                MobCharacterAttributes.apply(mob, character);
+                player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения отменены в памяти; повторите сохранение после восстановления хранилища."));
                 return 0;
             }
             // Reconcile the existing external-mob control projection too: the event handler
