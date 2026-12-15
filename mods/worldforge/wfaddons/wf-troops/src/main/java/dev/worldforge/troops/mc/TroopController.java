@@ -62,18 +62,17 @@ final class TroopController {
             // Assign slots from the complete canonical roster, not from whichever
             // entity types happen to be loaded this tick.
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
+            List<Squads.MemberRef> canonicalRoster = TroopsMod.SQUADS.rosterOf(s.id);
             List<TroopEntity> alive = new ArrayList<>();
-            int externalParticipants = 0;
-            for (Squads.MemberRef member : TroopsMod.SQUADS.rosterOf(s.id)) {
-                if (member.kind() == Squads.MemberKind.TROOP) {
-                    TroopEntity troop = TroopsMod.LIVE.get(member.id());
-                    if (troop != null && troop.isAlive()) alive.add(troop);
-                } else if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
-                    externalParticipants++;
-                }
+            for (Squads.MemberRef member : canonicalRoster) {
+                if (member.kind() != Squads.MemberKind.TROOP) continue;
+                TroopEntity troop = TroopsMod.LIVE.get(member.id());
+                if (troop != null && troop.isAlive()) alive.add(troop);
             }
             ExternalMobController.step(server, s);
-            rosterParticipantCount += alive.size() + externalParticipants;
+            // Include every canonical participant kind (troop, character, worker,
+            // external mob), not only loaded physical troop entities.
+            rosterParticipantCount += canonicalRoster.size();
             if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
             double liveX = 0, liveZ = 0;
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
