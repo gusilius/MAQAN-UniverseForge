@@ -1780,8 +1780,8 @@ public final class Settlement {
             double rate = (slots == 0 ? 1 : eff / slots) * seasonMult(b);                      // без рабочих мест здание работает само (например, колодец)
             if (rate <= 0) { b.status = "нет работников"; continue; }
             b.cycleTime += dt * rate;
-            while (b.cycleTime >= b.def.cycle) {
-                if (!canPay(b.def.in)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
+            while (b.cycleTime >= b.cycle()) {
+                if (!canPay(b.def.in)) { b.status = "нет сырья"; b.cycleTime = b.cycle(); break; }
                 boolean room = true;
                 for (Map.Entry<String, Integer> o : b.def.out.entrySet())
                     if (b.localStock.getOrDefault(o.getKey(), 0.0) + o.getValue() > LOCAL_BUFFER_CAP + 1e-9) room = false;
@@ -1799,7 +1799,7 @@ public final class Settlement {
                 }
                 if (!b.unitTemplate().isBlank())
                     b.localStock.merge("unit:" + b.unitTemplate(), 1.0D, Double::sum);
-                b.cycleTime -= b.def.cycle;
+                b.cycleTime -= b.cycle();
                 b.status = "работает";
             }
         }
@@ -2170,7 +2170,7 @@ public final class Settlement {
         double rate = c.slots == 0 ? 1 : (double) c.staffed / c.slots;
         c.efficiency = rate;
         if (d.produces()) {
-            double perMin = 60 / d.cycle * rate;
+            double perMin = 60 / b.cycle() * rate;
             for (Map.Entry<String, Integer> e : d.in.entrySet()) c.in.put(e.getKey(), e.getValue() * perMin);
             for (Map.Entry<String, Integer> e : d.out.entrySet()) c.out.put(e.getKey(), e.getValue() * perMin);
         }
@@ -2259,6 +2259,7 @@ public final class Settlement {
             m.put("progress", b.progress); m.put("cycle", b.cycleTime); m.put("priority", b.priority); m.put("status", b.status); m.put("paused", b.paused); m.put("external", b.externallyMaterialized);
             m.put("local_stock", new LinkedHashMap<>(b.localStock));
             if (!b.unitTemplateOverride.isBlank()) m.put("unit_template_override", b.unitTemplateOverride);
+            if (b.unitCycleOverride > 0.0D) m.put("unit_cycle_override", b.unitCycleOverride);
             bs.add(m);
         }
         root.put("buildings", bs);
@@ -2363,6 +2364,10 @@ public final class Settlement {
             if (m.get("unit_template_override") instanceof String template && !template.isBlank()) {
                 try { b.setUnitTemplate(template); }
                 catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid NPC template override for building " + b.uid, invalid); }
+            }
+            if (m.get("unit_cycle_override") instanceof Number cycle && cycle.doubleValue() > 0.0D) {
+                try { b.setUnitCycle(cycle.doubleValue()); }
+                catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid production cycle override for building " + b.uid, invalid); }
             }
             if (m.get("local_stock") instanceof Map<?, ?> local)
                 for (Map.Entry<?, ?> entry : local.entrySet())
