@@ -246,6 +246,32 @@ public class PeopleMod {
         if (dialogueLoaded()) e.enqueueWork(DialogueHook::register);
     }
 
+    /** Applies a saved canonical profile to the same loaded physical Mob and commits it through the Character WAL. */
+    public static boolean updateNpcProfile(ServerPlayer player, UUID entityUuid, String name,
+                                           String profession, String role, String behavior,
+                                           String attributes, String abilities, String skills, String equipment) {
+        if (player == null || entityUuid == null || !identityPartitionsReady) return false;
+        ServerLevel level = player.serverLevel();
+        net.minecraft.world.entity.Entity entity = level.getEntity(entityUuid);
+        if (!(entity instanceof Mob mob) || mob.distanceToSqr(player) > 64.0D) return false;
+        String globalId = mob.getPersistentData().getString("wf_people_character");
+        if (globalId.isBlank()
+                || !player.getUUID().toString().equals(mob.getPersistentData().getString("wf_people_owner")))
+            return false;
+        CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
+        if (registry == null || !registry.entityBindingUuidsForGlobal(globalId).values().contains(entityUuid.toString()))
+            return false;
+        try {
+            if (ModEntityNpcFactory.update(player, entityUuid.toString(), name, profession, role, behavior,
+                    attributes, abilities, skills, equipment) <= 0) return false;
+            // Factory has committed canonical changes to WAL and updated the physical Mob in place.
+            return true;
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_people: in-place NPC profile update failed for {}", globalId, failure);
+            return false;
+        }
+    }
+
     /** Resolve only an already-loaded physical body and its existing canonical identity. */
     public static void sendCharacterProfile(ServerPlayer player, UUID entityUuid) {
         if (player == null || entityUuid == null || !identityPartitionsReady) return;
