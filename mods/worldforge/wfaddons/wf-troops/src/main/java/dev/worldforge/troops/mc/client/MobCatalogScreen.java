@@ -194,11 +194,15 @@ public final class MobCatalogScreen extends Screen {
             return;
         }
         String squadId = squad.getValue().trim();
-        if (squadId.isBlank()) { message = "Укажи ID постоянного отряда."; return; }
         Entry entry = filtered.get(selected);
-        ClientViews.command("wftroops spawnmob " + squadId + " " + entry.id() + " "
-                + ROLES[roleIndex] + " " + PROFILES[profileIndex]);
-        message = "Отправлена команда создания " + entry.id() + " для отряда " + squadId;
+        String rawName = entry.id().getPath().replace('_', ' ');
+        String safeName = "\"" + rawName.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        // Both authoring screens must enter through the same canonical Character factory.
+        ClientViews.command("wfpeople createentity " + safeName + " none m none none 25 creative_spawn "
+                + entry.id() + " " + (squadId.isBlank() ? "none" : squadId) + " "
+                + ROLES[roleIndex] + " " + PROFILES[profileIndex] + " 5,5,5,5,5 none");
+        message = "Создание через каноническую фабрику Character: " + entry.id()
+                + (squadId.isBlank() ? " · одиночный участник" : " · отряд " + squadId);
     }
 
     @Override public void tick() { super.tick(); if (preview != null && !preview.isAlive()) refreshPreview(); }
