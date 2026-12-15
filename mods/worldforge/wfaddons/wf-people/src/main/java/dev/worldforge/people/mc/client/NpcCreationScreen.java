@@ -82,6 +82,9 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Мобы модов ▶"), b -> {
             cycleMob(1);
         }).bounds(left + 108, top + 122, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Сброс модели"), b -> {
+            cycleMob(0);
+        }).bounds(left + 138, top + 66, 94, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
             message = message.startsWith("Пол: мужской") ? "Пол: женский" : "Пол: мужской";
             rebuildWidgets();
@@ -97,16 +100,27 @@ public final class NpcCreationScreen extends Screen {
     }
 
     private void cycleMob(int direction) {
+        if (direction == 0) {
+            mobTypeIndex = -1;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            return;
+        }
         if (installedMobTypes.isEmpty()) return;
-        mobTypeIndex = Math.floorMod(mobTypeIndex + direction, installedMobTypes.size());
+        mobTypeIndex = mobTypeIndex < 0
+                ? (direction > 0 ? 0 : installedMobTypes.size() - 1)
+                : Math.floorMod(mobTypeIndex + direction, installedMobTypes.size());
         if (mobPreview != null) mobPreview.discard();
         mobPreview = null;
         if (Minecraft.getInstance().level != null) {
             var type = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(mobTypeIndex));
-            try { Entity entity = type == null ? null : type.create(Minecraft.getInstance().level);
+            try {
+                Entity entity = type == null ? null : type.create(Minecraft.getInstance().level);
                 if (entity instanceof LivingEntity living) mobPreview = living;
                 else if (entity != null) entity.discard();
-            } catch (RuntimeException ignored) { mobPreview = null; }
+            } catch (RuntimeException ignored) {
+                mobPreview = null;
+            }
         }
     }
 
@@ -116,7 +130,11 @@ public final class NpcCreationScreen extends Screen {
         if (value.isBlank()) { message = "Введите имя персонажа."; return; }
         String escaped = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         String gender = message.startsWith("Пол: женский") ? "f" : "m";
-        if (profile.isBlank())
+        if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {
+            ResourceLocation entityType = installedMobTypes.get(mobTypeIndex);
+            ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
+                    + " none none 25 creative_spawn " + entityType);
+        } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
         else
