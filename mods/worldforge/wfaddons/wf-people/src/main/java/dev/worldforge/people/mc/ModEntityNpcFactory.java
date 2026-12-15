@@ -237,6 +237,19 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Некорректный отряд, роль или профиль управления."));
             return 0;
         }
+        // Keep role and behavior on the canonical Character, not only entity NBT.
+        character.props.put("npc.role", safeRole);
+        character.props.put("npc.behavior_profile", safeProfile);
+        CharacterRegistry.recordCharacterMutation(character);
+        if (!PeopleMod.persistCharacter(character, source.getServer())) {
+            registry.unbindEntity(character.id, "npc", mob.getUUID().toString());
+            character.alive = false;
+            CharacterRegistry.recordCharacterMutation(character);
+            PeopleMod.persistCharacter(character, source.getServer());
+            mob.discard();
+            source.sendFailure(Component.literal("Профиль роли не подтверждён сохранением Character."));
+            return 0;
+        }
         ExternalMobAdoptedEvent adoption = new ExternalMobAdoptedEvent(
                 mob, owner, character.globalId, safeSquad, safeRole, safeProfile);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(adoption);
