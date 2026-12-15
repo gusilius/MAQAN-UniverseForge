@@ -664,6 +664,27 @@ public class PeopleMod {
         }
     }
 
+    /** Creates a settlement-produced unit through the same canonical Character + original Mob factory. */
+    public static boolean createProductionNpc(ServerPlayer player, String name, String templateId, BlockPos spawn) {
+        if (player == null || player.server == null || spawn == null || templateId == null) return false;
+        try {
+            Map<String, Object> template = NpcTemplateStore.get(player.getServer(), templateId);
+            if (template.isEmpty()) return false;
+            int created = ModEntityNpcFactory.create(player.createCommandSourceStack(), name,
+                    String.valueOf(template.getOrDefault("profession", "none")), "m", "none", "none", 25,
+                    "production:" + templateId, String.valueOf(template.get("entity_type")), "none",
+                    String.valueOf(template.getOrDefault("role", "general")),
+                    String.valueOf(template.getOrDefault("profile", "balanced")),
+                    String.valueOf(template.getOrDefault("attributes", "5,5,5,5,5")),
+                    String.valueOf(template.getOrDefault("abilities", "none")),
+                    String.valueOf(template.getOrDefault("skills", "none")),
+                    String.valueOf(template.getOrDefault("equipment", "none")), spawn);
+            return created > 0;
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_people: settlement NPC production failed for template {}: {}", templateId, failure.toString());
+            return false;
+        }
+    }
     public static CharacterRegistry registryFor(ServerLevel level) {
         if (level == null) return null;
         MapData map = EditorManager.dataFor(level);
