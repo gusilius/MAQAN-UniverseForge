@@ -5404,6 +5404,17 @@ public class TroopsMod {
         return Math.max(0L, src.getServer().overworld().getDayTime() / 24000L);
     }
 
+    /** Copy a parsed JSON object without unchecked casts; malformed data fails closed. */
+    private static Map<String, Object> stringKeyedObject(Object parsed) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (parsed instanceof Map<?, ?> source) {
+            for (Map.Entry<?, ?> entry : source.entrySet()) {
+                if (entry.getKey() instanceof String key) result.put(key, entry.getValue());
+            }
+        }
+        return result;
+    }
+
     private static int openArmyStaff(CommandSourceStack src) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
@@ -5460,7 +5471,7 @@ public class TroopsMod {
             if (army.realm != null && !army.realm.isBlank()) ownedRealms.add(army.realm);
             ownedSupplyPrefixes.add(WorldForgeMod.worldId() + ":" + map.name + ":" + army.realm + ":" + army.strategicArmyId + ":");
         }
-        Map<String, Object> staffView = (Map<String, Object>) dev.worldforge.mod.Json.parse(STAFF.toJson());
+        Map<String, Object> staffView = stringKeyedObject(dev.worldforge.mod.Json.parse(STAFF.toJson()));
         for (String field : List.of("appointments", "operations", "intelligence")) {
             Object rawRows = staffView.get(field);
             if (!(rawRows instanceof List<?> rows)) continue;
@@ -5479,7 +5490,7 @@ public class TroopsMod {
             }
             staffView.put(field, visible);
         }
-        Map<String, Object> supplyView = (Map<String, Object>) dev.worldforge.mod.Json.parse(SUPPLY.toJson());
+        Map<String, Object> supplyView = stringKeyedObject(dev.worldforge.mod.Json.parse(SUPPLY.toJson()));
         Object rawSupply = supplyView.get("states");
         if (rawSupply instanceof List<?> rows) {
             List<Object> visible = new ArrayList<>();
