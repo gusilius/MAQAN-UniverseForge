@@ -263,6 +263,8 @@ final class CharacterProfileCommands {
                 MobCharacterAttributes.apply(mob, character);
                 mob.getPersistentData().putString("wf_people_character_abilities",
                         String.join(",", CharacterDevelopment.abilities(character)));
+                if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer viewer)
+                    PeopleMod.sendCharacterProfile(viewer, mob.getUUID());
                 return true;
             }
         }
