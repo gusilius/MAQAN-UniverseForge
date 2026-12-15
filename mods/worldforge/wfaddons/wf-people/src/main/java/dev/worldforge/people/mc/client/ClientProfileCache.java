@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ClientProfileCache {
     private static final Map<UUID, Map<String, Object>> PROFILES = new ConcurrentHashMap<>();
     private static final Set<UUID> REQUESTED = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Map<String, Object>> BY_GLOBAL_ID = new ConcurrentHashMap<>();
+    private static final Set<String> REQUESTED_GLOBAL = ConcurrentHashMap.newKeySet();
 
     private ClientProfileCache() { }
 
@@ -25,8 +27,12 @@ public final class ClientProfileCache {
             for (String key : List.of("globalId", "name", "profession", "visualProfile", "level",
                     "attributes", "skills", "abilities", "equipment"))
                 if (raw.containsKey(key)) copy.put(key, raw.get(key));
-            PROFILES.put(uuid, Collections.unmodifiableMap(copy));
+            Map<String, Object> immutable = Collections.unmodifiableMap(copy);
+            PROFILES.put(uuid, immutable);
+            Object global = immutable.get("globalId");
+            if (global instanceof String id && !id.isBlank()) BY_GLOBAL_ID.put(id, immutable);
             REQUESTED.remove(uuid);
+            if (global instanceof String id) REQUESTED_GLOBAL.remove(id);
         } catch (RuntimeException malformed) {
             // A malformed or legacy payload never replaces a previously valid cache entry.
         }
@@ -37,6 +43,18 @@ public final class ClientProfileCache {
         var mc = Minecraft.getInstance();
         if (mc.getConnection() == null) { REQUESTED.remove(uuid); return; }
         CharacterProfileNet.request(uuid);
+    }
+
+    public static void requestGlobal(String globalId) {
+        if (globalId == null || globalId.isBlank() || BY_GLOBAL_ID.containsKey(globalId)
+                || !REQUESTED_GLOBAL.add(globalId)) return;
+        var mc = Minecraft.getInstance();
+        if (mc.getConnection() == null) { REQUESTED_GLOBAL.remove(globalId); return; }
+        CharacterProfileNet.requestGlobal(globalId);
+    }
+
+    public static Map<String, Object> getGlobal(String globalId) {
+        return globalId == null ? Map.of() : BY_GLOBAL_ID.getOrDefault(globalId, Map.of());
     }
 
     public static Map<String, Object> get(UUID uuid) {
@@ -57,5 +75,7 @@ public final class ClientProfileCache {
     public static void clear() {
         PROFILES.clear();
         REQUESTED.clear();
+        BY_GLOBAL_ID.clear();
+        REQUESTED_GLOBAL.clear();
     }
 }
