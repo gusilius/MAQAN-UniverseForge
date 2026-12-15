@@ -2169,17 +2169,18 @@ public final class Settlement {
         }
         double rate = c.slots == 0 ? 1 : (double) c.staffed / c.slots;
         c.efficiency = rate;
-        if (d.produces()) {
+        if (b.produces()) {
             double perMin = 60 / b.cycle() * rate;
             for (Map.Entry<String, Integer> e : d.in.entrySet()) c.in.put(e.getKey(), e.getValue() * perMin);
             for (Map.Entry<String, Integer> e : d.out.entrySet()) c.out.put(e.getKey(), e.getValue() * perMin);
+            if (!b.unitTemplate().isBlank()) c.out.put("unit:" + b.unitTemplate(), perMin);
         }
         if (b.paused) { c.blocker = "paused"; c.bottleneck = "Пауза"; c.efficiency = 0; }
-        else if (c.slots > 0 && c.staffed == 0) { c.blocker = "workers"; c.bottleneck = "Нет работников: " + lack; c.efficiency = d.produces() ? 0 : 0; }
-        else if (d.produces() && !canPay(d.in)) {
+        else if (c.slots > 0 && c.staffed == 0) { c.blocker = "workers"; c.bottleneck = "Нет работников: " + lack; c.efficiency = b.produces() ? 0 : 0; }
+        else if (b.produces() && !canPay(d.in)) {
             String m = missing(d.in);
             c.blocker = "inputs"; c.bottleneck = "Нет сырья: " + resourceName(m).toLowerCase(); c.efficiency = 0;
-        } else if (d.produces() && !roomFor(d.out)) {
+        } else if (b.produces() && !roomFor(d.out)) {
             String full = "";
             for (Map.Entry<String, Integer> o : d.out.entrySet()) if (amount(o.getKey()) + o.getValue() > capacity(o.getKey()) + 1e-9) { full = o.getKey(); break; }
             c.blocker = "storage"; c.bottleneck = "Склад полон: " + resourceName(full).toLowerCase(); c.efficiency = 0;
