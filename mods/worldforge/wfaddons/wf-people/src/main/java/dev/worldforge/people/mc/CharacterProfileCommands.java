@@ -96,9 +96,20 @@ final class CharacterProfileCommands {
             Character character = lease.get();
             boolean changed;
             try {
-                if ("add".equalsIgnoreCase(action)) changed = CharacterDevelopment.learnAbility(character, abilityId);
-                else if ("remove".equalsIgnoreCase(action)) changed = CharacterDevelopment.forgetAbility(character, abilityId);
-                else {
+                if ("add".equalsIgnoreCase(action)) {
+                    var definition = dev.worldforge.people.CharacterAbilityCatalog.find(abilityId);
+                    if (definition.isEmpty()) {
+                        source.sendFailure(Component.literal("Способность не зарегистрирована: " + abilityId));
+                        return 0;
+                    }
+                    if (!dev.worldforge.people.CharacterAbilityCatalog.canLearn(character, definition.get())) {
+                        source.sendFailure(Component.literal("Не выполнены требования способности: " + definition.get().name()));
+                        return 0;
+                    }
+                    changed = CharacterDevelopment.learnAbility(character, abilityId);
+                } else if ("remove".equalsIgnoreCase(action)) {
+                    changed = CharacterDevelopment.forgetAbility(character, abilityId);
+                } else {
                     source.sendFailure(Component.literal("Действие должно быть add или remove."));
                     return 0;
                 }
