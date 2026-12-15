@@ -3168,6 +3168,15 @@ public class TroopsMod {
                 try {
                     Squads.Squad created = SQUADS.createMixed(owner, null, troopMembers, otherMembers);
                     for (String id : troopMembers) { TroopEntity troop = LIVE.get(id); if (troop != null) troop.setSquadId(created.id); }
+                    for (Squads.MemberRef member : otherMembers) if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
+                        try { Entity entity = p.serverLevel().getEntity(UUID.fromString(member.id()));
+                            if (!(entity instanceof Mob mob) || !ExternalMobController.rebindSquad(mob, owner, created.id))
+                                throw new IllegalStateException("Не удалось привязать модового моба " + member.id());
+                        } catch (RuntimeException failure) {
+                            SQUADS.remove(created.id);
+                            return ActionResult.fail("Не удалось завершить создание отряда: " + failure.getMessage());
+                        }
+                    }
                     String message = "Сформирован " + created.name + " · участников: " + SQUADS.memberCount(created)
                             + " (солдаты: " + troopMembers.size() + ", NPC/рабочие: " + otherMembers.size() + ")";
                     p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
@@ -3199,7 +3208,7 @@ public class TroopsMod {
                         if (previousLeader.equals(source.leaderCharacterId)) { source.leaderCharacterId = ""; source.leaderHero = false; source.leadershipRank = 0; }
                     }
                 }
-                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
+                for (Squads.MemberRef member : split.roster) if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {\n                    Entity entity; try { entity = p.serverLevel().getEntity(UUID.fromString(member.id())); } catch (RuntimeException invalid) { entity = null; }\n                    if (entity instanceof Mob mob) ExternalMobController.rebindSquad(mob, owner, split.id);\n                }\n                String message = "Создан " + split.name + " · участников: " + SQUADS.memberCount(split);
                 p.displayClientMessage(Component.literal(message), true); return ActionResult.ok(message);
             }
             case OrderPacket.WORK, OrderPacket.RELEASE, OrderPacket.WORK_STOP, OrderPacket.WORK_HOLD, OrderPacket.WORK_FOLLOW -> {
