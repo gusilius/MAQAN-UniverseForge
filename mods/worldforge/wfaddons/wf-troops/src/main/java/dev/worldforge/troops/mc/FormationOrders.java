@@ -124,6 +124,7 @@ final class FormationOrders {
                 member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
             } else {
                 member = NpcBodyOrders.memberRef(player, entity);
+                if (member == null) member = ExternalMobController.memberRef(player, entity);
                 if (member == null && net.minecraftforge.fml.ModList.get().isLoaded("wf_settle"))
                     member = WorkerControl.memberRef(player, entity);
             }
