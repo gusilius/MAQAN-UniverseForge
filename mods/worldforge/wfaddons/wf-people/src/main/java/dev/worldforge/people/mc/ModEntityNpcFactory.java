@@ -30,6 +30,16 @@ final class ModEntityNpcFactory {
                       String requestedGender, String requestedCulture, String requestedTraits,
                       int requestedAge, String requestedOrigin, String rawEntityType,
                       String squadId, String requestedRole, String requestedProfile) {
+        return create(source, requestedName, requestedProfession, requestedGender, requestedCulture,
+                requestedTraits, requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole,
+                requestedProfile, "5,5,5,5,5", "");
+    }
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType,
+                      String squadId, String requestedRole, String requestedProfile,
+                      String rawAttributes, String rawAbilities) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception unavailable) {
@@ -131,6 +141,43 @@ final class ModEntityNpcFactory {
                         requirement.getKey(), requirement.getValue());
             dev.worldforge.people.PopulationSimulation.assignProfession(
                     character, PeopleMod.PROFESSIONS, profession, PeopleMod.YEAR);
+        }
+        // Deep NPC authoring: persist the five canonical character stats and learned
+        // ability identifiers on the same Character record. They are not transient mob buffs.
+        String[] statValues = (rawAttributes == null ? "" : rawAttributes).split(",", -1);
+        if (statValues.length != dev.worldforge.people.CharacterStats.ATTRS.length) {
+            mob.discard();
+            source.sendFailure(Component.literal("Нужно указать пять характеристик через запятую."));
+            return 0;
+        }
+        try {
+            for (int i = 0; i < statValues.length; i++) {
+                int value = Integer.parseInt(statValues[i].trim());
+                if (value < 0 || value > 20) throw new NumberFormatException();
+                character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], value);
+            }
+        } catch (NumberFormatException invalid) {
+            mob.discard();
+            source.sendFailure(Component.literal("Характеристики должны быть целыми числами от 0 до 20."));
+            return 0;
+        }
+        String abilityList = rawAbilities == null ? "" : rawAbilities.trim();
+        if (!abilityList.isBlank()) {
+            String[] selectedAbilities = abilityList.split(",", -1);
+            if (selectedAbilities.length > 16) {
+                mob.discard();
+                source.sendFailure(Component.literal("Можно назначить не более 16 способностей."));
+                return 0;
+            }
+            try {
+                for (String ability : selectedAbilities)
+                    if (!dev.worldforge.people.CharacterDevelopment.learnAbility(character, ability.trim()))
+                        throw new IllegalArgumentException("duplicate ability");
+            } catch (RuntimeException invalid) {
+                mob.discard();
+                source.sendFailure(Component.literal("Некорректный или повторяющийся ID способности."));
+                return 0;
+            }
         }
         CharacterRegistry.recordCharacterMutation(character);
 
