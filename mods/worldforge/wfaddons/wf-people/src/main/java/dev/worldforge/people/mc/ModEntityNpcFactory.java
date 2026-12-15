@@ -103,10 +103,10 @@ final class ModEntityNpcFactory {
                 }
                 try {
                     int rank = Integer.parseInt(pair[1]);
-                    if (rank < 0 || rank > 100) throw new NumberFormatException();
+                    if (rank < 0 || rank > dev.worldforge.people.PopulationSimulation.MAX_SKILL_RANK) throw new NumberFormatException();
                     skills.put(pair[0], rank);
                 } catch (NumberFormatException invalid) {
-                    player.sendSystemMessage(Component.literal("Уровень навыка должен быть от 0 до 100."));
+                    player.sendSystemMessage(Component.literal("Уровень навыка должен быть от 0 до 20."));
                     return 0;
                 }
             }
