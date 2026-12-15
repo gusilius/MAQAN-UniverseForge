@@ -240,7 +240,33 @@ public class PeopleMod {
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent e) {
+        e.enqueueWork(CharacterProfileNet::register);
         if (dialogueLoaded()) e.enqueueWork(DialogueHook::register);
+    }
+
+    /** Resolve only an already-loaded physical body and its existing canonical identity. */
+    public static void sendCharacterProfile(ServerPlayer player, UUID entityUuid) {
+        if (player == null || entityUuid == null || !identityPartitionsReady) return;
+        for (ServerLevel level : player.getServer().getAllLevels()) {
+            net.minecraft.world.entity.Entity entity = level.getEntity(entityUuid);
+            if (!(entity instanceof Mob mob)) continue;
+            if (mob.level() != player.level() || mob.distanceToSqr(player) > 64.0D) return;
+            String globalId = mob.getPersistentData().getString("wf_people_character");
+            if (globalId.isBlank()) return;
+            CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
+            if (registry == null) return;
+            Map<String, String> bindings = registry.entityBindingUuidsForGlobal(globalId);
+            boolean canonicalBinding = bindings.values().stream().anyMatch(entityUuid.toString()::equals);
+            if (!canonicalBinding) return;
+            try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
+                if (lease == null || !lease.get().alive) return;
+                CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
+                        entityUuid.toString(), lease.get()));
+            } catch (RuntimeException invalidProfile) {
+                LOGGER.warn("wf_people: profile snapshot unavailable for {}: {}", globalId, invalidProfile.toString());
+            }
+            return;
+        }
     }
 
     /**
