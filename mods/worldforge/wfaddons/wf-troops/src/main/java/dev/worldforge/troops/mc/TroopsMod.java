@@ -4407,6 +4407,9 @@ public class TroopsMod {
             for (String key : new java.util.ArrayList<>(mob.getPersistentData().getAllKeys()))
                 mob.getPersistentData().remove(key);
             mob.getPersistentData().merge(entityDataBefore);
+            // release() detached the old selector goals; reattach them after restoring
+            // the durable roster and entity tag so failed persistence is fully atomic.
+            ExternalMobController.restore(mob);
             source.sendFailure(Component.literal("Не удалось сохранить освобождение; состав и управление восстановлены."));
             return 0;
         }
