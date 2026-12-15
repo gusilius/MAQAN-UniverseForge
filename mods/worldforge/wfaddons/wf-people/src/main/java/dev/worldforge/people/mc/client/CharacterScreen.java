@@ -9,6 +9,7 @@ import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.CharacterStats;
+import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.Role;
 import dev.worldforge.people.RoleDefs;
 import net.minecraft.client.Minecraft;
@@ -564,14 +565,24 @@ public class CharacterScreen extends Screen {
         String[] skillIds={"construction","logistics","command","leadership","swordsmanship","archery"};
         String[] skillNames={"Строительство","Логистика","Командование","Лидерство","Фехтование","Стрельба"};
         int skillW=(iw-8)/2;
+        boolean canEditSkills = Minecraft.getInstance().player != null
+                && Minecraft.getInstance().player.hasPermissions(2);
         for(int i=0;i<skillIds.length;i++){
             int rank=CharacterStats.skillRank(c,skillIds[i]);
-            int sx=ix+(i%2)*(skillW+8),sy=cy+(i/2)*11;
+            int sx=ix+(i%2)*(skillW+8),sy=cy+(i/2)*13;
             g.drawString(font,skillNames[i],sx,sy,WFUi.MUTED);
             String level=""+rank;
-            g.drawString(font,level,sx+skillW-font.width(level),sy,rank>=8?WFUi.GOOD:WFUi.TX);
+            int valueX = sx + skillW - (canEditSkills ? 28 : font.width(level));
+            g.drawString(font,level,valueX,sy,rank>=8?WFUi.GOOD:WFUi.TX);
+            if (canEditSkills && c.globalId != null && !c.globalId.isBlank()) {
+                int minusX=sx+skillW-20, plusX=sx+skillW-9;
+                WFUi.button(g,font,minusX,sy-2,9,10,"-",true,false,WFUi.over(mx,my,minusX,sy-2,9,10));
+                WFUi.button(g,font,plusX,sy-2,9,10,"+",true,false,WFUi.over(mx,my,plusX,sy-2,9,10));
+                hits.add(new Hit(minusX,sy-2,9,10,"skill-adjust",skillIds[i],"-"));
+                hits.add(new Hit(plusX,sy-2,9,10,"skill-adjust",skillIds[i],"+"));
+            }
         }
-        cy+=3*11+4;
+        cy+=3*13+4;
         List<String> abilities = CharacterDevelopment.abilities(c);
         cy += WFUi.section(g,font,ix,cy,"Способности");
         if (abilities.isEmpty()) {
@@ -873,6 +884,16 @@ public class CharacterScreen extends Screen {
                     int nextValue = Math.max(0, Math.min(20, current + ("+".equals(h.b) ? 1 : -1)));
                     if (nextValue != current && c.globalId != null && !c.globalId.isBlank())
                         cmd.accept("wfpeople setstat " + c.globalId + " " + h.a + " " + nextValue);
+                }
+                case "skill-adjust" -> {
+                    if (c == null || Minecraft.getInstance().player == null
+                            || !Minecraft.getInstance().player.hasPermissions(2)
+                            || c.globalId == null || c.globalId.isBlank()) return true;
+                    int current = CharacterStats.skillRank(c, h.a);
+                    int nextRank = Math.max(0, Math.min(PopulationSimulation.MAX_SKILL_RANK,
+                            current + ("+".equals(h.b) ? 1 : -1)));
+                    if (nextRank != current)
+                        cmd.accept("wfpeople setskill " + c.globalId + " " + h.a + " " + nextRank);
                 }
                 case "slot" -> {
                     if (c == null || actor == null) return true;
