@@ -96,10 +96,11 @@ public final class MobCatalogScreen extends Screen {
             Entity entity = type.create(Minecraft.getInstance().level);
             if (entity instanceof Mob mob) {
                 preview = mob;
-                combatCapabilities = dev.worldforge.troops.mc.ExternalMobController.adapterCapabilitiesFor(mob);
-                compatibility = combatCapabilities.isEmpty()
-                        ? "Базовый Mob: поддерживается. Спецатаки: нет зарегистрированного адаптера."
-                        : "Найдено адаптеров атак: " + combatCapabilities.size();
+                // Combat adapters are registered on the logical server. The client-side
+                // catalogue must not inspect its own static registry and report a false
+                // "unsupported" result when an adapter exists only on the server.
+                combatCapabilities = List.of();
+                compatibility = "Mob-навигация обнаружена. Боевые возможности уточняются сервером.";
             } else if (entity instanceof LivingEntity living) {
                 compatibility = "Не поддерживается: LivingEntity без Mob-навигации и GoalSelector.";
                 living.discard();
