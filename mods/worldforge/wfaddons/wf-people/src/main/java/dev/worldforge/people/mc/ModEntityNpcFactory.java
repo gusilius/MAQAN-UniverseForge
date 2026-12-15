@@ -309,10 +309,11 @@ final class ModEntityNpcFactory {
      * SNBT itself commonly contains commas, so String.split(",") corrupts valid stacks.
      */
     private static java.util.List<String> splitEquipmentEntries(String input) {
+        if (input == null) throw new IllegalArgumentException("Missing equipment list");
+        if (input.length() > 196_608) throw new IllegalArgumentException("Equipment list exceeds size limit");
         java.util.List<String> entries = new java.util.ArrayList<>();
         StringBuilder token = new StringBuilder();
-        int compoundDepth = 0;
-        int listDepth = 0;
+        java.util.ArrayDeque<Character> nesting = new java.util.ArrayDeque<>();
         boolean quoted = false;
         boolean escaped = false;
         for (int i = 0; i < input.length(); i++) {
@@ -327,29 +328,24 @@ final class ModEntityNpcFactory {
             if (ch == '"') {
                 quoted = true;
                 token.append(ch);
-            } else if (ch == '{') {
-                compoundDepth++;
+            } else if (ch == '{' || ch == '[') {
+                nesting.push(ch);
                 token.append(ch);
-            } else if (ch == '}') {
-                compoundDepth--;
-                if (compoundDepth < 0) throw new IllegalArgumentException("Unexpected closing SNBT brace");
+                if (nesting.size() > 512) throw new IllegalArgumentException("SNBT nesting is too deep");
+            } else if (ch == '}' || ch == ']') {
+                char expected = ch == '}' ? '{' : '[';
+                if (nesting.isEmpty() || nesting.pop() != expected)
+                    throw new IllegalArgumentException("Mismatched SNBT closing delimiter");
                 token.append(ch);
-            } else if (ch == '[') {
-                listDepth++;
-                token.append(ch);
-            } else if (ch == ']') {
-                listDepth--;
-                if (listDepth < 0) throw new IllegalArgumentException("Unexpected closing SNBT list");
-                token.append(ch);
-            } else if (ch == ',' && compoundDepth == 0 && listDepth == 0) {
+            } else if (ch == ',' && nesting.isEmpty()) {
                 if (!token.toString().isBlank()) entries.add(token.toString().trim());
                 token.setLength(0);
             } else {
                 token.append(ch);
             }
         }
-        if (quoted || compoundDepth != 0 || listDepth != 0)
-            throw new IllegalArgumentException("Unclosed quote, compound or list");
+        if (quoted || !nesting.isEmpty())
+            throw new IllegalArgumentException("Unclosed quote or SNBT delimiter");
         if (!token.toString().isBlank()) entries.add(token.toString().trim());
         return entries;
     }
