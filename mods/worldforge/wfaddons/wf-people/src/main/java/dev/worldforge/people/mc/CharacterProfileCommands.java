@@ -125,7 +125,7 @@ final class CharacterProfileCommands {
             if (lease == null) { source.sendFailure(Component.literal("Персонаж не найден: " + globalId)); return 0; }
             Character character = lease.get();
             try {
-                PopulationSimulation.assignProfession(character, professionId, PeopleMod.YEAR);
+                PopulationSimulation.assignProfession(character, PeopleMod.PROFESSIONS, professionId, PeopleMod.YEAR);
             } catch (RuntimeException invalid) {
                 source.sendFailure(Component.literal("Профессию изменить не удалось: " + invalid.getMessage()));
                 return 0;
