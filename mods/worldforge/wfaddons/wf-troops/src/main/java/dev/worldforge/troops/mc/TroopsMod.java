@@ -5308,6 +5308,52 @@ public class TroopsMod {
         }
     }
 
+    /**
+     * Adds model identities to the existing squad projection. Only loaded canonical
+     * external mobs are inspected; unloaded members remain in the persisted roster and
+     * are not force-loaded just to paint a staff card.
+     */
+    private static void enrichSquadModelTypes(Map<String, Object> armyView) {
+        Object rawCorps = armyView.get("corps");
+        if (!(rawCorps instanceof List<?> corpsRows)) return;
+        for (Object rawCorpsRow : corpsRows) {
+            if (!(rawCorpsRow instanceof Map<?, ?> corps)) continue;
+            enrichSquadModelTypesInRows(corps.get("squads"));
+            Object rawDivisions = corps.get("divisions");
+            if (rawDivisions instanceof List<?> divisions) for (Object rawDivision : divisions) {
+                if (rawDivision instanceof Map<?, ?> division)
+                    enrichSquadModelTypesInRows(division.get("squads"));
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void enrichSquadModelTypesInRows(Object rawRows) {
+        if (!(rawRows instanceof List<?> rows)) return;
+        for (Object rawRow : rows) {
+            if (!(rawRow instanceof Map<?, ?> rawMap)) continue;
+            Map<String, Object> row = (Map<String, Object>) rawMap;
+            String squadId = row.get("id") instanceof String id ? id : "";
+            if (squadId.isBlank()) continue;
+            java.util.Set<String> models = new java.util.TreeSet<>();
+            for (Squads.MemberRef member : SQUADS.rosterOf(squadId)) {
+                if (member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
+                try {
+                    UUID uuid = UUID.fromString(member.id());
+                    Entity entity = find(uuid);
+                    if (entity instanceof net.minecraft.world.entity.Mob mob) {
+                        ResourceLocation type = ForgeRegistries.ENTITY_TYPES.getKey(mob.getType());
+                        if (type != null) models.add(type.toString());
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // A malformed legacy reference is omitted from the visual projection;
+                    // it is not removed from the authoritative roster here.
+                }
+            }
+            row.put("modelTypes", List.copyOf(models));
+        }
+    }
+
     private static String staffArmyKey(ArmyRef ref) {
         return ref.worldId() + "|" + ref.mapId() + "|" + ref.armyId();
     }
@@ -5356,6 +5402,7 @@ public class TroopsMod {
                     view.put("strategicMen", 0);
                     view.put("strategicUnits", List.of());
                 }
+                enrichSquadModelTypes(view);
                 owned.add(view);
             }
         }
