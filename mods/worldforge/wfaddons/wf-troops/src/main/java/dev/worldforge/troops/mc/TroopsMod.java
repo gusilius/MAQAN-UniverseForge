@@ -2922,6 +2922,7 @@ public class TroopsMod {
                 boolean troopExecutor = !squad.members.isEmpty();
                 if (troopExecutor) {
                     squad.formation = formation;
+                    squad.formationSpacing = spacing;
                     squad.formationLocked = true;
                     squad.yaw = facing;
                     squad.cx = cx;
@@ -3114,10 +3115,12 @@ public class TroopsMod {
                             new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
                     if (recipient == null) continue;
                     recipient.formation = formation.type;
+                    recipient.formationSpacing = formation.spacing;
                     recipient.formationLocked = true;
                     recipient.yaw = formation.yaw;
                     if (!recipient.transientSelection) {
                         canonical.formation = formation.type;
+                        canonical.formationSpacing = formation.spacing;
                         canonical.formationLocked = true;
                         canonical.cx = center[0];
                         canonical.cz = center[1];
