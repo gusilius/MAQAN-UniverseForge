@@ -69,7 +69,7 @@ public final class CharacterProfileNet {
                         field(template, "entity_type"), field(template, "profession"),
                         field(template, "role"), field(template, "profile"),
                         field(template, "attributes"), field(template, "abilities"),
-                        field(template, "skills"), field(template, "equipment")));
+                        field(template, "skills"), field(template, "equipment"), field(template, "combat_stats")));
     }
 
     private static String field(Map<String, Object> template, String key) {
@@ -189,7 +189,7 @@ public final class CharacterProfileNet {
 
     private record TemplateResponse(List<String> ids, String id, String entityType, String profession,
                                     String role, String profile, String attributes, String abilities,
-                                    String skills, String equipment) {
+                                    String skills, String equipment, String combatStats) {
         static void encode(TemplateResponse message, FriendlyByteBuf buffer) {
             buffer.writeVarInt(message.ids.size());
             for (String value : message.ids) buffer.writeUtf(value, 64);
@@ -203,6 +203,7 @@ public final class CharacterProfileNet {
                 buffer.writeUtf(message.abilities, 1024);
                 buffer.writeUtf(message.skills, 2048);
                 buffer.writeUtf(message.equipment, 2048);
+                buffer.writeUtf(message.combatStats, 2048);
             }
         }
         static TemplateResponse decode(FriendlyByteBuf buffer) {
@@ -214,14 +215,14 @@ public final class CharacterProfileNet {
             if (id.isBlank()) return new TemplateResponse(List.copyOf(ids), "", "", "", "", "", "", "", "", "");
             return new TemplateResponse(List.copyOf(ids), id, buffer.readUtf(128), buffer.readUtf(64),
                     buffer.readUtf(32), buffer.readUtf(32), buffer.readUtf(64), buffer.readUtf(1024),
-                    buffer.readUtf(2048), buffer.readUtf(2048));
+                    buffer.readUtf(2048), buffer.readUtf(2048), buffer.readUtf(2048));
         }
         static void handle(TemplateResponse message, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
                     NpcTemplateClientCache.accept(message.ids, message.id, message.entityType,
                             message.profession, message.role, message.profile, message.attributes,
-                            message.abilities, message.skills, message.equipment)));
+                            message.abilities, message.skills, message.equipment, message.combatStats)));
             context.setPacketHandled(true);
         }
     }
