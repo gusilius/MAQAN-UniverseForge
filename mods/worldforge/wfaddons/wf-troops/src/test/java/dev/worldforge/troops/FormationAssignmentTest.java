@@ -64,6 +64,36 @@ class FormationAssignmentTest {
     }
 
     @Test
+    void totalWarDragControlsFrontWidthAndKeepsTheDraggedLineCentered() {
+        Formations.Drag drag = Formations.drag(2.0D, 4.0D, 12.0D, 4.0D,
+                30, 1.7D, 0.0D);
+        assertEquals(7.0D, drag.centerX(), 1.0e-9D);
+        assertEquals(4.0D, drag.centerZ(), 1.0e-9D);
+        assertEquals(6, drag.columns());
+
+        List<Formations.Slot> slots = Formations.slots(Formations.Type.LINE,
+                30, 1.7D, drag.columns());
+        assertEquals(30, slots.size());
+        assertEquals(6, slots.stream().filter(slot -> Math.abs(slot.z() - slots.get(0).z()) < 1.0e-9D).count());
+        List<double[]> world = Formations.place(slots, drag.centerX(), drag.centerZ(), drag.yaw());
+        double minX = world.stream().mapToDouble(point -> point[0]).min().orElseThrow();
+        double maxX = world.stream().mapToDouble(point -> point[0]).max().orElseThrow();
+        assertTrue(minX <= 2.0D && maxX >= 12.0D,
+                "the deployed front rank must span the dragged line");
+    }
+
+    @Test
+    void totalWarDragUsesFallbackFacingForClickAndRejectsInvalidGeometry() {
+        Formations.Drag click = Formations.drag(3, 8, 3.2D, 8.1D, 10, 1.7D, 45D);
+        assertEquals(3.0D, click.centerX(), 1.0e-9D);
+        assertEquals(8.0D, click.centerZ(), 1.0e-9D);
+        assertEquals(45D, click.yaw(), 1.0e-9D);
+        assertEquals(1, click.columns());
+        assertThrows(IllegalArgumentException.class,
+                () -> Formations.drag(0, 0, 1, 1, 0, 1.7D, 0));
+    }
+
+    @Test
     void assignmentTreatsNullAndUnknownRolesAsGeneral() {
         int[] assignment = Formations.assign(
                 java.util.Arrays.asList(null, "unknown", " RANGED "),
