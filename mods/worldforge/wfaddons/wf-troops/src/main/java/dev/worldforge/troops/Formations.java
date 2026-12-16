@@ -11,7 +11,8 @@ public final class Formations {
 
     public enum Type {
         LINE("Шеренга"), BLOCK("Каре"), COLUMN("Колонна"), WEDGE("Клин"), CIRCLE("Круг"),
-        LOOSE("Россыпь"), CROSS("Крест"), SQUARE("Квадрат");
+        LOOSE("Россыпь"), CROSS("Крест"), SQUARE("Квадрат"),
+        OVAL("Овал"), CONE("Конус"), TESTUDO("Черепаха");
         public final String title;
         Type(String t) { title = t; }
         public Type next() { return values()[(ordinal() + 1) % values().length]; }
@@ -73,27 +74,41 @@ public final class Formations {
                         case BLOCK -> Math.max(1, (int) Math.ceil(Math.sqrt(n * 1.4D)));
                         default -> Math.min(n, 2);
                     }, spacing);
-            case WEDGE -> {
+            case WEDGE, CONE -> {
                 int row = 0, placed = 0;
+                int maxWidth = columns > 0 ? Math.max(1, Math.min(n, columns)) : Math.max(1, (int)Math.ceil(Math.sqrt(n * 2.0D)));
                 while (placed < n) {
-                    int inRow = row + 1;
-                    for (int i = 0; i < inRow && placed < n; i++, placed++) out.add(new Slot((i - (inRow - 1) / 2.0) * spacing, -row * spacing));
+                    int inRow = type == Type.WEDGE ? Math.min(maxWidth, row + 1) : Math.min(maxWidth, row + 1);
+                    for (int i = 0; i < inRow && placed < n; i++, placed++)
+                        out.add(new Slot((i - (inRow - 1) / 2.0D) * spacing, -row * spacing));
                     row++;
                 }
                 double mz = out.stream().mapToDouble(Slot::z).average().orElse(0);
-                out.replaceAll(s -> new Slot(s.x(), s.z() - mz));
+                out.replaceAll(slot -> new Slot(slot.x(), slot.z() - mz));
             }
-            case CIRCLE -> {
+            case CIRCLE, OVAL -> {
+                int width = columns > 0 ? Math.max(1, Math.min(n, columns)) : Math.max(3, (int)Math.ceil(Math.sqrt(n) * 2.0D));
+                double radiusX = Math.max(spacing * 0.5D, (width - 1) * spacing * 0.5D);
+                double radiusZ = type == Type.OVAL ? Math.max(spacing * 0.5D, radiusX * 0.62D) : radiusX;
                 int ring = 0, placed = 0;
                 while (placed < n) {
-                    int cap = ring == 0 ? 1 : ring * 6;
-                    for (int i = 0; i < cap && placed < n; i++, placed++) {
-                        double a = 2 * Math.PI * i / cap, r = ring * spacing;
-                        out.add(new Slot(Math.sin(a) * r, Math.cos(a) * r));
+                    if (ring == 0) {
+                        out.add(new Slot(0, 0)); placed++;
+                    } else {
+                        double rx = radiusX * ring / Math.max(1.0D, Math.ceil(Math.sqrt(n) / 2.0D));
+                        double rz = radiusZ * ring / Math.max(1.0D, Math.ceil(Math.sqrt(n) / 2.0D));
+                        int cap = Math.max(6, (int)Math.ceil(2.0D * Math.PI * Math.max(rx, rz) / spacing));
+                        for (int i = 0; i < cap && placed < n; i++, placed++) {
+                            double angle = 2.0D * Math.PI * i / cap;
+                            out.add(new Slot(Math.sin(angle) * rx, Math.cos(angle) * rz));
+                        }
                     }
                     ring++;
                 }
             }
+            case TESTUDO -> rows(out, n,
+                    columns > 0 ? Math.max(1, Math.min(n, columns)) : Math.max(1, (int)Math.ceil(Math.sqrt(n))),
+                    spacing * 0.82D);
             case CROSS -> {
                 if (n > 0) out.add(new Slot(0, 0));
                 int[][] directions = {{0,1},{1,0},{0,-1},{-1,0}};
@@ -132,8 +147,8 @@ public final class Formations {
             }
             case LOOSE -> {
                 Random rng = new Random(n * 31L + 7);
-                double side = Math.max(2, Math.sqrt(n)) * spacing * 1.6;
-                for (int i = 0; i < n; i++) out.add(new Slot((rng.nextDouble() - 0.5) * side, (rng.nextDouble() - 0.5) * side));
+                double side = Math.max(columns > 0 ? columns : 2, Math.sqrt(n)) * spacing * 1.6D;
+                for (int i = 0; i < n; i++) out.add(new Slot((rng.nextDouble() - 0.5D) * side, (rng.nextDouble() - 0.5D) * side));
             }
         }
         return out;
