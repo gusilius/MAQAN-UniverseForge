@@ -35,6 +35,7 @@ public final class NpcCreationScreen extends Screen {
     private EditBox abilities;
     private EditBox skills;
     private EditBox equipment;
+    private EditBox combatStats;
     private EditBox templateId;
     private EditBox entitySearch;
     private String entityNamespace = "all";
@@ -189,7 +190,11 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(equipment);
         addRenderableWidget(Button.builder(Component.literal("+ Предмет"), b -> addCatalogEquipment())
                 .bounds(left + 266, top + 298, 78, 18).build());
-        templateId = new EditBox(font, left + 12, top + 322, 150, 18, Component.literal("ID шаблона"));
+        combatStats = new EditBox(font, left + 12, top + 316, 250, 18, Component.literal("Боевые параметры"));
+        combatStats.setMaxLength(512);
+        combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,mana_max:50"));
+        addRenderableWidget(combatStats);
+        templateId = new EditBox(font, left + 12, top + 340, 150, 18, Component.literal("ID шаблона"));
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
         addRenderableWidget(templateId);
@@ -198,11 +203,11 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 224, top + 226, 120, 22).build());
         addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
                 b -> cycleSavedTemplate())
-                .bounds(left + 170, top + 322, 174, 18).build());
+                .bounds(left + 170, top + 340, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
-                .bounds(left + 12, top + 344, 150, 18).build());
+                .bounds(left + 12, top + 362, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 224, top + 344, 120, 18).build());
+                .bounds(left + 224, top + 362, 120, 18).build());
     }
 
 
@@ -304,6 +309,7 @@ public final class NpcCreationScreen extends Screen {
         if (abilities != null) abilities.setValue(data.getOrDefault("abilities", "none"));
         if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
         if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
+        if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
         appliedTemplateId = pendingTemplateId;
         message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
@@ -402,6 +408,13 @@ public final class NpcCreationScreen extends Screen {
                     .map(entry -> entry.getKey() + ":" + entry.getValue())
                     .collect(java.util.stream.Collectors.joining(",")));
         }
+        Object rawCombatStats = data.get("combatStats");
+        if (rawCombatStats instanceof java.util.Map<?, ?> values) {
+            combatStats.setValue(values.entrySet().stream()
+                    .filter(entry -> entry.getKey() instanceof String && entry.getValue() instanceof Number)
+                    .map(entry -> entry.getKey() + ":" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
         Object rawEquipment = data.get("equipment");
         if (rawEquipment instanceof java.util.Map<?, ?> values) {
             equipment.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
@@ -431,7 +444,8 @@ public final class NpcCreationScreen extends Screen {
                 attributes.getValue().trim(),
                 abilities.getValue().isBlank() ? "none" : abilities.getValue().trim(),
                 skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
-                equipment.getValue().isBlank() ? "none" : equipment.getValue().trim());
+                equipment.getValue().isBlank() ? "none" : equipment.getValue().trim(),
+                combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim());
         message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
     }
 
@@ -451,7 +465,7 @@ public final class NpcCreationScreen extends Screen {
             String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
             String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots);
+                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + " " + combatValues);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
@@ -475,6 +489,7 @@ public final class NpcCreationScreen extends Screen {
         String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
         String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
         String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
+        String combatValues = combatStats == null || combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim();
         ClientViews.command("wfpeople template save " + id + " " + installedMobTypes.get(mobTypeIndex)
                 + " " + profession() + " " + NPC_ROLES[roleIndex] + " " + BEHAVIOR_PROFILES[behaviorProfileIndex]
                 + " " + statValues + " " + (abilityIds.isBlank() ? "none" : abilityIds)
@@ -517,7 +532,9 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
         g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 266, 0xFFB9C7D8);
         g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
-        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 314, 0xFFB9C7D8);
+        g.drawString(font, "БОЕВЫЕ: HP, урон, броня, скорость, мана, выносливость", left + 12, top + 310, 0xFFB9C7D8);
+        g.drawString(font, "ключ:значение через запятую; пусто = исходные параметры", left + 12, top + 334, 0xFF8998A8);
+        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 358, 0xFFB9C7D8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
         if (mobPreview != null) {
