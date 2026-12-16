@@ -225,7 +225,14 @@ public class PeopleMod {
             CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
             if (registry != null) {
                 try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
-                    if (lease != null && lease.get().alive) {
+                    if (lease != null && !lease.get().alive) {
+                        // A dead canonical identity must never be revived by a chunk reload.
+                        mob.getPersistentData().putBoolean("wf_people_death_committed", true);
+                        LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
+                        mob.discard();
+                        return;
+                    }
+                    if (lease != null) {
                         Character character = lease.get();
                         MobCharacterAttributes.apply(mob, character);
                         mob.getPersistentData().putString("wf_people_character_abilities",
