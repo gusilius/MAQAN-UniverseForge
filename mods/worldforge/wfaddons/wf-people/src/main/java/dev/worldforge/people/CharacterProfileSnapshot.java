@@ -60,7 +60,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         if (mob != null) {
             var attributesView = mob.getAttributes();
             combatStats.put("current_health", (double) mob.getHealth());
-            combatStats.put("max_health_live", mob.getMaxHealth());
+            combatStats.put("max_health_live", (double) mob.getMaxHealth());
             combatStats.put("attack_damage_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)
                     ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) : 0.0D);
             combatStats.put("armor_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR)
