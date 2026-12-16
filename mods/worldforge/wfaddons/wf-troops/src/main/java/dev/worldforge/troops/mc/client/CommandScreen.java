@@ -415,6 +415,13 @@ public final class CommandScreen extends Screen {
     private boolean formationDragMoved;
     private double formationDragMouseX, formationDragMouseY;
     private Vec3 formationDragStart, formationDragEnd;
+    // Left-drag moves an already selected force using its last stretched footprint.
+    private boolean formationMoveDragCandidate, formationMoveDragMoved;
+    private double formationMoveMouseX, formationMoveMouseY;
+    private Vec3 formationMoveDragStart, formationMoveDragEnd;
+    private int lastDraggedColumns;
+    private int lastDraggedType = -1;
+    private double lastDraggedSpacing = 1.7D;
     private int workMode = -1;
     private int workOverlay = 2;    private boolean workPaletteOpen;
     /** The '+' command-card slot switches between unit orders and commander abilities. */
@@ -3624,6 +3631,26 @@ public final class CommandScreen extends Screen {
                 return true;
             }
             if (workMode == 0) { workAreaDrag = true; dragging = true; dragX = x; dragY = y; return true; }
+            if (CommandMode.RIG.formationDrag && !CommandMode.selected().isEmpty()
+                    && minecraft != null && minecraft.level != null && minecraft.player != null) {
+                CommandMode.CursorDebug pick = CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+                if (pick != null && pick.target() instanceof net.minecraft.world.phys.EntityHitResult hit
+                        && CommandMode.selected().contains(hit.getEntity().getUUID().toString())) {
+                    double cx = 0.0D, cz = 0.0D; int count = 0;
+                    Set<String> selectedIds = new HashSet<>(selectedFormationIds());
+                    for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering())
+                        if (entity.isAlive() && selectedIds.contains(entity.getUUID().toString())) {
+                            cx += entity.getX(); cz += entity.getZ(); count++;
+                        }
+                    if (count > 0) {
+                        formationMoveDragCandidate = true; formationMoveDragMoved = false;
+                        formationMoveMouseX = x; formationMoveMouseY = y;
+                        formationMoveDragStart = new Vec3(cx / count, hit.getEntity().getY(), cz / count);
+                        formationMoveDragEnd = formationMoveDragStart;
+                        return true;
+                    }
+                }
+            }
             dragging = true; dragX = x; dragY = y;
             selectionAppliedOnPress = false;
             // Do the world-space pick immediately. Selection previously depended only
@@ -3865,6 +3892,30 @@ public final class CommandScreen extends Screen {
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
         if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
+        if (button == 0 && formationMoveDragCandidate) {
+            boolean moved = formationMoveDragMoved;
+            formationMoveDragCandidate = false;
+            formationMoveDragMoved = false;
+            if (moved && formationMoveDragStart != null && formationMoveDragEnd != null) {
+                int count = selectedFormationSize();
+                int columns = lastDraggedColumns > 0 ? lastDraggedColumns
+                        : Math.max(1, Math.min(count, (int)Math.ceil(Math.sqrt(count * 1.4D))));
+                double yaw = Math.hypot(formationMoveDragEnd.x - formationMoveDragStart.x,
+                        formationMoveDragEnd.z - formationMoveDragStart.z) < 0.75D
+                        ? CommandMode.RIG.yaw
+                        : Formations.yawTo(formationMoveDragStart.x, formationMoveDragStart.z,
+                                formationMoveDragEnd.x, formationMoveDragEnd.z) - 90.0D;
+                int type = lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation;
+                double spacing = lastDraggedSpacing > 0 ? lastDraggedSpacing : CommandMode.formationSpacing;
+                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(), 0,
+                        formationMoveDragEnd.x, formationMoveDragEnd.z,
+                        yaw + "|" + spacing + "|" + columns, true, type));
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Перемещение строем · сохранена растянутая формация"), true);
+            }
+            formationMoveDragStart = null; formationMoveDragEnd = null;
+            return true;
+        }
         if(button==0)pressedCustomButtonKey="";
         if(layoutEditorOpen) {
             if(button==0){
@@ -3886,6 +3937,9 @@ public final class CommandScreen extends Screen {
                 Formations.Drag drag = Formations.drag(formationDragStart.x, formationDragStart.z,
                         end.x, end.z, Math.max(1, formationSize), CommandMode.formationSpacing,
                         CommandMode.RIG.yaw);
+                lastDraggedColumns = drag.columns();
+                lastDraggedType = CommandMode.formation;
+                lastDraggedSpacing = CommandMode.formationSpacing;
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, drag.centerX(), drag.centerZ(),
                         drag.yaw() + "|" + CommandMode.formationSpacing + "|" + drag.columns(),
@@ -4224,6 +4278,14 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if(layoutEditorOpen)return true;
+        if (button == 0 && formationMoveDragCandidate) {
+            formationMoveDragMoved |= Math.hypot(x - formationMoveMouseX, y - formationMoveMouseY) >= 6.0D;
+            if (formationMoveDragMoved) {
+                formationMoveDragEnd = formationGroundAt(x, y);
+                if (formationMoveDragEnd == null) formationMoveDragEnd = formationMoveDragStart;
+            }
+            return true;
+        }
         if (button == 1 && formationDrag) {
             formationDragMoved |= Math.hypot(x - formationDragMouseX, y - formationDragMouseY) >= 6.0D;
             formationDragEnd = formationGroundAt(x, y);
