@@ -192,7 +192,7 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 266, top + 298, 78, 18).build());
         combatStats = new EditBox(font, left + 12, top + 316, 250, 18, Component.literal("Боевые параметры"));
         combatStats.setMaxLength(512);
-        combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,mana_max:50"));
+        combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,attack_speed:1.2,mana_max:50"));
         addRenderableWidget(combatStats);
         templateId = new EditBox(font, left + 12, top + 340, 150, 18, Component.literal("ID шаблона"));
         templateId.setMaxLength(64);
