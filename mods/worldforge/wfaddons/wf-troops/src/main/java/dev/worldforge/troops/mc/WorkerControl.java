@@ -266,11 +266,11 @@ final class WorkerControl {
             if (colony == null || !mayControl(player, colony)) continue;
             List<double[]> positions = context.positions(participant.squad());
             int slot = context.slot(participant);
-            if (slot < 0 || slot >= positions.size()) {
+            double[] destination = FormationSlotAvailability.assignedSlot(slot, positions);
+            if (destination == null) {
                 rejected++;
                 continue;
             }
-            double[] destination = positions.get(slot);
             if (!FormationSlotAvailability.usable(destination)) {
                 rejected++;
                 continue;
