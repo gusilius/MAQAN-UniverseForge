@@ -78,8 +78,10 @@ class FormationAssignmentTest {
         List<double[]> world = Formations.place(slots, drag.centerX(), drag.centerZ(), drag.yaw());
         double minX = world.stream().mapToDouble(point -> point[0]).min().orElseThrow();
         double maxX = world.stream().mapToDouble(point -> point[0]).max().orElseThrow();
-        assertTrue(minX <= 2.0D && maxX >= 12.0D,
-                "the deployed front rank must span the dragged line");
+        assertEquals(8.5D, maxX - minX, 1.0e-8D,
+                "front-rank width must match the exact slot spacing sent to the server");
+        assertEquals(7.0D, (minX + maxX) * 0.5D, 1.0e-8D,
+                "the front rank must remain centered on the drag line");
     }
 
     @Test
