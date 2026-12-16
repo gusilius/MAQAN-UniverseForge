@@ -11,7 +11,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Исполняет приказы отрядов: раз в полсекунды раздаёт каждому солдату точку в строю и режим боя. */
@@ -202,9 +204,9 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
-                        double[] point = squad.transientSelection
-                    ? squad.deploymentSlots.get(troop.getUUID().toString())
-                    : FormationSlotAvailability.assignedSlot(slot, world);
+                        double[] point = s.transientSelection
+                                ? s.deploymentSlots.get(t.getUUID().toString())
+                                : FormationSlotAvailability.assignedSlot(slot, world);
                         if (point == null) {
                             t.hasDest = false; t.getNavigation().stop(); continue;
                         }
