@@ -150,9 +150,8 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
-                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
-                        double[] w = world.get(slot);
-                        if (!FormationSlotAvailability.usable(w)) {
+                        double[] w = FormationSlotAvailability.assignedSlot(slot, world);
+                        if (w == null) {
                             allSlotsAvailable = false;
                             t.hasDest = false;
                             t.getNavigation().stop();
@@ -194,9 +193,8 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
-                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
-                        double[] point = world.get(slot);
-                        if (!FormationSlotAvailability.usable(point)) {
+                        double[] point = FormationSlotAvailability.assignedSlot(slot, world);
+                        if (point == null) {
                             t.hasDest = false; t.getNavigation().stop(); continue;
                         }
                         t.hasDest = true; t.destX = point[0]; t.destZ = point[1];
@@ -226,9 +224,8 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
-                        if (slot < 0 || slot >= world.size()) slot = i % world.size();
-                        double[] point = world.get(slot);
-                        if (!FormationSlotAvailability.usable(point)) { t.hasDest = false; t.getNavigation().stop(); continue; }
+                        double[] point = FormationSlotAvailability.assignedSlot(slot, world);
+                        if (point == null) { t.hasDest = false; t.getNavigation().stop(); continue; }
                         t.hasDest = true; t.destX = point[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = point[1] - Math.cos(Math.toRadians(yaw)) * 3;
                         t.destYaw = Double.NaN; t.forced = null; t.engage = defaultEngage;
                     }
