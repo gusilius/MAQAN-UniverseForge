@@ -624,6 +624,7 @@ public class CharacterScreen extends Screen {
             double toughness = number(combat, "armor_toughness_live", number(combat, "armor_toughness", -1.0D));
             double knockback = number(combat, "knockback_resistance_live", number(combat, "knockback_resistance", -1.0D));
             double speed = number(combat, "movement_speed_live", number(combat, "movement_speed", -1.0D));
+            double attackSpeed = number(combat, "attack_speed_live", number(combat, "attack_speed", -1.0D));
             double followRange = number(combat, "follow_range_live", number(combat, "follow_range", -1.0D));
             double mana = number(combat, "mana_current", -1.0D);
             double manaMax = number(combat, "mana_max_live", number(combat, "mana_max", -1.0D));
@@ -641,6 +642,7 @@ public class CharacterScreen extends Screen {
             if (toughness >= 0.0D) { kvLine(g, ix, cy, iw, "Прочность брони", formatCombat(toughness), WFUi.INFO); cy += 11; }
             if (knockback >= 0.0D) { kvLine(g, ix, cy, iw, "Сопротивление отбрасыванию", formatCombat(knockback), WFUi.INFO); cy += 11; }
             if (speed >= 0.0D) { kvLine(g, ix, cy, iw, "Скорость", formatCombat(speed), WFUi.INFO); cy += 11; }
+            if (attackSpeed >= 0.0D) { kvLine(g, ix, cy, iw, "Скорость атаки", formatCombat(attackSpeed) + "/с", WFUi.INFO); cy += 11; }
             if (followRange >= 0.0D) { kvLine(g, ix, cy, iw, "Дальность обнаружения", formatCombat(followRange), WFUi.INFO); cy += 11; }
             if (manaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Мана", (mana >= 0.0D ? formatCombat(mana) + " / " : "") + formatCombat(manaMax), WFUi.INFO); cy += 11; }
             if (staminaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Выносливость", (stamina >= 0.0D ? formatCombat(stamina) + " / " : "") + formatCombat(staminaMax), WFUi.INFO); cy += 11; }
