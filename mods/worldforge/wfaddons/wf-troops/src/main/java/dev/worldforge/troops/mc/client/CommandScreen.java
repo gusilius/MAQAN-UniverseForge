@@ -4989,9 +4989,13 @@ public final class CommandScreen extends Screen {
         Set<String> squadMembers = new HashSet<>();
         if (CommandMode.RIG.view == CameraRig.View.HYBRID) {
             CommandMode.selectedSquadMembers().values().forEach(squadMembers::addAll);
-        } else if (!selectedPersistentSquadId.isBlank()) {
-            // In Total-War view the server selection represents the selected
-            // permanent squad; its members are represented by one formation frame.
+            // A temporary multi-unit command group is one tactical object too:
+            // suppress per-member rings and draw one shared footprint below.
+            if (CommandMode.selectedCommandIndividualCount() > 1)
+                squadMembers.addAll(CommandMode.selected());
+        } else if (!selectedPersistentSquadId.isBlank() || CommandMode.selected().size() > 1) {
+            // A persistent squad or an assembled temporary group is represented
+            // by one formation frame, never a stack of individual selection rings.
             squadMembers.addAll(CommandMode.selected());
         }
         int drawn = 0;
@@ -5167,11 +5171,16 @@ public final class CommandScreen extends Screen {
         if (CommandMode.RIG.view == CameraRig.View.HYBRID) {
             for (Map.Entry<String, List<String>> entry : CommandMode.selectedSquadMembers().entrySet())
                 drawSquadContour(g, w, h, entry.getKey(), new HashSet<>(entry.getValue()));
+            if (CommandMode.selectedCommandIndividualCount() > 1)
+                drawSquadContour(g, w, h, "__temporary_selection__", new HashSet<>(CommandMode.selected()));
             return;
         }
         String squadId = selectedPersistentSquadId;
-        if (squadId == null || squadId.isBlank() || CommandMode.selected().isEmpty()) return;
-        drawSquadContour(g, w, h, squadId, new HashSet<>(CommandMode.selected()));
+        if (squadId != null && !squadId.isBlank()) {
+            drawSquadContour(g, w, h, squadId, new HashSet<>(CommandMode.selected()));
+        } else if (CommandMode.selected().size() > 1) {
+            drawSquadContour(g, w, h, "__temporary_selection__", new HashSet<>(CommandMode.selected()));
+        }
     }
 
     private record SquadGroundPoint(double x, double z) {}
@@ -5271,7 +5280,8 @@ public final class CommandScreen extends Screen {
         }
         SquadCard card = persistentSquadCards.stream()
                 .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
-        String label = (card == null ? "ОТРЯД" : card.name())
+        String label = (card != null ? card.name()
+                : "__temporary_selection__".equals(squadId) ? "ВРЕМЕННАЯ ГРУППА" : "ОТРЯД")
                 + " · " + members.size() + (card == null ? "" : " / " + card.count());
         int labelY = (int) Math.round(center[1] - 14.0D);
         int labelWidth = font.width(label);
