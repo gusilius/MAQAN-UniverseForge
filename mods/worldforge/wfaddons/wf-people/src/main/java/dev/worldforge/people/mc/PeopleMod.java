@@ -1558,6 +1558,7 @@ public class PeopleMod {
                 }
             }
             if (ticks % SPAWN_EVERY == 0) NpcSpawner.pass(e.getServer());
+            if (ticks % 20 == 0) regenerateNpcResources(e.getServer());
             if (ticks % 20 == 0 && !Boolean.getBoolean("wf.acceptance.contour02"))
                 socialInitiatives(e.getServer());
             if (ticks % DIRTY_SAVE_INTERVAL_TICKS == 0) {
@@ -1572,6 +1573,27 @@ public class PeopleMod {
             // coordinated snapshots for explicit cross-partition transactions and shutdown.
         } catch (Exception ex) {
             LOGGER.error("wf_people: ошибка тика: {}", ex.toString());
+        }
+    }
+
+
+    /** Server-authoritative mana/stamina regeneration for loaded canonical NPC bodies only. */
+    private static void regenerateNpcResources(MinecraftServer server) {
+        if (server == null) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+                if (!(entity instanceof Mob mob) || !mob.isAlive()
+                        || !mob.getPersistentData().hasUUID("wf_people_character")) continue;
+                var data = mob.getPersistentData();
+                double manaMax = Math.max(0.0D, data.getDouble("wf_people_mana_max"));
+                double mana = Math.max(0.0D, Math.min(manaMax, data.getDouble("wf_people_mana")));
+                double manaRegen = Math.max(0.0D, Math.min(100.0D, data.getDouble("wf_people_mana_regen")));
+                double staminaMax = Math.max(0.0D, data.getDouble("wf_people_stamina_max"));
+                double stamina = Math.max(0.0D, Math.min(staminaMax, data.getDouble("wf_people_stamina")));
+                double staminaRegen = Math.max(0.0D, Math.min(100.0D, data.getDouble("wf_people_stamina_regen")));
+                if (mana < manaMax) data.putDouble("wf_people_mana", Math.min(manaMax, mana + manaRegen));
+                if (stamina < staminaMax) data.putDouble("wf_people_stamina", Math.min(staminaMax, stamina + staminaRegen));
+            }
         }
     }
 
