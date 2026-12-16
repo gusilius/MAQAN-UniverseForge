@@ -68,6 +68,8 @@ public final class ExternalMobController {
         default boolean supportsMelee(Mob mob) { return false; }
         default boolean supportsRanged(Mob mob) { return false; }
         default boolean supportsSpecial(Mob mob) { return true; }
+        /** Optional mod-specific hostility classification for autonomous NPC defense. */
+        default boolean isHostile(Mob observer, LivingEntity candidate) { return false; }
         /** True only when this adapter can safely suspend a mod's non-GoalSelector AI. */
         default boolean supportsCustomAi(Mob mob) { return false; }
         /** Called once when WorldForge takes control; true means native custom AI was suspended. */
@@ -516,7 +518,16 @@ public final class ExternalMobController {
             if (!squad.isBlank() && squad.equals(theirs.getString(SQUAD))) return false;
             if (other.getTarget() == mob) return true;
         }
-        return candidate instanceof net.minecraft.world.entity.monster.Enemy;
+        if (candidate instanceof net.minecraft.world.entity.monster.Enemy) return true;
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob) && adapter.isHostile(mob, candidate)) return true;
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.error("wf_troops: hostility adapter {} failed for {}",
+                        adapter.id(), mob.getType(), failure);
+            }
+        }
+        return false;
     }
 
     /**
