@@ -2856,7 +2856,7 @@ public class TroopsMod {
                 double spacing = 1.7D;
                 if (o.queue()) {
                     try {
-                        String[] orientation = o.target().split("\\\\|", -1);
+                        String[] orientation = o.target().split("\\|", -1);
                         facing = Double.parseDouble(orientation[0]);
                         if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
                         if (orientation.length > 2) return ActionResult.fail("Некорректные параметры построения");
