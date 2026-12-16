@@ -212,7 +212,7 @@ public final class CharacterProfileNet {
             List<String> ids = new ArrayList<>(count);
             for (int i = 0; i < count; i++) ids.add(buffer.readUtf(64));
             String id = buffer.readUtf(64);
-            if (id.isBlank()) return new TemplateResponse(List.copyOf(ids), "", "", "", "", "", "", "", "", "");
+            if (id.isBlank()) return new TemplateResponse(List.copyOf(ids), "", "", "", "", "", "", "", "", "", "");
             return new TemplateResponse(List.copyOf(ids), id, buffer.readUtf(128), buffer.readUtf(64),
                     buffer.readUtf(32), buffer.readUtf(32), buffer.readUtf(64), buffer.readUtf(1024),
                     buffer.readUtf(2048), buffer.readUtf(2048), buffer.readUtf(2048));
