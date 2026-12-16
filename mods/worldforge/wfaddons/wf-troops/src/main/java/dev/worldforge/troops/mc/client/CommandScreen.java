@@ -5215,6 +5215,16 @@ public final class CommandScreen extends Screen {
         return lower;
     }
 
+    /** Stable high-contrast squad palette: different selected groups remain visually distinct. */
+    private static int squadContourColor(String squadId) {
+        if ("__temporary_selection__".equals(squadId)) return 0xFF63D8C2;
+        int[] palette = {
+                0xFFFFD36B, 0xFF78C8FF, 0xFFFF8F87, 0xFFB89BFF,
+                0xFF8FE09A, 0xFFFFA85C, 0xFF65D7E8, 0xFFE7A5D8
+        };
+        return palette[Math.floorMod(squadId == null ? 0 : squadId.hashCode(), palette.length)];
+    }
+
     private void drawSquadContour(GuiGraphics g, int w, int h, String squadId, Set<String> memberIds) {
         List<LivingEntity> members = new ArrayList<>();
         for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
@@ -5239,7 +5249,7 @@ public final class CommandScreen extends Screen {
         ground /= members.size();
         List<SquadGroundPoint> hull = squadHull(footprint);
         if (hull.isEmpty()) return;
-        int color = 0xFFFFD36B;
+        int color = squadContourColor(squadId);
         double[] center = projectWorld(cx - CommandMode.cam.x, ground - CommandMode.cam.y,
                 cz - CommandMode.cam.z, w, h);
         if (center[2] <= 0) return;
@@ -5269,11 +5279,13 @@ public final class CommandScreen extends Screen {
                 continue;
             }
             if (Double.isFinite(previousX) && Double.isFinite(previousY)) {
-                line(g, previousX, previousY, point[0], point[1], 0xAA101820);
+                // Three-layer tactical edge: dark separation, squad identity colour,
+                // then a fine luminous inner edge. It remains readable over grass,
+                // snow, stone, water and other unit markers without per-unit rings.
+                line(g, previousX, previousY, point[0], point[1], 0xF20A1018);
                 line(g, previousX, previousY, point[0], point[1], color);
-                // A subtle inner highlight keeps each squad frame readable while
-                // retaining exactly one footprint per persistent squad.
-                line(g, previousX, previousY + 1.0D, point[0], point[1] + 1.0D, 0x667A5A20);
+                line(g, previousX, previousY + 1.0D, point[0], point[1] + 1.0D,
+                        (color & 0x00FFFFFF) | 0x99000000);
             }
             previousX = point[0];
             previousY = point[1];
@@ -5286,7 +5298,9 @@ public final class CommandScreen extends Screen {
         int labelY = (int) Math.round(center[1] - 14.0D);
         int labelWidth = font.width(label);
         int labelX = (int) Math.round(center[0] - labelWidth * 0.5D);
-        g.fill(labelX - 4, labelY - 2, labelX + labelWidth + 4, labelY + 10, 0xB910141D);
+        g.fill(labelX - 5, labelY - 3, labelX + labelWidth + 5, labelY + 11, 0xE510141D);
+        g.renderOutline(labelX - 5, labelY - 3, labelWidth + 10, 14,
+                (color & 0x00FFFFFF) | 0xDD000000);
         g.drawCenteredString(font, label, (int) Math.round(center[0]), labelY, color);
     }
 
