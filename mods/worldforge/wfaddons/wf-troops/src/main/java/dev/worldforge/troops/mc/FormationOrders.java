@@ -113,12 +113,13 @@ final class FormationOrders {
 
     static Context collect(ServerPlayer player, OrderPacket packet) {
         List<Participant> selected = new ArrayList<>();
+        java.util.Set<UUID> seenEntities = new java.util.HashSet<>();
         String owner = player.getUUID().toString();
         for (String raw : packet.ids()) {
             Entity entity;
             try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
             catch (RuntimeException invalid) { entity = null; }
-            if (entity == null) continue;
+            if (entity == null || !seenEntities.add(entity.getUUID())) continue;
             Squads.MemberRef member = null;
             if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) {
                 member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
