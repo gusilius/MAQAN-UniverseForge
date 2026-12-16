@@ -549,16 +549,20 @@ public final class ExternalMobController {
         @Override public boolean canUse() {
             if (!mob.isAlive() || hasExplicitOrders(mob)
                     || "passive".equals(profile(mob))) return false;
+            boolean defensive = "defensive".equals(profile(mob));
             LivingEntity current = mob.getTarget();
-            if (current != null && hostileToCharacter(mob, current)) {
+            if (current != null && hostileToCharacter(mob, current)
+                    && (!defensive || threatensCharacterGroup(mob, current))) {
                 target = current;
                 return true;
             }
-            if (--scanDelay > 0) return false;
+            // Defensive NPCs protect themselves and their owner/squad, but do not
+            // initiate fights against unrelated hostiles passing nearby.
+            if (defensive || --scanDelay > 0) return false;
             scanDelay = 10;
             double range = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
             if (!Double.isFinite(range) || range < 4.0D) range = 16.0D;
-            range = Math.min(32.0D, range);
+            range = Math.min("aggressive".equals(profile(mob)) ? 48.0D : 32.0D, range);
             var box = mob.getBoundingBox().inflate(range, 6.0D, range);
             target = mob.level().getEntitiesOfClass(LivingEntity.class, box,
                             candidate -> hostileToCharacter(mob, candidate)).stream()
