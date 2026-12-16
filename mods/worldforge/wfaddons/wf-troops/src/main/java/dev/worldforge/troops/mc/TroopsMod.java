@@ -2899,6 +2899,8 @@ public class TroopsMod {
                     if (slot < 0 || slot >= formationWorld.size())
                         return ActionResult.fail("Построение отменено: для бойца не найден постоянный слот");
                     double[] point = formationWorld.get(slot);
+                    if (!dev.worldforge.troops.FormationSlotAvailability.usable(point))
+                        return ActionResult.fail("Построение отменено: закреплённое место бойца временно недоступно");
                     int bx = net.minecraft.util.Mth.floor(point[0]), bz = net.minecraft.util.Mth.floor(point[1]);
                     BlockPos sample = new BlockPos(bx, p.serverLevel().getMinBuildHeight() + 1, bz);
                     if (!isChunkLoaded(p.serverLevel(), sample))
