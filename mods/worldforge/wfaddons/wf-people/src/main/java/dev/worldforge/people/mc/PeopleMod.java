@@ -46,6 +46,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -97,6 +98,8 @@ public class PeopleMod {
     public static volatile java.util.List<String> ROLES_RAW = java.util.List.of();
     public static volatile NameBank NAMES = new NameBank();
     private static final Map<MapData, CharacterRegistry> REGS = new ConcurrentHashMap<>();
+    /** Only loaded canonical NPC bodies; avoids scanning every entity in every level for resource regeneration. */
+    private static final Map<UUID, Mob> LIVE_COMBAT_BODIES = new ConcurrentHashMap<>();
     /** Durable per-partition incremental journal; snapshots remain the compatibility checkpoint format. */
     private static final Map<CharacterRegistry, CharacterWal> CHARACTER_WALS = new java.util.IdentityHashMap<>();
     /** Addressable per-Character checkpoint store; the WAL remains the write-ahead authority. */
@@ -215,6 +218,7 @@ public class PeopleMod {
         if (event == null || event.getLevel().isClientSide()) return;
         if (!(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
         String globalId = mob.getPersistentData().getString("wf_people_character");
+        if (!globalId.isBlank()) LIVE_COMBAT_BODIES.put(mob.getUUID(), mob);
         if (!globalId.isBlank() && identityPartitionsReady) {
             CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
             if (registry != null) {
@@ -235,6 +239,13 @@ public class PeopleMod {
         // Older saves or temporarily unavailable identity partitions still recover
         // from the compact projection stored directly on the original entity.
         MobCharacterAttributes.restore(mob);
+    }
+
+    @SubscribeEvent
+    public void onCanonicalMobLeave(EntityLeaveLevelEvent event) {
+        if (event == null || event.getLevel().isClientSide()) return;
+        Entity entity = event.getEntity();
+        if (entity instanceof Mob mob) LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
     }
 
     private static void onAttributes(EntityAttributeCreationEvent e) {
@@ -1582,10 +1593,13 @@ public class PeopleMod {
     /** Server-authoritative mana/stamina regeneration for loaded canonical NPC bodies only. */
     private static void regenerateNpcResources(MinecraftServer server) {
         if (server == null) return;
-        for (ServerLevel level : server.getAllLevels()) {
-            for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
-                if (!(entity instanceof Mob mob) || !mob.isAlive()
-                        || !mob.getPersistentData().contains("wf_people_character", net.minecraft.nbt.Tag.TAG_STRING)) continue;
+        for (Map.Entry<UUID, Mob> entry : LIVE_COMBAT_BODIES.entrySet()) {
+                Mob mob = entry.getValue();
+                if (mob == null || !mob.isAlive() || mob.level().getServer() != server
+                        || !mob.getPersistentData().contains("wf_people_character", net.minecraft.nbt.Tag.TAG_STRING)) {
+                    LIVE_COMBAT_BODIES.remove(entry.getKey(), mob);
+                    continue;
+                }
                 var data = mob.getPersistentData();
                 double manaMax = Math.max(0.0D, data.getDouble("wf_people_mana_max"));
                 double mana = Math.max(0.0D, Math.min(manaMax, data.getDouble("wf_people_mana")));
@@ -1595,7 +1609,6 @@ public class PeopleMod {
                 double staminaRegen = Math.max(0.0D, Math.min(100.0D, data.getDouble("wf_people_stamina_regen")));
                 if (mana < manaMax) data.putDouble("wf_people_mana", Math.min(manaMax, mana + manaRegen));
                 if (stamina < staminaMax) data.putDouble("wf_people_stamina", Math.min(staminaMax, stamina + staminaRegen));
-            }
         }
     }
 
