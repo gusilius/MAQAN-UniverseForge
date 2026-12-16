@@ -45,6 +45,7 @@ public final class ExternalMobController {
     private static final String FORMATION_TARGET = "formation_target";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
+    private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
     private static int activeCommandMovementGoals;
     private static int activeCommandTargetGoals;
 
@@ -420,6 +421,8 @@ public final class ExternalMobController {
         Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
         if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
         detachCommandGoals(mob);
+        AutonomousCombatGoal autonomous = AUTONOMOUS_GOALS.remove(mob.getUUID());
+        if (autonomous != null) mob.goalSelector.removeGoal(autonomous);
         restoreCustomAi(mob);
         data.remove(OWNER);
         data.remove(SQUAD);
@@ -459,6 +462,7 @@ public final class ExternalMobController {
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
         String controlMode = data.getString(CONTROL_MODE);
         if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
+        attachAutonomousCombat(mob);
         if (squadId.isBlank()) {
             Squads.Order direct = data.contains(DIRECT_ORDER) ? decodeOrder(data.getCompound(DIRECT_ORDER)) : null;
             if (direct == null || direct.kind() == Squads.Kind.STOP) {
@@ -477,6 +481,121 @@ public final class ExternalMobController {
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
             return;
         attach(mob, squad, squad.current());
+    }
+
+
+    /** Install one low-priority autonomous combat goal for canonical Characters only. */
+    private static void attachAutonomousCombat(Mob mob) {
+        if (mob == null || mob.level().isClientSide
+                || mob.getPersistentData().getString("wf_people_character").isBlank()
+                || AUTONOMOUS_GOALS.containsKey(mob.getUUID())) return;
+        AutonomousCombatGoal goal = new AutonomousCombatGoal(mob);
+        AUTONOMOUS_GOALS.put(mob.getUUID(), goal);
+        mob.goalSelector.addGoal(4, goal);
+    }
+
+    private static boolean hasExplicitOrders(Mob mob) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (data.contains(DIRECT_ORDER)) return true;
+        String squadId = data.getString(SQUAD);
+        if (squadId.isBlank()) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        return squad != null && squad.current() != null;
+    }
+
+    private static boolean hostileToCharacter(Mob mob, LivingEntity candidate) {
+        if (candidate == null || candidate == mob || !candidate.isAlive() || candidate.level() != mob.level())
+            return false;
+        if (candidate instanceof Mob other) {
+            CompoundTag own = mob.getPersistentData().getCompound(ROOT);
+            CompoundTag theirs = other.getPersistentData().getCompound(ROOT);
+            String owner = own.getString(OWNER);
+            String otherOwner = theirs.getString(OWNER);
+            if (!owner.isBlank() && owner.equals(otherOwner)) return false;
+            String squad = own.getString(SQUAD);
+            if (!squad.isBlank() && squad.equals(theirs.getString(SQUAD))) return false;
+            if (other.getTarget() == mob) return true;
+        }
+        return candidate instanceof net.minecraft.world.entity.monster.Enemy;
+    }
+
+    /**
+     * Autonomous defense is deliberately lower priority than player orders. It does not
+     * seize vanilla/modded AI leases: native behavior remains active and can still attack.
+     */
+    private static final class AutonomousCombatGoal extends Goal {
+        private final Mob mob;
+        private LivingEntity target;
+        private int cooldown;
+        private int scanDelay;
+        private BlockPos lastTargetBlock;
+
+        private AutonomousCombatGoal(Mob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        @Override public boolean canUse() {
+            if (!mob.isAlive() || hasExplicitOrders(mob)
+                    || "passive".equals(profile(mob))) return false;
+            LivingEntity current = mob.getTarget();
+            if (current != null && hostileToCharacter(mob, current)) {
+                target = current;
+                return true;
+            }
+            if (--scanDelay > 0) return false;
+            scanDelay = 10;
+            double range = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+            if (!Double.isFinite(range) || range < 4.0D) range = 16.0D;
+            range = Math.min(32.0D, range);
+            var box = mob.getBoundingBox().inflate(range, 6.0D, range);
+            target = mob.level().getEntitiesOfClass(LivingEntity.class, box,
+                            candidate -> hostileToCharacter(mob, candidate)).stream()
+                    .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+            return target != null;
+        }
+
+        @Override public boolean canContinueToUse() {
+            return target != null && target.isAlive() && !hasExplicitOrders(mob)
+                    && hostileToCharacter(mob, target) && mob.distanceToSqr(target) <= 48.0D * 48.0D;
+        }
+
+        @Override public void stop() {
+            if (mob.getTarget() == target) mob.setTarget(null);
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            target = null;
+            lastTargetBlock = null;
+        }
+
+        @Override public void tick() {
+            if (target == null || !target.isAlive() || hasExplicitOrders(mob)) return;
+            mob.setTarget(target);
+            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            double distance = mob.distanceToSqr(target);
+            boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+            double reach = mob.getBbWidth() + target.getBbWidth() + 1.0D;
+            double range = ranged ? Math.min(18.0D, Math.max(8.0D, mob.getAttributeValue(
+                    net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) * 0.65D)) : reach;
+            if (distance > range * range) {
+                BlockPos block = target.blockPosition();
+                if (!block.equals(lastTargetBlock) || mob.getNavigation().isDone()) {
+                    mob.getNavigation().moveTo(target, 1.0D);
+                    lastTargetBlock = block.immutable();
+                }
+                return;
+            }
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            if (cooldown > 0) { cooldown--; return; }
+            mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            if (!executeAdaptedAttack(mob, target, 1.0F)) {
+                if (ranged && distance > reach * reach) {
+                    ((net.minecraft.world.entity.monster.RangedAttackMob) mob).performRangedAttack(target, 1.0F);
+                } else {
+                    mob.doHurtTarget(target);
+                }
+            }
+            cooldown = "aggressive".equals(profile(mob)) ? 12 : 20;
+        }
     }
 
     private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
@@ -578,6 +697,13 @@ public final class ExternalMobController {
             lease.targeting().stop();
         }
         COMMAND_GOALS.clear();
+        for (Map.Entry<UUID, AutonomousCombatGoal> entry : AUTONOMOUS_GOALS.entrySet()) {
+            // Entity references are held by the Goal itself; remove it before dropping the lease.
+            // The goal stores its Mob as a private field, so resolve the live UUID through the server.
+            Entity entity = TroopsMod.find(entry.getKey());
+            if (entity instanceof Mob mob) mob.goalSelector.removeGoal(entry.getValue());
+        }
+        AUTONOMOUS_GOALS.clear();
 
         // Also restore adapter leases acquired before a command goal was installed.
         for (CustomAiLease lease : CUSTOM_AI_LEASES.values()) {
