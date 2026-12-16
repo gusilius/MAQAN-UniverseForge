@@ -310,6 +310,7 @@ public final class NpcCreationScreen extends Screen {
         if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
         if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
         if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
+        if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
         appliedTemplateId = pendingTemplateId;
         message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
@@ -494,7 +495,8 @@ public final class NpcCreationScreen extends Screen {
                 + " " + profession() + " " + NPC_ROLES[roleIndex] + " " + BEHAVIOR_PROFILES[behaviorProfileIndex]
                 + " " + statValues + " " + (abilityIds.isBlank() ? "none" : abilityIds)
                 + " " + (skillRanks.isBlank() ? "none" : skillRanks)
-                + " " + (equipmentSlots.isBlank() ? "none" : equipmentSlots));
+                + " " + (equipmentSlots.isBlank() ? "none" : equipmentSlots)
+                + "|wfcombat|" + (combatValues.isBlank() ? "none" : combatValues));
         message = "Отправлена команда сохранения шаблона " + id;
     }
 
@@ -512,8 +514,8 @@ public final class NpcCreationScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
-        int left = width / 2 - 178, top = height / 2 - 165;
-        g.fill(left, top, left + 356, top + 364, 0xEE101821);
+        int left = width / 2 - 178, top = Math.max(8, height / 2 - 205);
+        g.fill(left, top, left + 356, top + 404, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, editingEntityUuid == null ? "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР"
                 : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
