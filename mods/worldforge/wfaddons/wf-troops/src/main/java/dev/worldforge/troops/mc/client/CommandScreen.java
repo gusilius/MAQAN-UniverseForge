@@ -4253,6 +4253,8 @@ public final class CommandScreen extends Screen {
     public boolean mouseScrolled(double x, double y, double delta) {
         if (formationDrag) {
             CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
+            formationDragEnd = formationGroundAt(mx, my);
+            if (formationDragEnd == null) formationDragEnd = formationDragStart;
             return true;
         }
         if (formationCommandPage && !overPanel(x, y) && !selectedFormationIds().isEmpty()) {
