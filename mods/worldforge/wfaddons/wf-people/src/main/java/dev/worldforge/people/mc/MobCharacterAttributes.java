@@ -48,6 +48,7 @@ final class MobCharacterAttributes {
         apply(mob, values);
         applyAbilities(mob, dev.worldforge.people.CharacterDevelopment.abilities(character));
         applyEquipment(mob, character);
+        applyCombatProfile(mob, combatProfile(character));
     }
 
     static void apply(Mob mob, int[] stats) {
@@ -151,6 +152,69 @@ final class MobCharacterAttributes {
                 }
             }
             throw applyFailure;
+        }
+    }
+
+
+    /** Explicit combat values are stored on the canonical Character and projected onto the same Mob. */
+    static java.util.Map<String, Double> combatProfile(dev.worldforge.people.Character character) {
+        java.util.Map<String, Double> result = new java.util.TreeMap<>();
+        if (character == null) return result;
+        Object raw = character.props.get("npc.combat_stats");
+        if (raw instanceof java.util.Map<?, ?> map) {
+            for (var entry : map.entrySet()) {
+                if (entry.getKey() instanceof String key && entry.getValue() instanceof Number value
+                        && Double.isFinite(value.doubleValue())) result.put(key, value.doubleValue());
+            }
+        }
+        return java.util.Map.copyOf(result);
+    }
+
+    /**
+     * Exact profile values override only the original Mob's base values. Its native
+     * modifiers/equipment remain intact; original bases are captured once for safe reset.
+     */
+    static void applyCombatProfile(Mob mob, java.util.Map<String, Double> profile) {
+        if (mob == null || mob.level().isClientSide) return;
+        var data = mob.getPersistentData();
+        CompoundTag original = data.getCompound("wf_people_combat_base").copy();
+        boolean changed = false;
+        java.util.Map<String, Attribute> attributes = java.util.Map.of(
+                "max_health", Attributes.MAX_HEALTH,
+                "attack_damage", Attributes.ATTACK_DAMAGE,
+                "armor", Attributes.ARMOR,
+                "armor_toughness", Attributes.ARMOR_TOUGHNESS,
+                "knockback_resistance", Attributes.KNOCKBACK_RESISTANCE,
+                "movement_speed", Attributes.MOVEMENT_SPEED,
+                "follow_range", Attributes.FOLLOW_RANGE);
+        for (var entry : attributes.entrySet()) {
+            AttributeInstance instance = mob.getAttribute(entry.getValue());
+            if (instance == null) continue;
+            String key = entry.getKey();
+            String storedKey = key + "_base";
+            if (!original.contains(storedKey)) original.putDouble(storedKey, instance.getBaseValue());
+            Double configured = profile == null ? null : profile.get(key);
+            instance.setBaseValue(configured == null ? original.getDouble(storedKey) : configured);
+            changed = true;
+        }
+        if (changed) {
+            data.put("wf_people_combat_base", original);
+            double max = mob.getMaxHealth();
+            if (Double.isFinite(max) && max > 0.0D) mob.setHealth((float)Math.min(max, mob.getHealth()));
+        }
+        if (profile != null) {
+            double manaMax = Math.max(0.0D, profile.getOrDefault("mana_max", 0.0D));
+            double mana = Math.max(0.0D, Math.min(manaMax,
+                    data.contains("wf_people_mana") ? data.getDouble("wf_people_mana") : manaMax));
+            data.putDouble("wf_people_mana_max", manaMax);
+            data.putDouble("wf_people_mana", mana);
+            data.putDouble("wf_people_mana_regen", Math.max(0.0D, profile.getOrDefault("mana_regen", 0.0D)));
+            double staminaMax = Math.max(0.0D, profile.getOrDefault("stamina_max", 100.0D));
+            double stamina = Math.max(0.0D, Math.min(staminaMax,
+                    data.contains("wf_people_stamina") ? data.getDouble("wf_people_stamina") : staminaMax));
+            data.putDouble("wf_people_stamina_max", staminaMax);
+            data.putDouble("wf_people_stamina", stamina);
+            data.putDouble("wf_people_stamina_regen", Math.max(0.0D, profile.getOrDefault("stamina_regen", 1.0D)));
         }
     }
 
