@@ -34,6 +34,8 @@ public final class Squads {
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
         public final List<MemberRef> roster = new ArrayList<>();
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
+        /** Persistent distance between canonical formation slots (blocks). */
+        public double formationSpacing = 1.7D;
         /** Once explicitly formed, members keep their assigned slots while idle/holding. */
         public boolean formationLocked;
         public final Deque<Order> queue = new ArrayDeque<>();
@@ -291,6 +293,7 @@ public final class Squads {
             Squad garrison = new Squad(id, source.name + " · гарнизон", newOwner);
             garrison.realm = newRealm;
             garrison.formation = source.formation;
+            garrison.formationSpacing = source.formationSpacing;
             garrison.formationLocked = source.formationLocked;
             garrison.stance = source.stance;
             garrison.morale = source.morale;
@@ -438,7 +441,7 @@ public final class Squads {
             Squad canonical = squadOf(unit);
             if (canonical == null || !owner.equals(canonical.owner)) continue;
             if (overlay.members.isEmpty()) {
-                overlay.formation = canonical.formation; overlay.stance = canonical.stance;
+                overlay.formation = canonical.formation; overlay.formationSpacing = canonical.formationSpacing; overlay.stance = canonical.stance;
                 overlay.realm = canonical.realm; overlay.morale = canonical.morale; overlay.routed = canonical.routed;
                 overlay.formationLocked = canonical.formationLocked;
                 overlay.cx = canonical.cx; overlay.cz = canonical.cz; overlay.yaw = canonical.yaw;
@@ -473,7 +476,7 @@ public final class Squads {
         n.initial = movedInitial;
         from.initial = Math.max(from.members.size(), oldInitial - movedInitial);
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
-        n.formation=from.formation;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
+        n.formation=from.formation;n.formationSpacing=from.formationSpacing;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
         for (String member : n.members) {
             String key = "TROOP:" + member;
             Integer slot = from.formationSlots.remove(key);
@@ -493,7 +496,7 @@ public final class Squads {
         LinkedHashSet<MemberRef> moving = new LinkedHashSet<>(selected); moving.removeIf(member -> member == null || !from.roster.contains(member));
         if (moving.isEmpty()) return null;
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
-        target.realm = from.realm; target.formation = from.formation; target.formationLocked = from.formationLocked; target.stance = from.stance;
+        target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
         for (MemberRef member : moving) {
             String key = member.kind().name() + ":" + member.id();
@@ -536,14 +539,14 @@ public final class Squads {
         if (a.formationLocked && b.formationLocked) {
             double centerDistance = Math.hypot(a.cx - b.cx, a.cz - b.cz);
             double yawDelta = Math.abs(((a.yaw - b.yaw + 540.0) % 360.0) - 180.0);
-            if (a.formation != b.formation || centerDistance > 4.0 || yawDelta > 15.0) return false;
+            if (a.formation != b.formation || Math.abs(a.formationSpacing - b.formationSpacing) > 0.05D || centerDistance > 4.0 || yawDelta > 15.0) return false;
         }
 
         int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial);
         double oldMorale = a.morale;
         if (a.queue.isEmpty()) a.queue.addAll(b.queue);
         if (!a.formationLocked && b.formationLocked) {
-            a.formation = b.formation; a.formationLocked = true;
+            a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationLocked = true;
             a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
         } else if (a.formationLocked && b.formationLocked) {
             double total = Math.max(1, oldASize + movingMembers.size());
@@ -691,6 +694,7 @@ public final class Squads {
                     .append(",\"owner\":").append(jsonString(s.owner))
                     .append(",\"realm\":").append(jsonString(s.realm))
                     .append(",\"formation\":").append(jsonString(s.formation.name()))
+                     .append(",\"formationSpacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"formationLocked\":").append(s.formationLocked)
                     .append(",\"formationSlots\":[");
             boolean firstSlot = true;
@@ -784,6 +788,8 @@ public final class Squads {
             s.realm = e.get("realm") instanceof String v ? v : "";
             try { s.formation = Formations.Type.valueOf(String.valueOf(e.get("formation"))); } catch (RuntimeException ignored) {}
             s.formationLocked = Boolean.TRUE.equals(e.get("formationLocked"));
+            if (e.get("formationSpacing") instanceof Number spacing && Double.isFinite(spacing.doubleValue()))
+                s.formationSpacing = Math.max(1.35D, Math.min(2.15D, spacing.doubleValue()));
             if (e.get("formationSlots") instanceof List<?> slotEntries) {
                 Set<Integer> usedSlots = new HashSet<>();
                 for (Object rawSlot : slotEntries) {
