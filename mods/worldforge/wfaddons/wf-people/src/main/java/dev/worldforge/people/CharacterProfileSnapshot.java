@@ -67,8 +67,12 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
                     ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR) : 0.0D);
             combatStats.put("armor_toughness_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS)
                     ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS) : 0.0D);
+            combatStats.put("knockback_resistance_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE) : 0.0D);
             combatStats.put("movement_speed_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)
                     ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) : 0.0D);
+            combatStats.put("follow_range_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) : 0.0D);
             var nbt = mob.getPersistentData();
             combatStats.put("mana_current", nbt.getDouble("wf_people_mana"));
             combatStats.put("mana_max_live", nbt.getDouble("wf_people_mana_max"));
