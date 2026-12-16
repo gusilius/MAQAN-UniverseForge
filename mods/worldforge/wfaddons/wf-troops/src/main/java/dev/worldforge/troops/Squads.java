@@ -651,6 +651,7 @@ public final class Squads {
                     .append(",\"name\":").append(jsonString(s.name))
                     .append(",\"n\":").append(memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
+                    .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"stance\":").append(jsonString(s.stance.title))
                     .append(",\"order\":").append(jsonString(order == null ? "Ожидает" : order.kind().title))
                     .append(",\"leader\":").append(jsonString(s.leaderCharacterId)).append('}');
