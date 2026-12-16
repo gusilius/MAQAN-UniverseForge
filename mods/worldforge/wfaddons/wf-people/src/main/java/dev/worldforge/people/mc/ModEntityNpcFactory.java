@@ -442,9 +442,17 @@ final class ModEntityNpcFactory {
                       int requestedAge, String requestedOrigin, String rawEntityType,
                       String squadId, String requestedRole, String requestedProfile,
                       String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment) {
+        String equipment = rawEquipment == null ? "none" : rawEquipment;
+        String combatStats = "none";
+        int marker = equipment.lastIndexOf("|wfcombat|");
+        if (marker >= 0) {
+            combatStats = equipment.substring(marker + 10);
+            equipment = equipment.substring(0, marker);
+            if (equipment.isBlank()) equipment = "none";
+        }
         return create(source, requestedName, requestedProfession, requestedGender, requestedCulture, requestedTraits,
                 requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole, requestedProfile,
-                rawAttributes, rawAbilities, rawSkills, rawEquipment, "none", null);
+                rawAttributes, rawAbilities, rawSkills, equipment, combatStats, null);
     }
 
     static int create(CommandSourceStack source, String requestedName, String requestedProfession,
