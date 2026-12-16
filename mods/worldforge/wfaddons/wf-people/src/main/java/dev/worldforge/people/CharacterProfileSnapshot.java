@@ -74,6 +74,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             combatStats.put("mana_max_live", nbt.getDouble("wf_people_mana_max"));
             combatStats.put("stamina_current", nbt.getDouble("wf_people_stamina"));
             combatStats.put("stamina_max_live", nbt.getDouble("wf_people_stamina_max"));
+            combatStats.put("mana_regen_live", nbt.getDouble("wf_people_mana_regen"));
+            combatStats.put("stamina_regen_live", nbt.getDouble("wf_people_stamina_regen"));
         }
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
                 PopulationSimulation.profession(character), visual instanceof String value ? value : "",
