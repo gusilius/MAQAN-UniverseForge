@@ -291,7 +291,8 @@ public final class CommandScreen extends Screen {
         return point;
     }
     // стройка
-    private record SquadCard(String id, String name, int count, String formation, double spacing, String stance, String order, String leader) {}
+    private record SquadCard(String id, String name, int count, String formation, double spacing,
+                              int columns, double yaw, String stance, String order, String leader) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
     private boolean persistentSquadPage;
@@ -309,6 +310,9 @@ public final class CommandScreen extends Screen {
                         row.get("n") instanceof Number n ? n.intValue() : 0,
                         String.valueOf(row.containsKey("formation") ? row.get("formation") : ""),
                         row.get("spacing") instanceof Number spacing ? spacing.doubleValue() : 1.7D,
+                        row.get("columns") instanceof Number columns ? columns.intValue() : 0,
+                        row.get("yaw") instanceof Number yaw && Double.isFinite(yaw.doubleValue())
+                                ? net.minecraft.util.Mth.wrapDegrees(yaw.doubleValue()) : 0.0D,
                         String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
                         String.valueOf(row.containsKey("order") ? row.get("order") : ""),
                         String.valueOf(row.containsKey("leader") ? row.get("leader") : "")));
@@ -5293,20 +5297,19 @@ public final class CommandScreen extends Screen {
         // Tactical formation layer: derive a stable front axis from the average
         // facing of the living members. The perimeter remains the actual ground hull;
         // these marks explain orientation and rank depth without individual unit rings.
-        double facingX = 0.0D, facingZ = 0.0D;
-        for (LivingEntity member : members) {
-            double yaw = Math.toRadians(member.getYRot());
-            facingX += -Math.sin(yaw);
-            facingZ += Math.cos(yaw);
+        // Front orientation is canonical squad state set by formation deployment,
+        // not a mean of combat look vectors (which turn independently while fighting).
+        SquadCard squadCard = persistentSquadCards.stream()
+                .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+        double formationYaw = squadCard == null ? 0.0D : squadCard.yaw();
+        if (squadCard == null) {
+            // Temporary selections have no durable squad identity; use their initial
+            // deployment orientation captured from their roster order, not live combat yaw.
+            formationYaw = CommandMode.RIG.yaw;
         }
-        double facingLength = Math.hypot(facingX, facingZ);
-        if (facingLength < 1.0e-5D) {
-            facingX = 0.0D;
-            facingZ = 1.0D;
-        } else {
-            facingX /= facingLength;
-            facingZ /= facingLength;
-        }
+        double facingRadians = Math.toRadians(formationYaw);
+        double facingX = -Math.sin(facingRadians);
+        double facingZ = Math.cos(facingRadians);
         final double fx = facingX, fz = facingZ;
         double minDepth = Double.POSITIVE_INFINITY, maxDepth = Double.NEGATIVE_INFINITY;
         double minSide = Double.POSITIVE_INFINITY, maxSide = Double.NEGATIVE_INFINITY;
@@ -5353,8 +5356,7 @@ public final class CommandScreen extends Screen {
             drawTacticalRankSeparator(g, cx, cz, ground, fx, fz, tacticalMembers,
                     minDepth + (maxDepth - minDepth) * 2.0D / 3.0D, w, h, color);
         }
-        SquadCard card = persistentSquadCards.stream()
-                .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+        SquadCard card = squadCard;
         String label = (card != null ? card.name()
                 : "__temporary_selection__".equals(squadId) ? "ВРЕМЕННАЯ ГРУППА" : "ОТРЯД")
                 + " · " + members.size() + (card == null ? "" : " / " + card.count());
