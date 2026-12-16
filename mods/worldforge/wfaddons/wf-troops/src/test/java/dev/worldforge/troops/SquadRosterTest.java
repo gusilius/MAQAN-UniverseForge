@@ -163,8 +163,8 @@ class SquadRosterTest {
         assertEquals(1.42D, loaded.formationSpacing, 1.0e-9D);
 
         Squads legacy = new Squads();
-        legacy.fromJson("{\\\"v\\\":\\\"wf-squads/1\\\",\\\"counter\\\":2,\\\"squads\\\":["
-                + "{\\\"id\\\":\\\"s1\\\",\\\"owner\\\":\\\"owner\\\",\\\"members\\\":[\\\"a\\\"]}]}");
+        legacy.fromJson("{\"v\":\"wf-squads/1\",\"counter\":2,\"squads\":["
+                + "{\"id\":\"s1\",\"owner\":\"owner\",\"members\":[\"a\"]}]}");
         assertEquals(1.7D, legacy.get("s1").formationSpacing, 1.0e-9D,
                 "old saves retain the historical default spacing");
     }
