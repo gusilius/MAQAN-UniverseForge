@@ -151,7 +151,7 @@ final class PeopleCommands {
                                                                                                                                         StringArgumentType.getString(c, "attributes"),
                                                                                                                                         StringArgumentType.getString(c, "abilities"),
                                                                                                                                         StringArgumentType.getString(c, "skills"),
-                                                                                                                                        StringArgumentType.getString(c, "equipment")))))))))))))))))))
+                                                                                                                                        StringArgumentType.getString(c, "equipment") + "|wfcombat|none")))))))))))))))))))
                 .then(Commands.literal("template")
                         .then(Commands.literal("save")
                                 .then(Commands.argument("id", StringArgumentType.word())
@@ -233,7 +233,7 @@ final class PeopleCommands {
 
     private static int saveNpcTemplate(CommandSourceStack source, String id, String entityType,
                                         String profession, String role, String profile, String attributes,
-                                        String abilities, String skills, String equipment) {
+                                        String abilities, String skills, String equipment, String combatStats) {
         try {
             ServerPlayer player = source.getPlayerOrException();
             if (!player.isCreative()) { source.sendFailure(Component.literal("Сохранять шаблоны может только игрок в Creative.")); return 0; }
@@ -251,6 +251,7 @@ final class PeopleCommands {
             payload.put("entity_type", entityId.toString()); payload.put("profession", profession);
             payload.put("role", role); payload.put("profile", profile); payload.put("attributes", attributes);
             payload.put("abilities", abilities); payload.put("skills", skills); payload.put("equipment", equipment);
+            payload.put("combat_stats", combatStats);
             NpcTemplateStore.save(source.getServer(), id, payload);
             source.sendSuccess(() -> Component.literal("Шаблон NPC сохранён: " + id), true);
             return 1;
@@ -281,7 +282,8 @@ final class PeopleCommands {
                 String.valueOf(template.getOrDefault("attributes", "5,5,5,5,5")),
                 String.valueOf(template.getOrDefault("abilities", "none")),
                 String.valueOf(template.getOrDefault("skills", "none")),
-                String.valueOf(template.getOrDefault("equipment", "none")));
+                String.valueOf(template.getOrDefault("equipment", "none")),
+                String.valueOf(template.getOrDefault("combat_stats", "none")), null);
     }
 
     /**
