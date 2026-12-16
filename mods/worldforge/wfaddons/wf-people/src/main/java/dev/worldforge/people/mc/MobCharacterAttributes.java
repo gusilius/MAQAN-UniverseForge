@@ -28,9 +28,14 @@ final class MobCharacterAttributes {
 
     private MobCharacterAttributes() {}
 
-    static double healthBonus(int stewardship) { return (clamp(stewardship) - BASELINE) * 0.5D; }
+    /**
+     * Combat stats scale the source Mob's real attributes instead of adding tiny fixed
+     * amounts that are almost invisible on high-health/high-damage modded creatures.
+     * 10 is neutral; 0 is 50%; 20 is 150%. The source EntityType base value remains intact.
+     */
+    static double healthMultiplier(int stewardship) { return 1.0D + (clamp(stewardship) - BASELINE) * 0.05D; }
+    static double attackMultiplier(int martial) { return 1.0D + (clamp(martial) - BASELINE) * 0.05D; }
     static double armorBonus(int stewardship) { return (clamp(stewardship) - BASELINE) * 0.5D; }
-    static double attackBonus(int martial) { return (clamp(martial) - BASELINE) * 0.04D; }
     static double followRangeBonus(int learning) { return (clamp(learning) - BASELINE) * 0.75D; }
 
     /** Rebuilds all physical modifiers from the canonical Character record. */
@@ -50,12 +55,12 @@ final class MobCharacterAttributes {
         double oldHealth = mob.getHealth();
         double oldMax = mob.getMaxHealth();
         double healthRatio = oldMax > 0.0D ? oldHealth / oldMax : 1.0D;
-        install(mob, Attributes.MAX_HEALTH, HEALTH, "worldforge.character.stewardship.health",
-                healthBonus(stats[3]));
+        installMultiplier(mob, Attributes.MAX_HEALTH, HEALTH, "worldforge.character.stewardship.health",
+                healthMultiplier(stats[3]));
         install(mob, Attributes.ARMOR, ARMOR, "worldforge.character.stewardship.armor",
                 armorBonus(stats[3]));
-        install(mob, Attributes.ATTACK_DAMAGE, ATTACK, "worldforge.character.martial.attack",
-                attackBonus(stats[1]));
+        installMultiplier(mob, Attributes.ATTACK_DAMAGE, ATTACK, "worldforge.character.martial.attack",
+                attackMultiplier(stats[1]));
         install(mob, Attributes.FOLLOW_RANGE, FOLLOW, "worldforge.character.learning.follow_range",
                 followRangeBonus(stats[4]));
         if (mob.getAttribute(Attributes.MAX_HEALTH) != null) {
@@ -156,6 +161,17 @@ final class MobCharacterAttributes {
         if (amount != 0.0D) {
             instance.addPermanentModifier(new AttributeModifier(id, name, amount,
                     AttributeModifier.Operation.ADDITION));
+        }
+    }
+
+    private static void installMultiplier(Mob mob, Attribute attribute, UUID id, String name, double multiplier) {
+        AttributeInstance instance = mob.getAttribute(attribute);
+        if (instance == null) return; // Some modded species intentionally omit vanilla combat attributes.
+        instance.removeModifier(id);
+        double amount = multiplier - 1.0D;
+        if (Math.abs(amount) > 0.0001D) {
+            instance.addPermanentModifier(new AttributeModifier(id, name, amount,
+                    AttributeModifier.Operation.MULTIPLY_TOTAL));
         }
     }
 
