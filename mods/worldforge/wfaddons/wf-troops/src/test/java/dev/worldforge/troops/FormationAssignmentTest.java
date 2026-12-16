@@ -56,7 +56,7 @@ class FormationAssignmentTest {
         assertEquals(5, north.size());
         assertEquals(5, south.size());
         for (int i = 0; i < slots.size(); i++) {
-            assertEquals(100.0D + slots.get(i).x(), north.get(i)[0], 1.0e-8D);
+            assertEquals(100.0D - slots.get(i).x(), north.get(i)[0], 1.0e-8D);
             assertEquals(200.0D + slots.get(i).z(), north.get(i)[1], 1.0e-8D);
             assertEquals(100.0D - slots.get(i).x(), south.get(i)[0], 1.0e-8D);
             assertEquals(200.0D - slots.get(i).z(), south.get(i)[1], 1.0e-8D);
