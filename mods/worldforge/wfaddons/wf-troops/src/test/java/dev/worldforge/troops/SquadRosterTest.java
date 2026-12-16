@@ -145,6 +145,31 @@ class SquadRosterTest {
     }
 
     @Test
+    void formationSpacingSurvivesSaveReloadSplitAndMergeCompatibility() {
+        Squads squads = new Squads();
+        Squads.Squad compact = squads.create("owner", "Compact", java.util.List.of("a", "b"));
+        compact.formation = Formations.Type.LINE;
+        compact.formationSpacing = 1.42D;
+        compact.formationLocked = true;
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        Squads.Squad loaded = restored.get(compact.id);
+        assertEquals(1.42D, loaded.formationSpacing, 1.0e-9D);
+
+        Squads.Squad separated = restored.split(loaded, java.util.List.of("a"));
+        assertNotNull(separated);
+        assertEquals(1.42D, separated.formationSpacing, 1.0e-9D);
+        assertEquals(1.42D, loaded.formationSpacing, 1.0e-9D);
+
+        Squads legacy = new Squads();
+        legacy.fromJson("{\\\"v\\\":\\\"wf-squads/1\\\",\\\"counter\\\":2,\\\"squads\\\":["
+                + "{\\\"id\\\":\\\"s1\\\",\\\"owner\\\":\\\"owner\\\",\\\"members\\\":[\\\"a\\\"]}]}");
+        assertEquals(1.7D, legacy.get("s1").formationSpacing, 1.0e-9D,
+                "old saves retain the historical default spacing");
+    }
+
+    @Test
     void formationLockDefaultsOffForLegacySquadSaves() {
         Squads squads = new Squads();
         squads.fromJson("{\"v\":\"wf-squads/1\",\"counter\":2,\"squads\":["
