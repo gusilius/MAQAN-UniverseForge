@@ -292,9 +292,8 @@ final class TroopController {
         for (int i = 0; i < alive.size(); i++) {
             TroopEntity troop = alive.get(i);
             int slot = TroopsMod.SQUADS.formationSlot(squad.id, new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString()));
-            if (slot < 0 || slot >= world.size()) slot = i % world.size();
-            double[] point = world.get(slot);
-            if (!FormationSlotAvailability.usable(point)) {
+            double[] point = FormationSlotAvailability.assignedSlot(slot, world);
+            if (point == null) {
                 troop.hasDest = false;
                 troop.getNavigation().stop();
                 continue;
