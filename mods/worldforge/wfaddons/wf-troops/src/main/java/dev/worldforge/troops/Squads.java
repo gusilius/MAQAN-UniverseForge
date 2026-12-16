@@ -29,6 +29,8 @@ public final class Squads {
         public final List<String> members = new ArrayList<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         public final Map<String, Integer> formationSlots = new LinkedHashMap<>();
+        /** Per-command deployment overrides. Empty means use the canonical preset slots. */
+        public final Map<String, double[]> deploymentSlots = new LinkedHashMap<>();
         /** Members temporarily ordered outside their permanent formation; persisted until a squad-wide order. */
         public final Set<String> detachedMembers = new LinkedHashSet<>();
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
@@ -388,6 +390,9 @@ public final class Squads {
         // execution overlays created by partial RTS selection. Membership and
         // formation slots stay canonical; only the temporary control lease ends.
         if (!s.transientSelection) reclaimTransientMembers(s);
+        // Any ordinary command returns to the canonical preset footprint. A drag
+        // deployment is a temporary override, never a mutation of the base preset.
+        if (o.kind() != Kind.REFORM) s.deploymentSlots.clear();
         if (o.kind() == Kind.STOP) { s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o); return; }
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
@@ -401,6 +406,15 @@ public final class Squads {
 
     /** Temporary RTS overlay: execution takeover without changing permanent membership. */
     public Squad commandUnits(String owner, Collection<String> units, Order o, boolean queue) {
+        return commandUnits(owner, units, o, queue, false);
+    }
+
+    /** Creates one temporary battle-group controller even when selection covers several whole squads. */
+    public Squad commandBattleGroup(String owner, Collection<String> units, Order o) {
+        return commandUnits(owner, units, o, false, true);
+    }
+
+    private Squad commandUnits(String owner, Collection<String> units, Order o, boolean queue, boolean forceOverlay) {
         if (owner == null || owner.isBlank() || units == null || o == null) return null;
         LinkedHashSet<String> selected = new LinkedHashSet<>();
         for (String unit : units) {
@@ -429,7 +443,7 @@ public final class Squads {
         }
         boolean completeSquads = !bySquad.isEmpty() && bySquad.entrySet().stream()
                 .allMatch(entry -> entry.getValue().size() == entry.getKey().members.size());
-        if (completeSquads) {
+        if (completeSquads && !forceOverlay) {
             Squad first = null;
             for (Squad squad : bySquad.keySet()) {
                 command(squad.id, o, queue);
@@ -599,6 +613,7 @@ public final class Squads {
             Squad canonical = squadOf(member);
             if (canonical != null) canonical.detachedMembers.add(member);
         }
+        overlay.deploymentSlots.clear();
         squads.remove(overlay.id);
     }
 
