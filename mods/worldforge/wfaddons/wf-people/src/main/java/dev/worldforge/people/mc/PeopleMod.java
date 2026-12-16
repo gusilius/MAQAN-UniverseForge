@@ -1597,7 +1597,8 @@ public class PeopleMod {
                 Mob mob = entry.getValue();
                 if (mob == null || !mob.isAlive() || mob.level().getServer() != server
                         || !mob.getPersistentData().contains("wf_people_character", net.minecraft.nbt.Tag.TAG_STRING)) {
-                    LIVE_COMBAT_BODIES.remove(entry.getKey(), mob);
+                    if (mob != null) LIVE_COMBAT_BODIES.remove(entry.getKey(), mob);
+                    else LIVE_COMBAT_BODIES.remove(entry.getKey());
                     continue;
                 }
                 var data = mob.getPersistentData();
