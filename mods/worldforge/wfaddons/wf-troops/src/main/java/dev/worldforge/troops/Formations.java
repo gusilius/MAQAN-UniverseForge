@@ -76,9 +76,12 @@ public final class Formations {
                     }, spacing);
             case WEDGE, CONE -> {
                 int row = 0, placed = 0;
-                int maxWidth = columns > 0 ? Math.max(1, Math.min(n, columns)) : Math.max(1, (int)Math.ceil(Math.sqrt(n * 2.0D)));
+                int maxWidth = columns > 0 ? Math.max(1, Math.min(n, columns))
+                        : Math.max(1, (int)Math.ceil(Math.sqrt(n * 2.0D)));
                 while (placed < n) {
-                    int inRow = type == Type.WEDGE ? Math.min(maxWidth, row + 1) : Math.min(maxWidth, row + 1);
+                    int inRow = type == Type.WEDGE
+                            ? Math.min(maxWidth, row + 1)
+                            : Math.min(maxWidth, row * 2 + 1);
                     for (int i = 0; i < inRow && placed < n; i++, placed++)
                         out.add(new Slot((i - (inRow - 1) / 2.0D) * spacing, -row * spacing));
                     row++;
@@ -158,7 +161,8 @@ public final class Formations {
             double minX = out.stream().mapToDouble(Slot::x).min().orElse(0.0D);
             double maxX = out.stream().mapToDouble(Slot::x).max().orElse(0.0D);
             double currentWidth = maxX - minX;
-            double requestedWidth = (Math.min(n, columns) - 1.0D) * spacing;
+            double requestedWidth = Math.max(spacing * 0.5D,
+                    (Math.min(n, columns) - 1.0D) * spacing);
             if (currentWidth > 1.0e-6D && requestedWidth > 0.0D) {
                 double centerX = (minX + maxX) * 0.5D;
                 double scale = requestedWidth / currentWidth;
