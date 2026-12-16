@@ -408,16 +408,25 @@ public class TroopEntity extends PathfinderMob {
         private BlockPos lastNavigationTarget;
         private UUID lastNavigationEntity;
         private double lastNavigationSpeed = Double.NaN;
+        private boolean activeBrain;
         private static long navigationRequests;
         private static long navigationSkips;
         private static int activeBrains;
 
         Brain(TroopEntity m) { this.m = m; setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
 
-        @Override public void start() { if (!m.level().isClientSide) activeBrains++; }
+        @Override public void start() {
+            if (!m.level().isClientSide && !activeBrain) {
+                activeBrain = true;
+                activeBrains++;
+            }
+        }
 
         @Override public void stop() {
-            if (!m.level().isClientSide) activeBrains = Math.max(0, activeBrains - 1);
+            if (activeBrain) {
+                activeBrain = false;
+                activeBrains = Math.max(0, activeBrains - 1);
+            }
             lastNavigationTarget = null;
             lastNavigationEntity = null;
             lastNavigationSpeed = Double.NaN;
