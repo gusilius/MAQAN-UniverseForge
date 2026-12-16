@@ -3121,11 +3121,13 @@ public class TroopsMod {
                     if (recipient == null) continue;
                     recipient.formation = formation.type;
                     recipient.formationSpacing = formation.spacing;
+                    recipient.formationColumns = formation.columns;
                     recipient.formationLocked = true;
                     recipient.yaw = formation.yaw;
                     if (!recipient.transientSelection) {
                         canonical.formation = formation.type;
                         canonical.formationSpacing = formation.spacing;
+                        canonical.formationColumns = formation.columns;
                         canonical.formationLocked = true;
                         canonical.cx = center[0];
                         canonical.cz = center[1];
