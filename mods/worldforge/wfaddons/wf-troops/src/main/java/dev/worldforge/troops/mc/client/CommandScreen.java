@@ -1178,10 +1178,10 @@ public final class CommandScreen extends Screen {
                 List<SquadCard> cards = persistentSquadCards;
                 SquadCard squadCard = persistentSquadPage && slot != 6 && slot != 7
                         ? (group >= 0 && group < cards.size() ? cards.get(group) : null) : null;
-                String[] pageFormationNames = {"Одиночный","Крест","Линия","Квадрат","Клин","Колонна","Рассыпной","Круг","Каре"};
+                String[] pageFormationNames = {"Рассыпной","Крест","Линия","Квадрат","Клин","Колонна","Круг","Каре"};
                 String label = formationCommandPage
-                        ? (slot < 6 || slot == 8 ? "Строй: " + pageFormationNames[slot]
-                        : slot == 6 ? "← NPC" : slot == 7 ? "Основные →" : slot == 9 ? "Следующий строй"
+                        ? (slot < 8 ? "Строй: " + pageFormationNames[slot]
+                        : slot == 8 ? "Плотнее" : slot == 9 ? "Следующий строй"
                         : slot == 10 ? "Сжать строй" : "Рассредоточить")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
@@ -1195,25 +1195,19 @@ public final class CommandScreen extends Screen {
                         ? (slot == 7 ? (hasShiftDown() ? "← Командир" : "Отряды →") : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные" : abilityNames[i])
                         : slot == 7 && hasShiftDown() ? "← Строи" : primaryNames[i];
-                boolean active = formationCommandPage && (slot < 6 || slot == 8)
+                boolean active = formationCommandPage && slot < 8
                         ? Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)]
                             == new Formations.Type[]{Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
-                                Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK}[slot]
+                                Formations.Type.CIRCLE, Formations.Type.BLOCK}[slot]
                         : persistentSquadPage && squadCard != null
                         ? squadCard.id().equals(selectedPersistentSquadId)
                         : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
                 Runnable action = () -> {
                     if (formationCommandPage) {
-                        if (slot < 6 || slot == 8) setFormationSlot(slot);
-                        else if (slot == 6) { formationCommandPage = false; npcCommandPage = true; }
-                        else if (slot == 7) {
-                            formationCommandPage = false;
-                            commanderCommandPage = false;
-                            controlGroupCommandPage = false;
-                            persistentSquadPage = false;
-                            npcCommandPage = false;
-                        } else if (slot == 9) {
+                        if (slot < 8) setFormationSlot(slot);
+                        else if (slot == 8) adjustSelectedFormationSpacing(-0.10D);
+                        else if (slot == 9) {
                             CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
                             OrderPacket order = formationOrder(selectedFormationIds());
                             if (order != null) CommandMode.send(order);
@@ -1410,7 +1404,7 @@ public final class CommandScreen extends Screen {
         }
         Formations.Type[] mapping = {Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
-                Formations.Type.LOOSE, Formations.Type.CIRCLE, Formations.Type.BLOCK};
+                Formations.Type.CIRCLE, Formations.Type.BLOCK};
         List<String> units = selectedFormationIds();
         if (units.isEmpty()) {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Выберите принадлежащих игроку воинов или NPC"), true);
