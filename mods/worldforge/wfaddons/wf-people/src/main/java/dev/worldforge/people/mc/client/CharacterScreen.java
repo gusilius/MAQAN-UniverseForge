@@ -621,10 +621,16 @@ public class CharacterScreen extends Screen {
             double hpMax = number(combat, "max_health_live", number(combat, "max_health", -1.0D));
             double attack = number(combat, "attack_damage_live", number(combat, "attack_damage", -1.0D));
             double armor = number(combat, "armor_live", number(combat, "armor", -1.0D));
+            double toughness = number(combat, "armor_toughness_live", number(combat, "armor_toughness", -1.0D));
+            double knockback = number(combat, "knockback_resistance_live", number(combat, "knockback_resistance", -1.0D));
+            double speed = number(combat, "movement_speed_live", number(combat, "movement_speed", -1.0D));
+            double followRange = number(combat, "follow_range_live", number(combat, "follow_range", -1.0D));
             double mana = number(combat, "mana_current", -1.0D);
             double manaMax = number(combat, "mana_max_live", number(combat, "mana_max", -1.0D));
             double stamina = number(combat, "stamina_current", -1.0D);
             double staminaMax = number(combat, "stamina_max_live", number(combat, "stamina_max", -1.0D));
+            double manaRegen = number(combat, "mana_regen_live", number(combat, "mana_regen", -1.0D));
+            double staminaRegen = number(combat, "stamina_regen_live", number(combat, "stamina_regen", -1.0D));
             if (hpMax >= 0.0D) {
                 String value = hp >= 0.0D ? formatCombat(hp) + " / " + formatCombat(hpMax) : formatCombat(hpMax);
                 kvLine(g, ix, cy, iw, "Здоровье", value, hp >= 0.0D && hp / Math.max(1.0D, hpMax) < 0.3D ? WFUi.BAD : WFUi.GOOD);
@@ -632,8 +638,14 @@ public class CharacterScreen extends Screen {
             }
             if (attack >= 0.0D) { kvLine(g, ix, cy, iw, "Урон", formatCombat(attack), WFUi.INFO); cy += 11; }
             if (armor >= 0.0D) { kvLine(g, ix, cy, iw, "Броня", formatCombat(armor), WFUi.INFO); cy += 11; }
+            if (toughness >= 0.0D) { kvLine(g, ix, cy, iw, "Прочность брони", formatCombat(toughness), WFUi.INFO); cy += 11; }
+            if (knockback >= 0.0D) { kvLine(g, ix, cy, iw, "Сопротивление отбрасыванию", formatCombat(knockback), WFUi.INFO); cy += 11; }
+            if (speed >= 0.0D) { kvLine(g, ix, cy, iw, "Скорость", formatCombat(speed), WFUi.INFO); cy += 11; }
+            if (followRange >= 0.0D) { kvLine(g, ix, cy, iw, "Дальность обнаружения", formatCombat(followRange), WFUi.INFO); cy += 11; }
             if (manaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Мана", (mana >= 0.0D ? formatCombat(mana) + " / " : "") + formatCombat(manaMax), WFUi.INFO); cy += 11; }
             if (staminaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Выносливость", (stamina >= 0.0D ? formatCombat(stamina) + " / " : "") + formatCombat(staminaMax), WFUi.INFO); cy += 11; }
+            if (manaRegen >= 0.0D) { kvLine(g, ix, cy, iw, "Регенерация маны", formatCombat(manaRegen) + "/с", WFUi.MUTED); cy += 11; }
+            if (staminaRegen >= 0.0D) { kvLine(g, ix, cy, iw, "Регенерация выносливости", formatCombat(staminaRegen) + "/с", WFUi.MUTED); cy += 11; }
         }
         boolean canEditAbilities = Minecraft.getInstance().player != null
                 && Minecraft.getInstance().player.hasPermissions(2);
