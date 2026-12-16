@@ -19,7 +19,7 @@ import java.util.UUID;
  * Mob as additive, namespaced modifiers. Source-mod base attributes are never overwritten.
  * Social attributes (diplomacy/intrigue) remain character-only and are consumed by social systems.
  */
-final class MobCharacterAttributes {
+public final class MobCharacterAttributes {
     private static final int BASELINE = 10;
     private static final UUID HEALTH = UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000101");
     private static final UUID ARMOR = UUID.fromString("d6e34c10-2f35-4b62-9a20-000000000102");
@@ -157,7 +157,7 @@ final class MobCharacterAttributes {
 
 
     /** Explicit combat values are stored on the canonical Character and projected onto the same Mob. */
-    static java.util.Map<String, Double> combatProfile(dev.worldforge.people.Character character) {
+    public static java.util.Map<String, Double> combatProfile(dev.worldforge.people.Character character) {
         java.util.Map<String, Double> result = new java.util.TreeMap<>();
         if (character == null) return result;
         Object raw = character.props.get("npc.combat_stats");
