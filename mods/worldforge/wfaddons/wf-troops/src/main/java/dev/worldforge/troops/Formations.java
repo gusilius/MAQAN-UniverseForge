@@ -154,6 +154,16 @@ public final class Formations {
                 for (int i = 0; i < n; i++) out.add(new Slot((rng.nextDouble() - 0.5D) * side, (rng.nextDouble() - 0.5D) * side));
             }
         }
+        // Center the complete footprint, including an incomplete final rank.
+        // Wedges/cones can have an asymmetric last row; without this normalization
+        // their center drifts away from the RMB drag axis as the unit count changes.
+        if (out.size() > 1) {
+            double minX = out.stream().mapToDouble(Slot::x).min().orElse(0.0D);
+            double maxX = out.stream().mapToDouble(Slot::x).max().orElse(0.0D);
+            double centerX = (minX + maxX) * 0.5D;
+            if (Math.abs(centerX) > 1.0e-9D)
+                out.replaceAll(slot -> new Slot(slot.x() - centerX, slot.z()));
+        }
         // A dragged frontage scales every preset, not only rectangular ranks.
         // This makes circles/ovals, wedges/cones, squares and crosses respond to
         // the same RMB width control while preserving their own topology.
