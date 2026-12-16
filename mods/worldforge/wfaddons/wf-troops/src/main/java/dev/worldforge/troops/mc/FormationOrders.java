@@ -132,8 +132,7 @@ final class FormationOrders {
             Squads.Squad squad = member.kind() == Squads.MemberKind.TROOP
                     ? TroopsMod.SQUADS.squadOf(member.id())
                     : TroopsMod.SQUADS.memberSquadOf(member);
-            if (squad != null) for (Squads.MemberRef rosterMember : squad.roster)
-                TroopsMod.SQUADS.ensureFormationSlot(squad.id, rosterMember);
+            if (squad != null) TroopsMod.SQUADS.normalizeFormationSlots(squad.id);
             selected.add(new Participant(entity, member, squad));
         }
         if (selected.isEmpty()) return null;
