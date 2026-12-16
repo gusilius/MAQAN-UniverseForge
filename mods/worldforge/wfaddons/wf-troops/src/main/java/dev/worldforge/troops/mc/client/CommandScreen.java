@@ -1181,8 +1181,8 @@ public final class CommandScreen extends Screen {
                 String[] pageFormationNames = {"Рассыпной","Крест","Линия","Квадрат","Клин","Колонна","Круг","Каре"};
                 String label = formationCommandPage
                         ? (slot < 8 ? "Строй: " + pageFormationNames[slot]
-                        : slot == 8 ? "Плотнее" : slot == 9 ? "Следующий строй"
-                        : slot == 10 ? "Сжать строй" : "Рассредоточить")
+                        : slot == 8 ? "Плотнее"
+                        : slot == 9 ? "Следующий строй" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
@@ -1211,8 +1211,8 @@ public final class CommandScreen extends Screen {
                             CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
                             OrderPacket order = formationOrder(selectedFormationIds());
                             if (order != null) CommandMode.send(order);
-                        } else if (slot == 10) adjustSelectedFormationSpacing(-0.10D);
-                        else if (slot == 11) adjustSelectedFormationSpacing(0.10D);
+                        } else if (slot == 10) rotateSelectedFormation(-15.0D);
+                        else if (slot == 11) rotateSelectedFormation(15.0D);
                         return;
                     }
                     if (npcCommandPage) {
@@ -4246,6 +4246,16 @@ public final class CommandScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
+        if (formationDrag) {
+            CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
+            return true;
+        }
+        if (formationCommandPage && !overPanel(x, y) && !selectedFormationIds().isEmpty()) {
+            CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
+            OrderPacket densityOrder = formationOrder(selectedFormationIds());
+            if (densityOrder != null) CommandMode.send(densityOrder);
+            return true;
+        }
         if(layoutEditorOpen&&layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
             if(x>=px&&x<px+256&&y>=py&&y<py+136) {
