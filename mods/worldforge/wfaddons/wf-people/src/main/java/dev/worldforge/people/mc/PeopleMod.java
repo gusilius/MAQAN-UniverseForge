@@ -260,13 +260,17 @@ public class PeopleMod {
             LOGGER.warn("wf_people: physical NPC {} died but canonical registry {} is unavailable; death will be retried on next lifecycle reconciliation", mob.getUUID(), globalId);
             return;
         }
+        String localId;
         try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
             if (lease == null) return;
             if (!lease.get().alive) {
                 mob.getPersistentData().putBoolean("wf_people_death_committed", true);
                 return;
             }
-            registry.kill(lease.get().id);
+            localId = lease.get().id;
+        }
+        try {
+            registry.kill(localId);
             mob.getPersistentData().putBoolean("wf_people_death_committed", true);
             LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
         } catch (RuntimeException failure) {
