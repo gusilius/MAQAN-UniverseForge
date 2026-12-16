@@ -670,6 +670,8 @@ public final class Squads {
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"columns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
+                    // The tactical front is squad state, not an average of combat-facing bodies.
+                    .append(",\"yaw\":").append(Double.isFinite(s.yaw) ? s.yaw : 0.0D)
                     .append(",\"stance\":").append(jsonString(s.stance.title))
                     .append(",\"order\":").append(jsonString(order == null ? "Ожидает" : order.kind().title))
                     .append(",\"leader\":").append(jsonString(s.leaderCharacterId)).append('}');
