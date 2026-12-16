@@ -197,6 +197,9 @@ final class MobCharacterAttributes {
             instance.setBaseValue(configured == null ? original.getDouble(storedKey) : configured);
             changed = true;
         }
+        CompoundTag encodedProfile = new CompoundTag();
+        if (profile != null) profile.forEach(encodedProfile::putDouble);
+        data.put("wf_people_combat_values", encodedProfile);
         if (changed) {
             data.put("wf_people_combat_base", original);
             double max = mob.getMaxHealth();
@@ -307,7 +310,13 @@ final class MobCharacterAttributes {
                             .map(String::trim).filter(value -> !value.isBlank()).limit(16).toList();
             applyAbilities(mob, abilities);
         }
-        return stats.length == 5 || hasAbilityProjection;
+        CompoundTag storedCombat = data.getCompound("wf_people_combat_values");
+        if (!storedCombat.isEmpty()) {
+            java.util.Map<String, Double> values = new java.util.TreeMap<>();
+            for (String key : storedCombat.getAllKeys()) values.put(key, storedCombat.getDouble(key));
+            applyCombatProfile(mob, values);
+        }
+        return stats.length == 5 || hasAbilityProjection || !storedCombat.isEmpty();
     }
 
     private static int clamp(int value) { return Math.max(0, Math.min(20, value)); }
