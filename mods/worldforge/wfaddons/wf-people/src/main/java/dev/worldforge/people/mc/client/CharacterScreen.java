@@ -612,6 +612,29 @@ public class CharacterScreen extends Screen {
                 cy += 11;
             }
         }
+        // Live physical combat values come from the same canonical UUID profile snapshot.
+        Map<String, Object> liveProfile = ClientProfileCache.getGlobal(c.globalId);
+        Object rawCombatStats = liveProfile.get("combatStats");
+        if (rawCombatStats instanceof Map<?, ?> combat) {
+            cy += WFUi.section(g, font, ix, cy, "Боевые параметры · тело в мире");
+            double hp = number(combat, "current_health", -1.0D);
+            double hpMax = number(combat, "max_health_live", number(combat, "max_health", -1.0D));
+            double attack = number(combat, "attack_damage_live", number(combat, "attack_damage", -1.0D));
+            double armor = number(combat, "armor_live", number(combat, "armor", -1.0D));
+            double mana = number(combat, "mana_current", -1.0D);
+            double manaMax = number(combat, "mana_max_live", number(combat, "mana_max", -1.0D));
+            double stamina = number(combat, "stamina_current", -1.0D);
+            double staminaMax = number(combat, "stamina_max_live", number(combat, "stamina_max", -1.0D));
+            if (hpMax >= 0.0D) {
+                String value = hp >= 0.0D ? formatCombat(hp) + " / " + formatCombat(hpMax) : formatCombat(hpMax);
+                kvLine(g, ix, cy, iw, "Здоровье", value, hp >= 0.0D && hp / Math.max(1.0D, hpMax) < 0.3D ? WFUi.BAD : WFUi.GOOD);
+                cy += 11;
+            }
+            if (attack >= 0.0D) { kvLine(g, ix, cy, iw, "Урон", formatCombat(attack), WFUi.INFO); cy += 11; }
+            if (armor >= 0.0D) { kvLine(g, ix, cy, iw, "Броня", formatCombat(armor), WFUi.INFO); cy += 11; }
+            if (manaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Мана", (mana >= 0.0D ? formatCombat(mana) + " / " : "") + formatCombat(manaMax), WFUi.INFO); cy += 11; }
+            if (staminaMax >= 0.0D) { kvLine(g, ix, cy, iw, "Выносливость", (stamina >= 0.0D ? formatCombat(stamina) + " / " : "") + formatCombat(staminaMax), WFUi.INFO); cy += 11; }
+        }
         boolean canEditAbilities = Minecraft.getInstance().player != null
                 && Minecraft.getInstance().player.hasPermissions(2);
         if (canEditAbilities) {
@@ -747,6 +770,15 @@ public class CharacterScreen extends Screen {
             }
         }
         g.disableScissor();
+    }
+
+    private static double number(Map<?, ?> values, String key, double fallback) {
+        Object raw = values.get(key);
+        return raw instanceof Number value && Double.isFinite(value.doubleValue()) ? value.doubleValue() : fallback;
+    }
+
+    private static String formatCombat(double value) {
+        return String.format(java.util.Locale.ROOT, "%.1f", value);
     }
 
     private void kvLine(GuiGraphics g, int x, int y, int w, String k, String v, int col) { WFUi.kv(g, font, x, y, w, 56, k, v, col); }
