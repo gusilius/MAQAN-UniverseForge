@@ -96,6 +96,23 @@ class FormationAssignmentTest {
     }
 
     @Test
+    void dragWidthScalesEveryFormationWithoutChangingSlotCount() {
+        int count = 32;
+        int columns = 11;
+        double spacing = 1.7D;
+        for (Formations.Type type : Formations.Type.values()) {
+            List<Formations.Slot> slots = Formations.slots(type, count, spacing, columns);
+            assertEquals(count, slots.size(), type.name());
+            double minX = slots.stream().mapToDouble(Formations.Slot::x).min().orElseThrow();
+            double maxX = slots.stream().mapToDouble(Formations.Slot::x).max().orElseThrow();
+            assertEquals((columns - 1) * spacing, maxX - minX, 1.0e-7D,
+                    type + " must use the requested RMB frontage");
+            assertEquals(0.0D, (minX + maxX) * 0.5D, 1.0e-7D,
+                    type + " must stay centered on the drag axis");
+        }
+    }
+
+    @Test
     void assignmentTreatsNullAndUnknownRolesAsGeneral() {
         int[] assignment = Formations.assign(
                 java.util.Arrays.asList(null, "unknown", " RANGED "),
