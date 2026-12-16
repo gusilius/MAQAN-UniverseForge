@@ -310,7 +310,6 @@ public final class NpcCreationScreen extends Screen {
         if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
         if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
         if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
-        if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
         appliedTemplateId = pendingTemplateId;
         message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
@@ -465,6 +464,7 @@ public final class NpcCreationScreen extends Screen {
             String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
             String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
             String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
+            String combatValues = combatStats == null || combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
                     + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + "|wfcombat|" + combatValues);
         } else if (profile.isBlank())
