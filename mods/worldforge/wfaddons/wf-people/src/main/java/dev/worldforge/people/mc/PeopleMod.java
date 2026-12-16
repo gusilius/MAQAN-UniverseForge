@@ -1583,7 +1583,7 @@ public class PeopleMod {
         for (ServerLevel level : server.getAllLevels()) {
             for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob) || !mob.isAlive()
-                        || !mob.getPersistentData().hasUUID("wf_people_character")) continue;
+                        || !mob.getPersistentData().contains("wf_people_character", net.minecraft.nbt.Tag.TAG_STRING)) continue;
                 var data = mob.getPersistentData();
                 double manaMax = Math.max(0.0D, data.getDouble("wf_people_mana_max"));
                 double mana = Math.max(0.0D, Math.min(manaMax, data.getDouble("wf_people_mana")));
