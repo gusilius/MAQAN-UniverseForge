@@ -3631,7 +3631,7 @@ public final class CommandScreen extends Screen {
                 return true;
             }
             if (workMode == 0) { workAreaDrag = true; dragging = true; dragX = x; dragY = y; return true; }
-            if (CommandMode.RIG.formationDrag && !CommandMode.selected().isEmpty()
+            if (formationDrag && !CommandMode.selected().isEmpty()
                     && minecraft != null && minecraft.level != null && minecraft.player != null) {
                 CommandMode.CursorDebug pick = CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
                 if (pick != null && pick.target() instanceof net.minecraft.world.phys.EntityHitResult hit
