@@ -444,7 +444,7 @@ final class ModEntityNpcFactory {
                       String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment) {
         return create(source, requestedName, requestedProfession, requestedGender, requestedCulture, requestedTraits,
                 requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole, requestedProfile,
-                rawAttributes, rawAbilities, rawSkills, rawEquipment, null);
+                rawAttributes, rawAbilities, rawSkills, rawEquipment, "none", null);
     }
 
     static int create(CommandSourceStack source, String requestedName, String requestedProfession,
@@ -453,6 +453,17 @@ final class ModEntityNpcFactory {
                       String squadId, String requestedRole, String requestedProfile,
                       String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment,
                       BlockPos requestedSpawn) {
+        return create(source, requestedName, requestedProfession, requestedGender, requestedCulture,
+                requestedTraits, requestedAge, requestedOrigin, rawEntityType, squadId, requestedRole,
+                requestedProfile, rawAttributes, rawAbilities, rawSkills, rawEquipment, "none", requestedSpawn);
+    }
+
+    static int create(CommandSourceStack source, String requestedName, String requestedProfession,
+                      String requestedGender, String requestedCulture, String requestedTraits,
+                      int requestedAge, String requestedOrigin, String rawEntityType,
+                      String squadId, String requestedRole, String requestedProfile,
+                      String rawAttributes, String rawAbilities, String rawSkills, String rawEquipment,
+                      String rawCombatStats, BlockPos requestedSpawn) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
         catch (Exception unavailable) {
@@ -552,6 +563,8 @@ final class ModEntityNpcFactory {
             }
         }
 
+        final java.util.Map<String, Double> parsedCombatStats = parseCombatStats(rawCombatStats, player);
+        if (parsedCombatStats == null) { mob.discard(); return 0; }
         final java.util.Map<String, Integer> parsedSkills = new java.util.TreeMap<>();
         String skillsRaw = rawSkills == null ? "" : rawSkills.trim();
         if (!skillsRaw.isBlank() && !skillsRaw.equalsIgnoreCase("none")) {
@@ -640,6 +653,7 @@ final class ModEntityNpcFactory {
         character.props.put("npc.entity_type", id.toString());
         character.props.put("npc.visual_source", "forge_entity_renderer");
         character.props.put("npc.control_profile", "worldforge");
+        character.props.put("npc.combat_stats", new java.util.TreeMap<>(parsedCombatStats));
         character.props.put("population.command", "follow_command");
         if (!profession.equals("none")) {
             var definition = PeopleMod.PROFESSIONS.get(profession);
