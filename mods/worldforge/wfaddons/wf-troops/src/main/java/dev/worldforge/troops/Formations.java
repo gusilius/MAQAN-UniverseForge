@@ -19,6 +19,28 @@ public final class Formations {
 
     public record Slot(double x, double z) {}
     public record Plan(List<Slot> slots, List<double[]> world, int[] assignment) {}
+    /** Geometry of a Total-War-style front-line drag. Endpoints are the visible front edge. */
+    public record Drag(double centerX, double centerZ, double yaw, int columns) {}
+
+    public static Drag drag(double startX, double startZ, double endX, double endZ,
+                            int participants, double spacing, double fallbackYaw) {
+        if (participants <= 0 || !Double.isFinite(startX) || !Double.isFinite(startZ)
+                || !Double.isFinite(endX) || !Double.isFinite(endZ)
+                || !Double.isFinite(spacing) || spacing <= 0 || !Double.isFinite(fallbackYaw))
+            throw new IllegalArgumentException("invalid formation drag geometry");
+        double dx = endX - startX, dz = endZ - startZ;
+        double length = Math.hypot(dx, dz);
+        if (length < 0.75D)
+            return new Drag(startX, startZ, fallbackYaw, 1);
+        // The dragged segment is the actual front rank. Formations use local X
+        // as the front edge and local +Z as forward, so face perpendicular to it.
+        double yaw = yawTo(startX, startZ, endX, endZ) - 90.0D;
+        double centerX = (startX + endX) * 0.5D;
+        double centerZ = (startZ + endZ) * 0.5D;
+        int columns = Math.max(1, Math.min(participants,
+                (int) Math.floor(length / spacing) + 1));
+        return new Drag(centerX, centerZ, yaw, columns);
+    }
     public static Plan plan(Type type, int n, double spacing, List<String> roles, List<double[]> currentLocal, double cx, double cz, double yaw) {
         // One deterministic geometry implementation is authoritative for both
         // client previews and server movement. The optional native provider previously
