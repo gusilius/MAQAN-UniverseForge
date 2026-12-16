@@ -331,6 +331,16 @@ public final class ExternalMobController {
                 melee, rangedStatus, special, targetControl, adapters);
     }
 
+    /** Converts the live ATTACK_SPEED attribute into a real server-side attack interval. */
+    private static int attackIntervalTicks(Mob mob, boolean aggressive) {
+        double speed = mob == null ? 1.0D : mob.getAttributeValue(
+                net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED);
+        if (!Double.isFinite(speed) || speed <= 0.0D) speed = 1.0D;
+        int interval = (int)Math.ceil(20.0D / Math.max(0.25D, Math.min(10.0D, speed)));
+        if (aggressive) interval = (int)Math.ceil(interval * 0.8D);
+        return Math.max(2, Math.min(80, interval));
+    }
+
     private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
         for (CombatAdapter adapter : COMBAT_ADAPTERS) {
             try {
@@ -624,7 +634,7 @@ public final class ExternalMobController {
                     mob.doHurtTarget(target);
                 }
             }
-            cooldown = "aggressive".equals(profile(mob)) ? 12 : 20;
+            cooldown = attackIntervalTicks(mob, "aggressive".equals(profile(mob)));
         }
     }
 
@@ -919,7 +929,7 @@ public final class ExternalMobController {
                                     mob.doHurtTarget(living);
                                 }
                             }
-                            attackCooldown = "aggressive".equals(profile) ? 12 : 20;
+                            attackCooldown = attackIntervalTicks(mob, "aggressive".equals(profile));
                         }
                     }
                     mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
