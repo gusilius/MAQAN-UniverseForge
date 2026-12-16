@@ -67,9 +67,12 @@ final class TroopController {
             // entity types happen to be loaded this tick.
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
             List<Squads.MemberRef> canonicalRoster = TroopsMod.SQUADS.rosterOf(s.id);
+            // A temporary overlay owns selected members exclusively. The canonical
+            // controller must not issue a competing destination to the same entity.
+            Set<String> controlled = new HashSet<>(TroopsMod.SQUADS.controlledMembers(s));
             List<TroopEntity> alive = new ArrayList<>();
             for (Squads.MemberRef member : canonicalRoster) {
-                if (member.kind() != Squads.MemberKind.TROOP) continue;
+                if (member.kind() != Squads.MemberKind.TROOP || !controlled.contains(member.id())) continue;
                 TroopEntity troop = TroopsMod.LIVE.get(member.id());
                 if (troop != null && troop.isAlive()) alive.add(troop);
             }
