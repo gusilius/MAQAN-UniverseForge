@@ -284,7 +284,7 @@ final class ModEntityNpcFactory {
                             uuid, profileChanged.rejectionReason());
             }
             CharacterProfileNet.broadcast(mob,
-                    dev.worldforge.people.CharacterProfileSnapshot.capture(uuid.toString(), character));
+                    dev.worldforge.people.CharacterProfileSnapshot.capture(uuid.toString(), character, mob));
         } catch (RuntimeException failure) {
             // Failures before the forced WAL receipt must restore both the canonical record
             // and its live Mob projection. Once WAL is durable, never roll memory back behind it.
