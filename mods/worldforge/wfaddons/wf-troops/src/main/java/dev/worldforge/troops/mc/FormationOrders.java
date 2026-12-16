@@ -31,6 +31,7 @@ final class FormationOrders {
         final double centerZ;
         final double yaw;
         final Formations.Type type;
+        final double spacing;
         // Formation geometry is immutable for one server command. Cache once per
         // squad so processing N participants is O(N), not O(N²) slot regeneration.
         private final java.util.Map<Squads.Squad, List<double[]>> positionCache =
@@ -38,12 +39,13 @@ final class FormationOrders {
         private final ServerLevel level;
 
         private Context(List<Participant> participants, double centerX, double centerZ,
-                        double yaw, Formations.Type type, ServerLevel level) {
+                        double yaw, Formations.Type type, double spacing, ServerLevel level) {
             this.participants = List.copyOf(participants);
             this.centerX = centerX;
             this.centerZ = centerZ;
             this.yaw = yaw;
             this.type = type;
+            this.spacing = Math.max(1.35D, Math.min(2.15D, spacing));
             this.level = level;
         }
 
@@ -89,7 +91,7 @@ final class FormationOrders {
             return positionCache.computeIfAbsent(squad, key -> {
                 double[] center = destinationCenter(key);
                 List<double[]> desired = Formations.place(
-                        Formations.slots(type, formationSize(key), 1.7D),
+                        Formations.slots(type, formationSize(key), spacing),
                         center[0], center[1], yaw);
                 List<double[]> resolved = new ArrayList<>(desired.size());
                 for (double[] point : desired) {
@@ -147,15 +149,21 @@ final class FormationOrders {
         z /= selected.size();
 
         double yaw = selected.get(0).entity().getYRot();
+        double spacing = 1.7D;
         boolean explicit = packet.queue();
         if (explicit) {
-            try { yaw = Double.parseDouble(packet.target()); }
-            catch (RuntimeException invalid) { return null; }
+            try {
+                String[] orientation = packet.target().split("\\\\|", -1);
+                yaw = Double.parseDouble(orientation[0]);
+                if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
+                if (orientation.length > 2) return null;
+            } catch (RuntimeException invalid) { return null; }
         }
-        if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yaw)) return null;
+        if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yaw)
+                || !Double.isFinite(spacing) || spacing < 1.35D || spacing > 2.15D) return null;
         Context context = new Context(selected, x, z, yaw,
                 Formations.Type.values()[Math.floorMod(packet.arg(), Formations.Type.values().length)],
-                player.serverLevel());
+                spacing, player.serverLevel());
         context.anchorWasExplicit = explicit;
         context.explicitX = packet.x();
         context.explicitZ = packet.z();
