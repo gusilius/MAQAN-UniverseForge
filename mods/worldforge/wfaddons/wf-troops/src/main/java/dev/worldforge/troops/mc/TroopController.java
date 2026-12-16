@@ -18,7 +18,11 @@ import java.util.UUID;
 final class TroopController {
     private TroopController() {}
 
-    static final double SPACING = 1.7;
+    static final double SPACING = 1.7D;
+    private static double spacing(Squads.Squad squad) {
+        double value = squad == null ? SPACING : squad.formationSpacing;
+        return Double.isFinite(value) ? Math.max(1.35D, Math.min(2.15D, value)) : SPACING;
+    }
     /** Reused server-thread spatial hash for commander auras and field-medics. */
     private static final TroopSpatialIndex SPATIAL = new TroopSpatialIndex();
     /** Prevents delegated commanders from re-issuing the same tactical order every half-second. */
@@ -322,7 +326,7 @@ final class TroopController {
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
                 Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
         List<double[]> desired = Formations.place(
-                Formations.slots(squad.formation, slotCount, SPACING), cx, cz, yaw);
+                Formations.slots(squad.formation, slotCount, spacing(squad)), cx, cz, yaw);
         List<double[]> resolved = new ArrayList<>(java.util.Collections.nCopies(desired.size(), null));
         List<double[]> reserved = new ArrayList<>();
         for (int i = 0; i < desired.size(); i++) {
