@@ -40,6 +40,7 @@ import dev.worldforge.people.PopulationSimulation.Duty;
 import dev.worldforge.people.mc.PeopleMod;
 import dev.worldforge.people.mc.ExternalMobAdoptedEvent;
 import dev.worldforge.troops.Formations;
+import dev.worldforge.troops.FormationSlotAvailability;
 import dev.worldforge.troops.CommandDelegation;
 import dev.worldforge.troops.Forts;
 import dev.worldforge.troops.Muster;
