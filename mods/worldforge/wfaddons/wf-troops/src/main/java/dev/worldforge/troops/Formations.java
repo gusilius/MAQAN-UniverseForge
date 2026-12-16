@@ -151,6 +151,20 @@ public final class Formations {
                 for (int i = 0; i < n; i++) out.add(new Slot((rng.nextDouble() - 0.5D) * side, (rng.nextDouble() - 0.5D) * side));
             }
         }
+        // A dragged frontage scales every preset, not only rectangular ranks.
+        // This makes circles/ovals, wedges/cones, squares and crosses respond to
+        // the same RMB width control while preserving their own topology.
+        if (columns > 1 && out.size() > 1) {
+            double minX = out.stream().mapToDouble(Slot::x).min().orElse(0.0D);
+            double maxX = out.stream().mapToDouble(Slot::x).max().orElse(0.0D);
+            double currentWidth = maxX - minX;
+            double requestedWidth = (Math.min(n, columns) - 1.0D) * spacing;
+            if (currentWidth > 1.0e-6D && requestedWidth > 0.0D) {
+                double centerX = (minX + maxX) * 0.5D;
+                double scale = requestedWidth / currentWidth;
+                out.replaceAll(slot -> new Slot(centerX + (slot.x() - centerX) * scale, slot.z()));
+            }
+        }
         return out;
     }
 
