@@ -813,7 +813,6 @@ public final class ExternalMobController {
             setFlags(EnumSet.of(Flag.TARGET));
         }
         @Override public void start() { activeCommandTargetGoals++; }
-        @Override public void stop() { activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1); }
         private void update(Squads.Order next) {
             order = next;
             UUID requested = next != null && next.kind() == Squads.Kind.ATTACK
@@ -834,6 +833,7 @@ public final class ExternalMobController {
                     && lastCommandedTarget.equals(mob.getTarget().getUUID())) mob.setTarget(null);
         }
         @Override public void stop() {
+            activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1);
             clearOnlyCommandedTarget();
             lastCommandedTarget = null;
             order = null;
