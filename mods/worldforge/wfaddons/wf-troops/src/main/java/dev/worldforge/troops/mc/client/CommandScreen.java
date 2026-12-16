@@ -1304,23 +1304,16 @@ public final class CommandScreen extends Screen {
                 CommandMode.RIG.yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
     }
 
-    private double formationDragYaw() {
-        if (formationDragStart == null || formationDragEnd == null) return CommandMode.RIG.yaw;
-        double dx = formationDragEnd.x - formationDragStart.x;
-        double dz = formationDragEnd.z - formationDragStart.z;
-        return Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
-                : Formations.yawTo(formationDragStart.x, formationDragStart.z,
-                        formationDragEnd.x, formationDragEnd.z);
+    private Formations.Drag formationDragGeometry(int count) {
+        if (formationDragStart == null || formationDragEnd == null)
+            return new Formations.Drag(0, 0, CommandMode.RIG.yaw, Math.max(1, count));
+        return Formations.drag(formationDragStart.x, formationDragStart.z,
+                formationDragEnd.x, formationDragEnd.z, Math.max(1, count),
+                CommandMode.formationSpacing, CommandMode.RIG.yaw);
     }
 
-    /** Number of files across the front rank, derived from the exact RMB drag length. */
     private int formationDragColumns(int count) {
-        if (count <= 0) return 0;
-        if (formationDragStart == null || formationDragEnd == null) return Math.min(count, 1);
-        double length = Math.hypot(formationDragEnd.x - formationDragStart.x,
-                formationDragEnd.z - formationDragStart.z);
-        return net.minecraft.util.Mth.clamp((int) Math.floor(length / CommandMode.formationSpacing) + 1,
-                1, count);
+        return formationDragGeometry(count).columns();
     }
 
     private List<double[]> formationPreviewWorldSlots() {
@@ -1329,15 +1322,16 @@ public final class CommandScreen extends Screen {
         List<String> ids = selectedFormationIds();
         int count = ids.size();
         if (count == 0) return List.of();
-        int columns = formationDragColumns(count);
+        Formations.Drag drag = formationDragGeometry(count);
         List<Formations.Slot> local = Formations.slots(
                 Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)],
-                count, CommandMode.formationSpacing, columns);
-        List<double[]> desired = Formations.place(local, formationDragStart.x, formationDragStart.z,
-                formationDragYaw());
+                count, CommandMode.formationSpacing, drag.columns());
+        List<double[]> desired = Formations.place(local, drag.centerX(), drag.centerZ(), drag.yaw());
         List<double[]> resolved = new ArrayList<>(desired.size());
-        for (double[] point : desired)
-            resolved.add(FormationSlotAvailability.resolve(minecraft.level, point, resolved));
+        for (double[] point : desired) {
+            double[] usable = FormationSlotAvailability.resolve(minecraft.level, point, resolved);
+            resolved.add(usable);
+        }
         return resolved;
     }
 
@@ -3918,11 +3912,11 @@ public final class CommandScreen extends Screen {
             if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
             if (deployFormation && formationDragStart != null && end != null) {
                 formationDragEnd = end;
-                double yaw = formationDragYaw();
-                int columns = formationDragColumns(selectedFormationIds().size());
+                Formations.Drag drag = formationDragGeometry(selectedFormationIds().size());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
-                        0, formationDragStart.x, formationDragStart.z,
-                        yaw + "|" + CommandMode.formationSpacing + "|" + columns, true, CommandMode.formation));
+                        0, drag.centerX(), drag.centerZ(),
+                        drag.yaw() + "|" + CommandMode.formationSpacing + "|" + drag.columns(),
+                        true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
                         "Построение задано · направление " + Math.round(yaw) + "°"), true);
             }
