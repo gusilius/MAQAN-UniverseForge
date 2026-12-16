@@ -505,6 +505,21 @@ public final class ExternalMobController {
         return squad != null && squad.current() != null;
     }
 
+    private static boolean threatensCharacterGroup(Mob mob, LivingEntity candidate) {
+        if (!(candidate instanceof Mob attacker)) return false;
+        LivingEntity victim = attacker.getTarget();
+        if (victim == null || !victim.isAlive()) return false;
+        if (victim == mob) return true;
+        if (!(victim instanceof Mob ally)) return false;
+        CompoundTag own = mob.getPersistentData().getCompound(ROOT);
+        CompoundTag allyData = ally.getPersistentData().getCompound(ROOT);
+        String owner = own.getString(OWNER);
+        String allyOwner = allyData.getString(OWNER);
+        if (!owner.isBlank() && owner.equals(allyOwner)) return true;
+        String squad = own.getString(SQUAD);
+        return !squad.isBlank() && squad.equals(allyData.getString(SQUAD));
+    }
+
     private static boolean hostileToCharacter(Mob mob, LivingEntity candidate) {
         if (candidate == null || candidate == mob || !candidate.isAlive() || candidate.level() != mob.level())
             return false;
