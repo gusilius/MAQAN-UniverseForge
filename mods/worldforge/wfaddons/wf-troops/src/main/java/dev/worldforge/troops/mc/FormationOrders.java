@@ -33,10 +33,9 @@ final class FormationOrders {
         final Formations.Type type;
         final double spacing;
         final int columns;
-        // Formation geometry is immutable for one server command. Cache once per
-        // squad so processing N participants is O(N), not O(N²) slot regeneration.
-        private final java.util.Map<Squads.Squad, List<double[]>> positionCache =
-                new java.util.IdentityHashMap<>();
+        // One global plan for the complete selected battle group. Per-squad
+        // layouts made several selected squads overlap and disagreed with the client ghost.
+        private List<double[]> groupPositions;
         private final ServerLevel level;
 
         private Context(List<Participant> participants, double centerX, double centerZ,
@@ -47,7 +46,7 @@ final class FormationOrders {
             this.yaw = yaw;
             this.type = type;
             this.spacing = Math.max(1.35D, Math.min(2.15D, spacing));
-            this.columns = Math.max(0, Math.min(512, columns));
+            this.columns = Math.max(0, Math.min(Squads.MAX_SIZE, columns));
             this.level = level;
         }
 
@@ -56,58 +55,31 @@ final class FormationOrders {
         }
 
         double[] groupCenter(Squads.Squad squad) {
-            List<Participant> group = inGroup(squad);
-            if (group.isEmpty()) return new double[]{centerX, centerZ};
-            double x = 0, z = 0;
-            for (Participant p : group) { x += p.entity().getX(); z += p.entity().getZ(); }
-            return new double[]{x / group.size(), z / group.size()};
+            return new double[]{centerX, centerZ};
         }
 
         double[] destinationCenter(Squads.Squad squad) {
-            double[] group = groupCenter(squad);
-            if (participants.isEmpty()) return new double[]{centerX, centerZ};
-            if (anchorWasExplicit) return new double[]{
-                    explicitX + group[0] - centerX, explicitZ + group[1] - centerZ};
-            return group;
+            return new double[]{anchorWasExplicit ? explicitX : centerX,
+                    anchorWasExplicit ? explicitZ : centerZ};
         }
 
-        int formationSize(Squads.Squad squad) {
-            if (squad == null) return Math.max(1, inGroup(null).size());
-            int highestReservedSlot = squad.formationSlots.values().stream()
-                    .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue)
-                    .filter(slot -> slot >= 0 && slot < Squads.MAX_SIZE).max().orElse(-1);
-            return Math.max(1, Math.max(squad.roster.size(), highestReservedSlot + 1));
-        }
+        int formationSize(Squads.Squad squad) { return Math.max(1, participants.size()); }
 
         int slot(Participant participant) {
-            if (participant.squad() == null)
-                return inGroup(null).indexOf(participant);
-            // Temporary overlays copy the entire canonical slot map, including
-            // unselected members. Keep the original index so a marquee order never
-            // compacts or reshuffles the permanent formation.
-            return TroopsMod.SQUADS.formationSlot(
-                    participant.squad().id, participant.member());
+            return participants.indexOf(participant);
         }
 
         List<double[]> positions(Squads.Squad squad) {
-            return positionCache.computeIfAbsent(squad, key -> {
-                double[] center = destinationCenter(key);
+            if (groupPositions == null) {
                 List<double[]> desired = Formations.place(
-                        Formations.slots(type, formationSize(key), spacing, columns),
-                        center[0], center[1], yaw);
+                        Formations.slots(type, participants.size(), spacing, columns),
+                        destinationCenter(squad)[0], destinationCenter(squad)[1], yaw);
                 List<double[]> resolved = new ArrayList<>(desired.size());
-                for (double[] point : desired) {
-                    double[] usable = findUsablePosition(point, resolved);
-                    // Keep the canonical slot index even if the world is temporarily
-                    // blocked. Adapters skip this participant without compacting later slots.
-                    resolved.add(usable);
-                }
-                return java.util.Collections.unmodifiableList(resolved);
-            });
-        }
-
-        private double[] findUsablePosition(double[] desired, List<double[]> reserved) {
-            return FormationSlotAvailability.resolve(level, desired, reserved);
+                for (double[] point : desired)
+                    resolved.add(FormationSlotAvailability.resolve(level, point, resolved));
+                groupPositions = java.util.Collections.unmodifiableList(resolved);
+            }
+            return groupPositions;
         }
 
         private boolean anchorWasExplicit;
