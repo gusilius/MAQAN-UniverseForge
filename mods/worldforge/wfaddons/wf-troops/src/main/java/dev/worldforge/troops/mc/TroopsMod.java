@@ -2853,9 +2853,14 @@ public class TroopsMod {
                 }
                 Formations.Type formation = Formations.Type.values()[Math.floorMod(o.kind(), Formations.Type.values().length)];
                 double facing = squad.yaw;
+                double spacing = 1.7D;
                 if (o.queue()) {
-                    try { facing = Double.parseDouble(o.target()); }
-                    catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
+                    try {
+                        String[] orientation = o.target().split("\\\\|", -1);
+                        facing = Double.parseDouble(orientation[0]);
+                        if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
+                        if (orientation.length > 2) return ActionResult.fail("Некорректные параметры построения");
+                    } catch (RuntimeException invalid) { return ActionResult.fail("Не задано направление построения"); }
                 } else {
                     for (String id : loaded) {
                         Entity entity;
@@ -2880,8 +2885,11 @@ public class TroopsMod {
                     }
                     if (count > 0) { cx = sumX / count; cz = sumZ / count; }
                 }
+                if (!Double.isFinite(facing) || !Double.isFinite(spacing)
+                        || spacing < 1.35D || spacing > 2.15D)
+                    return ActionResult.fail("Плотность построения вне допустимого диапазона");
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
-                        cx, cz, Double.toString(facing), true, formation.ordinal(), o.requestId());
+                        cx, cz, facing + "|" + spacing, true, formation.ordinal(), o.requestId());
                 FormationOrders.Context formationContext = FormationOrders.collect(p, formationPacket);
                 if (formationContext == null) return ActionResult.fail("Не удалось собрать участников построения");
                 List<double[]> formationWorld = formationContext.positions(squad);
