@@ -49,29 +49,31 @@ public final class FormationSlotAvailability {
                     int x = baseX + dx, z = baseZ + dz;
                     BlockPos probe = new BlockPos(x, level.getMinBuildHeight() + 1, z);
                     if (level.getChunk(x >> 4, z >> 4, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null) continue;
-                    int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-                    if (y <= level.getMinBuildHeight() || y >= level.getMaxBuildHeight() - 2) continue;
-                    BlockPos feet = new BlockPos(x, y, z), floor = feet.below();
-                    net.minecraft.world.level.block.state.BlockState support = level.getBlockState(floor);
-                    // MOTION_BLOCKING_NO_LEAVES can still select the top of a tree trunk.
-                    // A soldier must stand on terrain/building ground, never on logs or leaves.
-                    if (support.is(net.minecraft.tags.BlockTags.LOGS)
-                            || support.is(net.minecraft.tags.BlockTags.LEAVES)
-                            || !support.isFaceSturdy(level, floor, Direction.UP)
-                            || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
-                            || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
-                        continue;
-                    boolean overlaps = false;
-                    if (reserved != null) for (double[] other : reserved) {
-                        if (!usable(other)) continue;
-                        double ox = other[0] - (x + 0.5D), oz = other[1] - (z + 0.5D);
-                        if (ox * ox + oz * oz < 1.0D) { overlaps = true; break; }
+                    int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                    if (surfaceY <= level.getMinBuildHeight() || surfaceY >= level.getMaxBuildHeight() - 2) continue;
+                    // Match the RTS cursor's terrain resolver: heightmaps are only a
+                    // candidate. Canopies, bridges and overhangs can put that candidate
+                    // above the actual walkable floor, so search downward for a real body column.
+                    int lowestFeetY = Math.max(level.getMinBuildHeight() + 1, surfaceY - 16);
+                    for (int y = surfaceY; y >= lowestFeetY; y--) {
+                        BlockPos feet = new BlockPos(x, y, z), floor = feet.below();
+                        net.minecraft.world.level.block.state.BlockState support = level.getBlockState(floor);
+                        if (support.is(net.minecraft.tags.BlockTags.LOGS)
+                                || support.is(net.minecraft.tags.BlockTags.LEAVES)
+                                || !support.isFaceSturdy(level, floor, Direction.UP)
+                                || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                                || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                            continue;
+                        boolean overlaps = false;
+                        if (reserved != null) for (double[] other : reserved) {
+                            if (!usable(other)) continue;
+                            double ox = other[0] - (x + 0.5D), oz = other[1] - (z + 0.5D);
+                            if (ox * ox + oz * oz < 1.0D) { overlaps = true; break; }
+                        }
+                        if (!overlaps) return new double[]{x + 0.5D, z + 0.5D, y};
                     }
-                    // Keep the resolved feet height with the slot. X/Z remain the
-                    // first two coordinates for navigation adapters; renderers and
-                    // validation can now use the exact same support surface instead
-                    // of re-reading a heightmap that may point at a tree trunk.
-                    if (!overlaps) return new double[]{x + 0.5D, z + 0.5D, y};
+                    continue;
+
                 }
             }
         }
