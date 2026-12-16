@@ -90,6 +90,12 @@ public final class CommandMode {
     /** True only after a render-stage event captured the camera used for the displayed frame. */
     private static boolean renderedCameraValid;
     static int formation, stance = 1;
+    /** Shared compact/loose spacing used by preview and authoritative server formation planning. */
+    static double formationSpacing = 1.7D;
+    static void adjustFormationSpacing(double delta) {
+        formationSpacing = net.minecraft.util.Mth.clamp(formationSpacing + delta, 1.35D, 2.15D);
+        formationSpacing = Math.round(formationSpacing * 100.0D) / 100.0D;
+    }
     static Vec3 marker;
     static long markerUntil;
     /** Client mirror of active player-issued movement orders, keyed by canonical entity UUID. */
