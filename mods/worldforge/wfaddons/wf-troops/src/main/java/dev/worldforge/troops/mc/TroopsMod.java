@@ -3113,27 +3113,34 @@ public class TroopsMod {
                         ? WorkerControl.formation(p, o, formation) : null;
 
                 int issuedTroops = 0;
-                for (Map.Entry<Squads.Squad, List<String>> entry : troopGroups.entrySet()) {
-                    Squads.Squad canonical = entry.getKey();
-                    double[] center = formation.destinationCenter(canonical);
-                    Squads.Squad recipient = SQUADS.commandUnits(owner, entry.getValue(),
-                            new Squads.Order(Squads.Kind.REFORM, center[0], center[1], ""), false);
-                    if (recipient == null) continue;
-                    recipient.formation = formation.type;
-                    recipient.formationSpacing = formation.spacing;
-                    recipient.formationColumns = formation.columns;
-                    recipient.formationLocked = true;
-                    recipient.yaw = formation.yaw;
-                    if (!recipient.transientSelection) {
-                        canonical.formation = formation.type;
-                        canonical.formationSpacing = formation.spacing;
-                        canonical.formationColumns = formation.columns;
-                        canonical.formationLocked = true;
-                        canonical.cx = center[0];
-                        canonical.cz = center[1];
-                        canonical.yaw = formation.yaw;
+                List<String> allSelectedTroops = troopGroups.values().stream()
+                        .flatMap(List::stream).distinct().toList();
+                if (!allSelectedTroops.isEmpty()) {
+                    // One temporary controller owns the complete selected force,
+                    // including several fully selected permanent squads. It does
+                    // not rewrite their canonical membership or base formation.
+                    Squads.Squad battleGroup = SQUADS.commandBattleGroup(owner, allSelectedTroops,
+                            new Squads.Order(Squads.Kind.REFORM, formation.centerX, formation.centerZ, ""));
+                    if (battleGroup != null) {
+                        battleGroup.formation = formation.type;
+                        battleGroup.formationSpacing = formation.spacing;
+                        battleGroup.formationColumns = formation.columns;
+                        battleGroup.formationLocked = true;
+                        battleGroup.yaw = formation.yaw;
+                        battleGroup.cx = formation.centerX;
+                        battleGroup.cz = formation.centerZ;
+                        for (FormationOrders.Participant participant : formation.participants) {
+                            if (!(participant.entity() instanceof TroopEntity troop)
+                                    || !allSelectedTroops.contains(troop.getUUID().toString())) continue;
+                            int slot = formation.slot(participant);
+                            List<double[]> positions = formation.positions(participant.squad());
+                            if (slot >= 0 && slot < positions.size()
+                                    && FormationSlotAvailability.usable(positions.get(slot)))
+                                battleGroup.deploymentSlots.put(troop.getUUID().toString(),
+                                        positions.get(slot).clone());
+                        }
+                        issuedTroops = allSelectedTroops.size();
                     }
-                    issuedTroops += entry.getValue().size();
                 }
 
                 int acceptedNpc = npcResult != null && npcResult.ok ? 1 : 0;
