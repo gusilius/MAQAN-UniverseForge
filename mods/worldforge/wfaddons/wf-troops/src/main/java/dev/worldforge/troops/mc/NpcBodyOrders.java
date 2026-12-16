@@ -214,12 +214,12 @@ final class NpcBodyOrders {
             candidates++;
             List<double[]> positions = context.positions(participant.squad());
             int slot = context.slot(participant);
-            if (slot < 0 || slot >= positions.size()) {
+            double[] destination = FormationSlotAvailability.assignedSlot(slot, positions);
+            if (destination == null) {
                 rejected++;
-                if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": слот построения недоступен");
+                if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": закреплённый слот построения недоступен");
                 continue;
             }
-            double[] destination = positions.get(slot);
             if (!FormationSlotAvailability.usable(destination)) {
                 rejected++;
                 if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": место занято или недоступно");
