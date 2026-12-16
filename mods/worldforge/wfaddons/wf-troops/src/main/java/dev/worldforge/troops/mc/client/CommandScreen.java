@@ -291,7 +291,7 @@ public final class CommandScreen extends Screen {
         return point;
     }
     // стройка
-    private record SquadCard(String id, String name, int count, String formation, String stance, String order, String leader) {}
+    private record SquadCard(String id, String name, int count, String formation, double spacing, String stance, String order, String leader) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
     private boolean persistentSquadPage;
@@ -308,6 +308,7 @@ public final class CommandScreen extends Screen {
                 next.add(new SquadCard(id, String.valueOf(row.containsKey("name") ? row.get("name") : "Отряд"),
                         row.get("n") instanceof Number n ? n.intValue() : 0,
                         String.valueOf(row.containsKey("formation") ? row.get("formation") : ""),
+                        row.get("spacing") instanceof Number spacing ? spacing.doubleValue() : 1.7D,
                         String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
                         String.valueOf(row.containsKey("order") ? row.get("order") : ""),
                         String.valueOf(row.containsKey("leader") ? row.get("leader") : "")));
@@ -348,6 +349,10 @@ public final class CommandScreen extends Screen {
         }
         SquadCard card = cards.get(index);
         boolean additive = minecraft != null && minecraft.options.keyShift.isDown();
+        // Switching to another permanent squad also adopts its saved formation density
+        // for the next in-place layout edit; selection itself never changes the order.
+        CommandMode.formationSpacing = net.minecraft.util.Mth.clamp(
+                Double.isFinite(card.spacing()) ? card.spacing() : 1.7D, 1.35D, 2.15D);
         CommandMode.send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
                 card.id(), false, additive ? 1 : 0));
     }
