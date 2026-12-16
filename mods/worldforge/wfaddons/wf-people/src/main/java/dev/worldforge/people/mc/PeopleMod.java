@@ -48,6 +48,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -240,6 +241,37 @@ public class PeopleMod {
         // Older saves or temporarily unavailable identity partitions still recover
         // from the compact projection stored directly on the original entity.
         MobCharacterAttributes.restore(mob);
+    }
+
+    /**
+     * A physical death of a bound NPC is also a canonical character death.
+     * The registry lifecycle performs the durable WAL mutation, clears offices/bindings
+     * and emits the normal succession/bereavement events. Unbound vanilla/mod mobs are untouched.
+     */
+    @SubscribeEvent
+    public void onCanonicalCharacterDeath(LivingDeathEvent event) {
+        if (event == null || event.getEntity().level().isClientSide
+                || !(event.getEntity() instanceof Mob mob)) return;
+        String globalId = mob.getPersistentData().getString("wf_people_character");
+        if (globalId == null || globalId.isBlank()) return;
+        if (mob.getPersistentData().getBoolean("wf_people_death_committed")) return;
+        CharacterRegistry registry = AUTHORITY.registryForGlobal(globalId);
+        if (registry == null) {
+            LOGGER.warn("wf_people: physical NPC {} died but canonical registry {} is unavailable; death will be retried on next lifecycle reconciliation", mob.getUUID(), globalId);
+            return;
+        }
+        try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
+            if (lease == null) return;
+            if (!lease.get().alive) {
+                mob.getPersistentData().putBoolean("wf_people_death_committed", true);
+                return;
+            }
+            registry.kill(lease.get().id);
+            mob.getPersistentData().putBoolean("wf_people_death_committed", true);
+            LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_people: failed to commit canonical death for NPC {} ({})", mob.getUUID(), globalId, failure);
+        }
     }
 
     @SubscribeEvent
