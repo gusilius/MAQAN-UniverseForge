@@ -5290,6 +5290,69 @@ public final class CommandScreen extends Screen {
             previousX = point[0];
             previousY = point[1];
         }
+        // Tactical formation layer: derive a stable front axis from the average
+        // facing of the living members. The perimeter remains the actual ground hull;
+        // these marks explain orientation and rank depth without individual unit rings.
+        double facingX = 0.0D, facingZ = 0.0D;
+        for (LivingEntity member : members) {
+            double yaw = Math.toRadians(member.getYRot());
+            facingX += -Math.sin(yaw);
+            facingZ += Math.cos(yaw);
+        }
+        double facingLength = Math.hypot(facingX, facingZ);
+        if (facingLength < 1.0e-5D) {
+            facingX = 0.0D;
+            facingZ = 1.0D;
+        } else {
+            facingX /= facingLength;
+            facingZ /= facingLength;
+        }
+        final double fx = facingX, fz = facingZ;
+        double minDepth = Double.POSITIVE_INFINITY, maxDepth = Double.NEGATIVE_INFINITY;
+        double minSide = Double.POSITIVE_INFINITY, maxSide = Double.NEGATIVE_INFINITY;
+        List<double[]> tacticalMembers = new ArrayList<>(members.size());
+        for (LivingEntity member : members) {
+            double dx = member.getX() - cx, dz = member.getZ() - cz;
+            double depth = dx * fx + dz * fz;
+            double side = dx * -fz + dz * fx;
+            tacticalMembers.add(new double[]{side, depth, member.getY() + 0.10D});
+            minDepth = Math.min(minDepth, depth);
+            maxDepth = Math.max(maxDepth, depth);
+            minSide = Math.min(minSide, side);
+            maxSide = Math.max(maxSide, side);
+        }
+        // Front and rear edges are sampled from the actual outermost rank, not
+        // guessed from a rectangular bounding box (important for wedges and circles).
+        double rankTolerance = Math.max(0.55D, (maxDepth - minDepth) * 0.10D);
+        drawTacticalRankEdge(g, cx, cz, ground, fx, fz, minSide, maxSide,
+                tacticalMembers, maxDepth, rankTolerance, w, h, color, true);
+        drawTacticalRankEdge(g, cx, cz, ground, fx, fz, minSide, maxSide,
+                tacticalMembers, minDepth, rankTolerance, w, h, color, false);
+        // Direction chevron at the center of the front rank.
+        double frontX = cx + fx * (maxDepth + 0.35D);
+        double frontZ = cz + fz * (maxDepth + 0.35D);
+        double[] arrowBase = projectWorld(frontX - fx * 0.55D - CommandMode.cam.x,
+                ground - CommandMode.cam.y, frontZ - fz * 0.55D - CommandMode.cam.z, w, h);
+        double[] arrowTip = projectWorld(frontX + fx * 0.65D - CommandMode.cam.x,
+                ground - CommandMode.cam.y, frontZ + fz * 0.65D - CommandMode.cam.z, w, h);
+        if (arrowBase[2] > 0 && arrowTip[2] > 0) {
+            line(g, arrowBase[0], arrowBase[1], arrowTip[0], arrowTip[1], 0xF20A1018);
+            line(g, arrowBase[0], arrowBase[1], arrowTip[0], arrowTip[1], 0xFFF5F1D0);
+            double ax = arrowTip[0] - arrowBase[0], ay = arrowTip[1] - arrowBase[1];
+            double al = Math.max(1.0D, Math.hypot(ax, ay));
+            double ux = ax / al, uy = ay / al;
+            line(g, arrowTip[0], arrowTip[1], arrowTip[0] - ux * 5 - uy * 3,
+                    arrowTip[1] - uy * 5 + ux * 3, 0xFFF5F1D0);
+            line(g, arrowTip[0], arrowTip[1], arrowTip[0] - ux * 5 + uy * 3,
+                    arrowTip[1] - uy * 5 - ux * 3, 0xFFF5F1D0);
+        }
+        // Rank separators are subtle and only appear when the group has real depth.
+        if (members.size() >= 6 && maxDepth - minDepth >= 2.0D) {
+            drawTacticalRankSeparator(g, cx, cz, ground, fx, fz, tacticalMembers,
+                    minDepth + (maxDepth - minDepth) / 3.0D, w, h, color);
+            drawTacticalRankSeparator(g, cx, cz, ground, fx, fz, tacticalMembers,
+                    minDepth + (maxDepth - minDepth) * 2.0D / 3.0D, w, h, color);
+        }
         SquadCard card = persistentSquadCards.stream()
                 .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
         String label = (card != null ? card.name()
@@ -5302,6 +5365,63 @@ public final class CommandScreen extends Screen {
         g.renderOutline(labelX - 5, labelY - 3, labelWidth + 10, 14,
                 (color & 0x00FFFFFF) | 0xDD000000);
         g.drawCenteredString(font, label, (int) Math.round(center[0]), labelY, color);
+    }
+
+    private void drawTacticalRankEdge(GuiGraphics g, double cx, double cz, double ground,
+                                      double fx, double fz, double minSide, double maxSide,
+                                      List<double[]> members, double depth, double tolerance,
+                                      int w, int h, int color, boolean front) {
+        double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY, y = 0.0D;
+        int count = 0;
+        for (double[] member : members) {
+            if (Math.abs(member[1] - depth) > tolerance) continue;
+            low = Math.min(low, member[0]);
+            high = Math.max(high, member[0]);
+            y += member[2];
+            count++;
+        }
+        if (count == 0) return;
+        y /= count;
+        double offset = front ? 0.22D : -0.22D;
+        double x1 = cx - fz * (low - 0.25D) + fx * (depth + offset);
+        double z1 = cz + fx * (low - 0.25D) + fz * (depth + offset);
+        double x2 = cx - fz * (high + 0.25D) + fx * (depth + offset);
+        double z2 = cz + fx * (high + 0.25D) + fz * (depth + offset);
+        double[] a = projectWorld(x1 - CommandMode.cam.x, y - CommandMode.cam.y,
+                z1 - CommandMode.cam.z, w, h);
+        double[] b = projectWorld(x2 - CommandMode.cam.x, y - CommandMode.cam.y,
+                z2 - CommandMode.cam.z, w, h);
+        if (a[2] <= 0 || b[2] <= 0) return;
+        int edge = front ? 0xFFF8F0CF : (color & 0x00FFFFFF) | 0xDD000000;
+        line(g, a[0], a[1], b[0], b[1], 0xF20A1018);
+        line(g, a[0], a[1], b[0], b[1], edge);
+    }
+
+    private void drawTacticalRankSeparator(GuiGraphics g, double cx, double cz, double ground,
+                                           double fx, double fz, List<double[]> members,
+                                           double depth, int w, int h, int color) {
+        double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY, y = 0.0D;
+        int count = 0;
+        for (double[] member : members) {
+            if (Math.abs(member[1] - depth) > 0.65D) continue;
+            low = Math.min(low, member[0]);
+            high = Math.max(high, member[0]);
+            y += member[2];
+            count++;
+        }
+        if (count < 2 || high - low < 0.8D) return;
+        y /= count;
+        double x1 = cx - fz * low + fx * depth;
+        double z1 = cz + fx * low + fz * depth;
+        double x2 = cx - fz * high + fx * depth;
+        double z2 = cz + fx * high + fz * depth;
+        double[] a = projectWorld(x1 - CommandMode.cam.x, y - CommandMode.cam.y,
+                z1 - CommandMode.cam.z, w, h);
+        double[] b = projectWorld(x2 - CommandMode.cam.x, y - CommandMode.cam.y,
+                z2 - CommandMode.cam.z, w, h);
+        if (a[2] <= 0 || b[2] <= 0) return;
+        line(g, a[0], a[1], b[0], b[1], 0x990A1018);
+        line(g, a[0], a[1], b[0], b[1], (color & 0x00FFFFFF) | 0x77000000);
     }
 
     /** Draw routes for every commanded unit; selection only changes route emphasis. */
