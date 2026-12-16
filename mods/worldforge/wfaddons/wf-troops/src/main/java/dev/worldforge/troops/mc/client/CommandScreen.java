@@ -1182,7 +1182,7 @@ public final class CommandScreen extends Screen {
                 String label = formationCommandPage
                         ? (slot < 6 || slot == 8 ? "Строй: " + pageFormationNames[slot]
                         : slot == 6 ? "← NPC" : slot == 7 ? "Основные →" : slot == 9 ? "Следующий строй"
-                        : slot == 10 ? "Поворот −15°" : "Поворот +15°")
+                        : slot == 10 ? "Сжать строй" : "Рассредоточить")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
@@ -1217,8 +1217,8 @@ public final class CommandScreen extends Screen {
                             CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
                             OrderPacket order = formationOrder(selectedFormationIds());
                             if (order != null) CommandMode.send(order);
-                        } else if (slot == 10) rotateSelectedFormation(-15.0D);
-                        else if (slot == 11) rotateSelectedFormation(15.0D);
+                        } else if (slot == 10) adjustSelectedFormationSpacing(-0.10D);
+                        else if (slot == 11) adjustSelectedFormationSpacing(0.10D);
                         return;
                     }
                     if (npcCommandPage) {
@@ -1302,13 +1302,28 @@ public final class CommandScreen extends Screen {
         }
         if (count == 0) return null;
         return new OrderPacket(OrderPacket.FORMATION, ids, 0, x / count, z / count,
-                Double.toString(CommandMode.RIG.yaw), true, CommandMode.formation);
+                CommandMode.RIG.yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
     }
 
     /**
      * Rotate the currently selected mixed formation in place, Total War style.
      * The server reuses the canonical squad slots; only the facing changes.
      */
+    private void adjustSelectedFormationSpacing(double delta) {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Выберите подразделение для изменения плотности строя"), true);
+            return;
+        }
+        CommandMode.adjustFormationSpacing(delta);
+        OrderPacket order = formationOrder(ids);
+        if (order != null) CommandMode.send(order);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                "Плотность строя: " + String.format(java.util.Locale.ROOT, "%.2f", CommandMode.formationSpacing)
+                        + " блока между местами"), true);
+    }
+
     private void rotateSelectedFormation(double degrees) {
         List<String> ids = selectedFormationIds();
         if (ids.isEmpty() || minecraft.level == null) {
@@ -1330,7 +1345,7 @@ public final class CommandScreen extends Screen {
         z /= count;
         double yaw = net.minecraft.util.Mth.wrapDegrees(CommandMode.RIG.yaw + degrees);
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, ids, 0, x, z,
-                Double.toString(yaw), true, CommandMode.formation));
+                yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation));
         if (minecraft.player != null) minecraft.player.displayClientMessage(
                 Component.literal("Строй повёрнут на " + (degrees > 0 ? "+" : "") + Math.round(degrees)
                         + "° · позиции отрядов сохранены"), true);
@@ -4997,7 +5012,7 @@ public final class CommandScreen extends Screen {
                     .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
             if (card != null) formationSize = Math.max(formationSize, card.count());
         }
-        List<Formations.Slot> slots = Formations.slots(type, formationSize, 1.7D);
+        List<Formations.Slot> slots = Formations.slots(type, formationSize, CommandMode.formationSpacing);
         List<double[]> desiredSlots = Formations.place(slots, formationDragStart.x,
                 formationDragStart.z, yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
