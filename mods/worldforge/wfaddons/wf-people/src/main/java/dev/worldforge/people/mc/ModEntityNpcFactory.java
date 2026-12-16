@@ -24,7 +24,7 @@ final class ModEntityNpcFactory {
     /** Applies an edited profile to an existing bound Mob; it never creates or replaces an Entity. */
     static int update(ServerPlayer player, String rawUuid, String rawName, String profession,
                       String role, String behavior, String rawAttributes, String rawAbilities,
-                      String rawSkills, String rawEquipment) {
+                      String rawSkills, String rawEquipment, String rawCombatStats) {
         if (player == null || player.getServer() == null) return 0;
         final java.util.UUID uuid;
         try { uuid = java.util.UUID.fromString(rawUuid); }
@@ -92,6 +92,8 @@ final class ModEntityNpcFactory {
                 abilities.add(id);
             }
         }
+        final java.util.Map<String, Double> combatStats = parseCombatStats(rawCombatStats, player);
+        if (combatStats == null) return 0;
         java.util.Map<String, Integer> skills = new java.util.TreeMap<>();
         if (rawSkills != null && !rawSkills.isBlank() && !rawSkills.equalsIgnoreCase("none")) {
             for (String token : rawSkills.split(",", -1)) {
@@ -254,6 +256,7 @@ final class ModEntityNpcFactory {
                     dev.worldforge.people.CharacterInventory.items(character), equipment);
             character.props.put("npc.role", cleanRole);
             character.props.put("npc.behavior_profile", cleanBehavior);
+            character.props.put("npc.combat_stats", new java.util.TreeMap<>(combatStats));
             CharacterRegistry.recordCharacterMutation(character);
             MobCharacterAttributes.apply(mob, character);
             mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", abilities));
@@ -308,6 +311,35 @@ final class ModEntityNpcFactory {
      * Splits equipment assignments on commas outside SNBT compounds and quoted strings.
      * SNBT itself commonly contains commas, so String.split(",") corrupts valid stacks.
      */
+
+    private static java.util.Map<String, Double> parseCombatStats(String raw, ServerPlayer player) {
+        java.util.Map<String, Double> values = new java.util.TreeMap<>();
+        if (raw == null || raw.isBlank() || raw.equalsIgnoreCase("none")) return values;
+        java.util.Set<String> allowed = java.util.Set.of("max_health", "attack_damage", "armor",
+                "armor_toughness", "knockback_resistance", "movement_speed", "follow_range",
+                "mana_max", "mana_regen", "stamina_max", "stamina_regen");
+        for (String token : raw.split(",", -1)) {
+            String[] pair = token.trim().split(":", -1);
+            String key = pair.length == 2 ? pair[0].trim().toLowerCase(java.util.Locale.ROOT) : "";
+            if (!allowed.contains(key) || values.containsKey(key)) {
+                player.sendSystemMessage(Component.literal("Неизвестный или повторяющийся боевой параметр: " + token));
+                return null;
+            }
+            try {
+                double value = Double.parseDouble(pair[1].trim());
+                double max = key.equals("movement_speed") ? 2.0D : key.equals("knockback_resistance") ? 1.0D
+                        : key.endsWith("_regen") ? 1000.0D : 100000.0D;
+                if (!Double.isFinite(value) || value < 0.0D || value > max
+                        || (key.equals("max_health") && value < 1.0D)) throw new NumberFormatException();
+                values.put(key, value);
+            } catch (NumberFormatException invalid) {
+                player.sendSystemMessage(Component.literal("Некорректное значение " + key + ": " + pair[1]));
+                return null;
+            }
+        }
+        return java.util.Map.copyOf(values);
+    }
+
     private static java.util.List<String> splitEquipmentEntries(String input) {
         if (input == null) throw new IllegalArgumentException("Missing equipment list");
         if (input.length() > 196_608) throw new IllegalArgumentException("Equipment list exceeds size limit");
