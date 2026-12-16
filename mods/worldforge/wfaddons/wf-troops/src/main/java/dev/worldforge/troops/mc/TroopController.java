@@ -154,7 +154,9 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
-                        double[] w = FormationSlotAvailability.assignedSlot(slot, world);
+                        double[] w = s.transientSelection
+                                ? s.deploymentSlots.get(t.getUUID().toString())
+                                : FormationSlotAvailability.assignedSlot(slot, world);
                         if (w == null) {
                             allSlotsAvailable = false;
                             t.hasDest = false;
@@ -197,7 +199,9 @@ final class TroopController {
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
-                        double[] point = FormationSlotAvailability.assignedSlot(slot, world);
+                        double[] point = squad.transientSelection
+                    ? squad.deploymentSlots.get(troop.getUUID().toString())
+                    : FormationSlotAvailability.assignedSlot(slot, world);
                         if (point == null) {
                             t.hasDest = false; t.getNavigation().stop(); continue;
                         }
