@@ -1304,6 +1304,43 @@ public final class CommandScreen extends Screen {
                 CommandMode.RIG.yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
     }
 
+    private double formationDragYaw() {
+        if (formationDragStart == null || formationDragEnd == null) return CommandMode.RIG.yaw;
+        double dx = formationDragEnd.x - formationDragStart.x;
+        double dz = formationDragEnd.z - formationDragStart.z;
+        return Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
+                : Formations.yawTo(formationDragStart.x, formationDragStart.z,
+                        formationDragEnd.x, formationDragEnd.z);
+    }
+
+    /** Number of files across the front rank, derived from the exact RMB drag length. */
+    private int formationDragColumns(int count) {
+        if (count <= 0) return 0;
+        if (formationDragStart == null || formationDragEnd == null) return Math.min(count, 1);
+        double length = Math.hypot(formationDragEnd.x - formationDragStart.x,
+                formationDragEnd.z - formationDragStart.z);
+        return net.minecraft.util.Mth.clamp((int) Math.floor(length / CommandMode.formationSpacing) + 1,
+                1, count);
+    }
+
+    private List<double[]> formationPreviewWorldSlots() {
+        if (minecraft == null || minecraft.level == null || formationDragStart == null || formationDragEnd == null)
+            return List.of();
+        List<String> ids = selectedFormationIds();
+        int count = ids.size();
+        if (count == 0) return List.of();
+        int columns = formationDragColumns(count);
+        List<Formations.Slot> local = Formations.slots(
+                Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)],
+                count, CommandMode.formationSpacing, columns);
+        List<double[]> desired = Formations.place(local, formationDragStart.x, formationDragStart.z,
+                formationDragYaw());
+        List<double[]> resolved = new ArrayList<>(desired.size());
+        for (double[] point : desired)
+            resolved.add(FormationSlotAvailability.resolve(minecraft.level, point, resolved));
+        return resolved;
+    }
+
     /**
      * Rotate the currently selected mixed formation in place, Total War style.
      * The server reuses the canonical squad slots; only the facing changes.
@@ -3880,13 +3917,12 @@ public final class CommandScreen extends Screen {
             Vec3 end = formationGroundAt(x, y);
             if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
             if (deployFormation && formationDragStart != null && end != null) {
-                double dx = end.x - formationDragStart.x, dz = end.z - formationDragStart.z;
-                double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
-                        : dev.worldforge.troops.Formations.yawTo(
-                                formationDragStart.x, formationDragStart.z, end.x, end.z);
+                formationDragEnd = end;
+                double yaw = formationDragYaw();
+                int columns = formationDragColumns(selectedFormationIds().size());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, formationDragStart.x, formationDragStart.z,
-                        Double.toString(yaw), true, CommandMode.formation));
+                        yaw + "|" + CommandMode.formationSpacing + "|" + columns, true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
                         "Построение задано · направление " + Math.round(yaw) + "°"), true);
             }
@@ -4775,38 +4811,32 @@ public final class CommandScreen extends Screen {
             drawConstructionGhosts(g, w, h, mxi, myi);
         }
         if (formationDrag && formationDragStart != null && formationDragEnd != null) {
+            List<double[]> ghostSlots = formationPreviewWorldSlots();
+            int visible = 0, blocked = 0;
+            for (double[] slot : ghostSlots) {
+                if (!FormationSlotAvailability.usable(slot)) { blocked++; continue; }
+                double[] projected = projectWorld(slot[0] - CommandMode.cam.x,
+                        slot[2] - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
+                if (projected[2] <= 0) continue;
+                int px = (int) Math.round(projected[0]), py = (int) Math.round(projected[1]);
+                g.fill(px - 4, py - 4, px + 5, py + 5, 0xAA183D2A);
+                g.fill(px - 2, py - 2, px + 3, py + 3, 0xFF72F0A0);
+                g.fill(px - 1, py - 1, px + 2, py + 2, 0xFFFFFFFF);
+                visible++;
+            }
             double[] a = projectWorld(formationDragStart.x - CommandMode.cam.x,
                     formationDragStart.y - CommandMode.cam.y, formationDragStart.z - CommandMode.cam.z, w, h);
             double[] b = projectWorld(formationDragEnd.x - CommandMode.cam.x,
                     formationDragEnd.y - CommandMode.cam.y, formationDragEnd.z - CommandMode.cam.z, w, h);
             if (a[2] > 0 && b[2] > 0) {
-                double dx = b[0] - a[0], dy = b[1] - a[1];
-                double length = Math.hypot(dx, dy);
-                if (length > 2.0) {
-                    double nx = -dy / length, ny = dx / length;
-                    // Strong central axis plus parallel edges makes the drag preview
-                    // readable even over terrain and at distant strategic camera zoom.
-                    for (int offset : new int[]{-5, -2, 0, 2, 5})
-                        line(g, a[0] + nx * offset, a[1] + ny * offset,
-                                b[0] + nx * offset, b[1] + ny * offset,
-                                offset == 0 ? 0xFFFFD36B : 0xCCF4D58A);
-                    int ranks = Math.max(2, Math.min(12, (int)(length / 24.0)));
-                    for (int rank = 0; rank <= ranks; rank++) {
-                        double t = rank / (double) ranks;
-                        double cx = a[0] + dx * t, cy = a[1] + dy * t;
-                        g.fill((int)(cx + nx * 7) - 1, (int)(cy + ny * 7) - 1,
-                                (int)(cx + nx * 7) + 2, (int)(cy + ny * 7) + 2, 0xFFFFE8A0);
-                        g.fill((int)(cx - nx * 7) - 1, (int)(cy - ny * 7) - 1,
-                                (int)(cx - nx * 7) + 2, (int)(cy - ny * 7) + 2, 0xFFFFE8A0);
-                    }
-                    g.fill((int)b[0]-4, (int)b[1]-4, (int)b[0]+5, (int)b[1]+5, 0xFFFFD36B);
-                    line(g, b[0], b[1], b[0] - dx / length * 12 + nx * 6,
-                            b[1] - dy / length * 12 + ny * 6, 0xFFFFD36B);
-                    line(g, b[0], b[1], b[0] - dx / length * 12 - nx * 6,
-                            b[1] - dy / length * 12 - ny * 6, 0xFFFFD36B);
-                } else {
-                    g.fill((int)a[0]-4, (int)a[1]-4, (int)a[0]+5, (int)a[1]+5, 0xFFFFD36B);
-                }
+                line(g, a[0], a[1], b[0], b[1], 0xFFFFD36B);
+                g.fill((int)a[0]-4, (int)a[1]-4, (int)a[0]+5, (int)a[1]+5, 0xFFFFD36B);
+                g.fill((int)b[0]-4, (int)b[1]-4, (int)b[0]+5, (int)b[1]+5, 0xFFFFD36B);
+                String info = visible + "/" + ghostSlots.size() + " мест · "
+                        + formationDragColumns(ghostSlots.size()) + " в ширину"
+                        + (blocked > 0 ? " · недоступно: " + blocked : "");
+                g.drawString(font, info, (int)b[0] + 8, (int)b[1] + 8,
+                        blocked > 0 ? 0xFFFF7777 : 0xFFFFE6A0, true);
             }
         }
         if (dragging) {
