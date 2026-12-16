@@ -9,7 +9,7 @@ import java.util.*;
 public record CharacterProfileSnapshot(String entityUuid, String globalId, String name,
                                        String profession, String visualProfile, String role, String behaviorProfile, int level,
                                        Map<String, Integer> attributes, Map<String, Integer> skills,
-                                       List<Ability> abilities, Map<String, Equipment> equipment) {
+                                       List<Ability> abilities, Map<String, Equipment> equipment, Map<String, Double> combatStats) {
     public record Ability(String id, String name, String category, String effect) { }
     public record Equipment(String id, int count, String data) { }
 
@@ -26,6 +26,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         skills = immutableMap(skills, 96);
         abilities = abilities == null ? List.of() : List.copyOf(abilities.subList(0, Math.min(64, abilities.size())));
         equipment = equipment == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(equipment));
+        combatStats = combatStats == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(combatStats));
     }
 
     public static CharacterProfileSnapshot capture(String entityUuid, Character character) {
@@ -54,7 +55,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
                 PopulationSimulation.profession(character), visual instanceof String value ? value : "",
                 String.valueOf(character.props.getOrDefault("npc.role", "general")),
                 String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
-                CharacterDevelopment.level(character), attributes, skills, abilities, equipment);
+                CharacterDevelopment.level(character), attributes, skills, abilities, equipment,
+                MobCharacterAttributes.combatProfile(character));
     }
 
     /** Bounded, versioned JSON projection used only on the network. */
@@ -86,6 +88,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             equipmentRows.put(slot, row);
         });
         root.put("equipment", equipmentRows);
+        root.put("combatStats", combatStats);
         return dev.worldforge.mod.Json.write(root);
     }
 
