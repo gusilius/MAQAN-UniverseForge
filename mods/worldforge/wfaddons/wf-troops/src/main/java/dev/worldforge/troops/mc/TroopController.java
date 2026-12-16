@@ -326,7 +326,8 @@ final class TroopController {
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
                 Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
         List<double[]> desired = Formations.place(
-                Formations.slots(squad.formation, slotCount, spacing(squad)), cx, cz, yaw);
+                Formations.slots(squad.formation, slotCount, spacing(squad), squad.formationColumns),
+                cx, cz, yaw);
         List<double[]> resolved = new ArrayList<>(java.util.Collections.nCopies(desired.size(), null));
         List<double[]> reserved = new ArrayList<>();
         for (int i = 0; i < desired.size(); i++) {
