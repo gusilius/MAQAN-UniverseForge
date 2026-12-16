@@ -637,6 +637,7 @@ public final class ExternalMobController {
         private BlockPos lastNavigationTarget;
         private UUID lastNavigationEntity;
         private double lastNavigationSpeed = Double.NaN;
+        private boolean activeGoal;
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
@@ -663,11 +664,17 @@ public final class ExternalMobController {
 
         @Override public void start() {
             repathDelay = 0;
-            activeCommandMovementGoals++;
+            if (!activeGoal) {
+                activeGoal = true;
+                activeCommandMovementGoals++;
+            }
         }
 
         @Override public void stop() {
-            activeCommandMovementGoals = Math.max(0, activeCommandMovementGoals - 1);
+            if (activeGoal) {
+                activeGoal = false;
+                activeCommandMovementGoals = Math.max(0, activeCommandMovementGoals - 1);
+            }
             // Do not cancel a navigation path created by a native controller after the
             // WorldForge lease ends. The current commanded path is replaced by native AI.
             order = null;
@@ -808,11 +815,17 @@ public final class ExternalMobController {
         private final Mob mob;
         private Squads.Order order;
         private UUID lastCommandedTarget;
+        private boolean activeGoal;
         private CommandTargetGoal(Mob mob) {
             this.mob = mob;
             setFlags(EnumSet.of(Flag.TARGET));
         }
-        @Override public void start() { activeCommandTargetGoals++; }
+        @Override public void start() {
+            if (!activeGoal) {
+                activeGoal = true;
+                activeCommandTargetGoals++;
+            }
+        }
         private void update(Squads.Order next) {
             order = next;
             UUID requested = next != null && next.kind() == Squads.Kind.ATTACK
@@ -833,7 +846,10 @@ public final class ExternalMobController {
                     && lastCommandedTarget.equals(mob.getTarget().getUUID())) mob.setTarget(null);
         }
         @Override public void stop() {
-            activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1);
+            if (activeGoal) {
+                activeGoal = false;
+                activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1);
+            }
             clearOnlyCommandedTarget();
             lastCommandedTarget = null;
             order = null;
