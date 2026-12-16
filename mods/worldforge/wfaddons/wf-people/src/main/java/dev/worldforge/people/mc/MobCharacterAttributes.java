@@ -195,6 +195,13 @@ public final class MobCharacterAttributes {
             if (!original.contains(storedKey)) original.putDouble(storedKey, instance.getBaseValue());
             Double configured = profile == null ? null : profile.get(key);
             instance.setBaseValue(configured == null ? original.getDouble(storedKey) : configured);
+            // Exact configured values replace the corresponding Character attribute bonus,
+            // while independent equipment/ability modifiers remain additive.
+            if (configured != null) {
+                if (key.equals("max_health")) instance.removeModifier(HEALTH);
+                else if (key.equals("attack_damage")) instance.removeModifier(ATTACK);
+                else if (key.equals("armor")) instance.removeModifier(ARMOR);
+            }
             changed = true;
         }
         CompoundTag encodedProfile = new CompoundTag();
@@ -206,12 +213,12 @@ public final class MobCharacterAttributes {
             if (Double.isFinite(max) && max > 0.0D) mob.setHealth((float)Math.min(max, mob.getHealth()));
         }
         if (profile != null) {
-            double manaMax = Math.max(0.0D, profile.getOrDefault("mana_max", 0.0D));
+            double manaMax = Math.max(0.0D, profile.getOrDefault("mana_max", 100.0D));
             double mana = Math.max(0.0D, Math.min(manaMax,
                     data.contains("wf_people_mana") ? data.getDouble("wf_people_mana") : manaMax));
             data.putDouble("wf_people_mana_max", manaMax);
             data.putDouble("wf_people_mana", mana);
-            data.putDouble("wf_people_mana_regen", Math.max(0.0D, profile.getOrDefault("mana_regen", 0.0D)));
+            data.putDouble("wf_people_mana_regen", Math.max(0.0D, profile.getOrDefault("mana_regen", 1.0D)));
             double staminaMax = Math.max(0.0D, profile.getOrDefault("stamina_max", 100.0D));
             double stamina = Math.max(0.0D, Math.min(staminaMax,
                     data.contains("wf_people_stamina") ? data.getDouble("wf_people_stamina") : staminaMax));
