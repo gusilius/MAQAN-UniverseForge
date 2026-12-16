@@ -191,8 +191,8 @@ public final class ExternalMobController {
             candidates++;
             List<double[]> positions = context.positions(participant.squad());
             int slot = context.slot(participant);
-            if (slot < 0 || slot >= positions.size() || !dev.worldforge.troops.FormationSlotAvailability.usable(positions.get(slot))) { rejected++; continue; }
-            double[] point = positions.get(slot);
+            double[] point = dev.worldforge.troops.FormationSlotAvailability.assignedSlot(slot, positions);
+            if (point == null) { rejected++; continue; }
             if (participant.squad() == null) setDirectOrder(mob, new Squads.Order(Squads.Kind.REFORM, point[0], point[1], ""), false);
             else {
                 CompoundTag data = mob.getPersistentData().getCompound(ROOT);
@@ -221,8 +221,15 @@ public final class ExternalMobController {
         }
         if (queued && data.contains(DIRECT_ORDER)) {
             ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
-            if (queue.size() < 32) queue.add(encoded); data.put(QUEUED_ORDERS, queue);
-        } else { data.put(DIRECT_ORDER, encoded); if (!queued) data.remove(QUEUED_ORDERS); }
+            CompoundTag tail = queue.isEmpty() ? data.getCompound(DIRECT_ORDER) : queue.getCompound(queue.size() - 1);
+            if (tail.equals(encoded)) return;
+            if (queue.size() < ExternalOrderQueuePolicy.MAX_QUEUED_ORDERS) queue.add(encoded);
+            data.put(QUEUED_ORDERS, queue);
+        } else {
+            if (data.getCompound(DIRECT_ORDER).equals(encoded) && !data.contains(QUEUED_ORDERS)) return;
+            data.put(DIRECT_ORDER, encoded);
+            if (!queued) data.remove(QUEUED_ORDERS);
+        }
         mob.getPersistentData().put(ROOT, data);
         attachStandalone(mob, order, data.getString(OWNER));
     }
