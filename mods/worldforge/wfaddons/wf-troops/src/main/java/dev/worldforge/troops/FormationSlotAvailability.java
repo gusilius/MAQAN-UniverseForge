@@ -16,6 +16,17 @@ import java.util.List;
 public final class FormationSlotAvailability {
     private FormationSlotAvailability() {}
 
+    /**
+     * Resolve a participant's canonical slot without compaction or modulo fallback.
+     * An unavailable slot remains unavailable; callers must not move another member
+     * into it because that would create duplicate destinations and swap formation ranks.
+     */
+    public static double[] assignedSlot(int slot, List<double[]> positions) {
+        if (positions == null || slot < 0 || slot >= positions.size()) return null;
+        double[] position = positions.get(slot);
+        return usable(position) ? position : null;
+    }
+
     public static boolean usable(double[] position) {
         return position != null && position.length >= 2
                 && Double.isFinite(position[0]) && Double.isFinite(position[1])
