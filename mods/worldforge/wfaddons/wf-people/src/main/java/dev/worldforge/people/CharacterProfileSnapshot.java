@@ -30,6 +30,11 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
     }
 
     public static CharacterProfileSnapshot capture(String entityUuid, Character character) {
+        return capture(entityUuid, character, null);
+    }
+
+    public static CharacterProfileSnapshot capture(String entityUuid, Character character,
+                                                     net.minecraft.world.entity.Mob mob) {
         Objects.requireNonNull(character, "character");
         Map<String, Integer> attributes = new TreeMap<>();
         for (String attribute : CharacterStats.ATTRS)
@@ -51,12 +56,30 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             equipment.put(entry.getKey(), new Equipment(item.id(), item.count(), item.data()));
         }
         Object visual = character.props.get("visual.model_profile");
+        Map<String, Double> combatStats = new TreeMap<>(dev.worldforge.people.mc.MobCharacterAttributes.combatProfile(character));
+        if (mob != null) {
+            var attributesView = mob.getAttributes();
+            combatStats.put("current_health", (double) mob.getHealth());
+            combatStats.put("max_health_live", mob.getMaxHealth());
+            combatStats.put("attack_damage_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) : 0.0D);
+            combatStats.put("armor_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR) : 0.0D);
+            combatStats.put("armor_toughness_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS) : 0.0D);
+            combatStats.put("movement_speed_live", attributesView.hasAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)
+                    ? mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) : 0.0D);
+            var nbt = mob.getPersistentData();
+            combatStats.put("mana_current", nbt.getDouble("wf_people_mana"));
+            combatStats.put("mana_max_live", nbt.getDouble("wf_people_mana_max"));
+            combatStats.put("stamina_current", nbt.getDouble("wf_people_stamina"));
+            combatStats.put("stamina_max_live", nbt.getDouble("wf_people_stamina_max"));
+        }
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
                 PopulationSimulation.profession(character), visual instanceof String value ? value : "",
                 String.valueOf(character.props.getOrDefault("npc.role", "general")),
                 String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
-                CharacterDevelopment.level(character), attributes, skills, abilities, equipment,
-                MobCharacterAttributes.combatProfile(character));
+                CharacterDevelopment.level(character), attributes, skills, abilities, equipment, combatStats);
     }
 
     /** Bounded, versioned JSON projection used only on the network. */
