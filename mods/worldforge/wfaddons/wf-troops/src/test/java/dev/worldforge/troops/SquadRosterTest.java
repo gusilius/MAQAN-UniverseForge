@@ -376,6 +376,55 @@ class SquadRosterTest {
 
 
     @Test
+    void multiSquadBattleGroupIsOneTemporaryControllerAndKeepsBaseSquads() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("c", "d"));
+        first.formation = dev.worldforge.troops.Formations.Type.LINE;
+        second.formation = dev.worldforge.troops.Formations.Type.BLOCK;
+        first.formationColumns = 2;
+        second.formationColumns = 1;
+
+        Squads.Squad group = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "b", "c", "d"),
+                new Squads.Order(Squads.Kind.REFORM, 40, 50, ""));
+
+        assertNotNull(group);
+        assertTrue(group.transientSelection);
+        assertEquals(java.util.List.of("a", "b", "c", "d"), group.members);
+        assertSame(first, squads.squadOf("a"));
+        assertSame(second, squads.squadOf("c"));
+        assertEquals(dev.worldforge.troops.Formations.Type.LINE, first.formation);
+        assertEquals(dev.worldforge.troops.Formations.Type.BLOCK, second.formation);
+        assertTrue(squads.controlledMembers(first).isEmpty());
+        assertTrue(squads.controlledMembers(second).isEmpty());
+
+        group.deploymentSlots.put("a", new double[]{39.5D, 50.5D, 64.0D});
+        group.deploymentSlots.put("c", new double[]{41.5D, 50.5D, 64.0D});
+        assertEquals(2, group.deploymentSlots.size());
+        assertFalse(squads.toJson().contains(group.id),
+                "ephemeral battle groups must never be persisted as duplicate permanent squads");
+    }
+
+    @Test
+    void transientBattleGroupCanBeReplacedByNewSelectionWithoutChangingCanonicalRoster() {
+        Squads squads = new Squads();
+        Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("a", "b", "c"));
+        Squads.Squad first = squads.commandBattleGroup("owner", java.util.List.of("a", "b"),
+                new Squads.Order(Squads.Kind.REFORM, 10, 10, ""));
+        assertNotNull(first);
+        Squads.Squad second = squads.commandBattleGroup("owner", java.util.List.of("b", "c"),
+                new Squads.Order(Squads.Kind.REFORM, 20, 20, ""));
+        assertNotNull(second);
+        assertEquals(java.util.List.of("a", "b", "c"), canonical.members);
+        assertSame(canonical, squads.squadOf("a"));
+        assertSame(canonical, squads.squadOf("b"));
+        assertSame(canonical, squads.squadOf("c"));
+        assertTrue(squads.controlledMembers(canonical).isEmpty());
+        assertEquals(java.util.Set.of("b", "c"), new java.util.HashSet<>(second.members));
+    }
+
+    @Test
     void removingMixedMemberReleasesOnlyItsCanonicalFormationSlot() {
         Squads squads = new Squads();
         Squads.Squad squad = squads.create("owner", "Mixed", java.util.List.of("soldier"));
