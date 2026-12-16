@@ -2925,16 +2925,6 @@ public class TroopsMod {
                 ActionResult workerFormation = ModList.get().isLoaded("wf_settle")
                         ? WorkerControl.formation(p, formationPacket, formationContext) : null;
                 boolean troopExecutor = !squad.members.isEmpty();
-                if (troopExecutor) {
-                    squad.formation = formation;
-                    squad.formationSpacing = spacing;
-                    squad.formationColumns = columns;
-                    squad.formationLocked = true;
-                    squad.yaw = facing;
-                    squad.cx = cx;
-                    squad.cz = cz;
-                    SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
-                }
                 boolean npcAccepted = npcFormation != null && npcFormation.ok;
                 boolean workerAccepted = workerFormation != null && workerFormation.ok;
                 if (!troopExecutor && !npcAccepted && !workerAccepted) {
@@ -2943,6 +2933,17 @@ public class TroopsMod {
                             : "В отряде нет загруженных исполнителей построения";
                     return ActionResult.fail(failure);
                 }
+                // Commit the same canonical facing for every permanent squad, including
+                // NPC/worker-only rosters. Combat look controls never own formation yaw.
+                squad.formation = formation;
+                squad.formationSpacing = spacing;
+                squad.formationColumns = columns;
+                squad.formationLocked = true;
+                squad.yaw = net.minecraft.util.Mth.wrapDegrees((float) facing);
+                squad.cx = cx;
+                squad.cz = cz;
+                if (troopExecutor)
+                    SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
                 return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
                         + squad.name + (troopExecutor ? " · солдатный контур активен" : "")
                         + (npcAccepted ? " · " + npcFormation.message : "")
