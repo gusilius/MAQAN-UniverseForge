@@ -186,7 +186,8 @@ public final class MobCharacterAttributes {
                 "armor_toughness", Attributes.ARMOR_TOUGHNESS,
                 "knockback_resistance", Attributes.KNOCKBACK_RESISTANCE,
                 "movement_speed", Attributes.MOVEMENT_SPEED,
-                "follow_range", Attributes.FOLLOW_RANGE);
+                "follow_range", Attributes.FOLLOW_RANGE,
+                "attack_speed", Attributes.ATTACK_SPEED);
         for (var entry : attributes.entrySet()) {
             AttributeInstance instance = mob.getAttribute(entry.getValue());
             if (instance == null) continue;
