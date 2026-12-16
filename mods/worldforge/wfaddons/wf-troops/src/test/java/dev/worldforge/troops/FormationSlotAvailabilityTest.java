@@ -21,6 +21,18 @@ class FormationSlotAvailabilityTest {
     }
 
     @Test
+    void assignedSlotNeverCompactsOrReassignsAnUnavailablePosition() {
+        java.util.List<double[]> positions = Arrays.asList(
+                new double[]{1.5, 2.5}, null, new double[]{5.5, 6.5});
+
+        assertArrayEquals(new double[]{1.5, 2.5}, FormationSlotAvailability.assignedSlot(0, positions));
+        assertNull(FormationSlotAvailability.assignedSlot(1, positions));
+        assertArrayEquals(new double[]{5.5, 6.5}, FormationSlotAvailability.assignedSlot(2, positions));
+        assertNull(FormationSlotAvailability.assignedSlot(3, positions));
+        assertNull(FormationSlotAvailability.assignedSlot(-1, positions));
+    }
+
+    @Test
     void acceptsResolvedSlotWithFeetHeightAndRejectsNonFiniteHeight() {
         assertTrue(FormationSlotAvailability.usable(new double[]{10.5, 20.5, 64.0}));
         assertFalse(FormationSlotAvailability.usable(new double[]{10.5, 20.5, Double.NaN}));
