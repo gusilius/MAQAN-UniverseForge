@@ -104,7 +104,7 @@ public final class NpcCreationScreen extends Screen {
         CharacterProfileNet.requestNpcTemplates();
         if (editingEntityUuid != null) CharacterProfileNet.request(editingEntityUuid);
         int left = width / 2 - 178;
-        int top = height / 2 - 165;
+        int top = Math.max(8, height / 2 - 205);
         name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
         name.setMaxLength(64);
         name.setValue(editingEntityUuid == null ? "Новый персонаж" : "Загрузка профиля...");
