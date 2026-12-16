@@ -4968,13 +4968,10 @@ public final class CommandScreen extends Screen {
     }
 
     private int selectedFormationSize() {
-        int size = selectedFormationIds().size();
-        for (String squadId : CommandMode.selectedSquadMembers().keySet()) {
-            SquadCard card = persistentSquadCards.stream()
-                    .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
-            if (card != null) size = Math.max(size, card.count());
-        }
-        return size;
+        // A temporary multi-squad selection is one battle group. Never inflate
+        // its preview with the unselected members of every source squad.
+        return selectedFormationIds().stream().filter(id -> id != null && !id.isBlank())
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new)).size();
     }
 
     /**
