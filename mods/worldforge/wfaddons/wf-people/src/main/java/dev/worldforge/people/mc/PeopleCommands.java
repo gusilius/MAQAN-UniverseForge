@@ -172,7 +172,7 @@ final class PeopleCommands {
                                                                                                                 StringArgumentType.getString(c, "attributes"),
                                                                                                                 StringArgumentType.getString(c, "abilities"),
                                                                                                                 StringArgumentType.getString(c, "skills"),
-                                                                                                                StringArgumentType.getString(c, "equipment")))))))))))))
+                                                                                                                StringArgumentType.getString(c, "equipment") + "|wfcombat|none")))))))))))))
                         .then(Commands.literal("list").executes(c -> listNpcTemplates(c.getSource())))
                         .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word())
                                 .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id"))))))
@@ -233,7 +233,15 @@ final class PeopleCommands {
 
     private static int saveNpcTemplate(CommandSourceStack source, String id, String entityType,
                                         String profession, String role, String profile, String attributes,
-                                        String abilities, String skills, String equipment, String combatStats) {
+                                        String abilities, String skills, String equipmentWithCombat) {
+        String equipment = equipmentWithCombat == null ? "none" : equipmentWithCombat;
+        String combatStats = "none";
+        int marker = equipment.lastIndexOf("|wfcombat|");
+        if (marker >= 0) {
+            combatStats = equipment.substring(marker + 10);
+            equipment = equipment.substring(0, marker);
+            if (equipment.isBlank()) equipment = "none";
+        }
         try {
             ServerPlayer player = source.getPlayerOrException();
             if (!player.isCreative()) { source.sendFailure(Component.literal("Сохранять шаблоны может только игрок в Creative.")); return 0; }
