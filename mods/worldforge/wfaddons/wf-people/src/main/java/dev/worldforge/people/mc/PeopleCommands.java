@@ -151,7 +151,7 @@ final class PeopleCommands {
                                                                                                                                         StringArgumentType.getString(c, "attributes"),
                                                                                                                                         StringArgumentType.getString(c, "abilities"),
                                                                                                                                         StringArgumentType.getString(c, "skills"),
-                                                                                                                                        StringArgumentType.getString(c, "equipment") + "|wfcombat|none")))))))))))))))))))
+                                                                                                                                        StringArgumentType.getString(c, "equipment") + "|wfcombat|none"))))))))))))))))))
                 .then(Commands.literal("template")
                         .then(Commands.literal("save")
                                 .then(Commands.argument("id", StringArgumentType.word())
@@ -172,10 +172,10 @@ final class PeopleCommands {
                                                                                                                 StringArgumentType.getString(c, "attributes"),
                                                                                                                 StringArgumentType.getString(c, "abilities"),
                                                                                                                 StringArgumentType.getString(c, "skills"),
-                                                                                                                StringArgumentType.getString(c, "equipment") + "|wfcombat|none")))))))))))))
+                                                                                                                StringArgumentType.getString(c, "equipment") + "|wfcombat|none"))))))))))))
                         .then(Commands.literal("list").executes(c -> listNpcTemplates(c.getSource())))
                         .then(Commands.literal("delete").then(Commands.argument("id", StringArgumentType.word())
-                                .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id"))))))
+                                .executes(c -> deleteNpcTemplate(c.getSource(), StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("createfromtemplate")
                         .then(Commands.argument("name", StringArgumentType.string())
                                 .then(Commands.argument("id", StringArgumentType.word())
