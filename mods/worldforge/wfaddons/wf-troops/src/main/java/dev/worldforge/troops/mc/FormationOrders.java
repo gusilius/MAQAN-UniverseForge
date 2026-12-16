@@ -153,7 +153,7 @@ final class FormationOrders {
         boolean explicit = packet.queue();
         if (explicit) {
             try {
-                String[] orientation = packet.target().split("\\\\|", -1);
+                String[] orientation = packet.target().split("\\|", -1);
                 yaw = Double.parseDouble(orientation[0]);
                 if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
                 if (orientation.length > 2) return null;
