@@ -289,7 +289,7 @@ public class PeopleMod {
             try (CharacterAccessService.Lease lease = AUTHORITY.acquireGlobal(globalId)) {
                 if (lease == null || !lease.get().alive) return;
                 CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
-                        entityUuid.toString(), lease.get()));
+                        entityUuid.toString(), lease.get(), mob));
             } catch (RuntimeException invalidProfile) {
                 LOGGER.warn("wf_people: profile snapshot unavailable for {}: {}", globalId, invalidProfile.toString());
             }
@@ -307,6 +307,7 @@ public class PeopleMod {
             if (registry == null) return;
             Map<String, String> bindings = registry.entityBindingUuidsForGlobal(globalId);
             String entityUuid = "";
+            Mob visibleMob = null;
             boolean visibleToRequester = player.hasPermissions(2);
             for (String raw : bindings.values()) {
                 final UUID boundUuid;
@@ -318,6 +319,7 @@ public class PeopleMod {
                     if (mob.level() == player.level() && mob.distanceToSqr(player) <= 64.0D) {
                         visibleToRequester = true;
                         entityUuid = boundUuid.toString();
+                        visibleMob = mob;
                         break;
                     }
                 }
@@ -326,7 +328,7 @@ public class PeopleMod {
             // Global IDs are not bearer tokens: non-admin clients may only inspect a nearby loaded body.
             if (!visibleToRequester) return;
             CharacterProfileNet.send(player, dev.worldforge.people.CharacterProfileSnapshot.capture(
-                    entityUuid, lease.get()));
+                    entityUuid, lease.get(), visibleMob));
         } catch (RuntimeException invalidProfile) {
             LOGGER.warn("wf_people: profile snapshot unavailable for {}: {}", globalId, invalidProfile.toString());
         }
