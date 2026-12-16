@@ -12,7 +12,7 @@ public final class NpcTemplateClientCache {
 
     public static void accept(List<String> nextIds, String id, String entityType, String profession,
                               String role, String profile, String attributes, String abilities,
-                              String skills, String equipment) {
+                              String skills, String equipment, String combatStats) {
         ids = nextIds == null ? List.of() : nextIds.stream().filter(value -> value != null && !value.isBlank())
                 .distinct().sorted().toList();
         if (id != null && !id.isBlank()) {
@@ -25,6 +25,7 @@ public final class NpcTemplateClientCache {
             payload.put("abilities", abilities);
             payload.put("skills", skills);
             payload.put("equipment", equipment);
+            payload.put("combat_stats", combatStats);
             templates.put(id, Map.copyOf(payload));
         }
         templates.keySet().retainAll(ids);
