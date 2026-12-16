@@ -29,14 +29,28 @@ public final class Formations {
         return new Plan(List.copyOf(local), List.copyOf(place(local, cx, cz, yaw)), roles == null || roles.isEmpty() ? new int[0] : assign(roles, local, currentLocal));
     }
 
-    /** n мест в строю; spacing - расстояние между солдатами, блоки. Передние ряды первыми (z больше). */
+    /** Default preset geometry. */
     public static List<Slot> slots(Type type, int n, double spacing) {
+        int columns = switch (type) {
+            case LINE -> Math.min(Math.max(1, n), 12);
+            case BLOCK -> Math.max(1, (int) Math.ceil(Math.sqrt(Math.max(1, n) * 1.4D)));
+            case COLUMN -> Math.min(Math.max(1, n), 2);
+            default -> 0;
+        };
+        return slots(type, n, spacing, columns);
+    }
+
+    /** Drag-deployed rectangular footprint; columns are the width selected by the user. */
+    public static List<Slot> slots(Type type, int n, double spacing, int columns) {
         List<Slot> out = new ArrayList<>();
         if (n <= 0) return out;
         switch (type) {
-            case LINE -> rows(out, n, Math.min(n, 12), spacing);
-            case BLOCK -> rows(out, n, Math.max(1, (int) Math.ceil(Math.sqrt(n * 1.4))), spacing);
-            case COLUMN -> rows(out, n, Math.min(n, 2), spacing);
+            case LINE, BLOCK, COLUMN -> rows(out, n,
+                    columns > 0 ? Math.max(1, Math.min(n, columns)) : switch (type) {
+                        case LINE -> Math.min(n, 12);
+                        case BLOCK -> Math.max(1, (int) Math.ceil(Math.sqrt(n * 1.4D)));
+                        default -> Math.min(n, 2);
+                    }, spacing);
             case WEDGE -> {
                 int row = 0, placed = 0;
                 while (placed < n) {
