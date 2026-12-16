@@ -359,6 +359,7 @@ public final class ExternalMobController {
         data.putString(CONTROL_MODE, CONTROLLED);
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
+        attachAutonomousCombat(mob);
         return true;
     }
 
@@ -387,6 +388,7 @@ public final class ExternalMobController {
         if (!characterGlobalId.isBlank()) data.putString("character_global_id", characterGlobalId);
         mob.getPersistentData().put(ROOT, data);
         mob.setPersistenceRequired();
+        attachAutonomousCombat(mob);
         return true;
     }
 
@@ -421,8 +423,6 @@ public final class ExternalMobController {
         Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
         if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
         detachCommandGoals(mob);
-        AutonomousCombatGoal autonomous = AUTONOMOUS_GOALS.remove(mob.getUUID());
-        if (autonomous != null) mob.goalSelector.removeGoal(autonomous);
         restoreCustomAi(mob);
         data.remove(OWNER);
         data.remove(SQUAD);
@@ -678,6 +678,8 @@ public final class ExternalMobController {
         // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
         // old goal instances and restore adapter-owned AI before a fresh lease is attached.
         detachCommandGoals(mob);
+        AutonomousCombatGoal autonomous = AUTONOMOUS_GOALS.remove(mob.getUUID());
+        if (autonomous != null) mob.goalSelector.removeGoal(autonomous);
         restoreCustomAi(mob);
     }
 
@@ -700,8 +702,9 @@ public final class ExternalMobController {
         for (Map.Entry<UUID, AutonomousCombatGoal> entry : AUTONOMOUS_GOALS.entrySet()) {
             // Entity references are held by the Goal itself; remove it before dropping the lease.
             // The goal stores its Mob as a private field, so resolve the live UUID through the server.
-            Entity entity = TroopsMod.find(entry.getKey());
-            if (entity instanceof Mob mob) mob.goalSelector.removeGoal(entry.getValue());
+            Mob mob = entry.getValue().mob;
+            mob.goalSelector.removeGoal(entry.getValue());
+            entry.getValue().stop();
         }
         AUTONOMOUS_GOALS.clear();
 
