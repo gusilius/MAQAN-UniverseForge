@@ -1304,36 +1304,6 @@ public final class CommandScreen extends Screen {
                 CommandMode.RIG.yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
     }
 
-    private Formations.Drag formationDragGeometry(int count) {
-        if (formationDragStart == null || formationDragEnd == null)
-            return new Formations.Drag(0, 0, CommandMode.RIG.yaw, Math.max(1, count));
-        return Formations.drag(formationDragStart.x, formationDragStart.z,
-                formationDragEnd.x, formationDragEnd.z, Math.max(1, count),
-                CommandMode.formationSpacing, CommandMode.RIG.yaw);
-    }
-
-    private int formationDragColumns(int count) {
-        return formationDragGeometry(count).columns();
-    }
-
-    private List<double[]> formationPreviewWorldSlots() {
-        if (minecraft == null || minecraft.level == null || formationDragStart == null || formationDragEnd == null)
-            return List.of();
-        List<String> ids = selectedFormationIds();
-        int count = ids.size();
-        if (count == 0) return List.of();
-        Formations.Drag drag = formationDragGeometry(count);
-        List<Formations.Slot> local = Formations.slots(
-                Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)],
-                count, CommandMode.formationSpacing, drag.columns());
-        List<double[]> desired = Formations.place(local, drag.centerX(), drag.centerZ(), drag.yaw());
-        List<double[]> resolved = new ArrayList<>(desired.size());
-        for (double[] point : desired) {
-            double[] usable = FormationSlotAvailability.resolve(minecraft.level, point, resolved);
-            resolved.add(usable);
-        }
-        return resolved;
-    }
 
     /**
      * Rotate the currently selected mixed formation in place, Total War style.
@@ -3912,13 +3882,16 @@ public final class CommandScreen extends Screen {
             if (end == null) end = formationDragEnd == null ? formationDragStart : formationDragEnd;
             if (deployFormation && formationDragStart != null && end != null) {
                 formationDragEnd = end;
-                Formations.Drag drag = formationDragGeometry(selectedFormationIds().size());
+                int formationSize = selectedFormationSize();
+                Formations.Drag drag = Formations.drag(formationDragStart.x, formationDragStart.z,
+                        end.x, end.z, Math.max(1, formationSize), CommandMode.formationSpacing,
+                        CommandMode.RIG.yaw);
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, drag.centerX(), drag.centerZ(),
                         drag.yaw() + "|" + CommandMode.formationSpacing + "|" + drag.columns(),
                         true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
-                        "Построение задано · направление " + Math.round(yaw) + "°"), true);
+                        "Построение задано · направление " + Math.round(drag.yaw()) + "°"), true);
             }
             formationDragStart = null;
             formationDragEnd = null;
@@ -4804,35 +4777,7 @@ public final class CommandScreen extends Screen {
             drawCommandTrajectories(g, w, h);
             drawConstructionGhosts(g, w, h, mxi, myi);
         }
-        if (formationDrag && formationDragStart != null && formationDragEnd != null) {
-            List<double[]> ghostSlots = formationPreviewWorldSlots();
-            int visible = 0, blocked = 0;
-            for (double[] slot : ghostSlots) {
-                if (!FormationSlotAvailability.usable(slot)) { blocked++; continue; }
-                double[] projected = projectWorld(slot[0] - CommandMode.cam.x,
-                        slot[2] - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
-                if (projected[2] <= 0) continue;
-                int px = (int) Math.round(projected[0]), py = (int) Math.round(projected[1]);
-                g.fill(px - 4, py - 4, px + 5, py + 5, 0xAA183D2A);
-                g.fill(px - 2, py - 2, px + 3, py + 3, 0xFF72F0A0);
-                g.fill(px - 1, py - 1, px + 2, py + 2, 0xFFFFFFFF);
-                visible++;
-            }
-            double[] a = projectWorld(formationDragStart.x - CommandMode.cam.x,
-                    formationDragStart.y - CommandMode.cam.y, formationDragStart.z - CommandMode.cam.z, w, h);
-            double[] b = projectWorld(formationDragEnd.x - CommandMode.cam.x,
-                    formationDragEnd.y - CommandMode.cam.y, formationDragEnd.z - CommandMode.cam.z, w, h);
-            if (a[2] > 0 && b[2] > 0) {
-                line(g, a[0], a[1], b[0], b[1], 0xFFFFD36B);
-                g.fill((int)a[0]-4, (int)a[1]-4, (int)a[0]+5, (int)a[1]+5, 0xFFFFD36B);
-                g.fill((int)b[0]-4, (int)b[1]-4, (int)b[0]+5, (int)b[1]+5, 0xFFFFD36B);
-                String info = visible + "/" + ghostSlots.size() + " мест · "
-                        + formationDragColumns(ghostSlots.size()) + " в ширину"
-                        + (blocked > 0 ? " · недоступно: " + blocked : "");
-                g.drawString(font, info, (int)b[0] + 8, (int)b[1] + 8,
-                        blocked > 0 ? 0xFFFF7777 : 0xFFFFE6A0, true);
-            }
-        }
+
         if (dragging) {
             int x1 = (int) Math.min(dragX, mx), x2 = (int) Math.max(dragX, mx), y1 = (int) Math.min(dragY, my), y2 = (int) Math.max(dragY, my);
             g.fill(x1, y1, x2, y2, 0x2266FF66);
@@ -5022,6 +4967,16 @@ public final class CommandScreen extends Screen {
         }
     }
 
+    private int selectedFormationSize() {
+        int size = selectedFormationIds().size();
+        for (String squadId : CommandMode.selectedSquadMembers().keySet()) {
+            SquadCard card = persistentSquadCards.stream()
+                    .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+            if (card != null) size = Math.max(size, card.count());
+        }
+        return size;
+    }
+
     /**
      * Live Total-War deployment preview while RMB is held and dragged.
      * The preview uses the same deterministic slot geometry and 1.6-block spacing
@@ -5037,19 +4992,17 @@ public final class CommandScreen extends Screen {
         Vec3 end = formationDragEnd == null ? formationDragStart : formationDragEnd;
         double dx = end.x - formationDragStart.x;
         double dz = end.z - formationDragStart.z;
-        double yaw = Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
-                : Formations.yawTo(formationDragStart.x, formationDragStart.z, end.x, end.z);
+        int formationSize = selectedFormationSize();
+        Formations.Drag drag = Formations.drag(formationDragStart.x, formationDragStart.z,
+                end.x, end.z, Math.max(1, formationSize), CommandMode.formationSpacing,
+                CommandMode.RIG.yaw);
+        double yaw = drag.yaw();
         Formations.Type type = Formations.Type.values()[
                 Math.floorMod(CommandMode.formation, Formations.Type.values().length)];
-        int formationSize = members.size();
-        for (String squadId : CommandMode.selectedSquadMembers().keySet()) {
-            SquadCard card = persistentSquadCards.stream()
-                    .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
-            if (card != null) formationSize = Math.max(formationSize, card.count());
-        }
-        List<Formations.Slot> slots = Formations.slots(type, formationSize, CommandMode.formationSpacing);
-        List<double[]> desiredSlots = Formations.place(slots, formationDragStart.x,
-                formationDragStart.z, yaw);
+        List<Formations.Slot> slots = Formations.slots(type, formationSize,
+                CommandMode.formationSpacing, drag.columns());
+        List<double[]> desiredSlots = Formations.place(slots, drag.centerX(),
+                drag.centerZ(), yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
         List<double[]> reservedSlots = new ArrayList<>();
         for (double[] desired : desiredSlots) {
@@ -5128,8 +5081,8 @@ public final class CommandScreen extends Screen {
             }
         }
 
-        String label = "ПРЕДПРОСМОТР СТРОЯ · " + members.size()
-                + " · " + type.title + " · " + Math.round(yaw) + "°";
+        String label = "ПРЕДПРОСМОТР СТРОЯ · " + formationSize
+                + " · " + type.title + " · " + drag.columns() + " в ширину · " + Math.round(yaw) + "°";
         int tx = (int) mx + 14, ty = (int) my + 14;
         int tw = font.width(label) + 12;
         g.fill(tx - 4, ty - 3, tx + tw, ty + 13, 0xDD101820);
