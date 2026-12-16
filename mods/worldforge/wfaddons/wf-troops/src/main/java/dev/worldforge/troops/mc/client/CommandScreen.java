@@ -5043,25 +5043,37 @@ public final class CommandScreen extends Screen {
      * never a second order or a mutation of the squad roster.
      */
     private void drawFormationDragPreview(GuiGraphics g, int w, int h) {
-        if (!formationDrag || !formationDragMoved || formationDragStart == null || minecraft == null
-                || minecraft.level == null || CommandMode.vp == null) return;
+        boolean previewRmb = formationDrag && formationDragMoved;
+        boolean previewLeftMove = formationMoveDragCandidate && formationMoveDragMoved;
+        if ((!previewRmb && !previewLeftMove) || formationDragStart == null && formationMoveDragStart == null
+                || minecraft == null || minecraft.level == null || CommandMode.vp == null) return;
+        Vec3 previewStart = previewRmb ? formationDragStart : formationMoveDragStart;
+        Vec3 previewEnd = previewRmb ? formationDragEnd : formationMoveDragEnd;
+        if (previewStart == null) return;
         List<String> members = selectedFormationIds();
         if (members.isEmpty()) return;
 
-        Vec3 end = formationDragEnd == null ? formationDragStart : formationDragEnd;
-        double dx = end.x - formationDragStart.x;
-        double dz = end.z - formationDragStart.z;
+        Vec3 end = previewEnd == null ? previewStart : previewEnd;
+        double dx = end.x - previewStart.x;
+        double dz = end.z - previewStart.z;
         int formationSize = selectedFormationSize();
-        Formations.Drag drag = Formations.drag(formationDragStart.x, formationDragStart.z,
-                end.x, end.z, Math.max(1, formationSize), CommandMode.formationSpacing,
-                CommandMode.RIG.yaw);
-        double yaw = drag.yaw();
-        Formations.Type type = Formations.Type.values()[
-                Math.floorMod(CommandMode.formation, Formations.Type.values().length)];
+        int requestedColumns = previewRmb
+                ? Formations.drag(previewStart.x, previewStart.z, end.x, end.z,
+                        Math.max(1, formationSize), CommandMode.formationSpacing, CommandMode.RIG.yaw).columns()
+                : (lastDraggedColumns > 0 ? lastDraggedColumns
+                        : Math.max(1, Math.min(formationSize, (int)Math.ceil(Math.sqrt(formationSize * 1.4D)))));
+        double yaw = previewRmb
+                ? Formations.drag(previewStart.x, previewStart.z, end.x, end.z,
+                        Math.max(1, formationSize), CommandMode.formationSpacing, CommandMode.RIG.yaw).yaw()
+                : (Math.hypot(dx, dz) < 0.75D ? CommandMode.RIG.yaw
+                        : Formations.yawTo(previewStart.x, previewStart.z, end.x, end.z) - 90.0D);
+        Formations.Type type = Formations.Type.values()[Math.floorMod(
+                previewRmb ? CommandMode.formation : (lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation),
+                Formations.Type.values().length)];
+        double previewSpacing = previewRmb ? CommandMode.formationSpacing : lastDraggedSpacing;
         List<Formations.Slot> slots = Formations.slots(type, formationSize,
-                CommandMode.formationSpacing, drag.columns());
-        List<double[]> desiredSlots = Formations.place(slots, drag.centerX(),
-                drag.centerZ(), yaw);
+                previewSpacing, requestedColumns);
+        List<double[]> desiredSlots = Formations.place(slots, end.x, end.z, yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
         List<double[]> reservedSlots = new ArrayList<>();
         for (double[] desired : desiredSlots) {
@@ -5125,9 +5137,9 @@ public final class CommandScreen extends Screen {
             }
         }
 
-        double[] origin = projectWorld(formationDragStart.x - CommandMode.cam.x,
-                formationDragStart.y + 0.16D - CommandMode.cam.y,
-                formationDragStart.z - CommandMode.cam.z, w, h);
+        double[] origin = projectWorld(previewStart.x - CommandMode.cam.x,
+                previewStart.y + 0.16D - CommandMode.cam.y,
+                previewStart.z - CommandMode.cam.z, w, h);
         double[] tip = projectWorld(end.x - CommandMode.cam.x,
                 end.y + 0.16D - CommandMode.cam.y, end.z - CommandMode.cam.z, w, h);
         if (origin[2] > 0 && tip[2] > 0 && Math.hypot(dx, dz) >= 0.75D) {
@@ -5140,8 +5152,8 @@ public final class CommandScreen extends Screen {
             }
         }
 
-        String label = "ПРЕДПРОСМОТР СТРОЯ · " + formationSize
-                + " · " + type.title + " · " + drag.columns() + " в ширину · " + Math.round(yaw) + "°";
+        String label = (previewLeftMove ? "ПЕРЕМЕЩЕНИЕ СТРОЕМ · " : "ПРЕДПРОСМОТР СТРОЯ · ") + formationSize
+                + " · " + type.title + " · " + requestedColumns + " в ширину · " + Math.round(yaw) + "°";
         int tx = (int) mx + 14, ty = (int) my + 14;
         int tw = font.width(label) + 12;
         g.fill(tx - 4, ty - 3, tx + tw, ty + 13, 0xDD101820);
