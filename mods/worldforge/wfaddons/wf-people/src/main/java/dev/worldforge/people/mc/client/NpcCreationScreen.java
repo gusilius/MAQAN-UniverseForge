@@ -465,7 +465,7 @@ public final class NpcCreationScreen extends Screen {
             String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
             String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + " " + combatValues);
+                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + "|wfcombat|" + combatValues);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
                     + " none none 25 creative_spawn");
