@@ -506,6 +506,7 @@ public final class Squads {
             s.executionState = "ACCEPTED"; s.executionReason = "";
             return;
         }
+        boolean hadActiveOrder = queue && s.current() != null;
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
             s.patrolOriginZ=Double.isFinite(s.cz)?s.cz:0;
@@ -514,7 +515,7 @@ public final class Squads {
         }
         if (!queue) s.queue.clear();
         s.queue.addLast(o);
-        s.executionState = queue && s.queue.size() > 1 ? "QUEUED" : "ACCEPTED";
+        s.executionState = hadActiveOrder ? "EXECUTING" : "ACCEPTED";
         s.executionReason = "";
     }
 
