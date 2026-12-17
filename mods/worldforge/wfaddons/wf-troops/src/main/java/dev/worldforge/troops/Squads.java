@@ -7,6 +7,14 @@ public final class Squads {
     public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп"), REFORM("Перестроиться");
         public final String title; Kind(String t) { title = t; } }
     public enum MemberKind { TROOP, CHARACTER, WORKER, EXTERNAL_MOB }
+    public record ParticipantFeedback(String state, String reason, boolean loaded,
+                                       boolean moving, boolean blocked, double distance) {
+        public ParticipantFeedback {
+            state = state == null || state.isBlank() ? "UNKNOWN" : state;
+            reason = reason == null ? "" : reason;
+            distance = Double.isFinite(distance) ? Math.max(0.0D, distance) : -1.0D;
+        }
+    }
     /** Stable roster identity, independent of a currently loaded Minecraft entity. */
     public record MemberRef(MemberKind kind, String id) {
         public MemberRef {
@@ -27,6 +35,10 @@ public final class Squads {
     public static final class Squad {
         public final String id; public String name; public String owner; public String realm = "";
         public final List<String> members = new ArrayList<>();
+        /** Physical UUIDs for typed roster entries; used only for live selection/feedback. */
+        public final Map<MemberRef, String> recipientEntities = new LinkedHashMap<>();
+        /** Per-member server feedback; ephemeral and never persisted in the canonical roster. */
+        public final Map<MemberRef, ParticipantFeedback> participantFeedback = new LinkedHashMap<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         /** Mutations are tracked so hot controller ticks never rebuild/repair a stable roster. */
         private boolean formationSlotsDirty = true;
@@ -160,6 +172,7 @@ public final class Squads {
     public static final int MAX_SIZE = 40;
     private final Map<String, Squad> squads = new LinkedHashMap<>();
     private final Map<String, String> transientByMember = new HashMap<>();
+    private final Map<MemberRef, String> transientByRosterMember = new HashMap<>();
     private int counter = 1;
 
     /**
@@ -457,8 +470,21 @@ public final class Squads {
         if (squad.transientSelection) return squad.finishedTransient ? List.of() : List.copyOf(squad.members);
         List<String> result = new ArrayList<>(squad.members.size());
         for (String member : squad.members)
-            if (!transientByMember.containsKey(member) && !squad.detachedMembers.contains(member)) result.add(member);
+            if (!transientByMember.containsKey(member)
+                    && !transientByRosterMember.containsKey(new MemberRef(MemberKind.TROOP, member))
+                    && !squad.detachedMembers.contains(member)) result.add(member);
         return result;
+    }
+
+    public boolean isTransientControlled(MemberRef member) {
+        return member != null && transientByRosterMember.containsKey(member);
+    }
+
+    public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || member == null) return;
+        if (feedback == null) squad.participantFeedback.remove(member);
+        else squad.participantFeedback.put(member, feedback);
     }
 
     private void reclaimTransientMembers(Squad canonical) {
@@ -529,7 +555,20 @@ public final class Squads {
         return commandUnits(owner, units, o, false, true);
     }
 
+    /** One ephemeral controller for a mixed selection; typed identities stay canonical. */
+    public Squad commandBattleGroup(String owner, Collection<String> troopIds,
+                                    Collection<MemberRef> otherMembers,
+                                    Map<MemberRef, String> physicalEntityIds, Order order) {
+        return commandUnits(owner, troopIds, otherMembers, physicalEntityIds, order, false, true);
+    }
+
     private Squad commandUnits(String owner, Collection<String> units, Order o, boolean queue, boolean forceOverlay) {
+        return commandUnits(owner, units, List.of(), Map.of(), o, queue, forceOverlay);
+    }
+
+    private Squad commandUnits(String owner, Collection<String> units, Collection<MemberRef> otherMembers,
+                               Map<MemberRef, String> physicalEntityIds, Order o,
+                               boolean queue, boolean forceOverlay) {
         if (owner == null || owner.isBlank() || units == null || o == null) return null;
         // Keep terminal receipts visible until the next explicit command selection.
         squads.values().removeIf(existing -> existing.transientSelection
