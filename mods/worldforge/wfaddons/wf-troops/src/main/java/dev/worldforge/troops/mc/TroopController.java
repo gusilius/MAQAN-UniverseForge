@@ -39,8 +39,8 @@ final class TroopController {
      * Re-anchor only after meaningful translation, rotation, target change or roster edit.
      * This avoids geometry churn without delaying the first response to a new order.
      */
-    private record FollowAnchor(String targetId, Squads.Kind kind, long rosterRevision,
-                                double x, double z, double yaw) {}
+    private record FollowAnchor(String targetId, Squads.Kind kind, Squads.Order order,
+                                long rosterRevision, double x, double z, double yaw) {}
     private static final java.util.Map<String, FollowAnchor> FOLLOW_ANCHORS = new java.util.HashMap<>();
     private static final double FOLLOW_REANCHOR_DISTANCE_SQR = 1.25D * 1.25D;
     private static final double FOLLOW_REANCHOR_YAW_DEGREES = 8.0D;
@@ -54,6 +54,7 @@ final class TroopController {
         boolean changed = previous == null
                 || !previous.targetId().equals(targetId)
                 || previous.kind() != kind
+                || !java.util.Objects.equals(previous.order(), squad.current())
                 || previous.rosterRevision() != revision;
         if (!changed) {
             double dx = x - previous.x(), dz = z - previous.z();
@@ -62,7 +63,7 @@ final class TroopController {
                     || yawDelta >= FOLLOW_REANCHOR_YAW_DEGREES;
         }
         if (changed) {
-            FollowAnchor next = new FollowAnchor(targetId, kind, revision, x, z, yaw);
+            FollowAnchor next = new FollowAnchor(targetId, kind, squad.current(), revision, x, z, yaw);
             FOLLOW_ANCHORS.put(squad.id, next);
             return next;
         }
