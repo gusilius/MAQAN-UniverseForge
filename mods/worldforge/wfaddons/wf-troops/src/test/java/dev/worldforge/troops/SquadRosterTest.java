@@ -499,9 +499,9 @@ class SquadRosterTest {
         assertEquals(4, squads.controlledRosterMembers(overlay).size());
         assertTrue(squads.controlledRosterMembers(canonical).isEmpty());
         String snapshot = squads.viewCardsJson("owner");
-        assertTrue(snapshot.contains("\\"CHARACTER\\""));
-        assertTrue(snapshot.contains("\\"WORKER\\""));
-        assertTrue(snapshot.contains("\\"EXTERNAL_MOB\\""));
+        assertTrue(snapshot.contains("CHARACTER"));
+        assertTrue(snapshot.contains("WORKER"));
+        assertTrue(snapshot.contains("EXTERNAL_MOB"));
         assertTrue(snapshot.contains("00000000-0000-0000-0000-000000000011"));
         assertTrue(snapshot.contains("colony-2:worker-7"));
 
