@@ -62,7 +62,14 @@ final class CommandSelection {
         }
         if (containingSquad != null) {
             squads.remove(containingSquad);
-            individuals.add(id);
+            // Convert the whole temporary squad selection into individual recipients.
+            // The clicked member is included: Shift-click changes selection granularity,
+            // it must not silently discard the other selected soldiers.
+            for (String memberId : containingMembers) {
+                if (memberId != null && !memberId.isBlank()
+                        && (individuals.contains(memberId) || entityCount() < 200))
+                    individuals.add(memberId);
+            }
             return;
         }
 
