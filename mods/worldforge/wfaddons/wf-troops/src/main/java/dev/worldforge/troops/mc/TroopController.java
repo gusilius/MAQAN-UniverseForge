@@ -218,7 +218,8 @@ final class TroopController {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id, new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         double[] w = s.transientSelection
-                                ? s.deploymentSlots.get(t.getUUID().toString())
+                                ? s.deploymentSlots.getOrDefault(t.getUUID().toString(),
+                                        FormationSlotAvailability.assignedSlot(slot, world))
                                 : FormationSlotAvailability.assignedSlot(slot, world);
                         if (w == null) {
                             allSlotsAvailable = false;
