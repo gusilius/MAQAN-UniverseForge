@@ -140,6 +140,8 @@ public final class Squads {
         public int leadershipRank;
         /** Ephemeral RTS selection overlay; never changes canonical squad membership. */
         public boolean transientSelection;
+        /** Completed temporary overlays remain visible as receipts but leave the execution loop. */
+        public boolean finishedTransient;
         /** Ephemeral server-authoritative execution feedback; never persisted in the canonical roster snapshot. */
         public String executionState = "IDLE";
         public String executionReason = "";
@@ -446,11 +448,13 @@ public final class Squads {
         return List.copyOf(result);
     }
 
-    public List<Squad> executionSquads() { return new ArrayList<>(squads.values()); }
+    public List<Squad> executionSquads() {
+        return squads.values().stream().filter(s -> !s.finishedTransient).toList();
+    }
 
     public List<String> controlledMembers(Squad squad) {
         if (squad == null) return List.of();
-        if (squad.transientSelection) return List.copyOf(squad.members);
+        if (squad.transientSelection) return squad.finishedTransient ? List.of() : List.copyOf(squad.members);
         List<String> result = new ArrayList<>(squad.members.size());
         for (String member : squad.members)
             if (!transientByMember.containsKey(member) && !squad.detachedMembers.contains(member)) result.add(member);
@@ -526,6 +530,9 @@ public final class Squads {
 
     private Squad commandUnits(String owner, Collection<String> units, Order o, boolean queue, boolean forceOverlay) {
         if (owner == null || owner.isBlank() || units == null || o == null) return null;
+        // Keep terminal receipts visible until the next explicit command selection.
+        squads.values().removeIf(existing -> existing.transientSelection
+                && existing.finishedTransient && owner.equals(existing.owner));
         LinkedHashSet<String> selected = new LinkedHashSet<>();
         for (String unit : units) {
             if (unit == null || unit.isBlank()) continue;
@@ -724,7 +731,9 @@ public final class Squads {
             if (canonical != null) canonical.detachedMembers.add(member);
         }
         overlay.deploymentSlots.clear();
-        squads.remove(overlay.id);
+        overlay.finishedTransient = true;
+        overlay.executionState = "COMPLETED";
+        overlay.executionReason = "";
     }
 
     /** Шаг приказа: подтвердить выполнение (достигли точки / цель мертва) и перейти к следующему. */
