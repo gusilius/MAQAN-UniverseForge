@@ -781,18 +781,32 @@ public final class ExternalMobController {
     }
 
     static void step(MinecraftServer server, Squads.Squad squad) {
-        if (server == null || squad == null || squad.transientSelection) return;
+        if (server == null || squad == null) return;
         Squads.Order order = squad.current();
-        for (Squads.MemberRef member : TroopsMod.SQUADS.rosterOf(squad.id)) {
+        for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
             if (member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
             UUID id;
             try { id = UUID.fromString(member.id()); }
             catch (IllegalArgumentException invalid) { continue; }
             Entity entity = TroopsMod.find(id);
-            if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) {
+                if (squad.transientSelection) TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("WAITING", "Моб не загружен или UUID недоступен", false,
+                                false, false, -1.0D));
+                continue;
+            }
             var data = mob.getPersistentData().getCompound(ROOT);
-            if (!squad.id.equals(data.getString(SQUAD))
-                    || !squad.owner.equals(data.getString(OWNER))) continue;
+            if (!squad.owner.equals(data.getString(OWNER))) {
+                if (squad.transientSelection) TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("BLOCKED", "Владелец моба не совпадает с владельцем группы",
+                                true, false, true, -1.0D));
+                continue;
+            }
+            if (squad.transientSelection) {
+                if (TroopsMod.SQUADS.transientSquadFor(member) != squad) continue;
+                // Keep the canonical squad link untouched. The temporary overlay is the
+                // exclusive command lease; its expiry lets the canonical controller resume.
+            } else if (!squad.id.equals(data.getString(SQUAD))) continue;
             Squads.Order memberOrder = order;
             if (order != null && order.kind() == Squads.Kind.REFORM) {
                 if (data.getBoolean("formation_completed")) memberOrder = null;
@@ -807,6 +821,21 @@ public final class ExternalMobController {
             }
             if (memberOrder == null) { detachCommandGoals(mob); restoreCustomAi(mob); }
             else attach(mob, squad, memberOrder);
+            if (squad.transientSelection) {
+                boolean blocked = memberOrder != null && (mob.getNavigation() == null
+                        || mob.getNavigation().isStuck());
+                boolean moving = memberOrder != null && !blocked
+                        && mob.getNavigation() != null && !mob.getNavigation().isDone();
+                double distance = memberOrder == null ? 0.0D
+                        : memberOrder.kind() == Squads.Kind.MOVE || memberOrder.kind() == Squads.Kind.REFORM
+                        ? Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z())) : -1.0D;
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback(blocked ? "BLOCKED"
+                                : memberOrder == null ? "COMPLETED" : moving ? "EXECUTING" : "WAITING",
+                                blocked ? "Навигация моба сообщает о застревании"
+                                        : memberOrder == null ? "" : moving ? "" : "Навигация ожидает следующего шага",
+                                true, moving, blocked, distance));
+            }
         }
     }
 
