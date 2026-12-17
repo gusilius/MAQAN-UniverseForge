@@ -405,12 +405,12 @@ public final class CommandScreen extends Screen {
                         row.get("members") instanceof List<?> members ? members.stream().map(String::valueOf).toList() : List.of(),
                         row.get("sourceSquads") instanceof List<?> sources ? sources.stream().map(String::valueOf).toList() : List.of(),
                         row.get("recipients") instanceof List<?> recipients ? recipients.stream()
-                                .filter(Map.class::isInstance).map(value -> {
-                                    Map<?, ?> recipient = (Map<?, ?>) value;
-                                    String id = String.valueOf(recipient.containsKey("id") ? recipient.get("id") : "");
+                                .filter(Map.class::isInstance).map(recipientValue -> {
+                                    Map<?, ?> recipient = (Map<?, ?>) recipientValue;
+                                    String recipientId = String.valueOf(recipient.containsKey("id") ? recipient.get("id") : "");
                                     String kind = String.valueOf(recipient.containsKey("kind") ? recipient.get("kind") : "UNIT");
                                     String source = String.valueOf(recipient.containsKey("source") ? recipient.get("source") : "");
-                                    return kind + " · " + id + (source.isBlank() ? "" : " · " + source);
+                                    return kind + " · " + recipientId + (source.isBlank() ? "" : " · " + source);
                                 }).toList() : List.of()));
             }
             persistentSquadCards = List.copyOf(next);
