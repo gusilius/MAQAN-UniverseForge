@@ -31,6 +31,21 @@ final class TroopController {
     /** Absolute controller-step deadline; retreat decisions receive a longer recovery window. */
     private static final java.util.Map<String, Long> COMMANDER_COOLDOWN = new java.util.HashMap<>();
     private static long controllerStep;
+    /** Server-thread urgent lane: only squads touched by a player order are advanced next tick. */
+    private static final java.util.LinkedHashSet<String> URGENT_SQUADS = new java.util.LinkedHashSet<>();
+
+    static void requestImmediate(String squadId) {
+        if (squadId != null && !squadId.isBlank()) URGENT_SQUADS.add(squadId);
+    }
+
+    static boolean hasImmediateWork() { return !URGENT_SQUADS.isEmpty(); }
+
+    static void stepImmediate(MinecraftServer server) {
+        if (URGENT_SQUADS.isEmpty()) return;
+        Set<String> requested = Set.copyOf(URGENT_SQUADS);
+        URGENT_SQUADS.clear();
+        step(server, requested);
+    }
 
     private static UUID safeUuid(String value) {
         if (value == null || value.isBlank()) return null;
@@ -55,6 +70,10 @@ final class TroopController {
                          int participants, int squads, long samples) {}
 
     static void step(MinecraftServer server) {
+        step(server, null);
+    }
+
+    private static void step(MinecraftServer server, Set<String> onlySquads) {
         long rosterStartedAt = System.nanoTime();
         int rosterParticipantCount = 0;
         int rosterSquadCount = 0;
@@ -63,7 +82,8 @@ final class TroopController {
             COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
-        for (Squads.Squad s : new ArrayList<>(TroopsMod.SQUADS.executionSquads())) {
+        for (Squads.Squad s : TroopsMod.SQUADS.executionSquads()) {
+            if (onlySquads != null && !onlySquads.contains(s.id)) continue;
             rosterSquadCount++;
             // Assign slots from the complete canonical roster, not from whichever
             // entity types happen to be loaded this tick.
