@@ -140,35 +140,42 @@ final class TroopController {
             // Include every canonical participant kind (troop, character, worker,
             // external mob), not only loaded physical troop entities.
             rosterParticipantCount += canonicalRoster.size();
-            s.executionTotal = canonicalRoster.size();
+            s.executionTotal = 0;
             s.executionLoaded = 0;
             s.executionMoving = 0;
             s.executionBlocked = 0;
             s.executionWaiting = 0;
             for (Squads.MemberRef member : canonicalRoster) {
+                // This controller reports physical troop/external-mob availability.
+                // Character and worker adapters own their own lifecycle and are not
+                // counted as unloaded merely because their IDs are not entity UUIDs.
+                if (member.kind() != Squads.MemberKind.TROOP
+                        && member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
+                s.executionTotal++;
                 boolean loaded = false;
                 if (member.kind() == Squads.MemberKind.TROOP) {
                     TroopEntity entity = TroopsMod.LIVE.get(member.id());
                     loaded = entity != null && entity.isAlive();
-                } else if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
+                } else {
                     UUID id = safeUuid(member.id());
                     Entity entity = id == null ? null : TroopsMod.find(id);
                     loaded = entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive();
-                } else if (member.kind() == Squads.MemberKind.CHARACTER
-                        || member.kind() == Squads.MemberKind.WORKER) {
-                    // Character IDs and settlement worker IDs are not necessarily entity UUIDs.
-                    // Do not misreport them as unloaded solely because their identity is canonical.
-                    loaded = false;
                 }
                 if (loaded) s.executionLoaded++;
                 else s.executionWaiting++;
             }
             if (alive.isEmpty()) {
                 if (s.current() != null) {
-                    s.executionState = "WAITING";
-                    s.executionReason = s.executionLoaded == 0
-                            ? "Участники не загружены в активных чанках"
-                            : "Нет доступных исполнителей текущего типа";
+                    if (s.executionLoaded > 0) {
+                        s.executionState = "EXECUTING";
+                        s.executionReason = "Приказ обрабатывают внешние адаптеры";
+                    } else if (s.executionTotal > 0) {
+                        s.executionState = "WAITING";
+                        s.executionReason = "Военные сущности не загружены в активных чанках";
+                    } else {
+                        s.executionState = "WAITING";
+                        s.executionReason = "Ожидается исполнитель NPC или рабочего адаптера";
+                    }
                 }
                 continue;
             }
