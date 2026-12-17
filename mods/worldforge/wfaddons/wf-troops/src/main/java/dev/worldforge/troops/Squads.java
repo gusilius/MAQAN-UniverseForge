@@ -477,7 +477,24 @@ public final class Squads {
     }
 
     public boolean isTransientControlled(MemberRef member) {
-        return member != null && transientByRosterMember.containsKey(member);
+        return member != null && (member.kind() == MemberKind.TROOP
+                ? transientByMember.containsKey(member.id())
+                : transientByRosterMember.containsKey(member));
+    }
+
+    public Squad transientSquadFor(MemberRef member) {
+        if (member == null) return null;
+        String id = member.kind() == MemberKind.TROOP
+                ? transientByMember.get(member.id()) : transientByRosterMember.get(member);
+        Squad squad = id == null ? null : squads.get(id);
+        return squad != null && squad.transientSelection && !squad.finishedTransient ? squad : null;
+    }
+
+    public List<MemberRef> controlledRosterMembers(Squad squad) {
+        if (squad == null || squad.finishedTransient) return List.of();
+        if (squad.transientSelection) return List.copyOf(squad.roster);
+        return squad.roster.stream().filter(member -> !isTransientControlled(member)
+                && !squad.detachedMembers.contains(member.id())).toList();
     }
 
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
@@ -807,10 +824,14 @@ public final class Squads {
      */
     private void finishTransient(Squad overlay) {
         if (overlay == null || !overlay.transientSelection) return;
-        for (String member : new ArrayList<>(overlay.members)) {
-            transientByMember.remove(member, overlay.id);
-            Squad canonical = squadOf(member);
-            if (canonical != null) canonical.detachedMembers.add(member);
+        for (MemberRef member : new ArrayList<>(overlay.roster)) {
+            if (member.kind() == MemberKind.TROOP) {
+                transientByMember.remove(member.id(), overlay.id);
+                Squad canonical = squadOf(member.id());
+                if (canonical != null) canonical.detachedMembers.add(member.id());
+            } else {
+                transientByRosterMember.remove(member, overlay.id);
+            }
         }
         overlay.deploymentSlots.clear();
         overlay.finishedTransient = true;
@@ -898,28 +919,41 @@ public final class Squads {
             }
             b.append("],\"recipients\":[");
             boolean firstRecipient = true;
-            for (String member : s.members) {
+            List<String> physicalIds = new ArrayList<>();
+            Set<String> sources = new LinkedHashSet<>();
+            for (MemberRef member : s.roster) {
                 if (!firstRecipient) b.append(',');
                 firstRecipient = false;
-                Squad source = squadOf(member);
-                b.append("{\"id\":").append(jsonString(member))
-                        .append(",\"kind\":\"TROOP\"")
+                Squad source = member.kind() == MemberKind.TROOP
+                        ? squadOf(member.id()) : memberSquadOf(member);
+                if (source != null) sources.add(source.name);
+                String entityId = s.recipientEntities.get(member);
+                if (member.kind() == MemberKind.TROOP) entityId = member.id();
+                if (entityId != null && !entityId.isBlank()) physicalIds.add(entityId);
+                ParticipantFeedback feedback = s.participantFeedback.get(member);
+                b.append("{\"id\":").append(jsonString(member.id()))
+                        .append(",\"kind\":").append(jsonString(member.kind().name()))
+                        .append(",\"entityId\":").append(jsonString(entityId == null ? "" : entityId))
                         .append(",\"source\":").append(jsonString(source == null ? "" : source.name))
+                        .append(",\"state\":").append(jsonString(feedback == null ? "UNKNOWN" : feedback.state()))
+                        .append(",\"reason\":").append(jsonString(feedback == null ? "" : feedback.reason()))
+                        .append(",\"loaded\":").append(feedback != null && feedback.loaded())
+                        .append(",\"moving\":").append(feedback != null && feedback.moving())
+                        .append(",\"blocked\":").append(feedback != null && feedback.blocked())
+                        .append(",\"distance\":").append(feedback == null ? -1.0D : feedback.distance())
                         .append('}');
+            }
+            b.append("],\"entityIds\":[");
+            for (int i = 0; i < physicalIds.size(); i++) {
+                if (i > 0) b.append(',');
+                b.append(jsonString(physicalIds.get(i)));
             }
             b.append("],\"sourceSquads\":[");
             boolean firstSource = true;
-            if (s.transientSelection) {
-                Set<String> sources = new LinkedHashSet<>();
-                for (String member : s.members) {
-                    Squad canonical = squadOf(member);
-                    if (canonical != null) sources.add(canonical.name);
-                }
-                for (String source : sources) {
-                    if (!firstSource) b.append(',');
-                    firstSource = false;
-                    b.append(jsonString(source));
-                }
+            if (s.transientSelection) for (String source : sources) {
+                if (!firstSource) b.append(',');
+                firstSource = false;
+                b.append(jsonString(source));
             }
             b.append("]}");
         }
