@@ -432,6 +432,50 @@ class SquadRosterTest {
     }
 
     @Test
+    void temporaryBattleGroupAppearsInOwnerSnapshotWithExactRecipientsAndOrigins() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First company", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second company", java.util.List.of("c", "d"));
+
+        Squads.Squad group = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "c", "d"),
+                new Squads.Order(Squads.Kind.MOVE, 20, 30, ""));
+        String snapshot = squads.viewCardsJson("owner");
+
+        assertTrue(group.transientSelection);
+        assertTrue(snapshot.contains("\\"transient\\":true"));
+        assertTrue(snapshot.contains("\\"state\\":\\"ACCEPTED\\""));
+        assertTrue(snapshot.contains("\\"id\\":\\"a\\""));
+        assertTrue(snapshot.contains("\\"id\\":\\"c\\""));
+        assertTrue(snapshot.contains("\\"source\\":\\"First company\\""));
+        assertTrue(snapshot.contains("\\"source\\":\\"Second company\\""));
+        assertFalse(squads.viewCardsJson("another-owner").contains(group.id));
+        assertTrue(squads.controlledMembers(first).isEmpty());
+        assertTrue(squads.controlledMembers(second).isEmpty());
+        assertSame(first, squads.squadOf("a"));
+        assertSame(second, squads.squadOf("c"));
+    }
+
+    @Test
+    void completedTemporaryGroupRemainsVisibleButLeavesExecutionLoop() {
+        Squads squads = new Squads();
+        Squads.Squad permanent = squads.create("owner", "Company", java.util.List.of("a", "b"));
+        Squads.Squad group = squads.commandBattleGroup("owner", java.util.List.of("a", "b"),
+                new Squads.Order(Squads.Kind.MOVE, 20, 30, ""));
+
+        squads.completeCurrent(group.id);
+
+        assertTrue(group.finishedTransient);
+        assertEquals("COMPLETED", group.executionState);
+        assertTrue(squads.viewCardsJson("owner").contains(group.id),
+                "terminal feedback remains visible until the next explicit command selection");
+        assertFalse(squads.executionSquads().contains(group),
+                "completed overlays must not keep consuming controller budget");
+        assertTrue(squads.controlledMembers(permanent).isEmpty(),
+                "completed temporary recipients remain detached until a permanent squad order");
+    }
+
+    @Test
     void transientBattleGroupCanBeReplacedByNewSelectionWithoutChangingCanonicalRoster() {
         Squads squads = new Squads();
         Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("a", "b", "c"));
