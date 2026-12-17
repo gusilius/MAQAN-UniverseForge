@@ -137,6 +137,7 @@ final class TroopController {
                 if (troop != null && troop.isAlive()) alive.add(troop);
             }
             ExternalMobController.step(server, s);
+            NpcBodyOrders.step(server, s);
             // Include every canonical participant kind (troop, character, worker,
             // external mob), not only loaded physical troop entities.
             rosterParticipantCount += canonicalRoster.size();
