@@ -812,6 +812,17 @@ public final class Squads {
                 firstMember = false;
                 b.append(jsonString(member));
             }
+            b.append("],\"recipients\":[");
+            boolean firstRecipient = true;
+            for (String member : s.members) {
+                if (!firstRecipient) b.append(',');
+                firstRecipient = false;
+                Squad source = squadOf(member);
+                b.append("{\"id\":").append(jsonString(member))
+                        .append(",\"kind\":\"TROOP\"")
+                        .append(",\"source\":").append(jsonString(source == null ? "" : source.name))
+                        .append('}');
+            }
             b.append("],\"sourceSquads\":[");
             boolean firstSource = true;
             if (s.transientSelection) {
