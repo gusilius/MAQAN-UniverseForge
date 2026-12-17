@@ -58,7 +58,57 @@ public final class Squads {
         /** Members temporarily ordered outside their permanent formation; persisted until a squad-wide order. */
         public final Set<String> detachedMembers = new LinkedHashSet<>();
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
-        public final List<MemberRef> roster = new ArrayList<>();
+        public final List<MemberRef> roster = new RosterList();
+
+        private final class RosterList extends ArrayList<MemberRef> {
+            @Override public boolean add(MemberRef member) {
+                boolean changed = super.add(member);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+            @Override public void add(int index, MemberRef member) {
+                super.add(index, member);
+                formationSlotsDirty = true;
+            }
+            @Override public boolean addAll(Collection<? extends MemberRef> members) {
+                boolean changed = super.addAll(members);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+            @Override public boolean addAll(int index, Collection<? extends MemberRef> members) {
+                boolean changed = super.addAll(index, members);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+            @Override public MemberRef set(int index, MemberRef member) {
+                MemberRef previous = super.set(index, member);
+                if (!Objects.equals(previous, member)) formationSlotsDirty = true;
+                return previous;
+            }
+            @Override public MemberRef remove(int index) {
+                MemberRef removed = super.remove(index);
+                formationSlotsDirty = true;
+                return removed;
+            }
+            @Override public boolean remove(Object member) {
+                boolean changed = super.remove(member);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+            @Override public void clear() {
+                if (!isEmpty()) { super.clear(); formationSlotsDirty = true; }
+            }
+            @Override public boolean removeAll(Collection<?> members) {
+                boolean changed = super.removeAll(members);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+            @Override public boolean retainAll(Collection<?> members) {
+                boolean changed = super.retainAll(members);
+                if (changed) formationSlotsDirty = true;
+                return changed;
+            }
+        }
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
         /** Persistent distance between canonical formation slots (blocks). */
         public double formationSpacing = 1.7D;
