@@ -463,6 +463,7 @@ public class TroopsMod {
         CAMPAIGN_BRIDGES.clear();
         // Do not retain entity/goal references across integrated-server shutdowns.
         ExternalMobController.clear();
+        TroopController.clearFormationPlans();
         save();
         CAMPAIGN_BATTLES.clear();
         CAMPAIGN_SESSIONS.clear();
