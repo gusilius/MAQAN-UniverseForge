@@ -241,6 +241,108 @@ final class NpcBodyOrders {
         return accepted > 0 ? ActionResult.ok(summary) : ActionResult.fail(summary);
     }
 
+    /**
+     * Polls the physical NPC executor after command dispatch. A successful reflective
+     * method call is only acceptance; this publishes navigation/target completion.
+     */
+    static void step(net.minecraft.server.MinecraftServer server, Squads.Squad squad) {
+        if (server == null || squad == null) return;
+        Squads.Order order = squad.current();
+        for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
+            if (member.kind() != Squads.MemberKind.CHARACTER) continue;
+            UUID physicalId;
+            try {
+                String raw = TroopsMod.SQUADS.recipientEntityId(squad, member);
+                physicalId = raw == null || raw.isBlank() ? null : UUID.fromString(raw);
+            } catch (IllegalArgumentException invalid) {
+                physicalId = null;
+            }
+            Entity entity = physicalId == null ? null : TroopsMod.find(physicalId);
+            if (!(entity instanceof net.minecraft.world.entity.Mob mob) || !mob.isAlive()) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("WAITING", "Физическое тело NPC не загружено", false,
+                                false, false, -1.0D));
+                continue;
+            }
+            String authority = controller(mob);
+            if (authority.isBlank()) authority = owner(mob);
+            if (!squad.owner.equals(authority)) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("REJECTED", "Полномочия управления NPC изменились", true,
+                                false, true, -1.0D));
+                continue;
+            }
+            if (order == null) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("IDLE", "", true, false, false, -1.0D));
+                continue;
+            }
+
+            net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
+            boolean moving = navigation != null && !navigation.isDone();
+            boolean blocked = navigation != null && navigation.isStuck();
+            boolean completed = false;
+            double distance = -1.0D;
+            String reason = "";
+            switch (order.kind()) {
+                case MOVE, RETREAT, REFORM, ATTACK_MOVE, PATROL -> {
+                    distance = Math.sqrt(mob.distanceToSqr(order.x(), mob.getY(), order.z()));
+                    completed = distance <= 1.5D && !moving;
+                }
+                case FOLLOW -> {
+                    UUID targetId = parseTarget(order.target(), squad.owner);
+                    Entity target = targetId == null ? null
+                            : mob.level() instanceof net.minecraft.server.level.ServerLevel level
+                            ? level.getEntity(targetId) : null;
+                    if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                            || !living.isAlive() || target == mob) {
+                        blocked = true;
+                        reason = "Цель следования недоступна в текущем измерении";
+                    } else {
+                        distance = Math.sqrt(mob.distanceToSqr(target));
+                        // FOLLOW is persistent: being within formation distance is a
+                        // stable wait state, not completion of the order.
+                        if (distance <= 3.5D) moving = false;
+                    }
+                }
+                case ATTACK -> {
+                    UUID targetId = parseTarget(order.target(), "");
+                    Entity target = targetId == null ? null
+                            : mob.level() instanceof net.minecraft.server.level.ServerLevel level
+                            ? level.getEntity(targetId) : null;
+                    if (target == null) {
+                        reason = "Ожидается загрузка цели атаки";
+                    } else if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                            || !living.isAlive()) {
+                        completed = true;
+                    } else {
+                        distance = Math.sqrt(mob.distanceToSqr(target));
+                        moving = mob.getTarget() == target || moving;
+                    }
+                }
+                case GUARD, HOLD -> {
+                    completed = !moving && (mob.getTarget() == null || !mob.getTarget().isAlive());
+                }
+                case STOP -> completed = !moving && mob.getTarget() == null;
+                default -> { }
+            }
+            if (blocked && reason.isBlank()) reason = "Навигация NPC сообщает о застревании";
+            else if (!blocked && !completed && !moving && reason.isBlank())
+                reason = "NPC принял приказ; ожидает следующего действия";
+            String state = blocked ? "STUCK" : completed ? "COMPLETED"
+                    : moving ? "EXECUTING" : "WAITING";
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                    new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
+        }
+    }
+
+    private static UUID parseTarget(String value, String fallback) {
+        String raw = value == null || value.isBlank() ? fallback : value;
+        if (raw == null || raw.isBlank()) return null;
+        try { return UUID.fromString(raw); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
     static ActionResult work(ServerPlayer player, OrderPacket packet) {
         String[] parts = packet.target().split(",", -1);
         if (parts.length != 3) return ActionResult.fail("Неверные координаты рабочей задачи");
