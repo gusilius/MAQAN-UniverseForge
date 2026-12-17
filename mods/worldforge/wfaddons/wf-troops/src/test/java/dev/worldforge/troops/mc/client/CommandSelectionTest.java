@@ -34,14 +34,29 @@ class CommandSelectionTest {
     }
 
     @Test
-    void shiftSelectingSquadMemberTemporarilyReplacesSquadWithThatIndividualOnly() {
+    void shiftSelectingSquadMemberConvertsWholeTemporarySquadToIndividuals() {
         CommandSelection selection = new CommandSelection();
         selection.applyResolved("squad-a", List.of("a1", "a2", "a3"), 0);
         selection.selectIndividual("a2", true);
 
         assertTrue(selection.squads().isEmpty());
-        assertEquals(List.of("a2"), selection.individualIds());
-        assertEquals(1, selection.objectCount());
+        assertEquals(List.of("a1", "a2", "a3"), selection.individualIds());
+        assertEquals(3, selection.objectCount());
+        assertEquals(List.of("a1", "a2", "a3"), selection.entityIds());
+    }
+
+    @Test
+    void shiftConvertingSquadAtSelectionLimitNeverDropsClickedMember() {
+        CommandSelection selection = new CommandSelection();
+        List<String> members = java.util.stream.IntStream.range(0, 200)
+                .mapToObj(i -> "unit-" + i).toList();
+        selection.applyResolved("large-squad", members, 0);
+        selection.selectIndividual("unit-199", true);
+
+        assertTrue(selection.squads().isEmpty());
+        assertEquals(200, selection.individualIds().size());
+        assertTrue(selection.individualIds().contains("unit-199"));
+        assertEquals(200, selection.entityIds().size());
     }
 
     @Test
