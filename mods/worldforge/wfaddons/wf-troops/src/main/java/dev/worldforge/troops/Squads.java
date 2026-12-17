@@ -140,6 +140,10 @@ public final class Squads {
         public int leadershipRank;
         /** Ephemeral RTS selection overlay; never changes canonical squad membership. */
         public boolean transientSelection;
+        /** Ephemeral server-authoritative execution feedback; never persisted in the canonical roster snapshot. */
+        public String executionState = "IDLE";
+        public String executionReason = "";
+        public int executionLoaded, executionTotal, executionMoving, executionBlocked, executionWaiting;
         public double patrolOriginX,patrolOriginZ,patrolDestinationX,patrolDestinationZ;
         public boolean patrolReturning;
         Squad(String id, String name, String owner) {
@@ -493,7 +497,11 @@ public final class Squads {
         // Any ordinary command returns to the canonical preset footprint. A drag
         // deployment is a temporary override, never a mutation of the base preset.
         if (o.kind() != Kind.REFORM) s.deploymentSlots.clear();
-        if (o.kind() == Kind.STOP) { s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o); return; }
+        if (o.kind() == Kind.STOP) {
+            s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o);
+            s.executionState = "ACCEPTED"; s.executionReason = "";
+            return;
+        }
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
             s.patrolOriginZ=Double.isFinite(s.cz)?s.cz:0;
@@ -502,6 +510,8 @@ public final class Squads {
         }
         if (!queue) s.queue.clear();
         s.queue.addLast(o);
+        s.executionState = queue && s.queue.size() > 1 ? "QUEUED" : "ACCEPTED";
+        s.executionReason = "";
     }
 
     /** Temporary RTS overlay: execution takeover without changing permanent membership. */
@@ -731,6 +741,8 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
+        s.executionState = s.queue.isEmpty() ? "COMPLETED" : "QUEUED";
+        s.executionReason = "";
         if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
     }
 
@@ -756,27 +768,56 @@ public final class Squads {
         return out.append('"').toString();
     }
 
-    /** Compact owner-scoped UI catalogue; member identities are fetched only on explicit selection. */
+    /** Owner-scoped execution catalogue. Temporary groups are visible but remain ephemeral. */
     public String viewCardsJson(String owner) {
         StringBuilder b = new StringBuilder("[");
         boolean first = true;
-        for (Squad s : of(owner)) {
+        for (Squad s : squads.values()) {
+            if (s == null || !Objects.equals(owner, s.owner)) continue;
             if (!first) b.append(',');
             first = false;
             Order order = s.current();
             b.append("{\"id\":").append(jsonString(s.id))
-                    .append(",\"name\":").append(jsonString(s.name))
-                    .append(",\"n\":").append(memberCount(s))
+                    .append(",\"name\":").append(jsonString(s.transientSelection ? "Временная группа" : s.name))
+                    .append(",\"n\":").append(s.transientSelection ? s.members.size() : memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"columns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
-                    // The tactical front is squad state, not an average of combat-facing bodies.
                     .append(",\"yaw\":").append(Double.isFinite(s.yaw) ? s.yaw : 0.0D)
                     .append(",\"stance\":").append(jsonString(s.stance.title))
-                    .append(",\"order\":").append(jsonString(order == null ? "Ожидает" : order.kind().title))
+                    .append(",\"order\":").append(jsonString(order == null ? "Нет активного приказа" : order.kind().title))
                     .append(",\"queueCount\":").append(Math.max(0, s.queue.size() - (order == null ? 0 : 1)))
                     .append(",\"transient\":").append(s.transientSelection)
-                    .append(",\"leader\":").append(jsonString(s.leaderCharacterId)).append('}');
+                    .append(",\"state\":").append(jsonString(s.executionState))
+                    .append(",\"reason\":").append(jsonString(s.executionReason))
+                    .append(",\"loaded\":").append(s.executionLoaded)
+                    .append(",\"total\":").append(s.executionTotal)
+                    .append(",\"moving\":").append(s.executionMoving)
+                    .append(",\"blocked\":").append(s.executionBlocked)
+                    .append(",\"waiting\":").append(s.executionWaiting)
+                    .append(",\"leader\":").append(jsonString(s.leaderCharacterId))
+                    .append(",\"members\":[");
+            boolean firstMember = true;
+            for (String member : s.members) {
+                if (!firstMember) b.append(',');
+                firstMember = false;
+                b.append(jsonString(member));
+            }
+            b.append("],\"sourceSquads\":[");
+            boolean firstSource = true;
+            if (s.transientSelection) {
+                Set<String> sources = new LinkedHashSet<>();
+                for (String member : s.members) {
+                    Squad canonical = squadOf(member);
+                    if (canonical != null) sources.add(canonical.name);
+                }
+                for (String source : sources) {
+                    if (!firstSource) b.append(',');
+                    firstSource = false;
+                    b.append(jsonString(source));
+                }
+            }
+            b.append("]}");
         }
         return b.append(']').toString();
     }
