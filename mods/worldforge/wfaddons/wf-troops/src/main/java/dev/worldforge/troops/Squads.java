@@ -316,10 +316,17 @@ public final class Squads {
             if (existing != null && existing >= 0 && existing < MAX_SIZE)
                 firstOwnerBySlot.putIfAbsent(existing, rosterMember);
         }
-        // Bulk List operations (removeIf/subList/replaceAll) must not leave orphaned
-        // slots behind. Orphans inflate the footprint and can strand new members
-        // in high indexes after repeated roster edits.
-        squad.formationSlots.keySet().removeIf(key -> !rosterKeys.contains(key));
+        // Temporary overlays reserve slots for unselected members of their source
+        // squads. Their slot map is a frozen deployment snapshot, not a roster map.
+        // For canonical squads, prune only valid orphaned slots; preserve corrupt
+        // legacy values untouched while excluding them from occupancy below.
+        if (squad.transientSelection) {
+            squad.formationSlotsDirty = false;
+            return;
+        }
+        squad.formationSlots.entrySet().removeIf(entry ->
+                !rosterKeys.contains(entry.getKey()) && entry.getValue() != null
+                        && entry.getValue() >= 0 && entry.getValue() < MAX_SIZE);
         boolean[] occupied = new boolean[MAX_SIZE];
         for (Integer slot : firstOwnerBySlot.keySet()) occupied[slot] = true;
         for (MemberRef rosterMember : squad.roster) {
@@ -338,6 +345,7 @@ public final class Squads {
     public int formationSlot(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
         if (squad == null || member == null) return -1;
+        if (squad.formationSlotsDirty) normalizeFormationSlots(squadId);
         Integer slot = readFormationSlot(squad, member);
         return slot == null || slot < 0 || slot >= MAX_SIZE ? -1 : slot;
     }
@@ -470,12 +478,14 @@ public final class Squads {
     public List<String> controlledMembers(Squad squad) {
         if (squad == null) return List.of();
         if (squad.transientSelection) return squad.finishedTransient ? List.of() : List.copyOf(squad.members);
-        List<String> result = new ArrayList<>(squad.members.size());
-        for (String member : squad.members)
-            if (!transientByMember.containsKey(member)
-                    && !transientByRosterMember.containsKey(new MemberRef(MemberKind.TROOP, member))
-                    && !squad.detachedMembers.contains(member)) result.add(member);
-        return result;
+        // A temporary selection owns the canonical squad's command lease as a whole.
+        // Never let the permanent controller issue a competing order to unselected
+        // members while a subset is being repositioned as one battle group.
+        if (squad.members.stream().anyMatch(member -> transientByMember.containsKey(member)
+                || squad.detachedMembers.contains(member)
+                || transientByRosterMember.containsKey(new MemberRef(MemberKind.TROOP, member))))
+            return List.of();
+        return List.copyOf(squad.members);
     }
 
     /** Adds typed participants to an existing ephemeral controller without changing canonical rosters. */
@@ -533,8 +543,12 @@ public final class Squads {
     public List<MemberRef> controlledRosterMembers(Squad squad) {
         if (squad == null || squad.finishedTransient) return List.of();
         if (squad.transientSelection) return List.copyOf(squad.roster);
-        return squad.roster.stream().filter(member -> !isTransientControlled(member)
-                && !squad.detachedMembers.contains(member.id())).toList();
+        // The temporary controller owns the selected squad's entire execution lease.
+        // Its unselected members must not continue receiving the old squad order.
+        if (squad.roster.stream().anyMatch(member -> isTransientControlled(member)
+                || (member.kind() == MemberKind.TROOP && squad.detachedMembers.contains(member.id()))))
+            return List.of();
+        return List.copyOf(squad.roster);
     }
 
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
@@ -710,10 +724,26 @@ public final class Squads {
         String temporaryId = "rts" + counter++;
         Squad overlay = new Squad(temporaryId, "Боевая группа " + temporaryId.substring(3), owner);
         overlay.transientSelection = true;
+        Map<Squad, Map<MemberRef, Integer>> sourceSlotMaps = new IdentityHashMap<>();
+        boolean[] reservedSlots = new boolean[MAX_SIZE];
         for (MemberRef member : selected) {
             Squad canonical = member.kind() == MemberKind.TROOP
                     ? squadOf(member.id()) : memberSquadOf(member);
             if (canonical == null || !owner.equals(canonical.owner)) continue;
+            Map<MemberRef, Integer> remappedSlots = sourceSlotMaps.get(canonical);
+            if (remappedSlots == null) {
+                remappedSlots = new LinkedHashMap<>();
+                for (MemberRef sourceMember : canonical.roster) {
+                    Integer sourceSlot = readFormationSlot(canonical, sourceMember);
+                    int targetSlot = sourceSlot != null && sourceSlot >= 0 && sourceSlot < MAX_SIZE
+                            && !reservedSlots[sourceSlot] ? sourceSlot : firstFreeFormationSlot(reservedSlots);
+                    if (targetSlot < 0) break;
+                    remappedSlots.put(sourceMember, targetSlot);
+                    overlay.formationSlots.put(formationSlotKey(sourceMember), targetSlot);
+                    reservedSlots[targetSlot] = true;
+                }
+                sourceSlotMaps.put(canonical, remappedSlots);
+            }
             if (overlay.roster.isEmpty()) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
@@ -728,17 +758,11 @@ public final class Squads {
                 overlay.yaw = canonical.yaw;
             }
             overlay.roster.add(member);
+            Integer stableSlot = remappedSlots.get(member);
             if (member.kind() == MemberKind.TROOP) {
                 overlay.members.add(member.id());
-                String slotKey = formationSlotKey(member);
-                Integer stableSlot = readFormationSlot(canonical, member);
-                if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
-                    overlay.formationSlots.put(slotKey, stableSlot);
                 transientByMember.put(member.id(), overlay.id);
             } else {
-                Integer stableSlot = readFormationSlot(canonical, member);
-                if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
-                    overlay.formationSlots.put(formationSlotKey(member), stableSlot);
                 transientByRosterMember.put(member, overlay.id);
             }
             String physicalId = physicalEntityIds.get(member);
@@ -882,11 +906,15 @@ public final class Squads {
      */
     private void finishTransient(Squad overlay) {
         if (overlay == null || !overlay.transientSelection) return;
+        boolean mixedOverlay = overlay.roster.stream().anyMatch(member -> member.kind() != MemberKind.TROOP);
         for (MemberRef member : new ArrayList<>(overlay.roster)) {
             if (member.kind() == MemberKind.TROOP) {
                 transientByMember.remove(member.id(), overlay.id);
                 Squad canonical = squadOf(member.id());
-                if (canonical != null) canonical.detachedMembers.add(member.id());
+                // Preserve the historical troop-only selection lease semantics.
+                // Mixed groups return all participant kinds to their canonical
+                // controller when the common order completes.
+                if (canonical != null && !mixedOverlay) canonical.detachedMembers.add(member.id());
             } else {
                 transientByRosterMember.remove(member, overlay.id);
             }
