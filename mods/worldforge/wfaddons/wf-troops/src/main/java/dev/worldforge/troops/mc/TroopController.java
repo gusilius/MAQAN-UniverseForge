@@ -146,23 +146,45 @@ final class TroopController {
             s.executionBlocked = 0;
             s.executionWaiting = 0;
             for (Squads.MemberRef member : canonicalRoster) {
-                // This controller reports physical troop/external-mob availability.
-                // Character and worker adapters own their own lifecycle and are not
-                // counted as unloaded merely because their IDs are not entity UUIDs.
-                if (member.kind() != Squads.MemberKind.TROOP
-                        && member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
+                // Count the complete typed roster. CHARACTER and WORKER IDs are
+                // canonical domain identities, so resolve their physical UUID through
+                // the transient recipient map instead of parsing the domain ID.
                 s.executionTotal++;
-                boolean loaded = false;
+                String physicalId = TroopsMod.SQUADS.recipientEntityId(s, member);
+                UUID entityId = safeUuid(physicalId);
+                Entity entity = null;
                 if (member.kind() == Squads.MemberKind.TROOP) {
-                    TroopEntity entity = TroopsMod.LIVE.get(member.id());
-                    loaded = entity != null && entity.isAlive();
-                } else {
-                    UUID id = safeUuid(member.id());
-                    Entity entity = id == null ? null : TroopsMod.find(id);
-                    loaded = entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive();
+                    TroopEntity troop = TroopsMod.LIVE.get(member.id());
+                    entity = troop != null && troop.isAlive() ? troop : null;
+                } else if (entityId != null) {
+                    Entity resolved = TroopsMod.find(entityId);
+                    if (resolved instanceof net.minecraft.world.entity.LivingEntity living
+                            && living.isAlive()) entity = resolved;
                 }
-                if (loaded) s.executionLoaded++;
-                else s.executionWaiting++;
+                boolean loaded = entity != null;
+                Squads.ParticipantFeedback previous = s.participantFeedback.get(member);
+                boolean blocked = previous != null && previous.blocked();
+                boolean moving = false;
+                double distance = previous == null ? -1.0D : previous.distance();
+                String state = previous == null ? (loaded ? "LOADED" : "WAITING") : previous.state();
+                String reason = previous == null
+                        ? (loaded ? "Сущность загружена; ожидается подтверждение исполнительного адаптера"
+                                  : "Сущность участника не загружена в текущем измерении")
+                        : previous.reason();
+                if (loaded) {
+                    net.minecraft.world.phys.Vec3 velocity = entity.getDeltaMovement();
+                    moving = velocity.x * velocity.x + velocity.z * velocity.z > 0.0025D;
+                    s.executionLoaded++;
+                    if (moving) s.executionMoving++;
+                } else {
+                    s.executionWaiting++;
+                    state = "WAITING";
+                    reason = "Физическая сущность участника сейчас не загружена";
+                    blocked = false;
+                }
+                if (blocked) s.executionBlocked++;
+                TroopsMod.SQUADS.setParticipantFeedback(s.id, member,
+                        new Squads.ParticipantFeedback(state, reason, loaded, moving, blocked, distance));
             }
             if (alive.isEmpty()) {
                 if (s.current() != null) {
