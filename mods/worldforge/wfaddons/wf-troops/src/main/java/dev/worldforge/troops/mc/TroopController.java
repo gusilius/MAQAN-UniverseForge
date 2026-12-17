@@ -346,9 +346,9 @@ final class TroopController {
         }
     }
 
-    private record FormationPlanKey(int levelIdentity, String squadId, long rosterRevision,
-                                    long centerX, long centerZ, long yaw, int type,
-                                    long spacing, int columns, int slotCount) {}
+    private record FormationPlanKey(net.minecraft.world.level.LevelReader level, String squadId,
+                                    long rosterRevision, long centerX, long centerZ, long yaw,
+                                    int type, long spacing, int columns, int slotCount) {}
     private record CachedFormationPlan(List<double[]> positions, Set<Long> dependencyChunks) {}
 
     /** Bounded server-thread LRU: geometry and terrain resolution are shared by all order paths. */
@@ -363,10 +363,9 @@ final class TroopController {
     /** Invalidate only plans whose bounded terrain probes touched this chunk. */
     static void invalidateFormationChunk(net.minecraft.world.level.LevelAccessor level, int chunkX, int chunkZ) {
         if (level == null || level.isClientSide()) return;
-        int identity = System.identityHashCode(level);
         long chunkKey = net.minecraft.world.level.ChunkPos.asLong(chunkX, chunkZ);
         FORMATION_PLANS.entrySet().removeIf(entry ->
-                entry.getKey().levelIdentity() == identity
+                entry.getKey().level() == level
                         && entry.getValue().dependencyChunks().contains(chunkKey));
     }
 
@@ -383,7 +382,7 @@ final class TroopController {
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
                 Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
         double formationSpacing = spacing(squad);
-        FormationPlanKey key = new FormationPlanKey(System.identityHashCode(level), squad.id,
+        FormationPlanKey key = new FormationPlanKey(level, squad.id,
                 squad.formationRevision(), Double.doubleToLongBits(cx), Double.doubleToLongBits(cz),
                 Double.doubleToLongBits(yaw), squad.formation.ordinal(),
                 Double.doubleToLongBits(formationSpacing), squad.formationColumns, slotCount);
