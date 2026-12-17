@@ -752,7 +752,9 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
-        s.executionState = s.queue.isEmpty() ? "COMPLETED" : "QUEUED";
+        // The next queued order becomes active immediately; queueCount separately
+        // reports only the commands still waiting behind it.
+        s.executionState = s.queue.isEmpty() ? "COMPLETED" : "EXECUTING";
         s.executionReason = "";
         if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
     }
