@@ -476,6 +476,44 @@ public final class Squads {
         return result;
     }
 
+    /** Adds typed participants to an existing ephemeral controller without changing canonical rosters. */
+    public boolean addTransientMembers(String owner, String squadId, Collection<MemberRef> members,
+                                       Map<MemberRef, String> physicalEntityIds) {
+        Squad overlay = squads.get(squadId);
+        if (overlay == null || !overlay.transientSelection || overlay.finishedTransient
+                || owner == null || !owner.equals(overlay.owner) || members == null
+                || physicalEntityIds == null) return false;
+        for (MemberRef member : members) {
+            if (member == null || member.kind() == MemberKind.TROOP
+                    || overlay.roster.contains(member)) continue;
+            Squad canonical = memberSquadOf(member);
+            if (canonical == null || !owner.equals(canonical.owner)) continue;
+            if (overlay.roster.size() >= MAX_SIZE) break;
+            if (overlay.roster.isEmpty()) {
+                overlay.formation = canonical.formation;
+                overlay.formationSpacing = canonical.formationSpacing;
+                overlay.formationColumns = canonical.formationColumns;
+                overlay.stance = canonical.stance;
+                overlay.realm = canonical.realm;
+                overlay.cx = canonical.cx;
+                overlay.cz = canonical.cz;
+                overlay.yaw = canonical.yaw;
+            }
+            overlay.roster.add(member);
+            Integer stableSlot = readFormationSlot(canonical, member);
+            if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
+                overlay.formationSlots.put(formationSlotKey(member), stableSlot);
+            transientByRosterMember.put(member, overlay.id);
+            String entityId = physicalEntityIds.get(member);
+            if (entityId != null && !entityId.isBlank()) overlay.recipientEntities.put(member, entityId);
+            overlay.participantFeedback.put(member, new ParticipantFeedback(
+                    "ACCEPTED", "Приказ принят адаптером; ожидается подтверждение исполнения",
+                    entityId != null && !entityId.isBlank(), false, false, -1.0D));
+        }
+        overlay.initial = overlay.roster.size();
+        return !overlay.roster.isEmpty();
+    }
+
     public boolean isTransientControlled(MemberRef member) {
         return member != null && (member.kind() == MemberKind.TROOP
                 ? transientByMember.containsKey(member.id())
