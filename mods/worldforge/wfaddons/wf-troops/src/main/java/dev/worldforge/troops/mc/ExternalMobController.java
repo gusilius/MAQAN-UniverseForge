@@ -790,15 +790,15 @@ public final class ExternalMobController {
             catch (IllegalArgumentException invalid) { continue; }
             Entity entity = TroopsMod.find(id);
             if (!(entity instanceof Mob mob) || !mob.isAlive()) {
-                if (squad.transientSelection) TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
                         new Squads.ParticipantFeedback("WAITING", "Моб не загружен или UUID недоступен", false,
                                 false, false, -1.0D));
                 continue;
             }
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.owner.equals(data.getString(OWNER))) {
-                if (squad.transientSelection) TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
-                        new Squads.ParticipantFeedback("BLOCKED", "Владелец моба не совпадает с владельцем группы",
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("REJECTED", "Владелец моба не совпадает с владельцем группы",
                                 true, false, true, -1.0D));
                 continue;
             }
@@ -821,21 +821,51 @@ public final class ExternalMobController {
             }
             if (memberOrder == null) { detachCommandGoals(mob); restoreCustomAi(mob); }
             else attach(mob, squad, memberOrder);
-            if (squad.transientSelection) {
-                boolean blocked = memberOrder != null && (mob.getNavigation() == null
-                        || mob.getNavigation().isStuck());
-                boolean moving = memberOrder != null && !blocked
-                        && mob.getNavigation() != null && !mob.getNavigation().isDone();
-                double distance = memberOrder == null ? 0.0D
-                        : memberOrder.kind() == Squads.Kind.MOVE || memberOrder.kind() == Squads.Kind.REFORM
-                        ? Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z())) : -1.0D;
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
-                        new Squads.ParticipantFeedback(blocked ? "BLOCKED"
-                                : memberOrder == null ? "COMPLETED" : moving ? "EXECUTING" : "WAITING",
-                                blocked ? "Навигация моба сообщает о застревании"
-                                        : memberOrder == null ? "" : moving ? "" : "Навигация ожидает следующего шага",
-                                true, moving, blocked, distance));
+            // Adapter feedback is authoritative for permanent and temporary groups.
+            // A completed path is not enough: verify the requested destination/target.
+            net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
+            boolean blocked = memberOrder != null && (navigation == null || navigation.isStuck());
+            boolean moving = memberOrder != null && !blocked && navigation != null && !navigation.isDone();
+            boolean completed = memberOrder == null || memberOrder.kind() == Squads.Kind.STOP
+                    || memberOrder.kind() == Squads.Kind.HOLD;
+            double distance = -1.0D;
+            String reason = "";
+            if (memberOrder != null) {
+                switch (memberOrder.kind()) {
+                    case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                        distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
+                        completed |= distance <= 1.5D;
+                    }
+                    case FOLLOW, GUARD -> {
+                        UUID followId = parseUuid(memberOrder.target().isBlank() ? squad.owner : memberOrder.target());
+                        Entity followed = findInMobLevel(mob, followId);
+                        if (!(followed instanceof LivingEntity living) || !living.isAlive() || followed == mob) {
+                            blocked = true;
+                            reason = "Цель следования недоступна в текущем измерении";
+                        } else {
+                            distance = Math.sqrt(mob.distanceToSqr(followed));
+                            completed |= distance <= 4.0D;
+                        }
+                    }
+                    case ATTACK -> {
+                        Entity target = findInMobLevel(mob, parseUuid(memberOrder.target()));
+                        if (!(target instanceof LivingEntity living) || !living.isAlive() || target == mob) {
+                            blocked = true;
+                            reason = "Цель атаки недоступна или уже уничтожена";
+                        } else {
+                            distance = Math.sqrt(mob.distanceToSqr(target));
+                            completed |= !living.isAlive();
+                        }
+                    }
+                    default -> { }
+                }
             }
+            String state = blocked ? "STUCK" : completed ? "COMPLETED"
+                    : moving ? "EXECUTING" : "WAITING";
+            if (blocked && reason.isBlank()) reason = "Навигация моба сообщает о застревании";
+            else if (!blocked && !completed && !moving) reason = "Навигация ожидает следующего шага";
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                    new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
         }
     }
 
