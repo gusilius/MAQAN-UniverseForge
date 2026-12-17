@@ -37,6 +37,8 @@ final class FormationOrders {
         // layouts made several selected squads overlap and disagreed with the client ghost.
         private List<double[]> groupPositions;
         private final ServerLevel level;
+        private final java.util.Map<Participant, Integer> participantSlots = new java.util.IdentityHashMap<>();
+        private final java.util.Map<Squads.Squad, List<Participant>> participantsBySquad = new java.util.IdentityHashMap<>();
 
         private Context(List<Participant> participants, double centerX, double centerZ,
                         double yaw, Formations.Type type, double spacing, int columns, ServerLevel level) {
@@ -48,10 +50,18 @@ final class FormationOrders {
             this.spacing = Math.max(1.35D, Math.min(2.15D, spacing));
             this.columns = Math.max(0, Math.min(Squads.MAX_SIZE, columns));
             this.level = level;
+            Map<Squads.Squad, List<Participant>> grouped = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < this.participants.size(); i++) {
+                Participant participant = this.participants.get(i);
+                participantSlots.put(participant, i);
+                if (participant.squad() != null)
+                    grouped.computeIfAbsent(participant.squad(), ignored -> new ArrayList<>()).add(participant);
+            }
+            grouped.forEach((squad, members) -> participantsBySquad.put(squad, List.copyOf(members)));
         }
 
         List<Participant> inGroup(Squads.Squad squad) {
-            return participants.stream().filter(p -> p.squad() == squad).toList();
+            return participantsBySquad.getOrDefault(squad, List.of());
         }
 
         double[] groupCenter(Squads.Squad squad) {
@@ -66,7 +76,7 @@ final class FormationOrders {
         int formationSize(Squads.Squad squad) { return Math.max(1, participants.size()); }
 
         int slot(Participant participant) {
-            return participants.indexOf(participant);
+            return participantSlots.getOrDefault(participant, -1);
         }
 
         List<double[]> positions(Squads.Squad squad) {
