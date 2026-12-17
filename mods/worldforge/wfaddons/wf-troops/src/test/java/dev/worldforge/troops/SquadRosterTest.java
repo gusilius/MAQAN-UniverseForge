@@ -476,6 +476,45 @@ class SquadRosterTest {
     }
 
     @Test
+    void mixedTransientGroupOwnsTypedRecipientsAndRestoresCanonicalControl() {
+        Squads squads = new Squads();
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "char-global-1");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "colony-2:worker-7");
+        Squads.MemberRef external = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB,
+                "00000000-0000-0000-0000-000000000007");
+        Squads.Squad canonical = squads.createMixed("owner", "Mixed", java.util.List.of("troop-1"),
+                java.util.List.of(character, worker, external));
+        java.util.Map<Squads.MemberRef, String> physical = java.util.Map.of(
+                character, "00000000-0000-0000-0000-000000000011",
+                worker, "00000000-0000-0000-0000-000000000012",
+                external, external.id());
+
+        Squads.Squad overlay = squads.commandBattleGroup("owner", java.util.List.of("troop-1"),
+                java.util.List.of(character, worker, external), physical,
+                new Squads.Order(Squads.Kind.MOVE, 40, 50, ""));
+
+        assertTrue(overlay.transientSelection);
+        assertEquals(4, overlay.roster.size());
+        assertEquals(java.util.Set.of("troop-1"), java.util.Set.copyOf(canonical.members));
+        assertEquals(4, squads.controlledRosterMembers(overlay).size());
+        assertTrue(squads.controlledRosterMembers(canonical).isEmpty());
+        String snapshot = squads.viewCardsJson("owner");
+        assertTrue(snapshot.contains("\\"CHARACTER\\""));
+        assertTrue(snapshot.contains("\\"WORKER\\""));
+        assertTrue(snapshot.contains("\\"EXTERNAL_MOB\\""));
+        assertTrue(snapshot.contains("00000000-0000-0000-0000-000000000011"));
+        assertTrue(snapshot.contains("colony-2:worker-7"));
+
+        squads.completeCurrent(overlay.id);
+
+        assertTrue(overlay.finishedTransient);
+        assertEquals("COMPLETED", overlay.executionState);
+        assertEquals(4, squads.controlledRosterMembers(canonical).size());
+        assertTrue(squads.controlledRosterMembers(overlay).isEmpty());
+        assertEquals(4, canonical.roster.size());
+    }
+
+    @Test
     void transientBattleGroupCanBeReplacedByNewSelectionWithoutChangingCanonicalRoster() {
         Squads squads = new Squads();
         Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("a", "b", "c"));
