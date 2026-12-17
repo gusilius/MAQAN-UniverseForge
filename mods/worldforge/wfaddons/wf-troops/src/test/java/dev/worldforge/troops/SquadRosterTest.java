@@ -591,4 +591,39 @@ class SquadRosterTest {
                 "releasing the external mob must not remove the native troop from the squad");
     }
 
+
+    @Test
+    void rosterBulkMutationsInvalidateSlotsAndPruneRemovedIdentities() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Roster", java.util.List.of("a", "b", "c", "d"));
+        java.util.Map<String, Integer> original = new java.util.LinkedHashMap<>();
+        for (String id : java.util.List.of("a", "b", "c", "d")) {
+            original.put(id, squads.ensureFormationSlot(squad.id,
+                    new Squads.MemberRef(Squads.MemberKind.TROOP, id)));
+        }
+
+        squad.roster.removeIf(member -> member.id().equals("b"));
+        assertEquals(-1, squads.formationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
+        int replacement = squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "replacement"));
+        assertEquals(original.get("b"), replacement,
+                "bulk removal must release the removed member's lowest stable slot");
+
+        squad.roster.subList(0, 1).clear();
+        int remaining = squads.ensureFormationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "replacement-2"));
+        assertEquals(original.get("a"), remaining,
+                "sub-list mutations must invalidate roster slots too");
+
+        squad.roster.replaceAll(member -> member.kind() == Squads.MemberKind.TROOP
+                && member.id().equals("c")
+                ? new Squads.MemberRef(Squads.MemberKind.TROOP, "c-replaced") : member);
+        assertEquals(-1, squads.formationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "c")));
+        assertTrue(squads.formationSlot(squad.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "c-replaced")) >= 0);
+        assertEquals(squad.roster.size(), new java.util.HashSet<>(squad.formationSlots.values()).size(),
+                "all surviving roster identities must own unique canonical slots");
+    }
 }
