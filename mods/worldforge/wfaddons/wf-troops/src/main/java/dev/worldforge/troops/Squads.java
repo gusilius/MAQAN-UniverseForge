@@ -175,6 +175,8 @@ public final class Squads {
     private final Map<String, Squad> squads = new LinkedHashMap<>();
     private final Map<String, String> transientByMember = new HashMap<>();
     private final Map<MemberRef, String> transientByRosterMember = new HashMap<>();
+    /** Source squads fully leased by explicit multi-squad battle-group commands. */
+    private final Map<String, String> transientBySourceSquad = new HashMap<>();
     private int counter = 1;
 
     /**
@@ -494,14 +496,22 @@ public final class Squads {
     public List<String> controlledMembers(Squad squad) {
         if (squad == null) return List.of();
         if (squad.transientSelection) return squad.finishedTransient ? List.of() : List.copyOf(squad.members);
-        // A temporary selection owns the canonical squad's command lease as a whole.
-        // Never let the permanent controller issue a competing order to unselected
-        // members while a subset is being repositioned as one battle group.
-        if (squad.members.stream().anyMatch(member -> transientByMember.containsKey(member)
-                || squad.detachedMembers.contains(member)
-                || transientByRosterMember.containsKey(new MemberRef(MemberKind.TROOP, member))))
-            return List.of();
-        return List.copyOf(squad.members);
+        // Explicit battle groups lease each source squad as a whole. Ordinary partial
+        // selections lease only their selected members and leave the rest executable.
+        if (transientBySourceSquad.containsKey(squad.id)) return List.of();
+        List<String> available = new ArrayList<>(squad.members.size());
+        for (String member : squad.members) {
+            MemberRef ref = new MemberRef(MemberKind.TROOP, member);
+            if (transientByMember.containsKey(member) || transientByRosterMember.containsKey(ref)
+                    || squad.detachedMembers.contains(member)) continue;
+            available.add(member);
+        }
+        return List.copyOf(available);
+    }
+
+    private void releaseSourceSquadLeases(String overlayId) {
+        if (overlayId == null || overlayId.isBlank()) return;
+        transientBySourceSquad.entrySet().removeIf(entry -> overlayId.equals(entry.getValue()));
     }
 
     /** Adds typed participants to an existing ephemeral controller without changing canonical rosters. */
@@ -594,6 +604,7 @@ public final class Squads {
 
     private void reclaimTransientMembers(Squad canonical) {
         if (canonical == null || canonical.transientSelection) return;
+        transientBySourceSquad.remove(canonical.id);
         canonical.detachedMembers.clear();
         for (MemberRef member : new ArrayList<>(canonical.roster)) {
             String overlayId = member.kind() == MemberKind.TROOP
@@ -690,8 +701,12 @@ public final class Squads {
                                boolean queue, boolean forceOverlay) {
         if (owner == null || owner.isBlank() || units == null || otherMembers == null
                 || physicalEntityIds == null || o == null) return null;
-        squads.values().removeIf(existing -> existing.transientSelection
-                && existing.finishedTransient && owner.equals(existing.owner));
+        for (Squad existing : new ArrayList<>(squads.values())) {
+            if (existing.transientSelection && existing.finishedTransient && owner.equals(existing.owner)) {
+                releaseSourceSquadLeases(existing.id);
+                squads.remove(existing.id);
+            }
+        }
 
         LinkedHashSet<MemberRef> selected = new LinkedHashSet<>();
         for (String unit : units) {
@@ -804,6 +819,8 @@ public final class Squads {
         }
         if (overlay.roster.isEmpty()) return null;
         overlay.initial = overlay.roster.size();
+        if (forceOverlay) for (Squad source : bySquad.keySet())
+            transientBySourceSquad.put(source.id, overlay.id);
         squads.put(overlay.id, overlay);
         command(overlay.id, o, queue);
         return overlay;
@@ -930,6 +947,7 @@ public final class Squads {
     public void disband(String id) {
         Squad squad = squads.remove(id);
         if (squad == null || !squad.transientSelection) return;
+        releaseSourceSquadLeases(squad.id);
         for (MemberRef member : squad.roster) {
             if (member.kind() == MemberKind.TROOP) transientByMember.remove(member.id(), squad.id);
             else transientByRosterMember.remove(member, squad.id);
@@ -943,6 +961,7 @@ public final class Squads {
      */
     private void finishTransient(Squad overlay) {
         if (overlay == null || !overlay.transientSelection) return;
+        releaseSourceSquadLeases(overlay.id);
         boolean mixedOverlay = overlay.roster.stream().anyMatch(member -> member.kind() != MemberKind.TROOP);
         for (MemberRef member : new ArrayList<>(overlay.roster)) {
             if (member.kind() == MemberKind.TROOP) {
