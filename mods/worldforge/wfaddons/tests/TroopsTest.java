@@ -277,9 +277,9 @@ public class TroopsTest {
         check(ordered.orderGeneration() == firstGeneration,
                 "добавление команды в очередь не меняет поколение активного приказа");
         orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
-                new Squads.ParticipantFeedback("COMPLETED", "устаревший ответ", true, false, false, 0));
-        check(ordered.participantFeedback.get(generationMember).state().equals("EXECUTING"),
-                "обратная связь старого поколения не перезаписывает текущую");
+                new Squads.ParticipantFeedback("COMPLETED", "ответ активного приказа", true, false, false, 0));
+        check(ordered.participantFeedback.get(generationMember).state().equals("COMPLETED"),
+                "очередь не инвалидирует подтверждение ещё активного приказа");
         orderPersistence.completeCurrent(ordered.id);
         long secondGeneration = ordered.orderGeneration();
         check(secondGeneration > firstGeneration && ordered.current().kind() == Squads.Kind.ATTACK,
