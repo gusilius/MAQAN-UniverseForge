@@ -2150,6 +2150,27 @@ public class TroopsMod {
     }
 
     @SubscribeEvent
+    public void formationBlockPlaced(net.minecraftforge.event.level.BlockEvent.EntityPlaceEvent event) {
+        if (event.getLevel().isClientSide()) return;
+        net.minecraft.core.BlockPos pos = event.getPos();
+        TroopController.invalidateFormationChunk(event.getLevel(), pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    @SubscribeEvent
+    public void formationBlockBroken(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {
+        if (event.getLevel().isClientSide()) return;
+        net.minecraft.core.BlockPos pos = event.getPos();
+        TroopController.invalidateFormationChunk(event.getLevel(), pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    @SubscribeEvent
+    public void formationChunkUnloaded(net.minecraftforge.event.level.ChunkEvent.Unload event) {
+        if (event.getLevel().isClientSide()) return;
+        net.minecraft.world.level.ChunkPos pos = event.getChunk().getPos();
+        TroopController.invalidateFormationChunk(event.getLevel(), pos.x, pos.z);
+    }
+
+    @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || server == null) return;
         long nowNanos = System.nanoTime();
