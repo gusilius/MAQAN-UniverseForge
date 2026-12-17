@@ -589,6 +589,13 @@ public final class Squads {
         else squad.participantFeedback.put(member, feedback);
     }
 
+    /** Clears adapter results when a different order becomes active. */
+    private static void invalidateParticipantExecution(Squad squad) {
+        if (squad == null) return;
+        squad.participantFeedback.clear();
+        squad.dispatchedParticipantOrders.clear();
+    }
+
     public String recipientEntityId(Squad squad, MemberRef member) {
         if (squad == null || member == null) return "";
         if (member.kind() == MemberKind.TROOP) return member.id();
@@ -663,11 +670,16 @@ public final class Squads {
         // deployment is a temporary override, never a mutation of the base preset.
         if (o.kind() != Kind.REFORM) s.deploymentSlots.clear();
         if (o.kind() == Kind.STOP) {
-            s.queue.clear(); s.patrolReturning=false; s.queue.addLast(o);
-            s.executionState = "ACCEPTED"; s.executionReason = "";
+            s.queue.clear();
+            s.patrolReturning = false;
+            s.queue.addLast(o);
+            invalidateParticipantExecution(s);
+            s.executionState = "ACCEPTED";
+            s.executionReason = "";
             return;
         }
         boolean hadActiveOrder = queue && s.current() != null;
+        if (!hadActiveOrder) invalidateParticipantExecution(s);
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
             s.patrolOriginZ=Double.isFinite(s.cz)?s.cz:0;
@@ -1000,8 +1012,10 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
-        // The next queued order becomes active immediately; queueCount separately
-        // reports only the commands still waiting behind it.
+        // The next queued order becomes active immediately; discard the previous
+        // order's adapter results so they cannot be mistaken for confirmation of it.
+        invalidateParticipantExecution(s);
+        // queueCount separately reports only commands still waiting behind it.
         s.executionState = s.queue.isEmpty() ? "COMPLETED" : "EXECUTING";
         s.executionReason = "";
         if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
