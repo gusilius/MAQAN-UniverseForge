@@ -774,6 +774,8 @@ public final class Squads {
                     .append(",\"yaw\":").append(Double.isFinite(s.yaw) ? s.yaw : 0.0D)
                     .append(",\"stance\":").append(jsonString(s.stance.title))
                     .append(",\"order\":").append(jsonString(order == null ? "Ожидает" : order.kind().title))
+                    .append(",\"queueCount\":").append(Math.max(0, s.queue.size() - (order == null ? 0 : 1)))
+                    .append(",\"transient\":").append(s.transientSelection)
                     .append(",\"leader\":").append(jsonString(s.leaderCharacterId)).append('}');
         }
         return b.append(']').toString();
