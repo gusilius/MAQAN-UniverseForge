@@ -443,12 +443,12 @@ class SquadRosterTest {
         String snapshot = squads.viewCardsJson("owner");
 
         assertTrue(group.transientSelection);
-        assertTrue(snapshot.contains("\\"transient\\":true"));
-        assertTrue(snapshot.contains("\\"state\\":\\"ACCEPTED\\""));
-        assertTrue(snapshot.contains("\\"id\\":\\"a\\""));
-        assertTrue(snapshot.contains("\\"id\\":\\"c\\""));
-        assertTrue(snapshot.contains("\\"source\\":\\"First company\\""));
-        assertTrue(snapshot.contains("\\"source\\":\\"Second company\\""));
+        assertTrue(snapshot.contains("\"transient\":true"));
+        assertTrue(snapshot.contains("\"state\":\"ACCEPTED\""));
+        assertTrue(snapshot.contains("\"id\":\"a\""));
+        assertTrue(snapshot.contains("\"id\":\"c\""));
+        assertTrue(snapshot.contains("\"source\":\"First company\""));
+        assertTrue(snapshot.contains("\"source\":\"Second company\""));
         assertFalse(squads.viewCardsJson("another-owner").contains(group.id));
         assertTrue(squads.controlledMembers(first).isEmpty());
         assertTrue(squads.controlledMembers(second).isEmpty());
