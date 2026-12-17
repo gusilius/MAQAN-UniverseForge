@@ -1097,7 +1097,15 @@ public final class CommandMode {
     static Map<String, List<String>> selectedSquadMembers() { return TYPED_SELECTION.squads(); }
 
     static void setSelection(List<String> ids) {
-        TYPED_SELECTION.replaceIndividuals(ids);
+        setSelection(ids, false);
+    }
+
+    static void setSelection(List<String> ids, boolean additive) {
+        if (additive) {
+            if (ids != null) for (String id : ids) TYPED_SELECTION.selectIndividual(id, true);
+        } else {
+            TYPED_SELECTION.replaceIndividuals(ids);
+        }
         SEL.set(TYPED_SELECTION.entityIds());
         CommandScreen.setSelectedSquad("");
     }
