@@ -28,7 +28,31 @@ public final class Squads {
         public final String id; public String name; public String owner; public String realm = "";
         public final List<String> members = new ArrayList<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
-        public final Map<String, Integer> formationSlots = new LinkedHashMap<>();
+        /** Mutations are tracked so hot controller ticks never rebuild/repair a stable roster. */
+        private boolean formationSlotsDirty = true;
+        public final Map<String, Integer> formationSlots;
+
+        private final class FormationSlotMap extends LinkedHashMap<String, Integer> {
+            @Override public Integer put(String key, Integer value) {
+                Integer previous = super.put(key, value);
+                if (!Objects.equals(previous, value)) formationSlotsDirty = true;
+                return previous;
+            }
+            @Override public void putAll(Map<? extends String, ? extends Integer> values) {
+                if (values == null || values.isEmpty()) return;
+                super.putAll(values);
+                formationSlotsDirty = true;
+            }
+            @Override public Integer remove(Object key) {
+                boolean existed = containsKey(key);
+                Integer previous = super.remove(key);
+                if (existed) formationSlotsDirty = true;
+                return previous;
+            }
+            @Override public void clear() {
+                if (!isEmpty()) { super.clear(); formationSlotsDirty = true; }
+            }
+        }
         /** Per-command deployment overrides. Empty means use the canonical preset slots. */
         public final Map<String, double[]> deploymentSlots = new LinkedHashMap<>();
         /** Members temporarily ordered outside their permanent formation; persisted until a squad-wide order. */
@@ -55,7 +79,12 @@ public final class Squads {
         public boolean transientSelection;
         public double patrolOriginX,patrolOriginZ,patrolDestinationX,patrolDestinationZ;
         public boolean patrolReturning;
-        Squad(String id, String name, String owner) { this.id = id; this.name = name; this.owner = owner; }
+        Squad(String id, String name, String owner) {
+            this.id = id;
+            this.name = name;
+            this.owner = owner;
+            this.formationSlots = new FormationSlotMap();
+        }
         public Order current() { return queue.peekFirst(); }
     }
 
@@ -191,7 +220,7 @@ public final class Squads {
     /** Repair every canonical roster slot once; safe to call once per controller pass. */
     public void normalizeFormationSlots(String squadId) {
         Squad squad = squads.get(squadId);
-        if (squad == null) return;
+        if (squad == null || !squad.formationSlotsDirty) return;
         Map<Integer, MemberRef> firstOwnerBySlot = new LinkedHashMap<>();
         Map<MemberRef, Integer> existingByMember = new LinkedHashMap<>();
         for (MemberRef rosterMember : squad.roster) {
@@ -211,6 +240,7 @@ public final class Squads {
             squad.formationSlots.put(formationSlotKey(rosterMember), slot);
             occupied[slot] = true;
         }
+        squad.formationSlotsDirty = false;
     }
 
     /** Read an already-normalized canonical slot without mutating persistent state. */
