@@ -352,16 +352,29 @@ final class WorkerControl {
                         String raw = order.target() == null || order.target().isBlank()
                                 ? squad.owner : order.target();
                         targetId = UUID.fromString(raw);
-                    } catch (IllegalArgumentException invalid) { targetId = null; }
-                    Entity target = targetId == null || !(body.level() instanceof ServerLevel level)
-                            ? null : level.getEntity(targetId);
-                    if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
-                            || !living.isAlive() || target == body) {
+                    } catch (IllegalArgumentException invalid) {
+                        targetId = null;
+                    }
+                    if (targetId == null) {
                         blocked = true;
-                        reason = "Цель следования рабочего недоступна";
+                        reason = "Идентификатор цели следования некорректен";
                     } else {
-                        distance = Math.sqrt(body.distanceToSqr(target));
-                        if (distance <= 3.5D) moving = false;
+                        Entity target = body.level() instanceof ServerLevel level
+                                ? level.getEntity(targetId) : null;
+                        if (target == null) {
+                            // A valid target UUID that is not currently materialized is
+                            // not a rejection: keep FOLLOW pending so it resumes after
+                            // the target's chunk/entity is loaded again.
+                            reason = "Ожидается загрузка цели следования";
+                            moving = false;
+                        } else if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                                || !living.isAlive() || target == body) {
+                            blocked = true;
+                            reason = "Цель следования недействительна";
+                        } else {
+                            distance = Math.sqrt(body.distanceToSqr(target));
+                            if (distance <= 3.5D) moving = false;
+                        }
                     }
                 }
                 case GUARD, HOLD, STOP -> {
