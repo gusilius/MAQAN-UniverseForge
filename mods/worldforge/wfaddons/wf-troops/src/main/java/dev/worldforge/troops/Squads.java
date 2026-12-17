@@ -30,27 +30,36 @@ public final class Squads {
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         /** Mutations are tracked so hot controller ticks never rebuild/repair a stable roster. */
         private boolean formationSlotsDirty = true;
+        /** Monotonic generation used by the controller's immutable geometry cache. */
+        private long formationRevision;
         public final Map<String, Integer> formationSlots;
+
+        private void markFormationSlotsDirty() {
+            formationSlotsDirty = true;
+            formationRevision++;
+        }
+
+        public long formationRevision() { return formationRevision; }
 
         private final class FormationSlotMap extends LinkedHashMap<String, Integer> {
             @Override public Integer put(String key, Integer value) {
                 Integer previous = super.put(key, value);
-                if (!Objects.equals(previous, value)) formationSlotsDirty = true;
+                if (!Objects.equals(previous, value)) markFormationSlotsDirty();
                 return previous;
             }
             @Override public void putAll(Map<? extends String, ? extends Integer> values) {
                 if (values == null || values.isEmpty()) return;
                 super.putAll(values);
-                formationSlotsDirty = true;
+                markFormationSlotsDirty();
             }
             @Override public Integer remove(Object key) {
                 boolean existed = containsKey(key);
                 Integer previous = super.remove(key);
-                if (existed) formationSlotsDirty = true;
+                if (existed) markFormationSlotsDirty();
                 return previous;
             }
             @Override public void clear() {
-                if (!isEmpty()) { super.clear(); formationSlotsDirty = true; }
+                if (!isEmpty()) { super.clear(); markFormationSlotsDirty(); }
             }
         }
         /** Per-command deployment overrides. Empty means use the canonical preset slots. */
@@ -68,14 +77,14 @@ public final class Squads {
 
             @Override public MemberRef set(int index, MemberRef member) {
                 MemberRef previous = values.set(index, Objects.requireNonNull(member, "member"));
-                if (!Objects.equals(previous, member)) formationSlotsDirty = true;
+                if (!Objects.equals(previous, member)) markFormationSlotsDirty();
                 return previous;
             }
 
             @Override public void add(int index, MemberRef member) {
                 values.add(index, Objects.requireNonNull(member, "member"));
                 modCount++;
-                formationSlotsDirty = true;
+                markFormationSlotsDirty();
             }
 
             @Override public boolean addAll(Collection<? extends MemberRef> members) {
@@ -90,7 +99,7 @@ public final class Squads {
                 boolean changed = values.addAll(index, checked);
                 if (changed) {
                     modCount++;
-                    formationSlotsDirty = true;
+                    markFormationSlotsDirty();
                 }
                 return changed;
             }
@@ -98,7 +107,7 @@ public final class Squads {
             @Override public MemberRef remove(int index) {
                 MemberRef removed = values.remove(index);
                 modCount++;
-                formationSlotsDirty = true;
+                markFormationSlotsDirty();
                 return removed;
             }
 
@@ -106,7 +115,7 @@ public final class Squads {
                 if (fromIndex == toIndex) return;
                 values.subList(fromIndex, toIndex).clear();
                 modCount++;
-                formationSlotsDirty = true;
+                markFormationSlotsDirty();
             }
 
             @Override public void clear() {
