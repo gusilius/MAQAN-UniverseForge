@@ -375,7 +375,6 @@ final class WorkerControl {
                 case ATTACK -> {
                     // MixedOrders deliberately does not issue combat orders to workers.
                     // Do not turn an unrelated squad ATTACK into a false worker failure.
-                    state = "IDLE";
                     reason = "Рабочий не является боевым участником приказа ATTACK";
                     moving = false;
                 }
