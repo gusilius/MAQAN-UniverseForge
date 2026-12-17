@@ -1102,7 +1102,7 @@ public final class CommandMode {
 
     static void setSelection(List<String> ids, boolean additive) {
         if (additive) {
-            if (ids != null) for (String id : ids) TYPED_SELECTION.selectIndividual(id, true);
+            TYPED_SELECTION.addIndividuals(ids);
         } else {
             TYPED_SELECTION.replaceIndividuals(ids);
         }
