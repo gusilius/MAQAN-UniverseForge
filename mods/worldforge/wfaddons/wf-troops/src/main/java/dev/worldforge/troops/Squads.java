@@ -402,7 +402,11 @@ public final class Squads {
         return ensureFormationSlot(squadId, new MemberRef(MemberKind.TROOP, troopId));
     }
 
-    public Squad get(String id) { return squads.get(id); }
+    /** Finished transient controllers are receipts, not live squads or command targets. */
+    public Squad get(String id) {
+        Squad squad = squads.get(id);
+        return squad == null || squad.finishedTransient ? null : squad;
+    }
     public Collection<Squad> all() { return squads.values().stream().filter(s -> !s.transientSelection).toList(); }
     public List<Squad> of(String owner) { List<Squad> l = new ArrayList<>(); for (Squad s : squads.values()) if (!s.transientSelection && s.owner.equals(owner)) l.add(s); return l; }
 
