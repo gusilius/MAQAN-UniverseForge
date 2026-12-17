@@ -124,6 +124,7 @@ final class TroopController {
         for (Squads.Squad s : TroopsMod.SQUADS.executionSquads()) {
             if (onlySquads != null && !onlySquads.contains(s.id)) continue;
             rosterSquadCount++;
+            long generation = s.orderGeneration();
             // Assign slots from the complete canonical roster, not from whichever
             // entity types happen to be loaded this tick.
             TroopsMod.SQUADS.normalizeFormationSlots(s.id);
@@ -167,6 +168,7 @@ final class TroopController {
                 }
                 boolean loaded = entity != null;
                 Squads.ParticipantFeedback previous = s.participantFeedback.get(member);
+                if (s.orderGeneration() != generation) previous = null;
                 boolean blocked = previous != null && previous.blocked();
                 // Movement/completion must come from the participant adapter, never
                 // from velocity: knockback, falling or combat animation are not proof
@@ -189,7 +191,7 @@ final class TroopController {
                     moving = false;
                 }
                 if (blocked) s.executionBlocked++;
-                TroopsMod.SQUADS.setParticipantFeedback(s.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(s.id, member, generation,
                         new Squads.ParticipantFeedback(state, reason, loaded, moving, blocked, distance));
             }
             if (alive.isEmpty()) {
