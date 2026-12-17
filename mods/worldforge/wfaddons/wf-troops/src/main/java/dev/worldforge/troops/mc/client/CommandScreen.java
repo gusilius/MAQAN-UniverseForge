@@ -313,7 +313,7 @@ public final class CommandScreen extends Screen {
     private static synchronized void rememberFormationYaw(List<String> ids, double yaw) {
         String key = formationSelectionKey(ids);
         if (!key.isBlank() && Double.isFinite(yaw))
-            TEMPORARY_FORMATION_YAWS.put(key, net.minecraft.util.Mth.wrapDegrees((float) yaw));
+            TEMPORARY_FORMATION_YAWS.put(key, (double) net.minecraft.util.Mth.wrapDegrees((float) yaw));
     }
 
     private static synchronized double rememberedFormationYaw(List<String> ids, double fallback) {
