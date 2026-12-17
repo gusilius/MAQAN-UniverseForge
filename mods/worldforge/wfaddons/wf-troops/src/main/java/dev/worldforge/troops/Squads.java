@@ -60,53 +60,53 @@ public final class Squads {
         /** Typed permanent roster. members remains the legacy troop-execution projection. */
         public final List<MemberRef> roster = new RosterList();
 
-        private final class RosterList extends ArrayList<MemberRef> {
-            @Override public boolean add(MemberRef member) {
-                boolean changed = super.add(member);
-                if (changed) formationSlotsDirty = true;
-                return changed;
-            }
-            @Override public void add(int index, MemberRef member) {
-                super.add(index, member);
-                formationSlotsDirty = true;
-            }
-            @Override public boolean addAll(Collection<? extends MemberRef> members) {
-                boolean changed = super.addAll(members);
-                if (changed) formationSlotsDirty = true;
-                return changed;
-            }
-            @Override public boolean addAll(int index, Collection<? extends MemberRef> members) {
-                boolean changed = super.addAll(index, members);
-                if (changed) formationSlotsDirty = true;
-                return changed;
-            }
+        private final class RosterList extends AbstractList<MemberRef> {
+            private final List<MemberRef> values = new ArrayList<>();
+
+            @Override public MemberRef get(int index) { return values.get(index); }
+            @Override public int size() { return values.size(); }
+
             @Override public MemberRef set(int index, MemberRef member) {
-                MemberRef previous = super.set(index, member);
+                MemberRef previous = values.set(index, Objects.requireNonNull(member, "member"));
                 if (!Objects.equals(previous, member)) formationSlotsDirty = true;
                 return previous;
             }
+
+            @Override public void add(int index, MemberRef member) {
+                values.add(index, Objects.requireNonNull(member, "member"));
+                modCount++;
+                formationSlotsDirty = true;
+            }
+
+            @Override public boolean addAll(Collection<? extends MemberRef> members) {
+                return addAll(size(), members);
+            }
+
+            @Override public boolean addAll(int index, Collection<? extends MemberRef> members) {
+                Objects.requireNonNull(members, "members");
+                if (members.isEmpty()) return false;
+                List<MemberRef> checked = new ArrayList<>(members.size());
+                for (MemberRef member : members) checked.add(Objects.requireNonNull(member, "member"));
+                boolean changed = values.addAll(index, checked);
+                if (changed) {
+                    modCount++;
+                    formationSlotsDirty = true;
+                }
+                return changed;
+            }
+
             @Override public MemberRef remove(int index) {
-                MemberRef removed = super.remove(index);
+                MemberRef removed = values.remove(index);
+                modCount++;
                 formationSlotsDirty = true;
                 return removed;
             }
-            @Override public boolean remove(Object member) {
-                boolean changed = super.remove(member);
-                if (changed) formationSlotsDirty = true;
-                return changed;
-            }
+
             @Override public void clear() {
-                if (!isEmpty()) { super.clear(); formationSlotsDirty = true; }
-            }
-            @Override public boolean removeAll(Collection<?> members) {
-                boolean changed = super.removeAll(members);
-                if (changed) formationSlotsDirty = true;
-                return changed;
-            }
-            @Override public boolean retainAll(Collection<?> members) {
-                boolean changed = super.retainAll(members);
-                if (changed) formationSlotsDirty = true;
-                return changed;
+                if (values.isEmpty()) return;
+                values.clear();
+                modCount++;
+                formationSlotsDirty = true;
             }
         }
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
@@ -273,12 +273,19 @@ public final class Squads {
         if (squad == null || !squad.formationSlotsDirty) return;
         Map<Integer, MemberRef> firstOwnerBySlot = new LinkedHashMap<>();
         Map<MemberRef, Integer> existingByMember = new LinkedHashMap<>();
+        Set<String> rosterKeys = new HashSet<>();
         for (MemberRef rosterMember : squad.roster) {
+            String key = formationSlotKey(rosterMember);
+            rosterKeys.add(key);
             Integer existing = readFormationSlot(squad, rosterMember);
             existingByMember.put(rosterMember, existing);
             if (existing != null && existing >= 0 && existing < MAX_SIZE)
                 firstOwnerBySlot.putIfAbsent(existing, rosterMember);
         }
+        // Bulk List operations (removeIf/subList/replaceAll) must not leave orphaned
+        // slots behind. Orphans inflate the footprint and can strand new members
+        // in high indexes after repeated roster edits.
+        squad.formationSlots.keySet().removeIf(key -> !rosterKeys.contains(key));
         boolean[] occupied = new boolean[MAX_SIZE];
         for (Integer slot : firstOwnerBySlot.keySet()) occupied[slot] = true;
         for (MemberRef rosterMember : squad.roster) {
