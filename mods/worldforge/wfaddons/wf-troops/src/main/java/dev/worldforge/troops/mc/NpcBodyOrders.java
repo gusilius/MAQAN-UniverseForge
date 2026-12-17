@@ -325,9 +325,13 @@ final class NpcBodyOrders {
                         moving = mob.getTarget() == target || moving;
                     }
                 }
-                case GUARD, HOLD -> {
-                    completed = !moving && (mob.getTarget() == null || !mob.getTarget().isAlive());
+                case GUARD -> {
+                    // Guard is a persistent combat post, not a one-shot movement task.
+                    completed = false;
+                    if (!moving && (mob.getTarget() == null || !mob.getTarget().isAlive()))
+                        reason = "NPC удерживает позицию и ожидает противника";
                 }
+                case HOLD -> completed = !moving && (mob.getTarget() == null || !mob.getTarget().isAlive());
                 case STOP -> completed = !moving && mob.getTarget() == null;
                 default -> { }
             }
