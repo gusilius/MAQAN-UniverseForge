@@ -295,7 +295,61 @@ public final class CommandScreen extends Screen {
                               int columns, double yaw, String stance, String order, String leader) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
+    /** Bounded client mirror of temporary group facing, keyed by sorted member UUIDs. */
+    private static final LinkedHashMap<String, Double> TEMPORARY_FORMATION_YAWS =
+            new LinkedHashMap<>(32, 0.75F, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Double> eldest) {
+                    return size() > 96;
+                }
+            };
     private boolean persistentSquadPage;
+
+    private static String formationSelectionKey(List<String> ids) {
+        if (ids == null || ids.isEmpty()) return "";
+        return ids.stream().filter(id -> id != null && !id.isBlank()).distinct().sorted()
+                .collect(java.util.stream.Collectors.joining("|"));
+    }
+
+    private static synchronized void rememberFormationYaw(List<String> ids, double yaw) {
+        String key = formationSelectionKey(ids);
+        if (!key.isBlank() && Double.isFinite(yaw))
+            TEMPORARY_FORMATION_YAWS.put(key, net.minecraft.util.Mth.wrapDegrees((float) yaw));
+    }
+
+    private static synchronized double rememberedFormationYaw(List<String> ids, double fallback) {
+        Double yaw = TEMPORARY_FORMATION_YAWS.get(formationSelectionKey(ids));
+        return yaw != null && Double.isFinite(yaw) ? yaw : fallback;
+    }
+
+    private double currentFormationYaw(List<String> ids) {
+        double fallback = CommandMode.RIG.yaw;
+        String key = formationSelectionKey(ids);
+        synchronized (CommandScreen.class) {
+            Double remembered = TEMPORARY_FORMATION_YAWS.get(key);
+            if (remembered != null && Double.isFinite(remembered)) return remembered;
+        }
+        if (!selectedPersistentSquadId.isBlank()) {
+            SquadCard selected = persistentSquadCards.stream()
+                    .filter(card -> card.id().equals(selectedPersistentSquadId)).findFirst().orElse(null);
+            if (selected != null && Double.isFinite(selected.yaw())) return selected.yaw();
+        }
+        return fallback;
+    }
+
+    private static double formationYawFor(String squadId, Set<String> memberIds) {
+        List<String> ids = memberIds == null ? List.of() : List.copyOf(memberIds);
+        double fallback = CommandMode.RIG.yaw;
+        if ("__temporary_selection__".equals(squadId)) {
+            double remembered = rememberedFormationYaw(ids, Double.NaN);
+            if (Double.isFinite(remembered)) return remembered;
+            rememberFormationYaw(ids, fallback);
+            return fallback;
+        }
+        SquadCard card = persistentSquadCards.stream()
+                .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
+        return card == null ? rememberedFormationYaw(ids, fallback)
+                : rememberedFormationYaw(ids, card.yaw());
+    }
 
     @SuppressWarnings("unchecked")
     public static void setSquadPayload(String payload) {
@@ -1311,8 +1365,10 @@ public final class CommandScreen extends Screen {
             count++;
         }
         if (count == 0) return null;
+        double yaw = currentFormationYaw(ids);
+        rememberFormationYaw(ids, yaw);
         return new OrderPacket(OrderPacket.FORMATION, ids, 0, x / count, z / count,
-                CommandMode.RIG.yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
+                yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation);
     }
 
 
@@ -1354,7 +1410,8 @@ public final class CommandScreen extends Screen {
         if (count == 0) return;
         x /= count;
         z /= count;
-        double yaw = net.minecraft.util.Mth.wrapDegrees(CommandMode.RIG.yaw + degrees);
+        double yaw = net.minecraft.util.Mth.wrapDegrees(currentFormationYaw(ids) + degrees);
+        rememberFormationYaw(ids, yaw);
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, ids, 0, x, z,
                 yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation));
         if (minecraft.player != null) minecraft.player.displayClientMessage(
@@ -3911,6 +3968,7 @@ public final class CommandScreen extends Screen {
                                 formationMoveDragEnd.x, formationMoveDragEnd.z) - 90.0D;
                 int type = lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation;
                 double spacing = lastDraggedSpacing > 0 ? lastDraggedSpacing : CommandMode.formationSpacing;
+                rememberFormationYaw(selectedFormationIds(), yaw);
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(), 0,
                         formationMoveDragEnd.x, formationMoveDragEnd.z,
                         yaw + "|" + spacing + "|" + columns, true, type));
@@ -3944,6 +4002,7 @@ public final class CommandScreen extends Screen {
                 lastDraggedColumns = drag.columns();
                 lastDraggedType = CommandMode.formation;
                 lastDraggedSpacing = CommandMode.formationSpacing;
+                rememberFormationYaw(selectedFormationIds(), drag.yaw());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, drag.centerX(), drag.centerZ(),
                         drag.yaw() + "|" + CommandMode.formationSpacing + "|" + drag.columns(),
@@ -5301,12 +5360,9 @@ public final class CommandScreen extends Screen {
         // not a mean of combat look vectors (which turn independently while fighting).
         SquadCard squadCard = persistentSquadCards.stream()
                 .filter(value -> value.id().equals(squadId)).findFirst().orElse(null);
-        double formationYaw = squadCard == null ? 0.0D : squadCard.yaw();
-        if (squadCard == null) {
-            // Temporary selections have no durable squad identity; use their initial
-            // deployment orientation captured from their roster order, not live combat yaw.
-            formationYaw = CommandMode.RIG.yaw;
-        }
+        // Temporary groups use their last commanded facing, keyed by member UUIDs.
+        // Camera orbit and individual combat look controls never rotate the formation.
+        double formationYaw = formationYawFor(squadId, memberIds);
         double facingRadians = Math.toRadians(formationYaw);
         double facingX = -Math.sin(facingRadians);
         double facingZ = Math.cos(facingRadians);
