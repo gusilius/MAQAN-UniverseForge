@@ -40,6 +40,15 @@ final class CommandSelection {
         }
     }
 
+    void addIndividuals(List<String> ids) {
+        if (ids == null) return;
+        for (String id : ids) {
+            if (id == null || id.isBlank() || individuals.contains(id) || isSquadMember(id)
+                    || entityCount() >= 200) continue;
+            individuals.add(id);
+        }
+    }
+
     void selectIndividual(String id, boolean additive) {
         if (id == null || id.isBlank()) return;
         if (!additive) {
