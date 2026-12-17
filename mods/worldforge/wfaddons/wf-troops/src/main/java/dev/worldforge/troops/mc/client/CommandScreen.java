@@ -550,7 +550,7 @@ public final class CommandScreen extends Screen {
     private final List<ConstructionGhost> constructionGhosts = new ArrayList<>();
     private final Map<String, Integer> stock = new HashMap<>();
     private final List<BuildGhost.Rect> taken = new ArrayList<>();
-    private int colX, colZ, scroll, refreshIn;
+    private int colX, colZ, scroll, refreshIn, squadRefreshIn;
     private String colName = "", buildError = "", cat = "";
     private int builderCount, builderSpecialists;
     private List<Map<String,Object>> constructionProgress=List.of();
@@ -4885,6 +4885,12 @@ public final class CommandScreen extends Screen {
     @Override
     public void tick() {
         if (buildOpen && --refreshIn <= 0) requestBuilds();
+        // Poll only while the command workspace is open; this is a small owner-scoped
+        // snapshot and does not trigger entity scans or path recalculation.
+        if (CommandMode.active && --squadRefreshIn <= 0) {
+            requestPersistentSquads();
+            squadRefreshIn = 10;
+        }
     }
 
     // ---------- рисование ----------
