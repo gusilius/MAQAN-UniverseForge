@@ -893,7 +893,7 @@ public final class Squads {
             Order order = s.current();
             b.append("{\"id\":").append(jsonString(s.id))
                     .append(",\"name\":").append(jsonString(s.name))
-                    .append(",\"n\":").append(s.transientSelection ? s.members.size() : memberCount(s))
+                    .append(",\"n\":").append(memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"columns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
@@ -912,10 +912,21 @@ public final class Squads {
                     .append(",\"leader\":").append(jsonString(s.leaderCharacterId))
                     .append(",\"members\":[");
             boolean firstMember = true;
-            for (String member : s.members) {
-                if (!firstMember) b.append(',');
-                firstMember = false;
-                b.append(jsonString(member));
+            if (s.transientSelection) {
+                for (MemberRef member : s.roster) {
+                    String entityId = member.kind() == MemberKind.TROOP ? member.id()
+                            : s.recipientEntities.get(member);
+                    if (entityId == null || entityId.isBlank()) continue;
+                    if (!firstMember) b.append(',');
+                    firstMember = false;
+                    b.append(jsonString(entityId));
+                }
+            } else {
+                for (String member : s.members) {
+                    if (!firstMember) b.append(',');
+                    firstMember = false;
+                    b.append(jsonString(member));
+                }
             }
             b.append("],\"recipients\":[");
             boolean firstRecipient = true;
