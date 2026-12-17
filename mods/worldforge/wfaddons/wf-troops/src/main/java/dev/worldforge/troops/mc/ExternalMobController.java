@@ -782,6 +782,7 @@ public final class ExternalMobController {
 
     static void step(MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null) return;
+        long generation = squad.orderGeneration();
         Squads.Order order = squad.current();
         for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
             if (member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
@@ -790,14 +791,14 @@ public final class ExternalMobController {
             catch (IllegalArgumentException invalid) { continue; }
             Entity entity = TroopsMod.find(id);
             if (!(entity instanceof Mob mob) || !mob.isAlive()) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("WAITING", "Моб не загружен или UUID недоступен", false,
                                 false, false, -1.0D));
                 continue;
             }
             var data = mob.getPersistentData().getCompound(ROOT);
             if (!squad.owner.equals(data.getString(OWNER))) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("REJECTED", "Владелец моба не совпадает с владельцем группы",
                                 true, false, true, -1.0D));
                 continue;
@@ -887,7 +888,7 @@ public final class ExternalMobController {
                     : moving ? "EXECUTING" : "WAITING";
             if (blocked && reason.isBlank()) reason = "Навигация моба сообщает о застревании";
             else if (!blocked && !completed && !moving) reason = "Навигация ожидает следующего шага";
-            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                     new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
         }
     }
