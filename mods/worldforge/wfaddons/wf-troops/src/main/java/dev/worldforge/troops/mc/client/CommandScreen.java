@@ -296,7 +296,8 @@ public final class CommandScreen extends Screen {
                               int queuedOrders, String leader, boolean temporary,
                               String state, String reason, int loaded, int total,
                               int moving, int blocked, int waiting,
-                              List<String> members, List<String> sourceSquads) {}
+                              List<String> members, List<String> sourceSquads,
+                              List<String> recipientDescriptions) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
     /** Bounded client mirror of temporary group facing, keyed by sorted member UUIDs. */
@@ -402,7 +403,15 @@ public final class CommandScreen extends Screen {
                         row.get("blocked") instanceof Number blocked ? Math.max(0, blocked.intValue()) : 0,
                         row.get("waiting") instanceof Number waiting ? Math.max(0, waiting.intValue()) : 0,
                         row.get("members") instanceof List<?> members ? members.stream().map(String::valueOf).toList() : List.of(),
-                        row.get("sourceSquads") instanceof List<?> sources ? sources.stream().map(String::valueOf).toList() : List.of()));
+                        row.get("sourceSquads") instanceof List<?> sources ? sources.stream().map(String::valueOf).toList() : List.of(),
+                        row.get("recipients") instanceof List<?> recipients ? recipients.stream()
+                                .filter(Map.class::isInstance).map(value -> {
+                                    Map<?, ?> recipient = (Map<?, ?>) value;
+                                    String id = String.valueOf(recipient.getOrDefault("id", ""));
+                                    String kind = String.valueOf(recipient.getOrDefault("kind", "UNIT"));
+                                    String source = String.valueOf(recipient.getOrDefault("source", ""));
+                                    return kind + " · " + id + (source.isBlank() ? "" : " · " + source);
+                                }).toList() : List.of()));
             }
             persistentSquadCards = List.copyOf(next);
         } catch (RuntimeException invalid) {
