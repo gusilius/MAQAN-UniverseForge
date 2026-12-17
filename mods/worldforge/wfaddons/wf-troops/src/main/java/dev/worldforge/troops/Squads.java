@@ -292,7 +292,7 @@ public final class Squads {
                 overlay.participantFeedback.remove(member);
                 overlay.dispatchedParticipantOrders.remove(member);
                 overlay.formationSlots.remove(formationSlotKey(member));
-                if (overlay.roster.isEmpty()) squads.remove(overlay.id);
+                if (overlay.roster.isEmpty()) { releaseSourceSquadLeases(overlay.id); squads.remove(overlay.id); }
             }
             squad.formationSlots.remove(formationSlotKey(member));
         }
@@ -618,7 +618,7 @@ public final class Squads {
             overlay.dispatchedParticipantOrders.remove(member);
             overlay.formationSlots.remove(formationSlotKey(member));
             if (member.kind() == MemberKind.TROOP) overlay.formationSlots.remove(member.id());
-            if (overlay.roster.isEmpty()) squads.remove(overlay.id);
+            if (overlay.roster.isEmpty()) { releaseSourceSquadLeases(overlay.id); squads.remove(overlay.id); }
         }
     }
 
@@ -635,7 +635,7 @@ public final class Squads {
             overlay.dispatchedParticipantOrders.remove(ref);
             overlay.formationSlots.remove(formationSlotKey(ref));
             overlay.formationSlots.remove(unit);
-            if (overlay.roster.isEmpty()) squads.remove(overlay.id);
+            if (overlay.roster.isEmpty()) { releaseSourceSquadLeases(overlay.id); squads.remove(overlay.id); }
         }
         Squad s = squadOf(unit);
         if (s == null) return;
@@ -737,7 +737,7 @@ public final class Squads {
                     previous.members.remove(member.id());
                     previous.roster.remove(member);
                     previous.recipientEntities.remove(member);
-                    if (previous.members.isEmpty() && previous.roster.isEmpty()) squads.remove(previous.id);
+                    if (previous.members.isEmpty() && previous.roster.isEmpty()) { releaseSourceSquadLeases(previous.id); squads.remove(previous.id); }
                 }
             } else {
                 String previousId = transientByRosterMember.remove(member);
@@ -745,7 +745,7 @@ public final class Squads {
                 if (previous != null && previous.transientSelection) {
                     previous.roster.remove(member);
                     previous.recipientEntities.remove(member);
-                    if (previous.members.isEmpty() && previous.roster.isEmpty()) squads.remove(previous.id);
+                    if (previous.members.isEmpty() && previous.roster.isEmpty()) { releaseSourceSquadLeases(previous.id); squads.remove(previous.id); }
                 }
             }
         }
