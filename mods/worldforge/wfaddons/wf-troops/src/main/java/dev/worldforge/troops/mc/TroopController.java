@@ -233,7 +233,8 @@ final class TroopController {
                 if (o != null) {
                     s.executionState = "EXECUTING";
                     s.executionReason = "";
-                } else if (!"COMPLETED".equals(s.executionState)) {
+                } else if (!"COMPLETED".equals(s.executionState)
+                        && !"BLOCKED".equals(s.executionState)) {
                     s.executionState = "IDLE";
                     s.executionReason = "";
                 }
@@ -358,6 +359,7 @@ final class TroopController {
                     }
                     for (TroopEntity t : alive) { t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
                     s.executionMoving = alive.size();
+                    s.executionBlocked = 0;
                 }
                 case FOLLOW, GUARD -> {
                     UUID targetId = safeUuid(o.target().isEmpty() ? s.owner : o.target());
@@ -376,6 +378,7 @@ final class TroopController {
                             anchor.x(), anchor.z(), yaw, alive.get(0).level());
                     double offsetX = Math.sin(Math.toRadians(yaw)) * 3.0D;
                     double offsetZ = -Math.cos(Math.toRadians(yaw)) * 3.0D;
+                    int followMoving = 0;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id,
@@ -391,7 +394,10 @@ final class TroopController {
                         t.destYaw = Double.NaN;
                         t.forced = null;
                         t.engage = defaultEngage;
+                        if (t.distanceToSqr(t.destX, t.getY(), t.destZ) > 2.25D) followMoving++;
                     }
+                    s.executionMoving = followMoving;
+                    s.executionBlocked = 0;
                 }
                 default -> TroopsMod.SQUADS.completeCurrent(s.id);
             }
