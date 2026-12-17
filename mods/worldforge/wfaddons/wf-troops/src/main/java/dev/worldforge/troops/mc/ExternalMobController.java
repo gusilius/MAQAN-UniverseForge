@@ -824,17 +824,20 @@ public final class ExternalMobController {
             // Adapter feedback is authoritative for permanent and temporary groups.
             // A completed path is not enough: verify the requested destination/target.
             net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
-            boolean blocked = memberOrder != null && (navigation == null || navigation.isStuck());
+            boolean blocked = memberOrder != null && (navigation == null
+                    || (!navigation.isDone() && navigation.isStuck()));
             boolean moving = memberOrder != null && !blocked && navigation != null && !navigation.isDone();
-            boolean completed = memberOrder == null || memberOrder.kind() == Squads.Kind.STOP
-                    || memberOrder.kind() == Squads.Kind.HOLD;
+            // Persistent orders are never "completed" merely because a member is close
+            // to its anchor. STOP/HOLD complete only after commanded navigation has ceased.
+            boolean completed = memberOrder == null || (memberOrder.kind() == Squads.Kind.STOP
+                    || memberOrder.kind() == Squads.Kind.HOLD) && !moving;
             double distance = -1.0D;
             String reason = "";
             if (memberOrder != null) {
                 switch (memberOrder.kind()) {
                     case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
                         distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
-                        completed |= distance <= 1.5D;
+                        completed |= distance <= 1.5D && !moving;
                     }
                     case FOLLOW, GUARD -> {
                         UUID followId = parseUuid(memberOrder.target().isBlank() ? squad.owner : memberOrder.target());
@@ -844,17 +847,27 @@ public final class ExternalMobController {
                             reason = "Цель следования недоступна в текущем измерении";
                         } else {
                             distance = Math.sqrt(mob.distanceToSqr(followed));
-                            completed |= distance <= 4.0D;
+                            // FOLLOW/GUARD remain active while in range; this is a wait,
+                            // not completion, so the next target movement is still tracked.
+                            if (distance <= 4.0D) moving = false;
+                            completed = false;
                         }
                     }
                     case ATTACK -> {
                         Entity target = findInMobLevel(mob, parseUuid(memberOrder.target()));
-                        if (!(target instanceof LivingEntity living) || !living.isAlive() || target == mob) {
+                        if (target instanceof LivingEntity living && !living.isAlive()) {
+                            completed = true;
+                            moving = false;
+                        } else if (target == null) {
+                            // A target absent from this loaded dimension may simply be
+                            // unloaded. Do not report STUCK or falsely complete the attack.
+                            reason = "Ожидается загрузка цели атаки";
+                            moving = false;
+                        } else if (!(target instanceof LivingEntity) || target == mob) {
                             blocked = true;
-                            reason = "Цель атаки недоступна или уже уничтожена";
+                            reason = "Цель атаки не является допустимой живой сущностью";
                         } else {
                             distance = Math.sqrt(mob.distanceToSqr(target));
-                            completed |= !living.isAlive();
                         }
                     }
                     default -> { }
