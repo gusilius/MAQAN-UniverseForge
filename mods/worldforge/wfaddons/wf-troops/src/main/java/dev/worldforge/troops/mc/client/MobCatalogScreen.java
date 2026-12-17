@@ -246,8 +246,8 @@ public final class MobCatalogScreen extends Screen {
                 g.drawString(font, font.plainSubstrByWidth(mobility, 208), x + 220, y + 225, 0xFFB9C7D8);
             }
             for (int i = 0; i < Math.min(1, combatCapabilities.size()); i++)
-                g.drawString(font, font.plainSubstrByWidth("Адаптер: " + combatCapabilities.get(i), 208),
-                        x + 220, y + 236 + i * 10, 0xFF9ED7B0);
+                g.drawString(font, font.plainSubstrByWidth("Адаптер: " + combatCapabilities.get(i), 200),
+                        x + 10, y + 236 + i * 10, 0xFF9ED7B0);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
