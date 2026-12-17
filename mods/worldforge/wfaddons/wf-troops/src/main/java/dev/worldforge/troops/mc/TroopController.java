@@ -230,8 +230,13 @@ final class TroopController {
                 case PASSIVE -> TroopEntity.Engage.NONE;
             };
             if (o == null || o.kind() == Squads.Kind.HOLD) {
-                s.executionState = o == null ? "IDLE" : "EXECUTING";
-                s.executionReason = "";
+                if (o != null) {
+                    s.executionState = "EXECUTING";
+                    s.executionReason = "";
+                } else if (!"COMPLETED".equals(s.executionState)) {
+                    s.executionState = "IDLE";
+                    s.executionReason = "";
+                }
                 if (o != null) s.formationLocked = true;
                 if (s.formationLocked) holdFormation(s, alive, cx, cz);
                 else for (TroopEntity t : alive) {
