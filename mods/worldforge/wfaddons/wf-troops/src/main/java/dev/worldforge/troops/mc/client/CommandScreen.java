@@ -2153,13 +2153,36 @@ public final class CommandScreen extends Screen {
                 hoveredTooltipSince = System.currentTimeMillis();
             }
             if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
-                g.renderTooltip(font, Component.literal(persistentSquadPage && b.label.startsWith("Отряд ")
-                    ? b.label + " · " + persistentSquadCards.stream().filter(card -> b.label.contains(card.name()))
-                        .findFirst().map(card -> card.count() + " участников · " + card.formation()
-                                + " · " + card.stance() + " · " + card.order()
-                                 + (card.queuedOrders() > 0 ? " · в очереди " + card.queuedOrders() : "")
-                                + (card.leader().isBlank() ? "" : " · командир " + card.leader())).orElse("")
-                    : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
+                g.renderTooltip(font, Component.literal(persistentSquadPage
+                     && (b.label.startsWith("Отряд ") || b.label.startsWith("Группа "))
+                     ? b.label + " · " + persistentSquadCards.stream()
+                         .filter(card -> b.label.contains(card.name()))
+                         .findFirst().map(card -> {
+                             String state = switch (card.state()) {
+                                 case "ACCEPTED" -> "Принят сервером";
+                                 case "QUEUED" -> "В очереди";
+                                 case "EXECUTING" -> "Выполняется";
+                                 case "WAITING" -> "Ожидает загрузки";
+                                 case "BLOCKED" -> "Заблокирован";
+                                 case "COMPLETED" -> "Завершён";
+                                 default -> "Ожидает приказа";
+                             };
+                             StringBuilder detail = new StringBuilder()
+                                     .append(card.count()).append(" участников · ").append(card.formation())
+                                     .append(" · ").append(card.stance()).append(" · ").append(card.order())
+                                     .append(" · ").append(state);
+                             if (card.total() > 0) detail.append(" · загружено ").append(card.loaded()).append('/').append(card.total());
+                             if (card.moving() > 0) detail.append(" · движутся ").append(card.moving());
+                             if (card.blocked() > 0) detail.append(" · заблокированы ").append(card.blocked());
+                             if (card.waiting() > 0) detail.append(" · ожидают ").append(card.waiting());
+                             if (card.queuedOrders() > 0) detail.append(" · в очереди ").append(card.queuedOrders());
+                             if (!card.sourceSquads().isEmpty()) detail.append(" · исходные отряды: ").append(String.join(", ", card.sourceSquads()));
+                             if (!card.reason().isBlank()) detail.append(" · причина: ").append(card.reason());
+                             if (!card.members().isEmpty()) detail.append(" · получатели: ").append(card.members().size());
+                             if (!card.leader().isBlank()) detail.append(" · командир ").append(card.leader());
+                             return detail.toString();
+                         }).orElse("")
+                     : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
