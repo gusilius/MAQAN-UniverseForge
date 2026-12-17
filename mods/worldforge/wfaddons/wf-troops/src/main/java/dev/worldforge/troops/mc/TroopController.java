@@ -304,7 +304,10 @@ final class TroopController {
                         TroopEntity t = alive.get(i);
                         int slot = TroopsMod.SQUADS.formationSlot(s.id,
                                 new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
-                        double[] point = FormationSlotAvailability.assignedSlot(slot, world);
+                        double[] point = s.transientSelection
+                                ? s.deploymentSlots.getOrDefault(t.getUUID().toString(),
+                                        FormationSlotAvailability.assignedSlot(slot, world))
+                                : FormationSlotAvailability.assignedSlot(slot, world);
                         if (point == null) { t.hasDest = false; t.getNavigation().stop(); continue; }
                         t.hasDest = true;
                         t.destX = point[0] + offsetX;
