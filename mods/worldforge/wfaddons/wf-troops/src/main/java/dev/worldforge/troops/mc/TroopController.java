@@ -168,7 +168,8 @@ final class TroopController {
                 }
                 boolean loaded = entity != null;
                 Squads.ParticipantFeedback previous = s.participantFeedback.get(member);
-                if (s.orderGeneration() != generation) previous = null;
+                if (s.orderGeneration() != generation
+                        || previous != null && previous.generation() != generation) previous = null;
                 boolean blocked = previous != null && previous.blocked();
                 // Movement/completion must come from the participant adapter, never
                 // from velocity: knockback, falling or combat animation are not proof
