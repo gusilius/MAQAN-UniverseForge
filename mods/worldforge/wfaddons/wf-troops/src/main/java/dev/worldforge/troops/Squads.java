@@ -490,14 +490,18 @@ public final class Squads {
     public List<String> controlledMembers(Squad squad) {
         if (squad == null) return List.of();
         if (squad.transientSelection) return squad.finishedTransient ? List.of() : List.copyOf(squad.members);
-        // A temporary selection owns the canonical squad's command lease as a whole.
-        // Never let the permanent controller issue a competing order to unselected
-        // members while a subset is being repositioned as one battle group.
-        if (squad.members.stream().anyMatch(member -> transientByMember.containsKey(member)
-                || squad.detachedMembers.contains(member)
-                || transientByRosterMember.containsKey(new MemberRef(MemberKind.TROOP, member))))
-            return List.of();
-        return List.copyOf(squad.members);
+        // A partial RTS overlay leases only the selected members. Unselected members
+        // must remain under their permanent squad controller; detached members stay
+        // outside the old formation until the next squad-wide order reclaims them.
+        List<String> available = new ArrayList<>(squad.members.size());
+        for (String member : squad.members) {
+            MemberRef ref = new MemberRef(MemberKind.TROOP, member);
+            if (transientByMember.containsKey(member)
+                    || transientByRosterMember.containsKey(ref)
+                    || squad.detachedMembers.contains(member)) continue;
+            available.add(member);
+        }
+        return List.copyOf(available);
     }
 
     /** Adds typed participants to an existing ephemeral controller without changing canonical rosters. */
