@@ -496,6 +496,11 @@ public class TroopEntity extends PathfinderMob {
             }
             if (destinationChanged) {
                 repath = 0;
+                // Invalidate the old path signature as well: a new point may be
+                // inside the same block, which must still receive the new order now.
+                lastNavigationTarget = null;
+                lastNavigationEntity = null;
+                lastNavigationSpeed = Double.NaN;
                 lastDesiredX = desiredX;
                 lastDesiredZ = desiredZ;
                 lastDesiredEntity = desiredEntity;
