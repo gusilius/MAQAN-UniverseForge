@@ -288,6 +288,94 @@ final class WorkerControl {
         return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
     }
 
+    /** Publishes the live settlement-worker executor state for the canonical roster. */
+    static void step(net.minecraft.server.MinecraftServer server, Squads.Squad squad) {
+        if (server == null || squad == null) return;
+        Squads.Order order = squad.current();
+        for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
+            if (member.kind() != Squads.MemberKind.WORKER) continue;
+            UUID physicalId;
+            try {
+                String raw = TroopsMod.SQUADS.recipientEntityId(squad, member);
+                physicalId = raw == null || raw.isBlank() ? null : UUID.fromString(raw);
+            } catch (IllegalArgumentException invalid) {
+                physicalId = null;
+            }
+            Entity entity = physicalId == null ? null : TroopsMod.find(physicalId);
+            if (!(entity instanceof WFWorker body) || !body.isAlive()) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("WAITING", "Тело рабочего не загружено", false,
+                                false, false, -1.0D));
+                continue;
+            }
+            Colony colony = body.colony();
+            Worker resident = body.worker();
+            if (colony == null || resident == null) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("REJECTED", "Рабочий больше не зарегистрирован в поселении",
+                                true, false, true, -1.0D));
+                continue;
+            }
+            if (!squad.owner.equals(colony.owner)) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("REJECTED", "Владелец поселения не совпадает с владельцем группы",
+                                true, false, true, -1.0D));
+                continue;
+            }
+            if (order == null) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("IDLE", resident.status, true, false, false, -1.0D));
+                continue;
+            }
+            var navigation = body.getNavigation();
+            boolean moving = navigation != null && !navigation.isDone();
+            boolean blocked = navigation != null && navigation.isStuck();
+            boolean completed = false;
+            double distance = -1.0D;
+            String reason = "";
+            switch (order.kind()) {
+                case MOVE, RETREAT, REFORM, ATTACK_MOVE, PATROL -> {
+                    distance = Math.sqrt(body.distanceToSqr(order.x(), body.getY(), order.z()));
+                    completed = distance <= 2.5D && !moving;
+                }
+                case FOLLOW -> {
+                    UUID targetId;
+                    try {
+                        String raw = order.target() == null || order.target().isBlank()
+                                ? squad.owner : order.target();
+                        targetId = UUID.fromString(raw);
+                    } catch (IllegalArgumentException invalid) { targetId = null; }
+                    Entity target = targetId == null || !(body.level() instanceof ServerLevel level)
+                            ? null : level.getEntity(targetId);
+                    if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                            || !living.isAlive() || target == body) {
+                        blocked = true;
+                        reason = "Цель следования рабочего недоступна";
+                    } else {
+                        distance = Math.sqrt(body.distanceToSqr(target));
+                        if (distance <= 3.5D) moving = false;
+                    }
+                }
+                case GUARD, HOLD -> completed = resident.formationHold
+                        ? !moving && body.getTarget() == null : !moving;
+                case STOP -> completed = !moving && !resident.manualOrder && !resident.manualFollow;
+                case ATTACK -> {
+                    reason = "Рабочий не имеет боевого адаптера для приказа ATTACK";
+                    blocked = true;
+                }
+                default -> { }
+            }
+            if (blocked && reason.isBlank()) reason = "Навигация рабочего сообщает о застревании";
+            else if (!blocked && !completed && !moving && reason.isBlank())
+                reason = resident.status == null || resident.status.isBlank()
+                        ? "Рабочий ожидает следующего шага" : resident.status;
+            String state = blocked ? "STUCK" : completed ? "COMPLETED"
+                    : moving ? "EXECUTING" : "WAITING";
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                    new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
+        }
+    }
+
     static ActionResult command(ServerPlayer p, OrderPacket o) {
         ServerLevel lv = p.serverLevel();
         int done = 0;
