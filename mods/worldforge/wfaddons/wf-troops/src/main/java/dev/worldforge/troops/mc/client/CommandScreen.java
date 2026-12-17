@@ -292,7 +292,8 @@ public final class CommandScreen extends Screen {
     }
     // стройка
     private record SquadCard(String id, String name, int count, String formation, double spacing,
-                              int columns, double yaw, String stance, String order, String leader) {}
+                              int columns, double yaw, String stance, String order,
+                              int queuedOrders, String leader) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
     /** Bounded client mirror of temporary group facing, keyed by sorted member UUIDs. */
@@ -387,6 +388,7 @@ public final class CommandScreen extends Screen {
                                 ? net.minecraft.util.Mth.wrapDegrees(yaw.doubleValue()) : 0.0D,
                         String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
                         String.valueOf(row.containsKey("order") ? row.get("order") : ""),
+                        row.get("queueCount") instanceof Number queued ? Math.max(0, queued.intValue()) : 0,
                         String.valueOf(row.containsKey("leader") ? row.get("leader") : "")));
             }
             persistentSquadCards = List.copyOf(next);
@@ -2141,6 +2143,7 @@ public final class CommandScreen extends Screen {
                     ? b.label + " · " + persistentSquadCards.stream().filter(card -> b.label.contains(card.name()))
                         .findFirst().map(card -> card.count() + " участников · " + card.formation()
                                 + " · " + card.stance() + " · " + card.order()
+                                 + (card.queuedOrders() > 0 ? " · в очереди " + card.queuedOrders() : "")
                                 + (card.leader().isBlank() ? "" : " · командир " + card.leader())).orElse("")
                     : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
