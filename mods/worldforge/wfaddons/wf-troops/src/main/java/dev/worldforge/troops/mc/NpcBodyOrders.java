@@ -294,10 +294,15 @@ final class NpcBodyOrders {
                     Entity target = targetId == null ? null
                             : mob.level() instanceof net.minecraft.server.level.ServerLevel level
                             ? level.getEntity(targetId) : null;
-                    if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
+                    if (target == null) {
+                        // The target can be temporarily unloaded; FOLLOW remains active
+                        // and must resume when that same UUID is materialized again.
+                        reason = "Ожидается загрузка цели следования";
+                        moving = false;
+                    } else if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
                             || !living.isAlive() || target == mob) {
                         blocked = true;
-                        reason = "Цель следования недоступна в текущем измерении";
+                        reason = "Цель следования недействительна";
                     } else {
                         distance = Math.sqrt(mob.distanceToSqr(target));
                         // FOLLOW is persistent: being within formation distance is a
