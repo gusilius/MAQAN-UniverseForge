@@ -34,6 +34,41 @@ final class TroopController {
     /** Server-thread urgent lane: only squads touched by a player order are advanced next tick. */
     private static final java.util.LinkedHashSet<String> URGENT_SQUADS = new java.util.LinkedHashSet<>();
 
+    /**
+     * FOLLOW/GUARD keeps a stable anchor while the commander makes small movements.
+     * Re-anchor only after meaningful translation, rotation, target change or roster edit.
+     * This avoids geometry churn without delaying the first response to a new order.
+     */
+    private record FollowAnchor(String targetId, Squads.Kind kind, long rosterRevision,
+                                double x, double z, double yaw) {}
+    private static final java.util.Map<String, FollowAnchor> FOLLOW_ANCHORS = new java.util.HashMap<>();
+    private static final double FOLLOW_REANCHOR_DISTANCE_SQR = 1.25D * 1.25D;
+    private static final double FOLLOW_REANCHOR_YAW_DEGREES = 8.0D;
+
+    private static FollowAnchor followAnchor(Squads.Squad squad, Entity target, Squads.Kind kind) {
+        String targetId = target.getUUID().toString();
+        double x = target.getX(), z = target.getZ();
+        double yaw = target.getYRot() + 180.0D;
+        long revision = squad.formationRevision();
+        FollowAnchor previous = FOLLOW_ANCHORS.get(squad.id);
+        boolean changed = previous == null
+                || !previous.targetId().equals(targetId)
+                || previous.kind() != kind
+                || previous.rosterRevision() != revision;
+        if (!changed) {
+            double dx = x - previous.x(), dz = z - previous.z();
+            double yawDelta = Math.abs(((yaw - previous.yaw() + 540.0D) % 360.0D) - 180.0D);
+            changed = dx * dx + dz * dz >= FOLLOW_REANCHOR_DISTANCE_SQR
+                    || yawDelta >= FOLLOW_REANCHOR_YAW_DEGREES;
+        }
+        if (changed) {
+            FollowAnchor next = new FollowAnchor(targetId, kind, revision, x, z, yaw);
+            FOLLOW_ANCHORS.put(squad.id, next);
+            return next;
+        }
+        return previous;
+    }
+
     static void requestImmediate(String squadId) {
         if (squadId != null && !squadId.isBlank()) URGENT_SQUADS.add(squadId);
     }
@@ -78,8 +113,10 @@ final class TroopController {
         int rosterParticipantCount = 0;
         int rosterSquadCount = 0;
         controllerStep++;
-        if (controllerStep % 100 == 0)
+        if (controllerStep % 100 == 0) {
             COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
+            FOLLOW_ANCHORS.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
+        }
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
         for (Squads.Squad s : TroopsMod.SQUADS.executionSquads()) {
@@ -250,17 +287,29 @@ final class TroopController {
                 case FOLLOW, GUARD -> {
                     UUID targetId = safeUuid(o.target().isEmpty() ? s.owner : o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
-                    if (target == null) { TroopsMod.SQUADS.completeCurrent(s.id); break; }
-                    double yaw = target.getYRot() + 180;
+                    if (target == null) {
+                        FOLLOW_ANCHORS.remove(s.id);
+                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        break;
+                    }
+                    FollowAnchor anchor = followAnchor(s, target, o.kind());
+                    double yaw = anchor.yaw();
                     List<double[]> world = stableWorldSlots(s, Math.max(1, s.formationSlots.size()),
-                            target.getX(), target.getZ(), yaw, alive.get(0).level());
+                            anchor.x(), anchor.z(), yaw, alive.get(0).level());
+                    double offsetX = Math.sin(Math.toRadians(yaw)) * 3.0D;
+                    double offsetZ = -Math.cos(Math.toRadians(yaw)) * 3.0D;
                     for (int i = 0; i < alive.size(); i++) {
                         TroopEntity t = alive.get(i);
-                        int slot = TroopsMod.SQUADS.ensureFormationSlot(s.id, t.getUUID().toString());
+                        int slot = TroopsMod.SQUADS.formationSlot(s.id,
+                                new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString()));
                         double[] point = FormationSlotAvailability.assignedSlot(slot, world);
                         if (point == null) { t.hasDest = false; t.getNavigation().stop(); continue; }
-                        t.hasDest = true; t.destX = point[0] + Math.sin(Math.toRadians(yaw)) * 3; t.destZ = point[1] - Math.cos(Math.toRadians(yaw)) * 3;
-                        t.destYaw = Double.NaN; t.forced = null; t.engage = defaultEngage;
+                        t.hasDest = true;
+                        t.destX = point[0] + offsetX;
+                        t.destZ = point[1] + offsetZ;
+                        t.destYaw = Double.NaN;
+                        t.forced = null;
+                        t.engage = defaultEngage;
                     }
                 }
                 default -> TroopsMod.SQUADS.completeCurrent(s.id);
@@ -371,6 +420,7 @@ final class TroopController {
 
     static void clearFormationPlans() {
         FORMATION_PLANS.clear();
+        FOLLOW_ANCHORS.clear();
     }
 
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
