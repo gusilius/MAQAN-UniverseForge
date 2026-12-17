@@ -2164,6 +2164,13 @@ public class TroopsMod {
     }
 
     @SubscribeEvent
+    public void formationChunkLoaded(net.minecraftforge.event.level.ChunkEvent.Load event) {
+        if (event.getLevel().isClientSide()) return;
+        net.minecraft.world.level.ChunkPos pos = event.getChunk().getPos();
+        TroopController.invalidateFormationChunk(event.getLevel(), pos.x, pos.z);
+    }
+
+    @SubscribeEvent
     public void formationChunkUnloaded(net.minecraftforge.event.level.ChunkEvent.Unload event) {
         if (event.getLevel().isClientSide()) return;
         net.minecraft.world.level.ChunkPos pos = event.getChunk().getPos();
