@@ -3155,11 +3155,29 @@ public class TroopsMod {
                 int issuedTroops = 0;
                 List<String> allSelectedTroops = troopGroups.values().stream()
                         .flatMap(List::stream).distinct().toList();
-                if (!allSelectedTroops.isEmpty()) {
-                    // One temporary controller owns the complete selected force,
-                    // including several fully selected permanent squads. It does
-                    // not rewrite their canonical membership or base formation.
+                LinkedHashSet<Squads.MemberRef> otherBattleMembers = new LinkedHashSet<>();
+                Map<Squads.MemberRef, String> physicalBattleEntities = new LinkedHashMap<>();
+                for (FormationOrders.Participant participant : formation.participants) {
+                    Entity entity = participant.entity();
+                    if (entity == null || participant.squad() == null || !owner.equals(participant.squad().owner)) continue;
+                    List<double[]> positions = formation.positions(participant.squad());
+                    int slot = formation.slot(participant);
+                    if (slot < 0 || slot >= positions.size() || !FormationSlotAvailability.usable(positions.get(slot))) continue;
+                    Squads.MemberRef ref = null;
+                    if (entity instanceof TroopEntity troop) ref = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                    else {
+                        ref = NpcBodyOrders.memberRef(p, entity);
+                        if (ref == null) ref = ExternalMobController.memberRef(p, entity);
+                        if (ref == null && ModList.get().isLoaded("wf_settle")) ref = WorkerControl.memberRef(p, entity);
+                    }
+                    if (ref == null) continue;
+                    physicalBattleEntities.put(ref, entity.getUUID().toString());
+                    if (ref.kind() != Squads.MemberKind.TROOP) otherBattleMembers.add(ref);
+                }
+                if (!allSelectedTroops.isEmpty() || !otherBattleMembers.isEmpty()) {
+                    // One ephemeral controller owns all selected participant kinds without rewriting canonical rosters.
                     Squads.Squad battleGroup = SQUADS.commandBattleGroup(owner, allSelectedTroops,
+                            otherBattleMembers, physicalBattleEntities,
                             new Squads.Order(Squads.Kind.REFORM, formation.centerX, formation.centerZ, ""));
                     if (battleGroup != null) {
                         battleGroup.formation = formation.type;
