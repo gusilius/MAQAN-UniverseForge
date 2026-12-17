@@ -836,12 +836,22 @@ public final class ExternalMobController {
         }
 
         private void update(Squads.Order next, String assignedRole, String assignedOwner) {
+            String normalizedRole = normalizeRole(assignedRole);
+            String normalizedOwner = assignedOwner == null ? "" : assignedOwner;
+            if (java.util.Objects.equals(this.order, next)
+                    && this.role.equals(normalizedRole) && this.owner.equals(normalizedOwner)) return;
             this.order = next;
-            this.role = normalizeRole(assignedRole);
-            this.owner = assignedOwner == null ? "" : assignedOwner;
+            this.role = normalizedRole;
+            this.owner = normalizedOwner;
             if (next != null && next.kind() == Squads.Kind.ATTACK)
                 this.attackTarget = parseUuid(next.target());
             else this.attackTarget = null;
+            // A genuinely new command must be acted on immediately, not after the
+            // previous command's repath throttle expires.
+            this.repathDelay = 0;
+            this.lastNavigationTarget = null;
+            this.lastNavigationEntity = null;
+            this.lastNavigationSpeed = Double.NaN;
         }
 
         // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
