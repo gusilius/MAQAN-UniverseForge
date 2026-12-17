@@ -2161,6 +2161,7 @@ public class TroopsMod {
         lastServerTickNanos = nowNanos;
         ticks++;
         installCampaignBattleBridges();
+        if (TroopController.hasImmediateWork()) TroopController.stepImmediate(server);
         if (ticks % 10 == 0) {
             TroopController.step(server);
             // External mobs are processed once per squad inside TroopController.step,
@@ -2942,8 +2943,10 @@ public class TroopsMod {
                 squad.yaw = net.minecraft.util.Mth.wrapDegrees((float) facing);
                 squad.cx = cx;
                 squad.cz = cz;
-                if (troopExecutor)
+                if (troopExecutor) {
                     SQUADS.command(squad.id, new Squads.Order(Squads.Kind.REFORM, cx, cz, ""), false);
+                    TroopController.requestImmediate(squad.id);
+                }
                 return ActionResult.ok("Построение «" + formation.title + "» назначено отряду "
                         + squad.name + (troopExecutor ? " · солдатный контур активен" : "")
                         + (npcAccepted ? " · " + npcFormation.message : "")
@@ -3051,6 +3054,7 @@ public class TroopsMod {
                     }
                     // A transient overlay is not a canonical squad and never owns delegation.
                     if (!squad.transientSelection) DELEGATION.reclaim(squad.id);
+                    TroopController.requestImmediate(squad.id);
                     String message = squad.name + " (" + squad.members.size() + "): " + ord.kind().title;
                     p.displayClientMessage(Component.literal(message), true);
                     return ActionResult.ok(workerResult != null && !workerResult.ok
@@ -3142,6 +3146,7 @@ public class TroopsMod {
                                         positions.get(slot).clone());
                         }
                         issuedTroops = allSelectedTroops.size();
+                        TroopController.requestImmediate(battleGroup.id);
                     }
                 }
 
