@@ -407,6 +407,31 @@ class SquadRosterTest {
     }
 
     @Test
+    void commandUnitsCombinesMultipleFullySelectedSquadsIntoOneTemporaryController() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("c", "d"));
+        Squads.Order order = new Squads.Order(Squads.Kind.MOVE, 32, 48, "");
+
+        Squads.Squad group = squads.commandUnits("owner",
+                java.util.List.of("a", "b", "c", "d"), order, false);
+
+        assertNotNull(group);
+        assertTrue(group.transientSelection,
+                "a multi-squad selection must have one temporary command authority");
+        assertEquals(java.util.List.of("a", "b", "c", "d"), group.members);
+        assertEquals(order, group.current());
+        assertTrue(squads.controlledMembers(first).isEmpty(),
+                "permanent controller must not compete with the temporary group");
+        assertTrue(squads.controlledMembers(second).isEmpty(),
+                "second permanent controller must also yield command authority");
+        assertSame(first, squads.squadOf("a"));
+        assertSame(second, squads.squadOf("c"));
+        assertFalse(squads.toJson().contains(group.id),
+                "temporary controller must not be persisted as a new permanent squad");
+    }
+
+    @Test
     void transientBattleGroupCanBeReplacedByNewSelectionWithoutChangingCanonicalRoster() {
         Squads squads = new Squads();
         Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("a", "b", "c"));
