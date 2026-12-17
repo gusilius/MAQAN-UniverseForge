@@ -408,6 +408,9 @@ public class TroopEntity extends PathfinderMob {
         private BlockPos lastNavigationTarget;
         private UUID lastNavigationEntity;
         private double lastNavigationSpeed = Double.NaN;
+        private double lastDesiredX = Double.NaN;
+        private double lastDesiredZ = Double.NaN;
+        private UUID lastDesiredEntity;
         private boolean activeBrain;
         private static long navigationRequests;
         private static long navigationSkips;
@@ -437,6 +440,9 @@ public class TroopEntity extends PathfinderMob {
             lastNavigationTarget = null;
             lastNavigationEntity = null;
             lastNavigationSpeed = Double.NaN;
+            lastDesiredX = Double.NaN;
+            lastDesiredZ = Double.NaN;
+            lastDesiredEntity = null;
         }
 
         private void requestNavigation(BlockPos destination, UUID entityId, double speed,
@@ -472,6 +478,28 @@ public class TroopEntity extends PathfinderMob {
             LivingEntity forced = m.forcedTarget();
             if (forced != null) target = forced;
             else if (target == null || !target.isAlive() || m.distanceToSqr(target) > 60 * 60) target = null;
+
+            // A newly assigned destination/attack target bypasses the ordinary
+            // repath throttle. Small sub-block drift is ignored to prevent path churn.
+            double desiredX = m.hasDest ? m.destX : Double.NaN;
+            double desiredZ = m.hasDest ? m.destZ : Double.NaN;
+            UUID desiredEntity = forced == null ? null : forced.getUUID();
+            boolean destinationChanged = desiredEntity != null
+                    ? !desiredEntity.equals(lastDesiredEntity)
+                    : lastDesiredEntity != null;
+            if (!destinationChanged && Double.isFinite(desiredX) && Double.isFinite(desiredZ)) {
+                double dx = desiredX - lastDesiredX, dz = desiredZ - lastDesiredZ;
+                destinationChanged = !Double.isFinite(lastDesiredX) || !Double.isFinite(lastDesiredZ)
+                        || dx * dx + dz * dz >= 0.25D * 0.25D;
+            } else if (!Double.isFinite(desiredX) || !Double.isFinite(desiredZ)) {
+                destinationChanged |= Double.isFinite(lastDesiredX) || Double.isFinite(lastDesiredZ);
+            }
+            if (destinationChanged) {
+                repath = 0;
+                lastDesiredX = desiredX;
+                lastDesiredZ = desiredZ;
+                lastDesiredEntity = desiredEntity;
+            }
             if (forced == null && m.engage != Engage.NONE && (target == null || --m.seek <= 0)) {
                 m.seek = WorldAiDifficulty.reactionInterval(10);
                 double r = switch (m.engage) {
