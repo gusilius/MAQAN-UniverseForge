@@ -346,6 +346,34 @@ final class TroopController {
         }
     }
 
+    private record FormationPlanKey(int levelIdentity, String squadId, long rosterRevision,
+                                    long centerX, long centerZ, long yaw, int type,
+                                    long spacing, int columns, int slotCount) {}
+    private record CachedFormationPlan(List<double[]> positions, Set<Long> dependencyChunks) {}
+
+    /** Bounded server-thread LRU: geometry and terrain resolution are shared by all order paths. */
+    private static final int MAX_FORMATION_PLANS = 512;
+    private static final java.util.LinkedHashMap<FormationPlanKey, CachedFormationPlan> FORMATION_PLANS =
+            new java.util.LinkedHashMap<>(64, 0.75F, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<FormationPlanKey, CachedFormationPlan> eldest) {
+                    return size() > MAX_FORMATION_PLANS;
+                }
+            };
+
+    /** Invalidate only plans whose bounded terrain probes touched this chunk. */
+    static void invalidateFormationChunk(net.minecraft.world.level.LevelAccessor level, int chunkX, int chunkZ) {
+        if (level == null || level.isClientSide()) return;
+        int identity = System.identityHashCode(level);
+        long chunkKey = net.minecraft.world.level.ChunkPos.asLong(chunkX, chunkZ);
+        FORMATION_PLANS.entrySet().removeIf(entry ->
+                entry.getKey().levelIdentity() == identity
+                        && entry.getValue().dependencyChunks().contains(chunkKey));
+    }
+
+    static void clearFormationPlans() {
+        FORMATION_PLANS.clear();
+    }
+
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
     private static List<double[]> stableWorldSlots(Squads.Squad squad, int count,
                                                      double cx, double cz, double yaw,
@@ -354,17 +382,43 @@ final class TroopController {
                 .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(-1);
         int slotCount = Math.max(1, Math.min(Squads.MAX_SIZE,
                 Math.max(Math.max(count, squad.roster.size()), highestAssignedSlot + 1)));
+        double formationSpacing = spacing(squad);
+        FormationPlanKey key = new FormationPlanKey(System.identityHashCode(level), squad.id,
+                squad.formationRevision(), Double.doubleToLongBits(cx), Double.doubleToLongBits(cz),
+                Double.doubleToLongBits(yaw), squad.formation.ordinal(),
+                Double.doubleToLongBits(formationSpacing), squad.formationColumns, slotCount);
+        CachedFormationPlan cached = FORMATION_PLANS.get(key);
+        if (cached != null && dependenciesLoaded(level, cached.dependencyChunks())) return cached.positions();
+
         List<double[]> desired = Formations.place(
-                Formations.slots(squad.formation, slotCount, spacing(squad), squad.formationColumns),
+                Formations.slots(squad.formation, slotCount, formationSpacing, squad.formationColumns),
                 cx, cz, yaw);
         List<double[]> resolved = new ArrayList<>(java.util.Collections.nCopies(desired.size(), null));
         List<double[]> reserved = new ArrayList<>();
+        Set<Long> dependencies = new HashSet<>();
+        for (double[] point : desired) {
+            int blockX = net.minecraft.util.Mth.floor(point[0]);
+            int blockZ = net.minecraft.util.Mth.floor(point[1]);
+            for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++)
+                dependencies.add(net.minecraft.world.level.ChunkPos.asLong((blockX + dx) >> 4, (blockZ + dz) >> 4));
+        }
         for (int i = 0; i < desired.size(); i++) {
             double[] safe = FormationSlotAvailability.resolve(level, desired.get(i), reserved);
             resolved.set(i, safe);
             if (safe != null) reserved.add(safe);
         }
-        return resolved;
+        List<double[]> immutablePositions = java.util.Collections.unmodifiableList(resolved);
+        FORMATION_PLANS.put(key, new CachedFormationPlan(immutablePositions, Set.copyOf(dependencies)));
+        return immutablePositions;
+    }
+
+    private static boolean dependenciesLoaded(net.minecraft.world.level.LevelReader level, Set<Long> chunks) {
+        for (long packed : chunks) {
+            net.minecraft.world.level.ChunkPos pos = new net.minecraft.world.level.ChunkPos(packed);
+            if (level.getChunk(pos.x, pos.z, net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null)
+                return false;
+        }
+        return true;
     }
 
     private record SquadFrame(Squads.Squad squad, List<TroopEntity> alive,
