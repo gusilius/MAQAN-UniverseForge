@@ -334,9 +334,17 @@ final class WorkerControl {
             double distance = -1.0D;
             String reason = "";
             switch (order.kind()) {
-                case MOVE, RETREAT, REFORM, ATTACK_MOVE, PATROL -> {
+                case MOVE, RETREAT, ATTACK_MOVE, PATROL -> {
                     distance = Math.sqrt(body.distanceToSqr(order.x(), body.getY(), order.z()));
                     completed = distance <= 2.5D && !moving;
+                }
+                case REFORM -> {
+                    // Formation slots are persisted relative to the settlement centre;
+                    // the squad centre is not an individual worker's destination.
+                    double targetX = colony.cx + resident.orderX;
+                    double targetZ = colony.cz + resident.orderZ;
+                    distance = Math.sqrt(body.distanceToSqr(targetX, body.getY(), targetZ));
+                    completed = resident.formationHold && distance <= 2.5D && !moving;
                 }
                 case FOLLOW -> {
                     UUID targetId;
@@ -356,12 +364,20 @@ final class WorkerControl {
                         if (distance <= 3.5D) moving = false;
                     }
                 }
-                case GUARD, HOLD -> completed = resident.formationHold
-                        ? !moving && body.getTarget() == null : !moving;
-                case STOP -> completed = !moving && !resident.manualOrder && !resident.manualFollow;
+                case GUARD, HOLD, STOP -> {
+                    // STOP/HOLD are persistent posts implemented by holdAt(); the
+                    // manualOrder flag intentionally remains set while the worker holds.
+                    distance = Math.sqrt(body.distanceToSqr(colony.cx + resident.orderX,
+                            body.getY(), colony.cz + resident.orderZ));
+                    completed = resident.formationHold && !resident.manualFollow
+                            && distance <= 2.5D && !moving && body.getTarget() == null;
+                }
                 case ATTACK -> {
-                    reason = "Рабочий не имеет боевого адаптера для приказа ATTACK";
-                    blocked = true;
+                    // MixedOrders deliberately does not issue combat orders to workers.
+                    // Do not turn an unrelated squad ATTACK into a false worker failure.
+                    state = "IDLE";
+                    reason = "Рабочий не является боевым участником приказа ATTACK";
+                    moving = false;
                 }
                 default -> { }
             }
@@ -369,6 +385,11 @@ final class WorkerControl {
             else if (!blocked && !completed && !moving && reason.isBlank())
                 reason = resident.status == null || resident.status.isBlank()
                         ? "Рабочий ожидает следующего шага" : resident.status;
+            if (order.kind() == Squads.Kind.ATTACK) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                        new Squads.ParticipantFeedback("IDLE", reason, true, false, false, -1.0D));
+                continue;
+            }
             String state = blocked ? "STUCK" : completed ? "COMPLETED"
                     : moving ? "EXECUTING" : "WAITING";
             TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
