@@ -2161,9 +2161,14 @@ public class TroopsMod {
         lastServerTickNanos = nowNanos;
         ticks++;
         installCampaignBattleBridges();
-        if (TroopController.hasImmediateWork()) TroopController.stepImmediate(server);
+        // On a regular maintenance boundary, the full pass already includes urgent
+        // squads. Never execute the same squad twice in one server tick.
         if (ticks % 10 == 0) {
             TroopController.step(server);
+        } else if (TroopController.hasImmediateWork()) {
+            TroopController.stepImmediate(server);
+        }
+        if (ticks % 10 == 0) {
             // External mobs are processed once per squad inside TroopController.step,
             // alongside native troops, so their shared roster is never advanced twice.
             processCampaignBattles();
