@@ -164,16 +164,17 @@ final class TroopController {
                 boolean loaded = entity != null;
                 Squads.ParticipantFeedback previous = s.participantFeedback.get(member);
                 boolean blocked = previous != null && previous.blocked();
-                boolean moving = false;
+                // Movement/completion must come from the participant adapter, never
+                // from velocity: knockback, falling or combat animation are not proof
+                // that the issued order is being executed.
+                boolean moving = previous != null && previous.moving();
                 double distance = previous == null ? -1.0D : previous.distance();
-                String state = previous == null ? (loaded ? "LOADED" : "WAITING") : previous.state();
+                String state = previous == null ? "WAITING" : previous.state();
                 String reason = previous == null
                         ? (loaded ? "Сущность загружена; ожидается подтверждение исполнительного адаптера"
                                   : "Сущность участника не загружена в текущем измерении")
                         : previous.reason();
                 if (loaded) {
-                    net.minecraft.world.phys.Vec3 velocity = entity.getDeltaMovement();
-                    moving = velocity.x * velocity.x + velocity.z * velocity.z > 0.0025D;
                     s.executionLoaded++;
                     if (moving) s.executionMoving++;
                 } else {
@@ -181,6 +182,7 @@ final class TroopController {
                     state = "WAITING";
                     reason = "Физическая сущность участника сейчас не загружена";
                     blocked = false;
+                    moving = false;
                 }
                 if (blocked) s.executionBlocked++;
                 TroopsMod.SQUADS.setParticipantFeedback(s.id, member,
