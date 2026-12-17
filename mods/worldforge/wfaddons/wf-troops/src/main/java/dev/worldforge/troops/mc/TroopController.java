@@ -352,9 +352,9 @@ final class TroopController {
                     UUID targetId = safeUuid(o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (!(target instanceof net.minecraft.world.entity.LivingEntity le) || !le.isAlive()) {
+                        TroopsMod.SQUADS.completeCurrent(s.id);
                         s.executionState = "COMPLETED";
                         s.executionReason = "Цель уничтожена или недоступна";
-                        TroopsMod.SQUADS.completeCurrent(s.id);
                         break;
                     }
                     for (TroopEntity t : alive) { t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
