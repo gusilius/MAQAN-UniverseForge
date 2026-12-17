@@ -333,6 +333,24 @@ public final class CommandScreen extends Screen {
                     .filter(card -> card.id().equals(selectedPersistentSquadId)).findFirst().orElse(null);
             if (selected != null && Double.isFinite(selected.yaw())) return selected.yaw();
         }
+        // Hybrid selections can contain several permanent squad objects. Resolve
+        // only those selected IDs and use a circular mean, so 179° and -179°
+        // remain aligned instead of incorrectly averaging to 0°.
+        Map<String, List<String>> selectedSquads = CommandMode.selectedSquadMembers();
+        if (selectedSquads != null && !selectedSquads.isEmpty()) {
+            Set<String> selectedIds = selectedSquads.keySet();
+            double sin = 0.0D, cos = 0.0D;
+            int found = 0;
+            for (SquadCard card : persistentSquadCards) {
+                if (!selectedIds.contains(card.id()) || !Double.isFinite(card.yaw())) continue;
+                double radians = Math.toRadians(card.yaw());
+                sin += Math.sin(radians);
+                cos += Math.cos(radians);
+                found++;
+            }
+            if (found > 0 && Math.hypot(sin, cos) > 1.0e-6D)
+                return Math.toDegrees(Math.atan2(sin, cos));
+        }
         return fallback;
     }
 
