@@ -291,6 +291,7 @@ final class WorkerControl {
     /** Publishes the live settlement-worker executor state for the canonical roster. */
     static void step(net.minecraft.server.MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null) return;
+        long generation = squad.orderGeneration();
         Squads.Order order = squad.current();
         for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
             if (member.kind() != Squads.MemberKind.WORKER) continue;
@@ -303,7 +304,7 @@ final class WorkerControl {
             }
             Entity entity = physicalId == null ? null : TroopsMod.find(physicalId);
             if (!(entity instanceof WFWorker body) || !body.isAlive()) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("WAITING", "Тело рабочего не загружено", false,
                                 false, false, -1.0D));
                 continue;
@@ -311,19 +312,19 @@ final class WorkerControl {
             Colony colony = body.colony();
             Worker resident = body.worker();
             if (colony == null || resident == null) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("REJECTED", "Рабочий больше не зарегистрирован в поселении",
                                 true, false, true, -1.0D));
                 continue;
             }
             if (!squad.owner.equals(colony.owner)) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("REJECTED", "Владелец поселения не совпадает с владельцем группы",
                                 true, false, true, -1.0D));
                 continue;
             }
             if (order == null) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("IDLE", resident.status, true, false, false, -1.0D));
                 continue;
             }
@@ -398,13 +399,13 @@ final class WorkerControl {
                 reason = resident.status == null || resident.status.isBlank()
                         ? "Рабочий ожидает следующего шага" : resident.status;
             if (order.kind() == Squads.Kind.ATTACK) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("IDLE", reason, true, false, false, -1.0D));
                 continue;
             }
             String state = blocked ? "STUCK" : completed ? "COMPLETED"
                     : moving ? "EXECUTING" : "WAITING";
-            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                     new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
         }
     }
