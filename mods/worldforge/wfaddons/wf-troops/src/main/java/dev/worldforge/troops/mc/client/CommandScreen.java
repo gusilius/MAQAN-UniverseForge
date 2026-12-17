@@ -293,7 +293,10 @@ public final class CommandScreen extends Screen {
     // стройка
     private record SquadCard(String id, String name, int count, String formation, double spacing,
                               int columns, double yaw, String stance, String order,
-                              int queuedOrders, String leader) {}
+                              int queuedOrders, String leader, boolean temporary,
+                              String state, String reason, int loaded, int total,
+                              int moving, int blocked, int waiting,
+                              List<String> members, List<String> sourceSquads) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
     private static volatile String selectedPersistentSquadId = "";
     /** Bounded client mirror of temporary group facing, keyed by sorted member UUIDs. */
@@ -389,7 +392,17 @@ public final class CommandScreen extends Screen {
                         String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
                         String.valueOf(row.containsKey("order") ? row.get("order") : ""),
                         row.get("queueCount") instanceof Number queued ? Math.max(0, queued.intValue()) : 0,
-                        String.valueOf(row.containsKey("leader") ? row.get("leader") : "")));
+                        String.valueOf(row.containsKey("leader") ? row.get("leader") : ""),
+                        Boolean.TRUE.equals(row.get("transient")),
+                        String.valueOf(row.containsKey("state") ? row.get("state") : "IDLE"),
+                        String.valueOf(row.containsKey("reason") ? row.get("reason") : ""),
+                        row.get("loaded") instanceof Number loaded ? Math.max(0, loaded.intValue()) : 0,
+                        row.get("total") instanceof Number total ? Math.max(0, total.intValue()) : 0,
+                        row.get("moving") instanceof Number moving ? Math.max(0, moving.intValue()) : 0,
+                        row.get("blocked") instanceof Number blocked ? Math.max(0, blocked.intValue()) : 0,
+                        row.get("waiting") instanceof Number waiting ? Math.max(0, waiting.intValue()) : 0,
+                        row.get("members") instanceof List<?> members ? members.stream().map(String::valueOf).toList() : List.of(),
+                        row.get("sourceSquads") instanceof List<?> sources ? sources.stream().map(String::valueOf).toList() : List.of()));
             }
             persistentSquadCards = List.copyOf(next);
         } catch (RuntimeException invalid) {
@@ -1280,7 +1293,8 @@ public final class CommandScreen extends Screen {
                         : slot == 6 ? "← Отряды" : "Строи →")
                         : persistentSquadPage
                         ? (slot == 7 ? (hasShiftDown() ? "← Группы" : "NPC →") : slot == 6 ? "Обновить отряды"
-                            : squadCard == null ? "Пусто" : "Отряд " + (group + 1) + ": " + squadCard.name())
+                            : squadCard == null ? "Пусто" : (squadCard.temporary() ? "Группа " : "Отряд ")
+                                     + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
                         ? (slot == 7 ? (hasShiftDown() ? "← Командир" : "Отряды →") : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
                         : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные" : abilityNames[i])
