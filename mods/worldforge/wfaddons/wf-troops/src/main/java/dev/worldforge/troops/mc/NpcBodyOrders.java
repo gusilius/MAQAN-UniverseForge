@@ -247,6 +247,7 @@ final class NpcBodyOrders {
      */
     static void step(net.minecraft.server.MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null) return;
+        long generation = squad.orderGeneration();
         Squads.Order order = squad.current();
         for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
             if (member.kind() != Squads.MemberKind.CHARACTER) continue;
@@ -259,7 +260,7 @@ final class NpcBodyOrders {
             }
             Entity entity = physicalId == null ? null : TroopsMod.find(physicalId);
             if (!(entity instanceof net.minecraft.world.entity.Mob mob) || !mob.isAlive()) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("WAITING", "Физическое тело NPC не загружено", false,
                                 false, false, -1.0D));
                 continue;
@@ -267,13 +268,13 @@ final class NpcBodyOrders {
             String authority = controller(mob);
             if (authority.isBlank()) authority = owner(mob);
             if (!squad.owner.equals(authority)) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("REJECTED", "Полномочия управления NPC изменились", true,
                                 false, true, -1.0D));
                 continue;
             }
             if (order == null) {
-                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("IDLE", "", true, false, false, -1.0D));
                 continue;
             }
@@ -340,7 +341,7 @@ final class NpcBodyOrders {
                 reason = "NPC принял приказ; ожидает следующего действия";
             String state = blocked ? "STUCK" : completed ? "COMPLETED"
                     : moving ? "EXECUTING" : "WAITING";
-            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member,
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                     new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
         }
     }
