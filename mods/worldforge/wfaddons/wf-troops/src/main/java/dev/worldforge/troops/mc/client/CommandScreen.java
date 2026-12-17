@@ -407,9 +407,9 @@ public final class CommandScreen extends Screen {
                         row.get("recipients") instanceof List<?> recipients ? recipients.stream()
                                 .filter(Map.class::isInstance).map(value -> {
                                     Map<?, ?> recipient = (Map<?, ?>) value;
-                                    String id = String.valueOf(recipient.getOrDefault("id", ""));
-                                    String kind = String.valueOf(recipient.getOrDefault("kind", "UNIT"));
-                                    String source = String.valueOf(recipient.getOrDefault("source", ""));
+                                    String id = String.valueOf(recipient.containsKey("id") ? recipient.get("id") : "");
+                                    String kind = String.valueOf(recipient.containsKey("kind") ? recipient.get("kind") : "UNIT");
+                                    String source = String.valueOf(recipient.containsKey("source") ? recipient.get("source") : "");
                                     return kind + " · " + id + (source.isBlank() ? "" : " · " + source);
                                 }).toList() : List.of()));
             }
