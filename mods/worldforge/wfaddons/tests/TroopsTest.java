@@ -263,11 +263,36 @@ public class TroopsTest {
         Squads orderPersistence = new Squads();
         Squads.Squad ordered = orderPersistence.create("p1", "Persistent", List.of("unit-a"));
         orderPersistence.command(ordered.id, Squads.Order.move(12.5, -7.25), false);
-        orderPersistence.command(ordered.id, new Squads.Order(Squads.Kind.ATTACK, 0, 0, "00000000-0000-0000-0000-000000000001"), true);
+        long firstGeneration = ordered.orderGeneration();
+        Squads.MemberRef generationMember = new Squads.MemberRef(Squads.MemberKind.TROOP, "unit-a");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 4));
+        orderPersistence.command(ordered.id,
+                new Squads.Order(Squads.Kind.ATTACK, 0, 0, "00000000-0000-0000-0000-000000000001"), true);
+        check(ordered.orderGeneration() == firstGeneration,
+                "добавление команды в очередь не меняет поколение активного приказа");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "устаревший ответ", true, false, false, 0));
+        check(ordered.participantFeedback.get(generationMember).state().equals("EXECUTING"),
+                "обратная связь старого поколения не перезаписывает текущую");
+        orderPersistence.completeCurrent(ordered.id);
+        long secondGeneration = ordered.orderGeneration();
+        check(secondGeneration > firstGeneration && ordered.current().kind() == Squads.Kind.ATTACK,
+                "переход к следующей команде повышает поколение");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "late", true, false, false, 0));
+        check(!ordered.participantFeedback.containsKey(generationMember),
+                "поздний ответ после перехода очереди отбрасывается");
+        orderPersistence.setParticipantFeedback(ordered.id, generationMember, secondGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 2));
+        check(ordered.participantFeedback.get(generationMember).generation() == secondGeneration,
+                "ответ актуального поколения принимается и маркируется");
         Squads orderRestored = new Squads();
         orderRestored.fromJson(orderPersistence.toJson());
-        check(orderRestored.get(ordered.id).queue.size() == 2
-                && orderRestored.get(ordered.id).current().kind() == Squads.Kind.MOVE
+        check(orderRestored.get(ordered.id).orderGeneration() == secondGeneration,
+                "поколение активного приказа сохраняется и восстанавливается");
+        check(orderRestored.get(ordered.id).queue.size() == 1
+                && orderRestored.get(ordered.id).current().kind() == Squads.Kind.ATTACK
                 && orderRestored.get(ordered.id).current().x() == 12.5
                 && orderRestored.get(ordered.id).queue.peekLast().target().endsWith("0001"),
                 "сохранение и восстановление очереди приказов отряда");
