@@ -569,12 +569,17 @@ public final class Squads {
     public List<MemberRef> controlledRosterMembers(Squad squad) {
         if (squad == null || squad.finishedTransient) return List.of();
         if (squad.transientSelection) return List.copyOf(squad.roster);
-        // The temporary controller owns the selected squad's entire execution lease.
-        // Its unselected members must not continue receiving the old squad order.
-        if (squad.roster.stream().anyMatch(member -> isTransientControlled(member)
-                || (member.kind() == MemberKind.TROOP && squad.detachedMembers.contains(member.id()))))
-            return List.of();
-        return List.copyOf(squad.roster);
+        // A cross-squad battle group leases each source squad as a whole. An ordinary
+        // partial selection leases only its selected identities; the rest keep control.
+        if (transientBySourceSquad.containsKey(squad.id)) return List.of();
+        List<MemberRef> available = new ArrayList<>(squad.roster.size());
+        for (MemberRef member : squad.roster) {
+            if (isTransientControlled(member)
+                    || (member.kind() == MemberKind.TROOP && squad.detachedMembers.contains(member.id())))
+                continue;
+            available.add(member);
+        }
+        return List.copyOf(available);
     }
 
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
