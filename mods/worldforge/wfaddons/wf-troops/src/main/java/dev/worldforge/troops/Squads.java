@@ -979,6 +979,13 @@ public final class Squads {
         if (s.transientSelection && s.queue.isEmpty()) finishTransient(s);
     }
 
+    /** Release all kinds of participants when a permanent squad receives a new order. */
+    public void reclaimTransientRoster(String squadId) {
+        Squad canonical = squads.get(squadId);
+        if (canonical == null || canonical.transientSelection) return;
+        reclaimTransientMembers(canonical);
+    }
+
     private static String jsonString(String value) {
         if (value == null) value = "";
         StringBuilder out = new StringBuilder(value.length() + 2).append('"');
