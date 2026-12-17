@@ -9,6 +9,7 @@ import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.FormationSlotAvailability;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
+import net.minecraftforge.fml.ModList;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -138,7 +139,8 @@ final class TroopController {
             }
             ExternalMobController.step(server, s);
             NpcBodyOrders.step(server, s);
-            WorkerControl.step(server, s);
+            // wf_settle is an optional addon. Do not resolve its entity classes when absent.
+            if (ModList.get().isLoaded("wf_settle")) WorkerControl.step(server, s);
             // Include every canonical participant kind (troop, character, worker,
             // external mob), not only loaded physical troop entities.
             rosterParticipantCount += canonicalRoster.size();
