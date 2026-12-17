@@ -146,13 +146,20 @@ final class TroopController {
             s.executionBlocked = 0;
             s.executionWaiting = 0;
             for (Squads.MemberRef member : canonicalRoster) {
-                boolean loaded = member.kind() == Squads.MemberKind.TROOP
-                        ? TroopsMod.LIVE.containsKey(member.id())
-                        : member.kind() == Squads.MemberKind.EXTERNAL_MOB
-                        ? ExternalMobController.isLoaded(member.id())
-                        : member.kind() == Squads.MemberKind.CHARACTER
-                        ? NpcBodyOrders.isLoaded(member.id())
-                        : false;
+                boolean loaded = false;
+                if (member.kind() == Squads.MemberKind.TROOP) {
+                    TroopEntity entity = TroopsMod.LIVE.get(member.id());
+                    loaded = entity != null && entity.isAlive();
+                } else if (member.kind() == Squads.MemberKind.EXTERNAL_MOB) {
+                    UUID id = safeUuid(member.id());
+                    Entity entity = id == null ? null : TroopsMod.find(id);
+                    loaded = entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive();
+                } else if (member.kind() == Squads.MemberKind.CHARACTER
+                        || member.kind() == Squads.MemberKind.WORKER) {
+                    // Character IDs and settlement worker IDs are not necessarily entity UUIDs.
+                    // Do not misreport them as unloaded solely because their identity is canonical.
+                    loaded = false;
+                }
                 if (loaded) s.executionLoaded++;
                 else s.executionWaiting++;
             }
