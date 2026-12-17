@@ -264,6 +264,11 @@ public class TroopsTest {
         Squads.Squad ordered = orderPersistence.create("p1", "Persistent", List.of("unit-a"));
         orderPersistence.command(ordered.id, Squads.Order.move(12.5, -7.25), false);
         long firstGeneration = ordered.orderGeneration();
+        orderPersistence.command(ordered.id, Squads.Order.move(13.5, -8.25), false);
+        check(ordered.orderGeneration() == firstGeneration + 1
+                        && ordered.current().x() == 13.5,
+                "каждый новый немедленный приказ получает новое поколение");
+        firstGeneration = ordered.orderGeneration();
         Squads.MemberRef generationMember = new Squads.MemberRef(Squads.MemberKind.TROOP, "unit-a");
         orderPersistence.setParticipantFeedback(ordered.id, generationMember, firstGeneration,
                 new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 4));
