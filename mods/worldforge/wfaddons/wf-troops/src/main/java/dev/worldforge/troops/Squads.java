@@ -102,11 +102,15 @@ public final class Squads {
                 return removed;
             }
 
-            @Override public void clear() {
-                if (values.isEmpty()) return;
-                values.clear();
+            @Override protected void removeRange(int fromIndex, int toIndex) {
+                if (fromIndex == toIndex) return;
+                values.subList(fromIndex, toIndex).clear();
                 modCount++;
                 formationSlotsDirty = true;
+            }
+
+            @Override public void clear() {
+                removeRange(0, size());
             }
         }
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
