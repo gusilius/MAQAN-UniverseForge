@@ -304,6 +304,13 @@ public final class ExternalMobController {
         return java.util.List.copyOf(capabilities);
     }
 
+    private static double attributeValue(Mob mob,
+            net.minecraft.world.entity.ai.attributes.Attribute attribute) {
+        if (mob == null || attribute == null || mob.getAttribute(attribute) == null) return Double.NaN;
+        double value = mob.getAttributeValue(attribute);
+        return Double.isFinite(value) && value >= 0.0D ? value : Double.NaN;
+    }
+
     /** Build a bounded capability description on the logical server for the selected entity type. */
     static MobCompatibilityPacket compatibilitySnapshot(Mob mob) {
         if (mob == null) return new MobCompatibilityPacket("", "нет", "нет", "нет", "нет", "нет", java.util.List.of());
@@ -332,10 +339,16 @@ public final class ExternalMobController {
         String targetControl = mob.targetSelector == null ? "нет стандартного TargetSelector"
                 : customAi ? "GoalSelector + адаптер нестандартного AI"
                 : "стандартный GoalSelector; нестандартный AI требует отдельного адаптера";
+        double maxHealth = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+        double attackDamage = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        double armor = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ARMOR);
+        double movementSpeed = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        double attackSpeed = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED);
         return new MobCompatibilityPacket(
                 net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()).toString(),
                 navigation && movementAttribute ? "поддерживается (навигация + скорость)" : "ограничено (нет навигации или атрибута скорости)",
-                melee, rangedStatus, special, targetControl, adapters);
+                melee, rangedStatus, special, targetControl, adapters,
+                maxHealth, attackDamage, armor, movementSpeed, attackSpeed);
     }
 
     /** Converts the live ATTACK_SPEED attribute into a real server-side attack interval. */
