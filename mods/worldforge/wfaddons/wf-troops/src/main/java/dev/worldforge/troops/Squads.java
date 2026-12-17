@@ -8,7 +8,11 @@ public final class Squads {
         public final String title; Kind(String t) { title = t; } }
     public enum MemberKind { TROOP, CHARACTER, WORKER, EXTERNAL_MOB }
     public record ParticipantFeedback(String state, String reason, boolean loaded,
-                                       boolean moving, boolean blocked, double distance) {
+                                       boolean moving, boolean blocked, double distance, long generation) {
+        public ParticipantFeedback(String state, String reason, boolean loaded,
+                                   boolean moving, boolean blocked, double distance) {
+            this(state, reason, loaded, moving, blocked, distance, -1L);
+        }
         public ParticipantFeedback {
             state = state == null || state.isBlank() ? "UNKNOWN" : state;
             reason = reason == null ? "" : reason;
@@ -41,6 +45,13 @@ public final class Squads {
         public final Map<MemberRef, ParticipantFeedback> participantFeedback = new LinkedHashMap<>();
         /** Last adapter-dispatched order; prevents identical commands from resetting live navigation. */
         public final Map<MemberRef, String> dispatchedParticipantOrders = new HashMap<>();
+        /** Monotonic command epoch; late adapter feedback from older epochs is rejected. */
+        private long orderGeneration;
+        public long orderGeneration() { return orderGeneration; }
+        private void advanceOrderGeneration() {
+            orderGeneration = orderGeneration == Long.MAX_VALUE ? 1L : orderGeneration + 1L;
+            invalidateParticipantExecution(this);
+        }
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         /** Mutations are tracked so hot controller ticks never rebuild/repair a stable roster. */
         private boolean formationSlotsDirty = true;
@@ -582,11 +593,19 @@ public final class Squads {
         return List.copyOf(available);
     }
 
+    public void setParticipantFeedback(String squadId, MemberRef member, long generation,
+                                        ParticipantFeedback feedback) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || member == null || generation != squad.orderGeneration) return;
+        if (feedback == null) squad.participantFeedback.remove(member);
+        else squad.participantFeedback.put(member, new ParticipantFeedback(feedback.state(), feedback.reason(),
+                feedback.loaded(), feedback.moving(), feedback.blocked(), feedback.distance(), generation));
+    }
+
+    /** Compatibility path for non-adapter callers; adapters use an explicitly captured generation. */
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
         Squad squad = squads.get(squadId);
-        if (squad == null || member == null) return;
-        if (feedback == null) squad.participantFeedback.remove(member);
-        else squad.participantFeedback.put(member, feedback);
+        if (squad != null) setParticipantFeedback(squadId, member, squad.orderGeneration, feedback);
     }
 
     /** Clears adapter results when a different order becomes active. */
@@ -673,13 +692,13 @@ public final class Squads {
             s.queue.clear();
             s.patrolReturning = false;
             s.queue.addLast(o);
-            invalidateParticipantExecution(s);
+            s.advanceOrderGeneration();
             s.executionState = "ACCEPTED";
             s.executionReason = "";
             return;
         }
         boolean hadActiveOrder = queue && s.current() != null;
-        if (!hadActiveOrder) invalidateParticipantExecution(s);
+        if (!hadActiveOrder) s.advanceOrderGeneration();
         if(o.kind()==Kind.PATROL&&!queue){
             s.patrolOriginX=Double.isFinite(s.cx)?s.cx:0;
             s.patrolOriginZ=Double.isFinite(s.cz)?s.cz:0;
@@ -1014,7 +1033,7 @@ public final class Squads {
         }
         // The next queued order becomes active immediately; discard the previous
         // order's adapter results so they cannot be mistaken for confirmation of it.
-        invalidateParticipantExecution(s);
+        s.advanceOrderGeneration();
         // queueCount separately reports only commands still waiting behind it.
         s.executionState = s.queue.isEmpty() ? "COMPLETED" : "EXECUTING";
         s.executionReason = "";
@@ -1212,7 +1231,8 @@ public final class Squads {
                     .append(",\"patrolDestinationX\":").append(Double.isFinite(s.patrolDestinationX)?s.patrolDestinationX:0)
                     .append(",\"patrolDestinationZ\":").append(Double.isFinite(s.patrolDestinationZ)?s.patrolDestinationZ:0)
                     .append(",\"patrolReturning\":").append(s.patrolReturning)
-                    .append(",\"queue\":[");
+                    .append(",\"orderGeneration\":").append(Math.max(0L, s.orderGeneration))
+                     .append(",\"queue\":[");
             boolean firstOrder = true;
             for (Order order : s.queue) {
                 if (order == null || order.kind() == Kind.STOP) continue;
@@ -1298,6 +1318,8 @@ public final class Squads {
             s.patrolDestinationX=finiteNumber(e.get("patrolDestinationX"),s.cx);
             s.patrolDestinationZ=finiteNumber(e.get("patrolDestinationZ"),s.cz);
             s.patrolReturning=Boolean.TRUE.equals(e.get("patrolReturning"));
+            if (e.get("orderGeneration") instanceof Number generation)
+                s.orderGeneration = Math.max(0L, generation.longValue());
             s.morale = Math.max(0, Math.min(1, finiteNumber(e.get("morale"), 1)));
             s.routed = Boolean.TRUE.equals(e.get("routed"));
             s.leaderCharacterId = e.get("leaderCharacterId") instanceof String leader ? leader : "";
