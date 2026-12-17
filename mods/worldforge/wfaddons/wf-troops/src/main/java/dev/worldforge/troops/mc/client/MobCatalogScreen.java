@@ -236,12 +236,25 @@ public final class MobCatalogScreen extends Screen {
             for (int i = 0; i < Math.min(5, capabilityLines.size()); i++)
                 g.drawString(font, font.plainSubstrByWidth(capabilityLines.get(i), 208),
                         x + 220, y + 172 + i * 10, 0xFF8998A8);
-            for (int i = 0; i < Math.min(2, combatCapabilities.size()); i++)
+            MobCompatibilityPacket stats = SERVER_COMPATIBILITY.get(entry.id().toString());
+            if (stats != null) {
+                String combat = "HP " + stat(stats.maxHealth()) + " · урон " + stat(stats.attackDamage())
+                        + " · броня " + stat(stats.armor());
+                String mobility = "Скорость " + stat(stats.movementSpeed())
+                        + " · атака " + stat(stats.attackSpeed());
+                g.drawString(font, font.plainSubstrByWidth(combat, 208), x + 220, y + 226, 0xFFFFD58B);
+                g.drawString(font, font.plainSubstrByWidth(mobility, 208), x + 220, y + 237, 0xFFB9C7D8);
+            }
+            for (int i = 0; i < Math.min(1, combatCapabilities.size()); i++)
                 g.drawString(font, font.plainSubstrByWidth("Адаптер: " + combatCapabilities.get(i), 208),
-                        x + 220, y + 224 + i * 10, 0xFF9ED7B0);
+                        x + 220, y + 248 + i * 10, 0xFF9ED7B0);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
+    }
+
+    private static String stat(double value) {
+        return Double.isFinite(value) ? String.format(Locale.ROOT, "%.2f", value) : "—";
     }
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
