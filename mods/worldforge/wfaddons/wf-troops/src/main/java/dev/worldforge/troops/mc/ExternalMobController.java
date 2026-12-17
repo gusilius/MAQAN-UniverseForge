@@ -842,9 +842,12 @@ public final class ExternalMobController {
                     case FOLLOW, GUARD -> {
                         UUID followId = parseUuid(memberOrder.target().isBlank() ? squad.owner : memberOrder.target());
                         Entity followed = findInMobLevel(mob, followId);
-                        if (!(followed instanceof LivingEntity living) || !living.isAlive() || followed == mob) {
+                        if (followed == null) {
+                            reason = "Ожидается загрузка цели следования";
+                            moving = false;
+                        } else if (!(followed instanceof LivingEntity living) || !living.isAlive() || followed == mob) {
                             blocked = true;
-                            reason = "Цель следования недоступна в текущем измерении";
+                            reason = "Цель следования недействительна";
                         } else {
                             distance = Math.sqrt(mob.distanceToSqr(followed));
                             // FOLLOW/GUARD remain active while in range; this is a wait,
