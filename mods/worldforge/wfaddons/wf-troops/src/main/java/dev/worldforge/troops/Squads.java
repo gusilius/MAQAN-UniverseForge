@@ -819,7 +819,7 @@ public final class Squads {
         }
         if (overlay.roster.isEmpty()) return null;
         overlay.initial = overlay.roster.size();
-        if (forceOverlay) for (Squad source : bySquad.keySet())
+        if (forceOverlay || bySquad.size() > 1) for (Squad source : bySquad.keySet())
             transientBySourceSquad.put(source.id, overlay.id);
         squads.put(overlay.id, overlay);
         command(overlay.id, o, queue);
