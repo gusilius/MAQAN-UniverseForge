@@ -568,7 +568,8 @@ public final class Squads {
             command(only.id, o, queue);
             return only;
         }
-        Squad overlay = new Squad("rts" + counter++, "Временный выбор", owner);
+        String temporaryId = "rts" + counter++;
+        Squad overlay = new Squad(temporaryId, "Боевая группа " + temporaryId.substring(3), owner);
         overlay.transientSelection = true;
         for (String unit : selected) {
             Squad canonical = squadOf(unit);
