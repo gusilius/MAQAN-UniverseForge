@@ -39,6 +39,8 @@ public final class Squads {
         public final Map<MemberRef, String> recipientEntities = new LinkedHashMap<>();
         /** Per-member server feedback; ephemeral and never persisted in the canonical roster. */
         public final Map<MemberRef, ParticipantFeedback> participantFeedback = new LinkedHashMap<>();
+        /** Last adapter-dispatched order; prevents identical commands from resetting live navigation. */
+        public final Map<MemberRef, String> dispatchedParticipantOrders = new HashMap<>();
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
         /** Mutations are tracked so hot controller ticks never rebuild/repair a stable roster. */
         private boolean formationSlotsDirty = true;
@@ -540,6 +542,24 @@ public final class Squads {
         if (squad == null || member == null) return;
         if (feedback == null) squad.participantFeedback.remove(member);
         else squad.participantFeedback.put(member, feedback);
+    }
+
+    public String recipientEntityId(Squad squad, MemberRef member) {
+        if (squad == null || member == null) return "";
+        if (member.kind() == MemberKind.TROOP) return member.id();
+        return squad.recipientEntities.getOrDefault(member, "");
+    }
+
+    /** True only when an adapter must receive a new order; WAITING retries after an entity reload. */
+    public boolean claimParticipantOrder(String squadId, MemberRef member, String signature) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || member == null || signature == null) return false;
+        String previous = squad.dispatchedParticipantOrders.get(member);
+        ParticipantFeedback feedback = squad.participantFeedback.get(member);
+        if (signature.equals(previous) && feedback != null
+                && !"WAITING".equals(feedback.state()) && !"BLOCKED".equals(feedback.state())) return false;
+        squad.dispatchedParticipantOrders.put(member, signature);
+        return true;
     }
 
     private void reclaimTransientMembers(Squad canonical) {
