@@ -2197,6 +2197,13 @@ public final class CommandScreen extends Screen {
                              if (!card.sourceSquads().isEmpty()) detail.append(" · исходные отряды: ").append(String.join(", ", card.sourceSquads()));
                              if (!card.reason().isBlank()) detail.append(" · причина: ").append(card.reason());
                              if (!card.members().isEmpty()) detail.append(" · получатели: ").append(card.members().size());
+                             if (!card.recipientDescriptions().isEmpty()) {
+                                 int shown = Math.min(4, card.recipientDescriptions().size());
+                                 detail.append(" · адресаты: ").append(String.join("; ",
+                                         card.recipientDescriptions().subList(0, shown)));
+                                 if (card.recipientDescriptions().size() > shown)
+                                     detail.append(" и ещё ").append(card.recipientDescriptions().size() - shown);
+                             }
                              if (!card.leader().isBlank()) detail.append(" · командир ").append(card.leader());
                              return detail.toString();
                          }).orElse("")
