@@ -870,12 +870,13 @@ public final class ExternalMobController {
                             blocked = true;
                             reason = "Цель атаки не является допустимой живой сущностью";
                         } else {
-                            distance = Math.sqrt(mob.distanceToSqr(target));
+                            LivingEntity livingTarget = (LivingEntity) target;
+                            distance = Math.sqrt(mob.distanceToSqr(livingTarget));
                             // In melee/ranged reach the navigation path is intentionally
                             // stopped while CommandGoal performs repeated attacks. Report
                             // that as active execution rather than an idle WAITING state.
-                            moving = moving || mob.getTarget() == living;
-                            if (mob.getTarget() == living && reason.isBlank())
+                            moving = moving || mob.getTarget() == livingTarget;
+                            if (mob.getTarget() == livingTarget && reason.isBlank())
                                 reason = "Моб выполняет атаку назначенной цели";
                         }
                     }
