@@ -448,9 +448,18 @@ public final class CommandScreen extends Screen {
             return;
         }
         SquadCard card = cards.get(index);
+        if (card.temporary()) {
+            // A temporary group is an ephemeral selection lease, not a permanent
+            // squad RPC target. Re-select its exact recipients without changing roster data.
+            boolean additive = minecraft != null && minecraft.options.keyShift.isDown();
+            CommandMode.setSelection(card.members(), additive);
+            setSelectedSquad("");
+            rememberFormationYaw(card.members(), card.yaw());
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Выбрана временная группа · участников: " + card.members().size()), true);
+            return;
+        }
         boolean additive = minecraft != null && minecraft.options.keyShift.isDown();
-        // Switching to another permanent squad also adopts its saved formation density
-        // for the next in-place layout edit; selection itself never changes the order.
         CommandMode.formationSpacing = net.minecraft.util.Mth.clamp(
                 Double.isFinite(card.spacing()) ? card.spacing() : 1.7D, 1.35D, 2.15D);
         CommandMode.send(new OrderPacket(OrderPacket.SQUAD_SELECT, List.of(), 0, 0, 0,
