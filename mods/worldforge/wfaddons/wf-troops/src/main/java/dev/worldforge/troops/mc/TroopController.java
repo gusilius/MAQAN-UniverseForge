@@ -140,7 +140,31 @@ final class TroopController {
             // Include every canonical participant kind (troop, character, worker,
             // external mob), not only loaded physical troop entities.
             rosterParticipantCount += canonicalRoster.size();
-            if (alive.isEmpty()) continue;                                         // отряд выгружен вместе с чанками: ждёт
+            s.executionTotal = canonicalRoster.size();
+            s.executionLoaded = 0;
+            s.executionMoving = 0;
+            s.executionBlocked = 0;
+            s.executionWaiting = 0;
+            for (Squads.MemberRef member : canonicalRoster) {
+                boolean loaded = member.kind() == Squads.MemberKind.TROOP
+                        ? TroopsMod.LIVE.containsKey(member.id())
+                        : member.kind() == Squads.MemberKind.EXTERNAL_MOB
+                        ? ExternalMobController.isLoaded(member.id())
+                        : member.kind() == Squads.MemberKind.CHARACTER
+                        ? NpcBodyOrders.isLoaded(member.id())
+                        : false;
+                if (loaded) s.executionLoaded++;
+                else s.executionWaiting++;
+            }
+            if (alive.isEmpty()) {
+                if (s.current() != null) {
+                    s.executionState = "WAITING";
+                    s.executionReason = s.executionLoaded == 0
+                            ? "Участники не загружены в активных чанках"
+                            : "Нет доступных исполнителей текущего типа";
+                }
+                continue;
+            }
             double liveX = 0, liveZ = 0;
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
             liveX /= alive.size(); liveZ /= alive.size();
@@ -167,6 +191,8 @@ final class TroopController {
             double cx = frame.cx(), cz = frame.cz();
             Squads.Order o = s.current();
             if (o != null && o.kind() == Squads.Kind.STOP) {
+                s.executionState = "COMPLETED";
+                s.executionReason = "";
                 if (s.formationLocked) holdFormation(s, alive, cx, cz);
                 else for (TroopEntity troop : alive) {
                     troop.hasDest = false;
@@ -177,7 +203,12 @@ final class TroopController {
                 TroopsMod.SQUADS.completeCurrent(s.id);
                 continue;
             }
-            if (morale(server, frame, moraleValues[frameIndex])) continue;           // отряд бежит: приказов не слушает
+            if (morale(server, frame, moraleValues[frameIndex])) {
+                s.executionState = "BLOCKED";
+                s.executionReason = "Отряд отступает из-за низкого боевого духа";
+                s.executionBlocked = alive.size();
+                continue;
+            }
             TroopEntity.Engage defaultEngage = switch (s.stance) {
                 case AGGRESSIVE -> TroopEntity.Engage.FULL;
                 case DEFENSIVE -> TroopEntity.Engage.LINE;
@@ -185,6 +216,8 @@ final class TroopController {
                 case PASSIVE -> TroopEntity.Engage.NONE;
             };
             if (o == null || o.kind() == Squads.Kind.HOLD) {
+                s.executionState = o == null ? "IDLE" : "EXECUTING";
+                s.executionReason = "";
                 if (o != null) s.formationLocked = true;
                 if (s.formationLocked) holdFormation(s, alive, cx, cz);
                 else for (TroopEntity t : alive) {
@@ -193,6 +226,8 @@ final class TroopController {
                 }
                 continue;
             }
+            s.executionState = "EXECUTING";
+            s.executionReason = "";
             switch (o.kind()) {
                 case MOVE, ATTACK_MOVE, PATROL, REFORM -> {
                     boolean reform = o.kind() == Squads.Kind.REFORM;
@@ -206,6 +241,8 @@ final class TroopController {
                     List<double[]> arrivalTargets = new ArrayList<>(alive.size());
                     List<double[]> arrivalPositions = new ArrayList<>(alive.size());
                     boolean allSlotsAvailable = true;
+                    int unavailableSlots = 0;
+                    int arrivedSlots = 0;
                     // Advance in assigned ranks; engage threats that reach the line without
                     // making every soldier abandon its slot to chase the same target.
                     TroopEntity.Engage eng = o.kind() == Squads.Kind.ATTACK_MOVE
@@ -223,6 +260,7 @@ final class TroopController {
                                 : FormationSlotAvailability.assignedSlot(slot, world);
                         if (w == null) {
                             allSlotsAvailable = false;
+                            unavailableSlots++;
                             t.hasDest = false;
                             t.getNavigation().stop();
                             continue;
@@ -237,6 +275,15 @@ final class TroopController {
                         }
                         arrivalTargets.add(w);
                         arrivalPositions.add(new double[]{t.getX(), t.getZ()});
+                        if (t.distanceToSqr(w[0], t.getY(), w[1]) <= (reform ? 1.25D : 1.5D) * (reform ? 1.25D : 1.5D))
+                            arrivedSlots++;
+                    }
+                    s.executionMoving = Math.max(0, alive.size() - arrivedSlots - unavailableSlots);
+                    s.executionBlocked = unavailableSlots;
+                    s.executionWaiting = Math.max(0, s.executionTotal - s.executionLoaded);
+                    if (unavailableSlots > 0) {
+                        s.executionState = "BLOCKED";
+                        s.executionReason = "Часть назначенных слотов занята, недоступна или находится в незагруженном чанке";
                     }
                     // Each member must reach its own assigned slot. Averages can hide
                     // blocked stragglers and let the formation unlock prematurely.
@@ -284,13 +331,21 @@ final class TroopController {
                 case ATTACK -> {
                     UUID targetId = safeUuid(o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
-                    if (!(target instanceof net.minecraft.world.entity.LivingEntity le) || !le.isAlive()) { TroopsMod.SQUADS.completeCurrent(s.id); break; }
+                    if (!(target instanceof net.minecraft.world.entity.LivingEntity le) || !le.isAlive()) {
+                        s.executionState = "COMPLETED";
+                        s.executionReason = "Цель уничтожена или недоступна";
+                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        break;
+                    }
                     for (TroopEntity t : alive) { t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
+                    s.executionMoving = alive.size();
                 }
                 case FOLLOW, GUARD -> {
                     UUID targetId = safeUuid(o.target().isEmpty() ? s.owner : o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) {
+                        s.executionState = "BLOCKED";
+                        s.executionReason = "Командир или охраняемая цель не найдены";
                         FOLLOW_ANCHORS.remove(s.id);
                         TroopsMod.SQUADS.completeCurrent(s.id);
                         break;
