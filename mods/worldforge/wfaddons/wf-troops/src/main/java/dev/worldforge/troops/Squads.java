@@ -543,13 +543,13 @@ public final class Squads {
         }
         boolean completeSquads = !bySquad.isEmpty() && bySquad.entrySet().stream()
                 .allMatch(entry -> entry.getValue().size() == entry.getKey().members.size());
-        if (completeSquads && !forceOverlay) {
-            Squad first = null;
-            for (Squad squad : bySquad.keySet()) {
-                command(squad.id, o, queue);
-                if (first == null) first = squad;
-            }
-            return first;
+        // One complete permanent squad can keep its canonical controller. A selection
+        // spanning multiple squads is one temporary battle group, otherwise each
+        // permanent controller would receive a competing independent formation order.
+        if (completeSquads && bySquad.size() == 1 && !forceOverlay) {
+            Squad only = bySquad.keySet().iterator().next();
+            command(only.id, o, queue);
+            return only;
         }
         Squad overlay = new Squad("rts" + counter++, "Временный выбор", owner);
         overlay.transientSelection = true;
