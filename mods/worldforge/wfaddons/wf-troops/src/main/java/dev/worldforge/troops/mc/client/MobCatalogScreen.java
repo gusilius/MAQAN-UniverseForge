@@ -61,8 +61,8 @@ public final class MobCatalogScreen extends Screen {
     private void applyCompatibility(MobCompatibilityPacket packet) {
         compatibility = "Серверная проверка завершена";
         capabilityLines = List.of("Движение: " + packet.movement(), "Ближний бой: " + packet.melee(),
-                "Дальний бой: " + packet.ranged(), "Особые: " + packet.special(),
-                "Контроль целей: " + packet.targetControl());
+                "Дальний бой: " + packet.ranged(),
+                "Особые/цели: " + packet.special() + " · " + packet.targetControl());
         combatCapabilities = packet.adapters();
         requestedCompatibility = packet.entityType();
     }
@@ -233,7 +233,7 @@ public final class MobCatalogScreen extends Screen {
             Entry entry = filtered.get(selected);
             g.drawString(font, entry.id().toString(), x + 220, y + 144, 0xFFE4D6B8);
             g.drawString(font, compatibility, x + 220, y + 160, 0xFFB9C7D8);
-            for (int i = 0; i < Math.min(5, capabilityLines.size()); i++)
+            for (int i = 0; i < Math.min(4, capabilityLines.size()); i++)
                 g.drawString(font, font.plainSubstrByWidth(capabilityLines.get(i), 208),
                         x + 220, y + 172 + i * 10, 0xFF8998A8);
             MobCompatibilityPacket stats = SERVER_COMPATIBILITY.get(entry.id().toString());
@@ -242,12 +242,12 @@ public final class MobCatalogScreen extends Screen {
                         + " · броня " + stat(stats.armor());
                 String mobility = "Скорость " + stat(stats.movementSpeed())
                         + " · атака " + stat(stats.attackSpeed());
-                g.drawString(font, font.plainSubstrByWidth(combat, 208), x + 220, y + 226, 0xFFFFD58B);
-                g.drawString(font, font.plainSubstrByWidth(mobility, 208), x + 220, y + 237, 0xFFB9C7D8);
+                g.drawString(font, font.plainSubstrByWidth(combat, 208), x + 220, y + 214, 0xFFFFD58B);
+                g.drawString(font, font.plainSubstrByWidth(mobility, 208), x + 220, y + 225, 0xFFB9C7D8);
             }
             for (int i = 0; i < Math.min(1, combatCapabilities.size()); i++)
                 g.drawString(font, font.plainSubstrByWidth("Адаптер: " + combatCapabilities.get(i), 208),
-                        x + 220, y + 248 + i * 10, 0xFF9ED7B0);
+                        x + 220, y + 236 + i * 10, 0xFF9ED7B0);
         }
         g.drawString(font, message, x + 10, y + 218, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
