@@ -351,10 +351,11 @@ final class TroopController {
                     UUID targetId = safeUuid(o.target().isEmpty() ? s.owner : o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) {
-                        s.executionState = "BLOCKED";
-                        s.executionReason = "Командир или охраняемая цель не найдены";
                         FOLLOW_ANCHORS.remove(s.id);
                         TroopsMod.SQUADS.completeCurrent(s.id);
+                        s.executionState = "BLOCKED";
+                        s.executionReason = "Командир или охраняемая цель не найдены";
+                        s.executionBlocked = alive.size();
                         break;
                     }
                     FollowAnchor anchor = followAnchor(s, target, o.kind());
