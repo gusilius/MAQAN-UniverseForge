@@ -569,72 +569,113 @@ public final class Squads {
     private Squad commandUnits(String owner, Collection<String> units, Collection<MemberRef> otherMembers,
                                Map<MemberRef, String> physicalEntityIds, Order o,
                                boolean queue, boolean forceOverlay) {
-        if (owner == null || owner.isBlank() || units == null || o == null) return null;
-        // Keep terminal receipts visible until the next explicit command selection.
+        if (owner == null || owner.isBlank() || units == null || otherMembers == null
+                || physicalEntityIds == null || o == null) return null;
         squads.values().removeIf(existing -> existing.transientSelection
                 && existing.finishedTransient && owner.equals(existing.owner));
-        LinkedHashSet<String> selected = new LinkedHashSet<>();
+
+        LinkedHashSet<MemberRef> selected = new LinkedHashSet<>();
         for (String unit : units) {
             if (unit == null || unit.isBlank()) continue;
             Squad canonical = squadOf(unit);
             String overlayId = transientByMember.get(unit);
             Squad previous = overlayId == null ? null : squads.get(overlayId);
             if ((canonical != null && owner.equals(canonical.owner))
-                    || (previous != null && previous.transientSelection && owner.equals(previous.owner))) selected.add(unit);
+                    || (previous != null && previous.transientSelection && owner.equals(previous.owner)))
+                selected.add(new MemberRef(MemberKind.TROOP, unit));
+        }
+        for (MemberRef member : otherMembers) {
+            if (member == null || member.kind() == MemberKind.TROOP) continue;
+            Squad canonical = memberSquadOf(member);
+            String previousId = transientByRosterMember.get(member);
+            Squad previous = previousId == null ? null : squads.get(previousId);
+            if ((canonical != null && owner.equals(canonical.owner))
+                    || (previous != null && previous.transientSelection && owner.equals(previous.owner)))
+                selected.add(member);
         }
         if (selected.isEmpty()) return null;
-        for (String unit : selected) {
-            String overlayId = transientByMember.get(unit);
-            Squad previous = overlayId == null ? null : squads.get(overlayId);
-            if (previous != null && previous.transientSelection) {
-                previous.members.remove(unit);
-                transientByMember.remove(unit, previous.id);
-                if (previous.members.isEmpty()) squads.remove(previous.id);
+
+        for (MemberRef member : selected) {
+            if (member.kind() == MemberKind.TROOP) {
+                String previousId = transientByMember.remove(member.id());
+                Squad previous = previousId == null ? null : squads.get(previousId);
+                if (previous != null && previous.transientSelection) {
+                    previous.members.remove(member.id());
+                    previous.roster.remove(member);
+                    previous.recipientEntities.remove(member);
+                    if (previous.members.isEmpty() && previous.roster.isEmpty()) squads.remove(previous.id);
+                }
+            } else {
+                String previousId = transientByRosterMember.remove(member);
+                Squad previous = previousId == null ? null : squads.get(previousId);
+                if (previous != null && previous.transientSelection) {
+                    previous.roster.remove(member);
+                    previous.recipientEntities.remove(member);
+                    if (previous.members.isEmpty() && previous.roster.isEmpty()) squads.remove(previous.id);
+                }
             }
         }
-        Map<Squad, List<String>> bySquad = new LinkedHashMap<>();
-        for (String unit : selected) {
-            Squad canonical = squadOf(unit);
+
+        Map<Squad, Integer> bySquad = new LinkedHashMap<>();
+        for (MemberRef member : selected) {
+            Squad canonical = member.kind() == MemberKind.TROOP
+                    ? squadOf(member.id()) : memberSquadOf(member);
             if (canonical != null && owner.equals(canonical.owner))
-                bySquad.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(unit);
+                bySquad.merge(canonical, 1, Integer::sum);
         }
         boolean completeSquads = !bySquad.isEmpty() && bySquad.entrySet().stream()
-                .allMatch(entry -> entry.getValue().size() == entry.getKey().members.size());
-        // One complete permanent squad can keep its canonical controller. A selection
-        // spanning multiple squads is one temporary battle group, otherwise each
-        // permanent controller would receive a competing independent formation order.
-        if (completeSquads && bySquad.size() == 1 && !forceOverlay) {
+                .allMatch(entry -> entry.getValue() == entry.getKey().roster.size());
+        if (selected.stream().allMatch(member -> member.kind() == MemberKind.TROOP)
+                && completeSquads && bySquad.size() == 1 && !forceOverlay) {
             Squad only = bySquad.keySet().iterator().next();
             command(only.id, o, queue);
             return only;
         }
+
         String temporaryId = "rts" + counter++;
         Squad overlay = new Squad(temporaryId, "Боевая группа " + temporaryId.substring(3), owner);
         overlay.transientSelection = true;
-        for (String unit : selected) {
-            Squad canonical = squadOf(unit);
+        for (MemberRef member : selected) {
+            Squad canonical = member.kind() == MemberKind.TROOP
+                    ? squadOf(member.id()) : memberSquadOf(member);
             if (canonical == null || !owner.equals(canonical.owner)) continue;
-            if (overlay.members.isEmpty()) {
-                overlay.formation = canonical.formation; overlay.formationSpacing = canonical.formationSpacing; overlay.formationColumns = canonical.formationColumns; overlay.stance = canonical.stance;
-                overlay.realm = canonical.realm; overlay.morale = canonical.morale; overlay.routed = canonical.routed;
+            if (overlay.roster.isEmpty()) {
+                overlay.formation = canonical.formation;
+                overlay.formationSpacing = canonical.formationSpacing;
+                overlay.formationColumns = canonical.formationColumns;
+                overlay.stance = canonical.stance;
+                overlay.realm = canonical.realm;
+                overlay.morale = canonical.morale;
+                overlay.routed = canonical.routed;
                 overlay.formationLocked = canonical.formationLocked;
-                overlay.cx = canonical.cx; overlay.cz = canonical.cz; overlay.yaw = canonical.yaw;
-                // Reserve every canonical slot, including currently unselected members.
-                // A temporary selection changes command recipients, never formation geometry.
-                overlay.formationSlots.putAll(canonical.formationSlots);
+                overlay.cx = canonical.cx;
+                overlay.cz = canonical.cz;
+                overlay.yaw = canonical.yaw;
             }
-            overlay.members.add(unit);
-            MemberRef member = new MemberRef(MemberKind.TROOP, unit);
             overlay.roster.add(member);
-            String slotKey = MemberKind.TROOP.name() + ":" + unit;
-            Integer stableSlot = canonical.formationSlots.get(slotKey);
-            if (stableSlot == null) stableSlot = canonical.formationSlots.get(unit);
-            if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
-                overlay.formationSlots.put(slotKey, stableSlot);
-            transientByMember.put(unit, overlay.id);
+            if (member.kind() == MemberKind.TROOP) {
+                overlay.members.add(member.id());
+                String slotKey = formationSlotKey(member);
+                Integer stableSlot = readFormationSlot(canonical, member);
+                if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
+                    overlay.formationSlots.put(slotKey, stableSlot);
+                transientByMember.put(member.id(), overlay.id);
+            } else {
+                Integer stableSlot = readFormationSlot(canonical, member);
+                if (stableSlot != null && stableSlot >= 0 && stableSlot < MAX_SIZE)
+                    overlay.formationSlots.put(formationSlotKey(member), stableSlot);
+                transientByRosterMember.put(member, overlay.id);
+            }
+            String physicalId = physicalEntityIds.get(member);
+            if (physicalId != null && !physicalId.isBlank())
+                overlay.recipientEntities.put(member, physicalId);
+            overlay.participantFeedback.put(member,
+                    new ParticipantFeedback("ACCEPTED", "Приказ принят; ожидается подтверждение адаптера",
+                            physicalId != null, false, false, -1.0D));
         }
-        if (overlay.members.isEmpty()) return null;
-        overlay.initial = overlay.members.size(); squads.put(overlay.id, overlay);
+        if (overlay.roster.isEmpty()) return null;
+        overlay.initial = overlay.roster.size();
+        squads.put(overlay.id, overlay);
         command(overlay.id, o, queue);
         return overlay;
     }
