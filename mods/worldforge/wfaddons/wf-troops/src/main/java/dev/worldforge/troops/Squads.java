@@ -788,7 +788,7 @@ public final class Squads {
             first = false;
             Order order = s.current();
             b.append("{\"id\":").append(jsonString(s.id))
-                    .append(",\"name\":").append(jsonString(s.transientSelection ? "Временная группа" : s.name))
+                    .append(",\"name\":").append(jsonString(s.name))
                     .append(",\"n\":").append(s.transientSelection ? s.members.size() : memberCount(s))
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
