@@ -281,7 +281,19 @@ public final class Squads {
         Squad squad = squads.get(squadId);
         if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP) return false;
         boolean removed = squad.roster.remove(member);
-        if (removed) squad.formationSlots.remove(member.kind().name() + ":" + member.id());
+        if (removed) {
+            String overlayId = transientByRosterMember.remove(member);
+            Squad overlay = overlayId == null ? null : squads.get(overlayId);
+            if (overlay != null && overlay.transientSelection) {
+                overlay.roster.remove(member);
+                overlay.recipientEntities.remove(member);
+                overlay.participantFeedback.remove(member);
+                overlay.dispatchedParticipantOrders.remove(member);
+                overlay.formationSlots.remove(formationSlotKey(member));
+                if (overlay.roster.isEmpty()) squads.remove(overlay.id);
+            }
+            squad.formationSlots.remove(formationSlotKey(member));
+        }
         if (removed && member.kind() == MemberKind.CHARACTER && member.id().equals(squad.leaderCharacterId)) { squad.leaderCharacterId = ""; squad.leaderHero = false; squad.leadershipRank = 0; }
         if (removed && squad.roster.isEmpty() && squad.members.isEmpty()) squads.remove(squad.id);
         return removed;
@@ -579,15 +591,19 @@ public final class Squads {
     private void reclaimTransientMembers(Squad canonical) {
         if (canonical == null || canonical.transientSelection) return;
         canonical.detachedMembers.clear();
-        for (String member : new ArrayList<>(canonical.members)) {
-            String overlayId = transientByMember.remove(member);
+        for (MemberRef member : new ArrayList<>(canonical.roster)) {
+            String overlayId = member.kind() == MemberKind.TROOP
+                    ? transientByMember.remove(member.id()) : transientByRosterMember.remove(member);
             Squad overlay = overlayId == null ? null : squads.get(overlayId);
             if (overlay == null || !overlay.transientSelection) continue;
-            overlay.members.remove(member);
-            overlay.roster.remove(new MemberRef(MemberKind.TROOP, member));
-            overlay.formationSlots.remove("TROOP:" + member);
-            overlay.formationSlots.remove(member);
-            if (overlay.members.isEmpty()) squads.remove(overlay.id);
+            overlay.members.remove(member.id());
+            overlay.roster.remove(member);
+            overlay.recipientEntities.remove(member);
+            overlay.participantFeedback.remove(member);
+            overlay.dispatchedParticipantOrders.remove(member);
+            overlay.formationSlots.remove(formationSlotKey(member));
+            if (member.kind() == MemberKind.TROOP) overlay.formationSlots.remove(member.id());
+            if (overlay.roster.isEmpty()) squads.remove(overlay.id);
         }
     }
 
@@ -595,7 +611,17 @@ public final class Squads {
     public void remove(String unit) {
         String overlayId = transientByMember.remove(unit);
         Squad overlay = overlayId == null ? null : squads.get(overlayId);
-        if (overlay != null && overlay.transientSelection) { overlay.members.remove(unit); if (overlay.members.isEmpty()) squads.remove(overlay.id); }
+        if (overlay != null && overlay.transientSelection) {
+            MemberRef ref = new MemberRef(MemberKind.TROOP, unit);
+            overlay.members.remove(unit);
+            overlay.roster.remove(ref);
+            overlay.recipientEntities.remove(ref);
+            overlay.participantFeedback.remove(ref);
+            overlay.dispatchedParticipantOrders.remove(ref);
+            overlay.formationSlots.remove(formationSlotKey(ref));
+            overlay.formationSlots.remove(unit);
+            if (overlay.roster.isEmpty()) squads.remove(overlay.id);
+        }
         Squad s = squadOf(unit);
         if (s == null) return;
         s.members.remove(unit);
@@ -897,7 +923,14 @@ public final class Squads {
         a.morale = (oldMorale * oldASize + b.morale * moved) / Math.max(1, oldASize + moved);
         if (b.roster.isEmpty()) squads.remove(b.id); return true;
     }
-    public void disband(String id) { Squad squad = squads.remove(id); if (squad != null && squad.transientSelection) for (String member : squad.members) transientByMember.remove(member, squad.id); }
+    public void disband(String id) {
+        Squad squad = squads.remove(id);
+        if (squad == null || !squad.transientSelection) return;
+        for (MemberRef member : squad.roster) {
+            if (member.kind() == MemberKind.TROOP) transientByMember.remove(member.id(), squad.id);
+            else transientByRosterMember.remove(member, squad.id);
+        }
+    }
 
     /**
      * Ends a temporary partial-selection controller without sending its members
