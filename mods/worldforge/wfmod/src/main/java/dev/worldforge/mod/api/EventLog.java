@@ -74,8 +74,9 @@ public final class EventLog {
     }
 
     /**
-     * Idempotent domain publication. Reusing an event ID returns the original event
-     * without incrementing sequence/revision or notifying listeners a second time.
+     * Idempotent domain publication. Reusing an event ID never increments sequence/revision
+     * or notifies listeners twice. Returns null only when the ID is known from the persisted
+     * dedupe window but its original event has aged out of the visible ring buffer.
      */
     public Event postOnce(String eventId, Category c, String text,
                           Collection<String> realmIds, long time) {
@@ -87,8 +88,7 @@ public final class EventLog {
         if (eventId == null || !eventId.matches("[A-Za-z0-9_.:/-]{1,192}"))
             throw new IllegalArgumentException("Invalid stable world event id");
         synchronized (this) {
-            Event prior = byEventId.get(eventId);
-            if (prior != null) return prior;
+            if (byEventId.containsKey(eventId)) return byEventId.get(eventId);
         }
         return append(eventId, c, text, realmIds, scopeIds, time);
     }
@@ -99,10 +99,8 @@ public final class EventLog {
         try (DomainMutationRevisions.Mutation mutation =
                      WorldForgeApi.revisions().begin(DomainMutationRevisions.Domain.EVENTS_ACTIONS)) {
             synchronized (this) {
-                if (requestedId != null) {
-                    Event prior = byEventId.get(requestedId);
-                    if (prior != null) return prior;
-                }
+                if (requestedId != null && byEventId.containsKey(requestedId))
+                    return byEventId.get(requestedId);
                 long next = ++seq;
                 String id = requestedId == null ? "worldforge-event:" + next : requestedId;
                 List<String> ids = realmIds == null ? List.of() : List.copyOf(new ArrayList<>(realmIds));
