@@ -895,6 +895,9 @@ public final class Squads {
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
         target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationColumns = from.formationColumns; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
+        // Both halves continue the same queued plan independently. Keep the local
+        // epoch and move only the selected members' execution projections.
+        target.orderGeneration = from.orderGeneration;
         for (MemberRef member : moving) {
             String key = member.kind().name() + ":" + member.id();
             Integer slot = from.formationSlots.remove(key);
@@ -906,6 +909,14 @@ public final class Squads {
         target.patrolDestinationX = from.patrolDestinationX; target.patrolDestinationZ = from.patrolDestinationZ; target.patrolReturning = from.patrolReturning;
         for (MemberRef member : moving) {
             from.roster.remove(member); target.roster.add(member);
+            String entityId = from.recipientEntities.remove(member);
+            if (entityId != null) target.recipientEntities.put(member, entityId);
+            ParticipantFeedback feedback = from.participantFeedback.remove(member);
+            if (feedback != null && feedback.generation() == from.orderGeneration)
+                target.participantFeedback.put(member, new ParticipantFeedback(feedback.state(), feedback.reason(),
+                        feedback.loaded(), feedback.moving(), feedback.blocked(), feedback.distance(), target.orderGeneration));
+            String dispatched = from.dispatchedParticipantOrders.remove(member);
+            if (dispatched != null) target.dispatchedParticipantOrders.put(member, dispatched);
             if (member.kind() == MemberKind.TROOP && from.members.remove(member.id())) target.members.add(member.id());
             if (member.kind() == MemberKind.CHARACTER && member.id().equals(from.leaderCharacterId)) {
                 target.leaderCharacterId = from.leaderCharacterId; target.leaderHero = from.leaderHero; target.leadershipRank = from.leadershipRank;
@@ -942,6 +953,8 @@ public final class Squads {
         int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial);
         double oldMorale = a.morale;
         boolean adoptsDonorPlan = a.queue.isEmpty() && !b.queue.isEmpty();
+        boolean sameActivePlan = adoptsDonorPlan || (!a.queue.isEmpty() && !b.queue.isEmpty()
+                && List.copyOf(a.queue).equals(List.copyOf(b.queue)));
         if (adoptsDonorPlan) {
             a.queue.addAll(b.queue);
             a.patrolOriginX = b.patrolOriginX; a.patrolOriginZ = b.patrolOriginZ;
@@ -981,6 +994,16 @@ public final class Squads {
                         ? occupied.stream().mapToInt(Integer::intValue).max().orElse(-1) + 1 : slot;
                 if (assigned < MAX_SIZE) a.formationSlots.put(key, assigned);
             }
+            String entityId = b.recipientEntities.remove(member);
+            if (entityId != null) a.recipientEntities.put(member, entityId);
+            ParticipantFeedback feedback = b.participantFeedback.remove(member);
+            if (sameActivePlan && feedback != null && feedback.generation() == b.orderGeneration)
+                a.participantFeedback.put(member, new ParticipantFeedback(feedback.state(), feedback.reason(),
+                        feedback.loaded(), feedback.moving(), feedback.blocked(), feedback.distance(), a.orderGeneration()));
+            else a.participantFeedback.remove(member);
+            String dispatched = b.dispatchedParticipantOrders.remove(member);
+            if (sameActivePlan && dispatched != null) a.dispatchedParticipantOrders.put(member, dispatched);
+            else a.dispatchedParticipantOrders.remove(member);
         }
         int moved = a.roster.size() - oldASize; if (moved == 0) return false;
         int movedInitial = Math.max(moved, (int) Math.round(oldBInitial * moved / (double) Math.max(1, oldBSize)));
