@@ -87,10 +87,30 @@ public final class EventLog {
                                 Collection<String> realmIds, Collection<String> scopeIds, long time) {
         if (eventId == null || !eventId.matches("[A-Za-z0-9_.:/-]{1,192}"))
             throw new IllegalArgumentException("Invalid stable world event id");
+        Category category = c == null ? Category.SYSTEM : c;
+        List<String> realms = realmIds == null ? List.of() : List.copyOf(new ArrayList<>(realmIds));
+        java.util.LinkedHashSet<String> normalizedScopes = new java.util.LinkedHashSet<>();
+        normalizedScopes.add("world");
+        for (String realm : realms) if (realm != null && !realm.isBlank()) normalizedScopes.add("realm:" + realm);
+        if (scopeIds != null) for (String scope : scopeIds)
+            if (scope != null && !scope.isBlank()) normalizedScopes.add(scope.trim());
+        List<String> scopes = List.copyOf(normalizedScopes);
+        String normalizedText = text == null ? "" : text;
         synchronized (this) {
-            if (byEventId.containsKey(eventId)) return byEventId.get(eventId);
+            if (byEventId.containsKey(eventId)) {
+                Event prior = byEventId.get(eventId);
+                if (prior != null && (!samePayload(prior, category, normalizedText, realms, scopes, time)))
+                    throw new IllegalStateException("World event ID reused with a different payload: " + eventId);
+                return prior;
+            }
         }
-        return append(eventId, c, text, realmIds, scopeIds, time);
+        return append(eventId, category, normalizedText, realms, scopes, time);
+    }
+
+    private static boolean samePayload(Event prior, Category category, String text,
+                                       List<String> realms, List<String> scopes, long time) {
+        return prior.category == category && prior.text.equals(text)
+                && prior.realms.equals(realms) && prior.scopes.equals(scopes) && prior.time == time;
     }
 
     private Event append(String requestedId, Category c, String text,
@@ -99,8 +119,14 @@ public final class EventLog {
         try (DomainMutationRevisions.Mutation mutation =
                      WorldForgeApi.revisions().begin(DomainMutationRevisions.Domain.EVENTS_ACTIONS)) {
             synchronized (this) {
-                if (requestedId != null && byEventId.containsKey(requestedId))
-                    return byEventId.get(requestedId);
+                if (requestedId != null && byEventId.containsKey(requestedId)) {
+                    Event prior = byEventId.get(requestedId);
+                    if (prior != null && !samePayload(prior, c, text,
+                            List.copyOf(realmIds == null ? List.of() : realmIds),
+                            List.copyOf(scopeIds == null ? List.of() : scopeIds), time))
+                        throw new IllegalStateException("World event ID reused with a different payload: " + requestedId);
+                    return prior;
+                }
                 long next = ++seq;
                 String id = requestedId == null ? "worldforge-event:" + next : requestedId;
                 List<String> ids = realmIds == null ? List.of() : List.copyOf(new ArrayList<>(realmIds));
@@ -207,13 +233,25 @@ public final class EventLog {
     @SuppressWarnings("unchecked")
     public void fromJson(String json) {
         Object parsed = Json.parse(json);
-        if (!(parsed instanceof Map<?, ?> root))
+        Map<?, ?> root;
+        List<?> arr;
+        Object format;
+        if (parsed instanceof Map<?, ?> map) {
+            root = map;
+            format = root.get("format");
+            if (!"worldforge-events/1".equals(format) && !"worldforge-events/2".equals(format))
+                throw new IllegalArgumentException("Unsupported world event log format");
+            if (!(root.get("events") instanceof List<?> events))
+                throw new IllegalArgumentException("World event log has no event list");
+            arr = events;
+        } else if (parsed instanceof List<?> legacyEvents) {
+            root = Map.of();
+            format = "legacy-array";
+            arr = legacyEvents;
+        } else {
             throw new IllegalArgumentException("Invalid world event log save");
-        Object format = root.get("format");
-        if (!"worldforge-events/1".equals(format) && !"worldforge-events/2".equals(format))
-            throw new IllegalArgumentException("Unsupported world event log format");
-        if (!(root.get("events") instanceof List<?> arr))
-            throw new IllegalArgumentException("World event log has no event list");
+        }
+        if (arr.size() > 100_000) throw new IllegalArgumentException("World event import exceeds safety limit");
         try (DomainMutationRevisions.Mutation mutation =
                      WorldForgeApi.revisions().begin(DomainMutationRevisions.Domain.EVENTS_ACTIONS)) {
             synchronized (this) {
