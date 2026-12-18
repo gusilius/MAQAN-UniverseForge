@@ -253,6 +253,12 @@ public final class EventLog {
                         byEventId.remove(oldestId);
                     }
                 }
+                // V2 journals may have retained a larger dedupe window than the
+                // visible event ring; normalize it to the current bounded contract.
+                while (byEventId.size() > DEDUPE_CAPACITY) {
+                    String oldestId = byEventId.keySet().iterator().next();
+                    byEventId.remove(oldestId);
+                }
                 revision++;
             }
             mutation.commit();
