@@ -941,7 +941,16 @@ public final class Squads {
 
         int oldASize = a.roster.size(), oldBSize = b.roster.size(), oldBInitial = Math.max(oldBSize, b.initial);
         double oldMorale = a.morale;
-        if (a.queue.isEmpty()) a.queue.addAll(b.queue);
+        boolean adoptsDonorPlan = a.queue.isEmpty() && !b.queue.isEmpty();
+        if (adoptsDonorPlan) {
+            a.queue.addAll(b.queue);
+            a.patrolOriginX = b.patrolOriginX; a.patrolOriginZ = b.patrolOriginZ;
+            a.patrolDestinationX = b.patrolDestinationX; a.patrolDestinationZ = b.patrolDestinationZ;
+            a.patrolReturning = b.patrolReturning;
+            // The receiver is now executing a different active plan; invalidate any
+            // completion or navigation feedback left by its previous command.
+            a.advanceOrderGeneration();
+        }
         if (!a.formationLocked && b.formationLocked) {
             a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationColumns = b.formationColumns; a.formationLocked = true;
             a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
