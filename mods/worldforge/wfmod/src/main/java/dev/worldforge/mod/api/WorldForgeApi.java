@@ -150,6 +150,18 @@ public final class WorldForgeApi {
         return EVENTS.postScoped(EventLog.Category.parse(category), text, realmIds, scopes, time);
     }
 
+    /** Idempotent domain event publication; eventId must be stable across retries and restarts. */
+    public static EventLog.Event postEventOnce(String eventId, String category, String text,
+                                               List<String> realmIds, long time) {
+        return EVENTS.postOnce(eventId, EventLog.Category.parse(category), text, realmIds, time);
+    }
+
+    /** Idempotent scoped publication for events linked to concrete world entities. */
+    public static EventLog.Event postEventScopedOnce(String eventId, String category, String text,
+                                                      List<String> realmIds, List<String> scopes, long time) {
+        return EVENTS.postScopedOnce(eventId, EventLog.Category.parse(category), text, realmIds, scopes, time);
+    }
+
     public static EventLog.Event postEvent(String category, String text, List<String> realmIds) {
         // EventLog time is measured in world minutes, never wall-clock milliseconds.
         return EVENTS.post(category, text, realmIds,
