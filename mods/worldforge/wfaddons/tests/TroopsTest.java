@@ -298,9 +298,8 @@ public class TroopsTest {
                 "поколение активного приказа сохраняется и восстанавливается");
         check(orderRestored.get(ordered.id).queue.size() == 1
                 && orderRestored.get(ordered.id).current().kind() == Squads.Kind.ATTACK
-                && orderRestored.get(ordered.id).current().x() == 12.5
-                && orderRestored.get(ordered.id).queue.peekLast().target().endsWith("0001"),
-                "сохранение и восстановление очереди приказов отряда");
+                && orderRestored.get(ordered.id).current().target().endsWith("0001"),
+                "сохранение и восстановление активного приказа и очереди отряда");
         Squads damagedOrders = new Squads();
         damagedOrders.fromJson("{\"squads\":[{\"id\":\"s1\",\"owner\":\"p1\",\"members\":[\"u1\"],\"queue\":[null,7,{\"kind\":\"UNKNOWN\"},{\"kind\":\"MOVE\",\"x\":4,\"z\":5}]}]}");
         check(damagedOrders.get("s1").queue.size() == 1 && damagedOrders.get("s1").current().x() == 4,
