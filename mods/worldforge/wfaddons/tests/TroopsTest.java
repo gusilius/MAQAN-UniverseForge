@@ -284,6 +284,12 @@ public class TroopsTest {
                 new Squads.ParticipantFeedback("COMPLETED", "late", true, false, false, 0));
         check(splitTarget.participantFeedback.get(character).state().equals("EXECUTING"),
                 "старое подтверждение не принимается новой частью отряда");
+        splitEpochs.setParticipantFeedback(mixedSource.id, character, splitGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "old owner", true, false, false, 0));
+        check(!mixedSource.participantFeedback.containsKey(character),
+                "старый владелец больше не принимает подтверждения перемещённого участника");
+        check(!splitEpochs.claimParticipantOrder(mixedSource.id, character, "MOVE:32:48"),
+                "старый владелец не может повторно отправить приказ перемещённому участнику");
 
         String json = sq.toJson();
         Squads sq2 = new Squads();
