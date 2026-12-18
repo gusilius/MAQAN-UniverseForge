@@ -80,10 +80,10 @@ public final class EventLogTest {
                 "ограниченный журнал явно сообщает потребителю об утраченном префиксе");
         int beforeRetry = boundedDeliveries.get();
         EventLog.Event agedOutRetry = bounded.postOnce("domain:event:0", EventLog.Category.SYSTEM,
-                "duplicate after ring eviction", List.of(), 999);
-        check(agedOutRetry == null && boundedDeliveries.get() == beforeRetry
+                "event 0", List.of(), 0);
+        check(agedOutRetry == oldest && boundedDeliveries.get() == beforeRetry
                         && bounded.latestSequence() == EventLog.CAPACITY + 1L,
-                "повтор старого ID блокируется даже после вытеснения видимой записи");
+                "повтор старого ID возвращает исходное событие даже после вытеснения из видимого кольца");
 
         boolean invalidRejected = false;
         try { bounded.postOnce("bad event id", EventLog.Category.SYSTEM, "invalid", List.of(), 1); }
