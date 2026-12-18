@@ -596,7 +596,8 @@ public final class Squads {
     public void setParticipantFeedback(String squadId, MemberRef member, long generation,
                                         ParticipantFeedback feedback) {
         Squad squad = squads.get(squadId);
-        if (squad == null || member == null || generation != squad.orderGeneration) return;
+        if (squad == null || member == null || !squad.roster.contains(member)
+                || generation != squad.orderGeneration) return;
         if (feedback == null) squad.participantFeedback.remove(member);
         else squad.participantFeedback.put(member, new ParticipantFeedback(feedback.state(), feedback.reason(),
                 feedback.loaded(), feedback.moving(), feedback.blocked(), feedback.distance(), generation));
@@ -624,7 +625,7 @@ public final class Squads {
     /** True only when an adapter must receive a new order; WAITING retries after an entity reload. */
     public boolean claimParticipantOrder(String squadId, MemberRef member, String signature) {
         Squad squad = squads.get(squadId);
-        if (squad == null || member == null || signature == null) return false;
+        if (squad == null || member == null || signature == null || !squad.roster.contains(member)) return false;
         String previous = squad.dispatchedParticipantOrders.get(member);
         ParticipantFeedback feedback = squad.participantFeedback.get(member);
         if (signature.equals(previous) && feedback != null
