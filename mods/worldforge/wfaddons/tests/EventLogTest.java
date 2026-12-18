@@ -22,14 +22,21 @@ public final class EventLogTest {
                 List.of("realm_river"), List.of("settlement:river"), 120);
         long revisionAfterFirst = log.revision();
         EventLog.Event duplicate = log.postScopedOnce("settlement:mill:build:42",
-                EventLog.Category.SETTLEMENT, "Повторная доставка",
-                List.of("realm_other"), List.of("settlement:other"), 121);
+                EventLog.Category.SETTLEMENT, "Мельница построена",
+                List.of("realm_river"), List.of("settlement:river"), 120);
         check(first == duplicate && log.size() == 1 && deliveries.get() == 1
                         && log.revision() == revisionAfterFirst,
                 "повторная публикация stable event ID не создаёт запись и не вызывает слушателей повторно");
         check(first.eventId.equals("settlement:mill:build:42") && first.seq == 1
                         && first.scopes.contains("settlement:river"),
                 "событие сохраняет стабильный ID, последовательность и области");
+        boolean payloadCollisionRejected = false;
+        try {
+            log.postOnce("settlement:mill:build:42", EventLog.Category.SETTLEMENT,
+                    "Другая постройка", List.of("realm_river"), 120);
+        } catch (IllegalStateException expected) { payloadCollisionRejected = true; }
+        check(payloadCollisionRejected && log.size() == 1 && deliveries.get() == 1,
+                "повторное использование event ID с другим содержимым отклоняется");
 
         log.post("war", "Война объявлена", List.of("realm_river"), 130);
         log.post("people", "Персонаж назначен", List.of(), 140);
