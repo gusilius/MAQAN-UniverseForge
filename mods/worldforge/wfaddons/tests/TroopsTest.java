@@ -228,6 +228,20 @@ public class TroopsTest {
                 && donor.members.equals(List.of("d2", "d3")) && receiver.initial == 41 && donor.initial == 4,
                 "частичное слияние переносит только доступных бойцов и пропорциональные потери");
         check(!partialMerge.merge(receiver.id, donor.id), "слияние полного отряда отклоняется без потери бойцов");
+
+        Squads planMerge = new Squads();
+        Squads.Squad receiverPlan = planMerge.create("p1", "Receiver plan", List.of("r1", "r2"));
+        Squads.Squad donorPlan = planMerge.create("p1", "Donor plan", List.of("d1", "d2"));
+        planMerge.command(donorPlan.id, Squads.Order.move(80, 90), false);
+        long receiverEpoch = receiverPlan.orderGeneration();
+        planMerge.setParticipantFeedback(receiverPlan.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "r1"), receiverEpoch,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(planMerge.merge(receiverPlan.id, donorPlan.id)
+                        && receiverPlan.current() != null && receiverPlan.current().x() == 80
+                        && receiverPlan.orderGeneration() > receiverEpoch
+                        && receiverPlan.participantFeedback.isEmpty(),
+                "слияние принимает план донора и инвалидирует обратную связь прежнего приказа");
         String json = sq.toJson();
         Squads sq2 = new Squads();
         sq2.fromJson(json);
