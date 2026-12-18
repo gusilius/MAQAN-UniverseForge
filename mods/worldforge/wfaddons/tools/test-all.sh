@@ -17,7 +17,7 @@ case "$GROUP" in all|suite|military|npc|worldgen|politics|life|integration|econo
 test_group() {
   local name="$1"
   case "$name" in
-    ArmyTest|ArmyHierarchyTest|WarTest|TroopsTest|RtsTest|Military*|Campaign*|OperationalSupplyPersistenceTest|PoliticalIdentitySynchronizerTest) echo military ;;
+    ArmyTest|ArmyHierarchyTest|WarTest|TroopsTest|RtsTest|EventLogTest|Military*|Campaign*|OperationalSupplyPersistenceTest|PoliticalIdentitySynchronizerTest) echo military ;;
     Character*|PeopleTest|PlayerTest|NameBankTest|MarriageTest|FamilyPlanningTest|EmergentHouseholdPlanTest|EmergentPopulationIndexTest|NpcSpawn*|MilitaryDeathLedgerTest) echo npc ;;
     Genesis*|ImageWorldIdentityTest|MapGeographyTest|MapSyncSafetyTest|PlanetActivationStateTest|ProceduralPlanetGenerationTest|ProvinceContourTest|RasterTileLayerTest|SettlementMapTest) echo worldgen ;;
     EconomyScaleStressTest) echo economy ;;
