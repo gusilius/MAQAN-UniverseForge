@@ -88,13 +88,8 @@ public final class EventLog {
         if (eventId == null || !eventId.matches("[A-Za-z0-9_.:/-]{1,192}"))
             throw new IllegalArgumentException("Invalid stable world event id");
         Category category = c == null ? Category.SYSTEM : c;
-        List<String> realms = realmIds == null ? List.of() : List.copyOf(new ArrayList<>(realmIds));
-        java.util.LinkedHashSet<String> normalizedScopes = new java.util.LinkedHashSet<>();
-        normalizedScopes.add("world");
-        for (String realm : realms) if (realm != null && !realm.isBlank()) normalizedScopes.add("realm:" + realm);
-        if (scopeIds != null) for (String scope : scopeIds)
-            if (scope != null && !scope.isBlank()) normalizedScopes.add(scope.trim());
-        List<String> scopes = List.copyOf(normalizedScopes);
+        List<String> realms = normalizeIds(realmIds);
+        List<String> scopes = normalizeScopes(scopeIds, realms);
         String normalizedText = text == null ? "" : text;
         synchronized (this) {
             if (byEventId.containsKey(eventId)) {
@@ -107,6 +102,22 @@ public final class EventLog {
         return append(eventId, category, normalizedText, realms, scopes, time);
     }
 
+    private static List<String> normalizeIds(Collection<String> values) {
+        if (values == null || values.isEmpty()) return List.of();
+        java.util.LinkedHashSet<String> normalized = new java.util.LinkedHashSet<>();
+        for (String value : values) if (value != null && !value.isBlank()) normalized.add(value.trim());
+        return List.copyOf(normalized);
+    }
+
+    private static List<String> normalizeScopes(Collection<String> scopeIds, List<String> realms) {
+        java.util.LinkedHashSet<String> scopes = new java.util.LinkedHashSet<>();
+        scopes.add("world");
+        for (String realm : realms) scopes.add("realm:" + realm);
+        if (scopeIds != null) for (String scope : scopeIds)
+            if (scope != null && !scope.isBlank()) scopes.add(scope.trim());
+        return List.copyOf(scopes);
+    }
+
     private static boolean samePayload(Event prior, Category category, String text,
                                        List<String> realms, List<String> scopes, long time) {
         return prior.category == category && prior.text.equals(text)
@@ -116,27 +127,23 @@ public final class EventLog {
     private Event append(String requestedId, Category c, String text,
                          Collection<String> realmIds, Collection<String> scopeIds, long time) {
         Event event;
+        Category category = c == null ? Category.SYSTEM : c;
+        String body = text == null ? "" : text;
+        List<String> ids = normalizeIds(realmIds);
+        List<String> scopes = normalizeScopes(scopeIds, ids);
         try (DomainMutationRevisions.Mutation mutation =
                      WorldForgeApi.revisions().begin(DomainMutationRevisions.Domain.EVENTS_ACTIONS)) {
             synchronized (this) {
                 if (requestedId != null && byEventId.containsKey(requestedId)) {
                     Event prior = byEventId.get(requestedId);
-                    if (prior != null && !samePayload(prior, c, text,
-                            List.copyOf(realmIds == null ? List.of() : realmIds),
-                            List.copyOf(scopeIds == null ? List.of() : scopeIds), time))
+                    if (prior != null && !samePayload(prior, category, body, ids, scopes, time))
                         throw new IllegalStateException("World event ID reused with a different payload: " + requestedId);
                     return prior;
                 }
                 long next = ++seq;
                 String id = requestedId == null ? "worldforge-event:" + next : requestedId;
-                List<String> ids = realmIds == null ? List.of() : List.copyOf(new ArrayList<>(realmIds));
-                java.util.LinkedHashSet<String> scopes = new java.util.LinkedHashSet<>();
-                scopes.add("world");
-                for (String realm : ids) if (realm != null && !realm.isBlank()) scopes.add("realm:" + realm);
-                if (scopeIds != null) for (String scope : scopeIds)
-                    if (scope != null && !scope.isBlank()) scopes.add(scope.trim());
-                event = new Event(id, next, c == null ? Category.SYSTEM : c, text == null ? "" : text,
-                        ids, List.copyOf(scopes), time);
+                event = new Event(id, next, category, body,
+                        ids, scopes, time);
                 buf.addLast(event);
                 byEventId.put(id, event);
                 revision++;
