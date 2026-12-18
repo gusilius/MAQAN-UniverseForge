@@ -242,6 +242,49 @@ public class TroopsTest {
                         && receiverPlan.orderGeneration() > receiverEpoch
                         && receiverPlan.participantFeedback.isEmpty(),
                 "слияние принимает план донора и инвалидирует обратную связь прежнего приказа");
+        Squads splitEpochs = new Squads();
+        Squads.Squad mixedSource = splitEpochs.create("p1", "Mixed source", List.of("troop-a", "troop-b"));
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-a");
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-a");
+        Squads.MemberRef external = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, "external-a");
+        check(splitEpochs.addMember(mixedSource.id, character)
+                        && splitEpochs.addMember(mixedSource.id, worker)
+                        && splitEpochs.addMember(mixedSource.id, external),
+                "смешанный канонический состав допускает все типы участников");
+        splitEpochs.command(mixedSource.id, Squads.Order.move(32, 48), false);
+        long splitGeneration = mixedSource.orderGeneration();
+        mixedSource.recipientEntities.put(character, "body-character");
+        mixedSource.recipientEntities.put(worker, "body-worker");
+        mixedSource.recipientEntities.put(external, "body-external");
+        mixedSource.dispatchedParticipantOrders.put(character, "MOVE:32:48");
+        splitEpochs.setParticipantFeedback(mixedSource.id, character, splitGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 6));
+        splitEpochs.setParticipantFeedback(mixedSource.id, worker, splitGeneration,
+                new Squads.ParticipantFeedback("WAITING", "chunk", false, false, false, -1));
+        splitEpochs.setParticipantFeedback(mixedSource.id, external, splitGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 8));
+        Squads.Squad splitTarget = splitEpochs.splitRoster(mixedSource.id, List.of(character, worker, external));
+        check(splitTarget != null && splitTarget.orderGeneration() == splitGeneration
+                        && mixedSource.orderGeneration() == splitGeneration
+                        && splitTarget.current() != null && splitTarget.current().kind() == Squads.Kind.MOVE,
+                "обе части сохраняют активный план и независимый контекст поколения");
+        check(splitTarget.roster.containsAll(List.of(character, worker, external))
+                        && mixedSource.roster.equals(List.of(new Squads.MemberRef(Squads.MemberKind.TROOP, "troop-a"),
+                                new Squads.MemberRef(Squads.MemberKind.TROOP, "troop-b"))),
+                "разделение перемещает только выбранные типизированные идентификаторы");
+        check(splitTarget.recipientEntities.get(character).equals("body-character")
+                        && splitTarget.recipientEntities.get(worker).equals("body-worker")
+                        && splitTarget.recipientEntities.get(external).equals("body-external")
+                        && splitTarget.participantFeedback.get(character).generation() == splitGeneration
+                        && splitTarget.participantFeedback.get(worker).state().equals("WAITING")
+                        && splitTarget.participantFeedback.get(external).generation() == splitGeneration
+                        && splitTarget.dispatchedParticipantOrders.containsKey(character),
+                "разделение переносит адреса тел, статусы и отметки диспетчеризации");
+        splitEpochs.setParticipantFeedback(splitTarget.id, character, splitGeneration - 1,
+                new Squads.ParticipantFeedback("COMPLETED", "late", true, false, false, 0));
+        check(splitTarget.participantFeedback.get(character).state().equals("EXECUTING"),
+                "старое подтверждение не принимается новой частью отряда");
+
         String json = sq.toJson();
         Squads sq2 = new Squads();
         sq2.fromJson(json);
