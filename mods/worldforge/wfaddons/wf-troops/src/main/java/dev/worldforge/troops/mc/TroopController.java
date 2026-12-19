@@ -140,6 +140,7 @@ final class TroopController {
             }
             ExternalMobController.step(server, s);
             NpcBodyOrders.step(server, s);
+            PlayerBodyOrders.step(server, s);
             // wf_settle is an optional addon. Do not resolve its entity classes when absent.
             if (ModList.get().isLoaded("wf_settle")) WorkerControl.step(server, s);
             // Include every canonical participant kind (troop, character, worker,
@@ -161,6 +162,10 @@ final class TroopController {
                 if (member.kind() == Squads.MemberKind.TROOP) {
                     TroopEntity troop = TroopsMod.LIVE.get(member.id());
                     entity = troop != null && troop.isAlive() ? troop : null;
+                } else if (member.kind() == Squads.MemberKind.PLAYER_BODY) {
+                    UUID playerId = safeUuid(member.id());
+                    entity = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
+                    if (entity != null && !entity.isAlive()) entity = null;
                 } else if (entityId != null) {
                     Entity resolved = TroopsMod.find(entityId);
                     if (resolved instanceof net.minecraft.world.entity.LivingEntity living
