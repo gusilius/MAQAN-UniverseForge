@@ -582,7 +582,6 @@ final class TroopController {
     static void clearFormationPlans() {
         FORMATION_PLANS.clear();
         FOLLOW_ANCHORS.clear();
-        RECOVERY_SLOTS.clear();
     }
 
     /** Deterministic world positions indexed by persistent member slot, never by load order. */
