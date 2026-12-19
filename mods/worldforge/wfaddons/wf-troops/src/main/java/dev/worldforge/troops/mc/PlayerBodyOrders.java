@@ -289,16 +289,14 @@ final class PlayerBodyOrders {
         player.hurtMarked=true;
     }
 
-    /** Walkable adjacent tile; never route into the target's occupied block/entity cell. */
+    /** Finds a reachable adjacent position through the same 3D planner used by MOVE. */
     private static BlockPos approach(ServerPlayer player,ServerLevel level,double targetX,double targetZ){
-        int tx=(int)Math.floor(targetX),tz=(int)Math.floor(targetZ);
-        BlockPos best=null;double bestDistance=Double.POSITIVE_INFINITY;
-        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}){
-            BlockPos candidate=surface(player,level,tx+d[0],tz+d[1]);if(candidate==null)continue;
-            double distance=player.distanceToSqr(candidate.getX()+0.5,player.getY(),candidate.getZ()+0.5);
-            if(distance<bestDistance){bestDistance=distance;best=candidate;}
-        }
-        return best;
+        TraversalProfile profile=TraversalProfile.player();
+        MinecraftTraversalEnvironment environment=new MinecraftTraversalEnvironment(player,profile);
+        TraversalPlanner.Result route=environment.findPath(targetX,targetZ,MAX_VISITED,16);
+        if(!route.complete()||route.path().isEmpty())return null;
+        TraversalPlanner.Node last=route.path().get(route.path().size()-1);
+        return new BlockPos(last.x(),last.y(),last.z());
     }
 
     private static List<TraversalPlanner.Node> findPath(ServerPlayer player,ServerLevel level,int goalX,int goalZ){
