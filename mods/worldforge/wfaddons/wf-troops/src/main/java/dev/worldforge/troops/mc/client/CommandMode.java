@@ -515,15 +515,17 @@ public final class CommandMode {
             if (p.action() == OrderPacket.ORDER) {
                 boolean playerAlsoSelected = mc.player != null && p.ids() != null
                         && p.ids().contains(mc.player.getUUID().toString());
-                OrderPacket squadOrder = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
-                        p.x(), p.z(), p.target(), p.queue(), 0, p.requestId());
-                TroopsMod.NET.sendToServer(squadOrder);
-                // FREE/Total-War selection is a persistent squad plus independent
-                // participants. The player body is never silently absorbed into or
-                // dropped behind the canonical squad command.
-                if (playerAlsoSelected)
-                    sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(mc.player.getUUID().toString()),
-                            p.kind(), p.x(), p.z(), p.target(), p.queue(), 0));
+                if (playerAlsoSelected) {
+                    // A pinned player body changes this from a canonical squad order into
+                    // one ephemeral mixed selection. Troops, NPCs, workers, external mobs
+                    // and the player then share one command generation and one executor.
+                    sendDirect(new OrderPacket(OrderPacket.ORDER, p.ids(), p.kind(),
+                            p.x(), p.z(), p.target(), p.queue(), 0, p.requestId()));
+                } else {
+                    OrderPacket squadOrder = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
+                            p.x(), p.z(), p.target(), p.queue(), 0, p.requestId());
+                    TroopsMod.NET.sendToServer(squadOrder);
+                }
                 return;
             } else if (p.action() == OrderPacket.FORMATION)
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
