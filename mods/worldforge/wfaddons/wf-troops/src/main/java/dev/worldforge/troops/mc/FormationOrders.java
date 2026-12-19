@@ -108,7 +108,10 @@ final class FormationOrders {
             catch (RuntimeException invalid) { entity = null; }
             if (entity == null || !seenEntities.add(entity.getUUID())) continue;
             Squads.MemberRef member = null;
-            if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) {
+            if (entity == player && player.isAlive()) {
+                // The controlled player body is a transient formation participant, never a canonical squad member.
+                member = new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY, player.getUUID().toString());
+            } else if (entity instanceof TroopEntity troop && troop.isAlive() && owner.equals(troop.ownerId())) {
                 member = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
             } else {
                 member = NpcBodyOrders.memberRef(player, entity);
