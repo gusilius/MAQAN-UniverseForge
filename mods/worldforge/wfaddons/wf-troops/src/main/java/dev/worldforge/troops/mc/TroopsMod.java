@@ -3336,6 +3336,7 @@ public class TroopsMod {
                         ? WorkerControl.formation(p, o, formation) : null;
 
                 int issuedTroops = 0;
+                int issuedOtherBattleMembers = 0;
                 List<String> allSelectedTroops = troopGroups.values().stream()
                         .flatMap(List::stream).distinct().toList();
                 LinkedHashSet<Squads.MemberRef> otherBattleMembers = new LinkedHashSet<>();
@@ -3387,6 +3388,7 @@ public class TroopsMod {
                             }
                         }
                         issuedTroops = allSelectedTroops.size();
+                        issuedOtherBattleMembers = otherBattleMembers.size();
                         TroopController.requestImmediate(battleGroup.id);
                     }
                 }
@@ -3394,7 +3396,8 @@ public class TroopsMod {
                 int acceptedNpc = npcResult != null && npcResult.ok ? 1 : 0;
                 int acceptedExternal = externalMobResult != null && externalMobResult.ok ? 1 : 0;
                 int acceptedWorkers = workerResult != null && workerResult.ok ? 1 : 0;
-                if (issuedTroops == 0 && acceptedNpc == 0 && acceptedExternal == 0 && acceptedWorkers == 0) {
+                if (issuedTroops == 0 && issuedOtherBattleMembers == 0
+                        && acceptedNpc == 0 && acceptedExternal == 0 && acceptedWorkers == 0) {
                     String failure = npcResult != null ? npcResult.message
                             : externalMobResult != null ? externalMobResult.message
                             : workerResult != null ? workerResult.message
@@ -3403,6 +3406,7 @@ public class TroopsMod {
                 }
                 String message = "Единый строй: " + formation.type.title
                         + " · бойцов: " + issuedTroops
+                        + " · прочих участников: " + issuedOtherBattleMembers
                         + (npcResult == null ? "" : " · " + npcResult.message)
                         + (externalMobResult == null ? "" : " · " + externalMobResult.message)
                         + (workerResult == null ? "" : " · " + workerResult.message);
