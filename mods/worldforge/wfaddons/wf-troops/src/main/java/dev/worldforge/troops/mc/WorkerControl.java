@@ -302,6 +302,14 @@ final class WorkerControl {
         return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
     }
 
+    private static void reasonForRecoveryFailure(Squads.Squad squad, Squads.MemberRef member,
+                                                 long generation, RuntimeException failure) {
+        TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
+                new Squads.ParticipantFeedback("STUCK",
+                        "Не удалось сохранить обходной слот рабочего: " + failure.getClass().getSimpleName(),
+                        true, false, true, -1.0D));
+    }
+
     /** Publishes the live settlement-worker executor state for the canonical roster. */
     static void step(net.minecraft.server.MinecraftServer server, Squads.Squad squad) {
         if (server == null || squad == null) return;
@@ -342,6 +350,33 @@ final class WorkerControl {
                 TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("IDLE", resident.status, true, false, false, -1.0D));
                 continue;
+            }
+            if (order.kind() == Squads.Kind.REFORM) {
+                double baseX = colony.cx + resident.orderX;
+                double baseZ = colony.cz + resident.orderZ;
+                double[] destination = FormationRecovery.destination(body, squad, member, baseX, baseZ,
+                        body.getYRot(), FormationRecovery.occupiedSlots(body, squad));
+                try {
+                    if (resident.formationRecovery) {
+                        if (Math.abs(destination[0] - resident.orderX - colony.cx) > 0.05D
+                                || Math.abs(destination[1] - resident.orderZ - colony.cz) > 0.05D)
+                            colony.s.recoverFormationAt(body.workerId, destination[0] - colony.cx,
+                                    destination[1] - colony.cz, resident.formationBaseX, resident.formationBaseZ);
+                    } else if (Math.abs(destination[0] - baseX) > 0.05D
+                            || Math.abs(destination[1] - baseZ) > 0.05D) {
+                        colony.s.recoverFormationAt(body.workerId, destination[0] - colony.cx,
+                                destination[1] - colony.cz, resident.orderX, resident.orderZ);
+                    } else if (resident.formationRecovery) {
+                        colony.s.restoreFormationSlot(body.workerId);
+                    }
+                } catch (RuntimeException recoveryFailure) {
+                    reasonForRecoveryFailure(squad, member, generation, recoveryFailure);
+                }
+            } else if (resident.formationRecovery) {
+                try { colony.s.restoreFormationSlot(body.workerId); }
+                catch (RuntimeException recoveryFailure) {
+                    reasonForRecoveryFailure(squad, member, generation, recoveryFailure);
+                }
             }
             var navigation = body.getNavigation();
             boolean moving = navigation != null && !navigation.isDone();
