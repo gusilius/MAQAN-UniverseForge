@@ -3023,16 +3023,20 @@ public final class CommandScreen extends Screen {
         // Embedded MAQAN RTS intentionally exposes only the bottom command card.
         // Camera/body controls remain available through their existing keyboard bindings.
         for (Btn button : dockButtons()) {
-            if (persistentSquadPage && (button.label().startsWith("Отряд ")
-                    || button.label().startsWith("Группа ")) && !button.label().endsWith("Пусто")) {
+            drawSkinHotspot(g, button, mouseX, mouseY);
+            boolean squadCard = (persistentSquadPage
+                    && (button.label().startsWith("Отряд ") || button.label().startsWith("Группа ")))
+                    || (hierarchyCommandPage && button.label().startsWith("ОТРЯД · "));
+            if (squadCard && !button.label().endsWith("Пусто")) {
                 float fit = Math.min(button.w() / (float) UNIT_FRAME_WIDTH,
                         button.h() / (float) UNIT_FRAME_HEIGHT);
                 int frameW = Math.max(1, Math.round(UNIT_FRAME_WIDTH * fit));
                 int frameH = Math.max(1, Math.round(UNIT_FRAME_HEIGHT * fit));
+                // Paint the decorative frame last so its native rim remains visible
+                // above the card glyph; the transparent center leaves the glyph readable.
                 drawUnitFrame(g, button.x() + (button.w() - frameW) / 2,
                         button.y() + (button.h() - frameH) / 2, frameW, frameH);
             }
-            drawSkinHotspot(g, button, mouseX, mouseY);
         }
         drawCustomPanels(g,mouseX,mouseY);
         if (!embeddedInMaqan) {
