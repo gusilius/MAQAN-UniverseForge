@@ -135,36 +135,33 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
     @Override
     public Iterable<TraversalPlanner.Edge> outgoing(TraversalPlanner.Node from, TraversalProfile capabilities) {
         List<TraversalPlanner.Edge> edges = new ArrayList<>(24);
-        BlockPos current = new BlockPos(from.x(), from.y(), from.z());
-        if (from.mode() == TraversalPlanner.Mode.SWIM || from.mode() == TraversalPlanner.Mode.DIVE) {
+        // Generate land transitions even when the current node is in water: amphibious
+        // participants must be able to leave a river or climb onto its bank.
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                for (int dy = -(int) Math.floor(capabilities.maxSafeFall()); dy <= (int) Math.ceil(capabilities.maxStepUp()); dy++) {
+                    if (dy == 0) {
+                        addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.WALK, capabilities);
+                    } else if (dy > 0 && dy <= 1 && capabilities.jump()) {
+                        addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.JUMP, capabilities);
+                    } else if (dy < 0) {
+                        addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.WALK, capabilities);
+                    }
+                }
+            }
+        }
+        if (capabilities.climb()) {
+            addClimbEdge(edges, from, 0, 1, 0, capabilities);
+            addClimbEdge(edges, from, 0, -1, 0, capabilities);
+        }
+        if (capabilities.swim()) {
             addFluidEdge(edges, from, 1, 0, 0, capabilities);
             addFluidEdge(edges, from, -1, 0, 0, capabilities);
             addFluidEdge(edges, from, 0, 1, 0, capabilities);
             addFluidEdge(edges, from, 0, -1, 0, capabilities);
             addFluidEdge(edges, from, 0, 0, 1, capabilities);
             addFluidEdge(edges, from, 0, 0, -1, capabilities);
-        } else {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    if (dx == 0 && dz == 0) continue;
-                    for (int dy = -(int) Math.floor(capabilities.maxSafeFall()); dy <= (int) Math.ceil(capabilities.maxStepUp()); dy++) {
-                        if (dy == 0) {
-                            addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.WALK, capabilities);
-                        } else if (dy > 0 && dy <= 1 && capabilities.jump()) {
-                            addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.JUMP, capabilities);
-                        } else if (dy < 0) {
-                            addGroundEdge(edges, from, dx, dy, dz, TraversalPlanner.Mode.WALK, capabilities);
-                        }
-                    }
-                }
-            }
-            if (capabilities.climb() && current.equals(current)) {
-                addClimbEdge(edges, from, 0, 1, 0, capabilities);
-                addClimbEdge(edges, from, 0, -1, 0, capabilities);
-            }
-            if (capabilities.swim()) {
-                addFluidEdge(edges, from, 0, 0, 0, capabilities);
-            }
         }
         return edges;
     }
