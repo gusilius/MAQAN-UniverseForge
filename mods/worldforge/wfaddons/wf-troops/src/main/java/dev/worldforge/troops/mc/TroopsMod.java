@@ -3139,21 +3139,7 @@ public class TroopsMod {
                         + (workerAccepted ? " · " + workerFormation.message : "")); }
             case OrderPacket.NPC_TASK -> { return NpcBodyOrders.work(p,o); }
             case OrderPacket.ORDER -> {
-                ActionResult playerBodyResult=null;
-                if(o.ids().contains(p.getUUID().toString())){
-                    int bodyKind = switch (Squads.Kind.values()[o.kind()]) {
-                        case ATTACK -> OrderPacket.BODY_ATTACK;
-                        case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
-                        case FOLLOW -> OrderPacket.BODY_FOLLOW;
-                        case PATROL -> OrderPacket.BODY_PATROL;
-                        case HOLD -> OrderPacket.BODY_HOLD;
-                        case STOP -> OrderPacket.BODY_STOP;
-                        default -> OrderPacket.BODY_MOVE;
-                    };
-                    OrderPacket bodyOrder=new OrderPacket(OrderPacket.PLAYER_BODY,List.of(p.getUUID().toString()),
-                            0,o.x(),o.z(),bodyKind==OrderPacket.BODY_ATTACK||bodyKind==OrderPacket.BODY_FOLLOW?o.target():"",false,bodyKind);
-                    playerBodyResult=PlayerBodyOrders.issue(p,bodyOrder);
-                }
+                // The player body joins the same ephemeral typed controller as selected NPCs/mobs.
                 ActionResult npcResult = null;
                 ActionResult externalMobResult = null;
                 Squads.Order ord = o.kind() == Squads.Kind.ATTACK.ordinal()
@@ -3174,7 +3160,9 @@ public class TroopsMod {
                     try { selectedEntity = p.serverLevel().getEntity(UUID.fromString(rawId)); }
                     catch (RuntimeException invalid) { selectedEntity = null; }
                     if (selectedEntity == null || !selectedEntity.isAlive()) continue;
-                    Squads.MemberRef selectedMember = NpcBodyOrders.memberRef(p, selectedEntity);
+                    Squads.MemberRef selectedMember = selectedEntity == p
+                            ? new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY, p.getUUID().toString())
+                            : NpcBodyOrders.memberRef(p, selectedEntity);
                     if (selectedMember == null) selectedMember = ExternalMobController.memberRef(p, selectedEntity);
                     if (selectedMember == null && ModList.get().isLoaded("wf_settle"))
                         selectedMember = WorkerControl.memberRef(p, selectedEntity);
@@ -3215,7 +3203,7 @@ public class TroopsMod {
                             return ActionResult.ok(message);
                         }
                     }
-                    return playerBodyResult!=null?playerBodyResult:(npcResult!=null?npcResult:
+                    return npcResult!=null?npcResult:
                             (externalMobResult!=null?externalMobResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения"))));
                 }
                 for (String id : selectedTroops) {
