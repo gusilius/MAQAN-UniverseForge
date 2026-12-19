@@ -299,7 +299,8 @@ public final class CommandScreen extends Screen {
                               List<String> members, List<String> sourceSquads,
                               List<String> recipientDescriptions) {}
     private record HierarchySquad(String id, String name, int count, String formation,
-                                   String stance, String order, double morale, boolean routed) {}
+                                   String stance, String order, double morale, boolean routed,
+                                   double x, double z) {}
     private record HierarchyDivision(String id, String name, String commander,
                                       List<HierarchySquad> squads) {}
     private record HierarchyCorps(String id, String name, String commander,
@@ -469,7 +470,9 @@ public final class CommandScreen extends Screen {
                     String.valueOf(row.get("formation")), String.valueOf(row.get("stance")),
                     String.valueOf(row.get("order")),
                     row.get("morale") instanceof Number morale ? morale.doubleValue() : 0.0D,
-                    Boolean.TRUE.equals(row.get("routed"))));
+                    Boolean.TRUE.equals(row.get("routed")),
+                    row.get("x") instanceof Number x ? x.doubleValue() : 0.0D,
+                    row.get("z") instanceof Number z ? z.doubleValue() : 0.0D));
         }
         return List.copyOf(result);
     }
@@ -495,9 +498,12 @@ public final class CommandScreen extends Screen {
             if (!expandedHierarchyNodes.contains(armyId)) continue;
             for (HierarchyCorps corps : army.corps()) {
                 String corpsId = "corps:" + corps.id();
+                Set<String> divisionSquadIds = new HashSet<>();
+                for (HierarchyDivision division : corps.divisions())
+                    for (HierarchySquad squad : division.squads()) divisionSquadIds.add(squad.id());
                 rows.add(new HierarchyRow(corpsId, "КОРПУС · " + corps.name(), 1, "corps",
                         corps.commander().isBlank() ? "Без командира" : "Командир " + corps.commander(),
-                        corps.squads().size() + corps.divisions().stream().mapToInt(d -> d.squads().size()).sum()));
+                        corps.squads().size()));
                 if (!expandedHierarchyNodes.contains(corpsId)) continue;
                 for (HierarchyDivision division : corps.divisions()) {
                     String divisionId = "division:" + division.id();
@@ -511,10 +517,12 @@ public final class CommandScreen extends Screen {
                                     squad.order() + " · " + squad.formation() + " · " + squad.stance(),
                                     squad.count()));
                 }
-                for (HierarchySquad squad : corps.squads())
+                for (HierarchySquad squad : corps.squads()) {
+                    if (divisionSquadIds.contains(squad.id())) continue;
                     rows.add(new HierarchyRow("squad:" + squad.id(), "ОТРЯД · " + squad.name(), 2,
                             "squad", squad.order() + " · " + squad.formation() + " · " + squad.stance(),
                             squad.count()));
+                }
             }
         }
         return rows;
@@ -535,6 +543,32 @@ public final class CommandScreen extends Screen {
         selectedHierarchyTarget = row.id();
     }
 
+    private double[] hierarchyCenter(String target) {
+        double x = 0.0D, z = 0.0D;
+        int count = 0;
+        String[] parts = target.split(":", 2);
+        if (parts.length != 2) return new double[]{0.0D, 0.0D};
+        for (HierarchyArmy army : hierarchyArmies) {
+            if ("army".equals(parts[0]) && !("army:" + army.key()).equals(target)) continue;
+            for (HierarchyCorps corps : army.corps()) {
+                if ("corps".equals(parts[0]) && !corps.id().equals(parts[1])) continue;
+                if ("division".equals(parts[0])) {
+                    for (HierarchyDivision division : corps.divisions()) {
+                        if (!division.id().equals(parts[1])) continue;
+                        for (HierarchySquad squad : division.squads()) {
+                            x += squad.x(); z += squad.z(); count++;
+                        }
+                    }
+                    continue;
+                }
+                for (HierarchySquad squad : corps.squads()) {
+                    x += squad.x(); z += squad.z(); count++;
+                }
+            }
+        }
+        return count == 0 ? new double[]{0.0D, 0.0D} : new double[]{x / count, z / count};
+    }
+
     private void sendHierarchyOrder(Squads.Kind kind, double x, double z, boolean queue) {
         String target = selectedHierarchyTarget;
         if (target.isBlank()) {
@@ -542,8 +576,11 @@ public final class CommandScreen extends Screen {
                     Component.literal("Сначала выберите армию, корпус или дивизию"), true);
             return;
         }
+        double[] center = hierarchyCenter(target);
+        double destinationX = kind == Squads.Kind.MOVE || kind == Squads.Kind.RETREAT ? center[0] : x;
+        double destinationZ = kind == Squads.Kind.MOVE || kind == Squads.Kind.RETREAT ? center[1] : z;
         CommandMode.send(new OrderPacket(OrderPacket.HIERARCHY_ORDER, List.of(), kind.ordinal(),
-                x, z, target, queue, 0));
+                destinationX, destinationZ, target, queue, 0));
     }
 
     public static String selectedPersistentSquadId() { return selectedPersistentSquadId; }
