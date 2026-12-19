@@ -603,6 +603,23 @@ public final class Squads {
                 feedback.loaded(), feedback.moving(), feedback.blocked(), feedback.distance(), generation));
     }
 
+    /**
+     * Queue advancement must wait for every non-troop executor in a mixed roster.
+     * TroopEntity completion is evaluated by TroopController's native formation path.
+     * Civilian workers are intentionally excluded from direct ATTACK orders.
+     */
+    public boolean nonTroopParticipantsComplete(Squad squad, Kind orderKind) {
+        if (squad == null || orderKind == null) return false;
+        for (MemberRef member : squad.roster) {
+            if (member.kind() == MemberKind.TROOP) continue;
+            if (orderKind == Kind.ATTACK && member.kind() == MemberKind.WORKER) continue;
+            ParticipantFeedback feedback = squad.participantFeedback.get(member);
+            if (feedback == null || feedback.generation() != squad.orderGeneration
+                    || !"COMPLETED".equals(feedback.state())) return false;
+        }
+        return true;
+    }
+
     /** Compatibility path for non-adapter callers; adapters use an explicitly captured generation. */
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
         Squad squad = squads.get(squadId);
