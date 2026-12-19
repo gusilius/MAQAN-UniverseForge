@@ -363,8 +363,8 @@ final class WorkerControl {
                         if (Math.abs(destination[0] - canonicalX) <= 0.05D
                                 && Math.abs(destination[1] - canonicalZ) <= 0.05D) {
                             colony.s.restoreFormationSlot(body.workerId);
-                        } else if (Math.abs(destination[0] - body.getX()) > 0.05D
-                                || Math.abs(destination[1] - body.getZ()) > 0.05D) {
+                        } else if (Math.abs(destination[0] - (colony.cx + resident.orderX)) > 0.05D
+                                || Math.abs(destination[1] - (colony.cz + resident.orderZ)) > 0.05D) {
                             colony.s.recoverFormationAt(body.workerId, destination[0] - colony.cx,
                                     destination[1] - colony.cz, resident.formationBaseX, resident.formationBaseZ);
                         }
