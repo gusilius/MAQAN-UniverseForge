@@ -23,6 +23,19 @@ class CommandSelectionTest {
     }
 
     @Test
+    void pinnedPlayerBodyCanBeAddedWithoutReplacingTheCurrentMixedSelection() {
+        CommandSelection selection = new CommandSelection();
+        selection.applyResolved("squad-a", List.of("soldier-1", "soldier-2"), 0);
+        selection.addIndividuals(List.of("player", "player"));
+
+        assertEquals(List.of("player"), selection.individualIds());
+        assertEquals(List.of("soldier-1", "soldier-2", "player"), selection.entityIds());
+        assertEquals(2, selection.objectCount());
+        selection.addIndividuals(List.of("player"));
+        assertEquals(1, selection.individualCount());
+    }
+
+    @Test
     void addingSquadDoesNotPermanentlyMergeStandaloneUnitsIntoItsRoster() {
         CommandSelection selection = new CommandSelection();
         selection.applyResolved("", List.of("worker"), 0);
