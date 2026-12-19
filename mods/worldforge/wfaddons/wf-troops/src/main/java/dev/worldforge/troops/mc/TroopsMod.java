@@ -2496,10 +2496,88 @@ public class TroopsMod {
     }
 
     private static void sendSquadList(ServerPlayer player, OrderPacket order) {
+        syncArmyHierarchy();
+        String owner = player.getUUID().toString();
+        List<Object> armies = new ArrayList<>();
+        MapData map = EditorManager.dataFor(player.serverLevel());
+        if (map != null) for (ArmyHierarchy.ArmyNode army : HIERARCHY.armies()) {
+            if (army == null || !owner.equals(army.owner) || !map.name.equals(army.ref.mapId())) continue;
+            Object parsed = dev.worldforge.mod.Json.parse(HIERARCHY.viewJson(army.ref, SQUADS));
+            if (parsed instanceof Map<?, ?> raw) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : raw.entrySet())
+                    if (entry.getKey() instanceof String key) row.put(key, entry.getValue());
+                row.put("key", army.ref.stableKey());
+                row.put("corpsCount", army.corpsIds.size());
+                armies.add(row);
+            }
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("squads", dev.worldforge.mod.Json.parse(SQUADS.viewCardsJson(owner)));
+        payload.put("armies", armies);
         NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
-                order.requestId(), true, "Постоянные отряды", order.action(), order.kind(),
+                order.requestId(), true, "Постоянные отряды и стратегические армии", order.action(), order.kind(),
                 order.arg(), List.of(), 0, player.getY(), 0,
-                SQUADS.viewCardsJson(player.getUUID().toString()), false));
+                dev.worldforge.mod.Json.write(payload), false));
+    }
+
+    private static void handleHierarchyOrder(ServerPlayer player, OrderPacket order) {
+        String[] parts = order.target().split(":", 2);
+        if (parts.length != 2) {
+            sendOrderResult(player, order, false, "Некорректный адрес иерархии");
+            return;
+        }
+        String kind = parts[0], key = parts[1];
+        ArmyHierarchy.DispatchStats stats;
+        try {
+            Squads.Order command = new Squads.Order(Squads.Kind.values()[order.kind()],
+                    order.x(), order.z(), "");
+            if ("army".equals(kind)) {
+                String[] identity = key.split("/", -1);
+                if (identity.length != 3) throw new IllegalArgumentException("Некорректный ключ армии");
+                dev.worldforge.mod.identity.WorldId world = dev.worldforge.mod.identity.WorldId.parse(identity[0]);
+                ArmyRef ref = new ArmyRef(world, identity[1], Integer.parseInt(identity[2]));
+                ArmyHierarchy.ArmyNode army = HIERARCHY.army(ref);
+                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+                if (army == null || !player.getUUID().toString().equals(army.owner)
+                        || currentMap == null || !currentMap.name.equals(ref.mapId()))
+                    throw new IllegalArgumentException("Армия не найдена или недоступна");
+                for (String corpsId : army.corpsIds) {
+                    ArmyHierarchy.Corps corps = HIERARCHY.corps(corpsId);
+                    if (corps != null) for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+                }
+                stats = HIERARCHY.commandArmy(ref, SQUADS, command, order.queue(), DELEGATION);
+            } else if ("corps".equals(kind)) {
+                ArmyHierarchy.Corps corps = HIERARCHY.corps(key);
+                ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+                if (army == null || !player.getUUID().toString().equals(army.owner)
+                        || currentMap == null || !currentMap.name.equals(army.ref.mapId()))
+                    throw new IllegalArgumentException("Корпус не найден или недоступен");
+                for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+                stats = HIERARCHY.commandCorps(key, SQUADS, command, order.queue(), DELEGATION);
+            } else if ("division".equals(kind)) {
+                ArmyHierarchy.Division division = HIERARCHY.division(key);
+                ArmyHierarchy.Corps corps = division == null ? null : HIERARCHY.corps(division.corpsId);
+                ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
+                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+                if (army == null || !player.getUUID().toString().equals(army.owner)
+                        || currentMap == null || !currentMap.name.equals(army.ref.mapId()))
+                    throw new IllegalArgumentException("Дивизия не найдена или недоступна");
+                for (String squadId : division.squadIds) DELEGATION.reclaim(squadId);
+                stats = HIERARCHY.commandDivision(key, SQUADS, command, order.queue(), DELEGATION);
+            } else throw new IllegalArgumentException("Неизвестный уровень иерархии");
+            if (!saveDurably()) throw new IllegalStateException("Приказ не подтверждён сохранением");
+            NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
+                    order.requestId(), stats.issued() + stats.delegated() > 0,
+                    "Приказ иерархии: отправлено " + stats.issued() + ", делегировано "
+                            + stats.delegated() + ", отсутствует " + stats.missing(),
+                    order.action(), order.kind(), order.arg(), List.of(), order.x(), player.getY(),
+                    order.z(), order.target(), order.queue()));
+        } catch (RuntimeException failure) {
+            sendOrderResult(player, order, false, failure.getMessage() == null
+                    ? "Не удалось выполнить приказ иерархии" : failure.getMessage());
+        }
     }
 
     private static void selectPersistentSquad(ServerPlayer player, OrderPacket order) {
@@ -2718,6 +2796,7 @@ public class TroopsMod {
         // Read-only permanent-squad queries do not require a physical selection.
         if (o.action() == OrderPacket.SQUAD_LIST) { sendSquadList(p, o); return; }
         if (o.action() == OrderPacket.SQUAD_SELECT) { selectPersistentSquad(p, o); return; }
+        if (o.action() == OrderPacket.HIERARCHY_ORDER) { handleHierarchyOrder(p, o); return; }
         if (o.action() == OrderPacket.MOB_PROFILE) { handleExternalMobProfilePacket(p, o); return; }
         // BUILD_LIST is the one intentional empty-ID request. All mutations need
         // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
