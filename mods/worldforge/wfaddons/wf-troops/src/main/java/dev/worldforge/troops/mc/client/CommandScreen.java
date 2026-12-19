@@ -3628,8 +3628,10 @@ public final class CommandScreen extends Screen {
                 if (squad != null && !squad.leader().isBlank() && ids.contains(squad.leader()))
                     commanderId = squad.leader();
             }
-            focusedUnitId = ids.contains(playerId) ? playerId
-                    : !commanderId.isBlank() ? commanderId : ids.isEmpty() ? "" : ids.get(0);
+            focusedUnitId = ids.size() == 1 ? ids.get(0)
+                    : ids.contains(playerId) ? playerId
+                    : !commanderId.isBlank() ? commanderId
+                    : !ids.isEmpty() ? ids.get(0) : playerId;
             focusedSelectionSignature = selectionSignature;
         }
         if (ids.isEmpty() && focusedUnitId.isBlank()) return;
