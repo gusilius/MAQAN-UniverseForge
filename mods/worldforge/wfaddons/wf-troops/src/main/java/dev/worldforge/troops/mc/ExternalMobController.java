@@ -844,7 +844,7 @@ public final class ExternalMobController {
             } else {
                 data.remove(FORMATION_TARGET);
                 data.remove("formation_active_target");
-                data.remove("wf_troops_formation_recovery");
+                mob.getPersistentData().remove("wf_troops_formation_recovery");
                 data.remove("formation_completed");
                 mob.getPersistentData().put(ROOT, data);
             }
