@@ -3092,7 +3092,7 @@ public final class CommandScreen extends Screen {
     }
 
     // ---------- two-row central unit roster, framed by Ork-Unit.png ----------
-    private static final int UNIT_SLOT_COUNT = 8;
+    private static final int UNIT_SLOT_COUNT = 4;
     private static net.minecraft.server.packs.resources.ResourceManager unitFrameManager;
     private static ResourceLocation unitFrameTexture;
     private static final int UNIT_FRAME_WIDTH = 128;
@@ -3427,8 +3427,14 @@ public final class CommandScreen extends Screen {
             net.minecraft.world.entity.Entity entity = selectedEntity(id);
             int hp = 0;
             String unitName = "—";
+            String unitKind = "НЕТ СВЯЗИ";
             if (entity instanceof LivingEntity living && living.isAlive()) {
                 unitName = living.getDisplayName().getString();
+                String registryId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
+                unitKind = entity instanceof TroopEntity ? "ВОИН"
+                        : "wf_people:npc".equals(registryId) ? "NPC"
+                        : "wf_settle:worker".equals(registryId) ? "РАБОЧИЙ"
+                        : entity instanceof Mob ? "ВНЕШНИЙ МОБ" : "ЮНИТ";
                 hp = living.getMaxHealth() > 0
                         ? Math.max(0, Math.min(100, Math.round(100 * living.getHealth() / living.getMaxHealth()))) : 0;
                 int portraitTop = y + Math.round(h * 0.19F);
@@ -3450,6 +3456,11 @@ public final class CommandScreen extends Screen {
                     g.disableScissor();
                 }
             }
+            // The category is readable on the face of every card; detailed
+            // profile and live combat values remain available on hover.
+            g.drawCenteredString(font, font.plainSubstrByWidth(unitKind, Math.max(1, w - 16)),
+                    centerX, y + 8, entity instanceof LivingEntity && entity.isAlive()
+                            ? 0xFFFFDFA0 : 0xFFFF8888);
             // The frame overlays the 3D model so its decorative rim is never obscured.
             if (entity instanceof Mob && entity.isAlive()) {
                 int bx = x + w - 29, by = y + 5;
