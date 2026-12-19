@@ -1303,6 +1303,9 @@ public final class Settlement {
             // formation/hold post. Otherwise WFWorker intentionally suppresses
             // waypoint advancement while formationHold is active and the queue stalls.
             w.formationHold = false;
+            w.formationRecovery = false;
+            w.formationBaseX = 0;
+            w.formationBaseZ = 0;
             w.orderQueue.addLast(new Worker.ManualOrder(x,z));
             w.status = "приказ: очередь маршрута";
             return;
@@ -1310,6 +1313,9 @@ public final class Settlement {
         w.orderQueue.clear();
         w.manualHauler = false;
         w.formationHold = false;
+        w.formationRecovery = false;
+        w.formationBaseX = 0;
+        w.formationBaseZ = 0;
         if (w.building > 0) {
             w.manualReturnBuilding = w.building;
             w.building = 0;
@@ -1362,13 +1368,14 @@ public final class Settlement {
         mutate(() -> {
             Worker w = worker(workerId);
             if (w == null) throw new OrderException("Нет рабочего " + workerId);
-            if (!w.formationRecovery) {
-                w.formationBaseX = baseX;
-                w.formationBaseZ = baseZ;
-            }
+            boolean wasRecovering = w.formationRecovery;
+            double canonicalX = wasRecovering ? w.formationBaseX : baseX;
+            double canonicalZ = wasRecovering ? w.formationBaseZ : baseZ;
             moveToInternal(workerId, x, z, false);
             w.formationHold = true;
             w.formationRecovery = true;
+            w.formationBaseX = canonicalX;
+            w.formationBaseZ = canonicalZ;
             w.status = "приказ: обход препятствия в строю";
             markMutation();
             return null;
