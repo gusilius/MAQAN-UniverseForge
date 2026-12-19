@@ -158,12 +158,16 @@ final class PlayerBodyOrders {
                                 "",true,false,false,0.0D));
                 continue;
             }
+            if(order.kind()!=dev.worldforge.troops.Squads.Kind.REFORM)
+                player.getPersistentData().remove("wf_troops_player_formation_target");
             double commandX=order.x(),commandZ=order.z();
             int action=switch(order.kind()) {
                 case MOVE, RETREAT -> OrderPacket.BODY_MOVE;
                 case ATTACK -> OrderPacket.BODY_ATTACK;
                 case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
-                case FOLLOW, GUARD -> OrderPacket.BODY_FOLLOW;
+                case FOLLOW -> order.target().equals(id.toString())
+                        ? OrderPacket.BODY_HOLD : OrderPacket.BODY_FOLLOW;
+                case GUARD -> OrderPacket.BODY_HOLD;
                 case PATROL -> OrderPacket.BODY_PATROL;
                 case HOLD -> OrderPacket.BODY_HOLD;
                 case STOP -> OrderPacket.BODY_STOP;
