@@ -3342,12 +3342,13 @@ public class TroopsMod {
                 Map<Squads.MemberRef, String> physicalBattleEntities = new LinkedHashMap<>();
                 for (FormationOrders.Participant participant : formation.participants) {
                     Entity entity = participant.entity();
-                    if (entity == null || participant.squad() == null || !owner.equals(participant.squad().owner)) continue;
+                    if (entity == null || (participant.squad() != null && !owner.equals(participant.squad().owner))) continue;
                     List<double[]> positions = formation.positions(participant.squad());
                     int slot = formation.slot(participant);
                     if (slot < 0 || slot >= positions.size() || !FormationSlotAvailability.usable(positions.get(slot))) continue;
                     Squads.MemberRef ref = null;
-                    if (entity instanceof TroopEntity troop) ref = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
+                    if (entity == p) ref = new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY, p.getUUID().toString());
+                    else if (entity instanceof TroopEntity troop) ref = new Squads.MemberRef(Squads.MemberKind.TROOP, troop.getUUID().toString());
                     else {
                         ref = NpcBodyOrders.memberRef(p, entity);
                         if (ref == null) ref = ExternalMobController.memberRef(p, entity);
@@ -3371,14 +3372,19 @@ public class TroopsMod {
                         battleGroup.cx = formation.centerX;
                         battleGroup.cz = formation.centerZ;
                         for (FormationOrders.Participant participant : formation.participants) {
-                            if (!(participant.entity() instanceof TroopEntity troop)
-                                    || !allSelectedTroops.contains(troop.getUUID().toString())) continue;
                             int slot = formation.slot(participant);
                             List<double[]> positions = formation.positions(participant.squad());
-                            if (slot >= 0 && slot < positions.size()
-                                    && FormationSlotAvailability.usable(positions.get(slot)))
-                                battleGroup.deploymentSlots.put(troop.getUUID().toString(),
-                                        positions.get(slot).clone());
+                            if (slot < 0 || slot >= positions.size()
+                                    || !FormationSlotAvailability.usable(positions.get(slot))) continue;
+                            if (participant.entity() instanceof TroopEntity troop
+                                    && allSelectedTroops.contains(troop.getUUID().toString())) {
+                                battleGroup.deploymentSlots.put(troop.getUUID().toString(), positions.get(slot).clone());
+                            } else if (participant.member().kind() == Squads.MemberKind.PLAYER_BODY) {
+                                net.minecraft.nbt.CompoundTag target = new net.minecraft.nbt.CompoundTag();
+                                target.putDouble("x", positions.get(slot)[0]);
+                                target.putDouble("z", positions.get(slot)[1]);
+                                p.getPersistentData().put("wf_troops_player_formation_target", target);
+                            }
                         }
                         issuedTroops = allSelectedTroops.size();
                         TroopController.requestImmediate(battleGroup.id);
