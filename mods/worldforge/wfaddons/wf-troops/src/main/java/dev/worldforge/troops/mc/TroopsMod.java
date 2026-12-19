@@ -79,6 +79,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
@@ -1414,6 +1415,26 @@ public class TroopsMod {
      * Release its temporary AI/goal leases immediately; the later leave event is safe
      * because forget() is idempotent.
      */
+    @SubscribeEvent
+    public void playerBodyLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if(event.getEntity() instanceof ServerPlayer player)PlayerBodyOrders.restore(player);
+    }
+    @SubscribeEvent
+    public void playerBodyLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if(event.getEntity() instanceof ServerPlayer player)PlayerBodyOrders.logout(player);
+    }
+    @SubscribeEvent
+    public void playerBodyDeath(LivingDeathEvent event) {
+        if(event.getEntity() instanceof ServerPlayer player)PlayerBodyOrders.clear(player);
+    }
+    @SubscribeEvent
+    public void playerBodyDimensionChanged(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if(event.getEntity() instanceof ServerPlayer player) {
+            PlayerBodyOrders.clear(player);
+            player.displayClientMessage(Component.literal("Приказ тела отменён при смене измерения"),true);
+        }
+    }
+
     @SubscribeEvent
     public void externalMobDeath(LivingDeathEvent event) {
         if (event.getEntity().level().isClientSide) return;
