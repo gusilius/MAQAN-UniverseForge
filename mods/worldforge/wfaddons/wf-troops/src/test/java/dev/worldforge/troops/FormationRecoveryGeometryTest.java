@@ -16,6 +16,19 @@ class FormationRecoveryGeometryTest {
     }
 
     @Test
+    void detoursNeverOverlapReservedParticipantOrCanonicalSlots() {
+        double[] candidate = new double[]{10.5D, 20.5D};
+        assertFalse(FormationRecoveryGeometry.separatedFrom(candidate,
+                List.of(new double[]{10.9D, 20.7D})));
+        assertFalse(FormationRecoveryGeometry.separatedFrom(candidate,
+                List.of(new double[]{10.5D, 20.5D})));
+        assertTrue(FormationRecoveryGeometry.separatedFrom(candidate,
+                List.of(new double[]{12.0D, 20.5D})));
+        assertFalse(FormationRecoveryGeometry.separatedFrom(
+                new double[]{Double.NaN, 0.0D}, List.of()));
+    }
+
+    @Test
     void invalidInputsProduceNoDetours() {
         assertTrue(FormationRecoveryGeometry.candidates(Double.NaN, 0.0, 0.0).isEmpty());
         assertTrue(FormationRecoveryGeometry.candidates(0.0, 0.0, Double.POSITIVE_INFINITY).isEmpty());
