@@ -57,6 +57,8 @@ public final class EventLogTest {
                 EventLog.Category.SETTLEMENT, "Мельница построена",
                 List.of("realm_river"), 120);
         check(duplicateAfterRestore != null && duplicateAfterRestore.seq == 1
+                        && duplicateAfterRestore.text.equals("Мельница построена")
+                        && duplicateAfterRestore.realms.equals(List.of("realm_river"))
                         && restored.size() == 3 && restoredDeliveries.get() == 0,
                 "dedupe window и stable event IDs переживают сохранение и загрузку");
 
