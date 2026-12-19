@@ -35,35 +35,6 @@ final class TroopController {
     /** Server-thread urgent lane: only squads touched by a player order are advanced next tick. */
     private static final java.util.LinkedHashSet<String> URGENT_SQUADS = new java.util.LinkedHashSet<>();
 
-    /** Temporary detours are keyed by canonical member identity and order generation. */
-    private record RecoverySlot(long generation, double x, double z) {}
-    private static final java.util.Map<String, RecoverySlot> RECOVERY_SLOTS = new java.util.HashMap<>();
-    private static String recoveryKey(String squadId, String memberId) { return squadId + "/" + memberId; }
-
-    private static double[] recoverySlot(Squads.Squad squad, String memberId, long generation,
-                                         double[] assigned, double yaw,
-                                         net.minecraft.world.level.LevelReader level,
-                                         List<double[]> reserved) {
-        String key = recoveryKey(squad.id, memberId);
-        RecoverySlot cached = RECOVERY_SLOTS.get(key);
-        if (cached != null && cached.generation() == generation) {
-            double[] point = new double[]{cached.x(), cached.z()};
-            if (dev.worldforge.troops.FormationSlotAvailability.usable(point)) return point;
-        }
-        // Keep the original slot reserved and search a small deterministic ring around
-        // it. The canonical slot index and formation yaw/front are never rewritten.
-        List<double[]> occupied = new ArrayList<>(reserved);
-        occupied.add(assigned);
-        for (double[] desired : dev.worldforge.troops.FormationRecoveryGeometry.candidates(
-                assigned[0], assigned[1], yaw)) {
-            double[] safe = dev.worldforge.troops.FormationSlotAvailability.resolve(level, desired, occupied);
-            if (safe == null) continue;
-            RECOVERY_SLOTS.put(key, new RecoverySlot(generation, safe[0], safe[1]));
-            return safe;
-        }
-        return null;
-    }
-
     /**
      * FOLLOW/GUARD keeps a stable anchor while the commander makes small movements.
      * Re-anchor only after meaningful translation, rotation, target change or roster edit.
@@ -147,10 +118,6 @@ final class TroopController {
         if (controllerStep % 100 == 0) {
             COMMANDER_COOLDOWN.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
             FOLLOW_ANCHORS.keySet().removeIf(id -> TroopsMod.SQUADS.get(id) == null);
-            RECOVERY_SLOTS.keySet().removeIf(key -> {
-                int separator = key.indexOf('/');
-                return separator < 0 || TroopsMod.SQUADS.get(key.substring(0, separator)) == null;
-            });
         }
         List<SquadFrame> frames = new ArrayList<>();
         List<Morale.Input> moraleInputs = new ArrayList<>();
@@ -355,20 +322,20 @@ final class TroopController {
                         Squads.ParticipantFeedback feedback = s.participantFeedback.get(memberRef);
                         boolean confirmedStuck = feedback != null && feedback.generation() == s.orderGeneration()
                                 && "STUCK".equals(feedback.state());
-                        if (w == null && confirmedStuck && !s.transientSelection) {
-                            List<double[]> desiredSlots = Formations.place(
-                                    Formations.slots(s.formation, Math.max(1, s.formationSlots.size()),
-                                            spacing(s), s.formationColumns), o.x(), o.z(), yaw);
-                            if (slot >= 0 && slot < desiredSlots.size()) {
-                                w = recoverySlot(s, t.getUUID().toString(), s.orderGeneration(),
-                                        desiredSlots.get(slot), yaw, t.level(), arrivalTargets);
+                        if (!s.transientSelection && slot >= 0) {
+                            double[] canonical = w;
+                            if (canonical == null && confirmedStuck) {
+                                List<double[]> desiredSlots = Formations.place(
+                                        Formations.slots(s.formation, Math.max(1, s.formationSlots.size()),
+                                                spacing(s), s.formationColumns), o.x(), o.z(), yaw);
+                                if (slot < desiredSlots.size()) canonical = desiredSlots.get(slot);
                             }
-                        } else if (w != null && confirmedStuck && !s.transientSelection) {
-                            double[] detour = recoverySlot(s, t.getUUID().toString(), s.orderGeneration(),
-                                    w, yaw, t.level(), arrivalTargets);
-                            if (detour != null) w = detour;
-                        } else {
-                            RECOVERY_SLOTS.remove(recoveryKey(s.id, t.getUUID().toString()));
+                            if (canonical != null && (w != null || confirmedStuck
+                                    || t.getPersistentData().contains("wf_troops_formation_recovery"))) {
+                                w = FormationRecovery.destination(t, s, memberRef,
+                                        canonical[0], canonical[1], yaw,
+                                        FormationRecovery.occupiedSlots(t, s));
+                            }
                         }
                         if (w == null) {
                             allSlotsAvailable = false;
