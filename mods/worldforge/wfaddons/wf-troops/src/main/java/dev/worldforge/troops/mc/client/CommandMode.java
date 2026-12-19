@@ -72,12 +72,15 @@ public final class CommandMode {
     static final KeyMapping TOGGLE = new KeyMapping("key.wf_troops.command", GLFW.GLFW_KEY_R, "key.categories.wf_troops");
     /** One Tab cycle switches the control profile while preserving the persistent army and orders. */
     static final KeyMapping MODE_CYCLE = new KeyMapping("key.wf_troops.mode_cycle", GLFW.GLFW_KEY_TAB, "key.categories.wf_troops");
+    /** Explicit opt-out for including the physical player body in group orders. */
+    static final KeyMapping PLAYER_BODY_TOGGLE = new KeyMapping("key.wf_troops.player_body_toggle", GLFW.GLFW_KEY_P, "key.categories.wf_troops");
     /** Hold Alt to open the contextual radial order wheel while in first-person command mode. */
     static final KeyMapping RADIAL_COMMAND = new KeyMapping("key.wf_troops.radial_command", GLFW.GLFW_KEY_LEFT_ALT, "key.categories.wf_troops");
     /** Opens the unified campaign, siege and prisoner management workspace. */
     static final KeyMapping CAMPAIGN_MANAGEMENT = new KeyMapping("key.wf_troops.campaign_management", GLFW.GLFW_KEY_F6, "key.categories.wf_troops");
     static boolean firstPersonCommand;
     static boolean active;
+    private static boolean playerBodyParticipating = true;
     private static CommandScreen hostedCommandView;
     private static boolean radialSuppressed;
     static final UnitSelection SEL = new UnitSelection();
@@ -459,6 +462,7 @@ public final class CommandMode {
     public static void keys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE);
         e.register(MODE_CYCLE);
+        e.register(PLAYER_BODY_TOGGLE);
         e.register(RADIAL_COMMAND);
         e.register(CAMPAIGN_MANAGEMENT);
         MinecraftForge.EVENT_BUS.register(new Runtime());
@@ -1052,7 +1056,7 @@ public final class CommandMode {
 
     /** In RTS camera mode the player's physical body is a pinned command recipient by default. */
     private static void pinPlayerBody(Minecraft mc) {
-        if (mc == null || mc.player == null || !mc.player.isAlive()) return;
+        if (!playerBodyParticipating || mc == null || mc.player == null || !mc.player.isAlive()) return;
         TYPED_SELECTION.addIndividuals(List.of(mc.player.getUUID().toString()));
         SEL.set(TYPED_SELECTION.entityIds());
     }
@@ -1062,6 +1066,18 @@ public final class CommandMode {
         TYPED_SELECTION.selectIndividual(id, additive);
         pinPlayerBody(Minecraft.getInstance());
         CommandScreen.setSelectedSquad("");
+    }
+
+    private static void togglePlayerBodyParticipation(Minecraft mc) {
+        if (mc == null || mc.player == null) return;
+        playerBodyParticipating = !playerBodyParticipating;
+        String playerId = mc.player.getUUID().toString();
+        if (playerBodyParticipating) TYPED_SELECTION.addIndividuals(List.of(playerId));
+        else TYPED_SELECTION.removeIndividual(playerId);
+        SEL.set(TYPED_SELECTION.entityIds());
+        mc.player.displayClientMessage(Component.literal(playerBodyParticipating
+                ? "Тело игрока участвует в групповых приказах (P — отключить)"
+                : "Тело игрока исключено из новых групповых приказов; текущий приказ не отменён (P — включить)"), true);
     }
 
     /** Three camera/control profiles cycle together without touching army membership, selection or orders. */
@@ -1117,6 +1133,7 @@ public final class CommandMode {
 
     static void restoreTypedSelection(CommandSelection.Snapshot snapshot) {
         TYPED_SELECTION.restore(snapshot);
+        pinPlayerBody(Minecraft.getInstance());
         SEL.set(TYPED_SELECTION.entityIds());
         CommandScreen.setSelectedSquad("");
     }
@@ -1135,6 +1152,7 @@ public final class CommandMode {
         } else {
             TYPED_SELECTION.replaceIndividuals(ids);
         }
+        pinPlayerBody(Minecraft.getInstance());
         SEL.set(TYPED_SELECTION.entityIds());
         CommandScreen.setSelectedSquad("");
     }
@@ -1517,6 +1535,9 @@ public final class CommandMode {
             } else if (firstPersonCommand && !active && mc.screen == null
                     && radialHeld && !radialSuppressed && !SEL.selected().isEmpty()) {
                 mc.setScreen(new RadialCommandScreen());
+            }
+            while (PLAYER_BODY_TOGGLE.consumeClick()) {
+                if (active || firstPersonCommand) togglePlayerBodyParticipation(mc);
             }
             while (MODE_CYCLE.consumeClick()) {
                 // Tab is reserved for the active command profile only; normal gameplay
