@@ -5375,11 +5375,26 @@ public final class CommandScreen extends Screen {
             }
         }
 
+        Map<FormationSlotAvailability.Failure, Integer> failureCounts =
+                new java.util.EnumMap<>(FormationSlotAvailability.Failure.class);
+        for (FormationSlotAvailability.Failure failure : failures)
+            if (failure != FormationSlotAvailability.Failure.NONE)
+                failureCounts.merge(failure, 1, Integer::sum);
         String failureSummary = unavailableSlots == 0 ? "все места доступны"
                 : unavailableSlots + " недоступно";
+        String failureReason = failureCounts.entrySet().stream()
+                .map(entry -> switch (entry.getKey()) {
+                    case UNLOADED_CHUNK -> "чанк не загружен ×" + entry.getValue();
+                    case NO_STANDABLE_SURFACE -> "нет опоры ×" + entry.getValue();
+                    case BLOCKED_BODY -> "перекрыт проход/высота ×" + entry.getValue();
+                    case OVERLAPPING_SLOT -> "слоты пересекаются ×" + entry.getValue();
+                    case INVALID_COORDINATES -> "ошибка координат ×" + entry.getValue();
+                    default -> "";
+                }).filter(value -> !value.isBlank()).collect(java.util.stream.Collectors.joining(" · "));
         String label = (previewLeftMove ? "ПЕРЕМЕЩЕНИЕ СТРОЕМ · " : "ПРЕДПРОСМОТР СТРОЯ · ") + formationSize
                 + " · " + type.title + " · фронт " + frontRank.size()
                 + " · " + exactSlots + " точно / " + adjustedSlots + " смещено / " + failureSummary
+                + (failureReason.isBlank() ? "" : " · " + failureReason)
                 + " · " + Math.round(yaw) + "°";
         int tx = (int) mx + 14, ty = (int) my + 14;
         int tw = font.width(label) + 12;
