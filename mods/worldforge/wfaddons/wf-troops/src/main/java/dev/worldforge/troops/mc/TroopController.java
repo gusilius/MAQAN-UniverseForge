@@ -452,8 +452,10 @@ final class TroopController {
                     s.executionMoving = followMoving;
                     s.executionBlocked = 0;
                 }
-                default -> if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
-                    TroopsMod.SQUADS.completeCurrent(s.id);
+                default -> {
+                    if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                        TroopsMod.SQUADS.completeCurrent(s.id);
+                }
             }
         }
         long elapsed = Math.max(0L, System.nanoTime() - rosterStartedAt);
