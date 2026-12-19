@@ -5231,11 +5231,20 @@ public final class CommandScreen extends Screen {
                 previewSpacing, requestedColumns);
         List<double[]> desiredSlots = Formations.place(slots, end.x, end.z, yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
+        List<FormationSlotAvailability.Failure> failures = new ArrayList<>(desiredSlots.size());
         List<double[]> reservedSlots = new ArrayList<>();
+        int exactSlots = 0, adjustedSlots = 0, unavailableSlots = 0;
         for (double[] desired : desiredSlots) {
-            double[] safe = FormationSlotAvailability.resolve(minecraft.level, desired, reservedSlots);
+            FormationSlotAvailability.Resolution resolution =
+                    FormationSlotAvailability.resolveDetailed(minecraft.level, desired, reservedSlots);
+            double[] safe = resolution.position();
             worldSlots.add(safe);
-            if (safe != null) reservedSlots.add(safe);
+            failures.add(resolution.failure());
+            if (safe == null) unavailableSlots++;
+            else {
+                reservedSlots.add(safe);
+                if (resolution.exact()) exactSlots++; else adjustedSlots++;
+            }
         }
         double[][] projected = new double[worldSlots.size()][];
         final int shadow = 0xC8F5D47A;
@@ -5244,17 +5253,30 @@ public final class CommandScreen extends Screen {
         for (int i = 0; i < worldSlots.size(); i++) {
             double[] slot = worldSlots.get(i);
             if (!FormationSlotAvailability.usable(slot)) {
-                projected[i] = new double[]{0.0D, 0.0D, -1.0D};
+                double[] desired = desiredSlots.get(i);
+                int bx = net.minecraft.util.Mth.floor(desired[0]);
+                int bz = net.minecraft.util.Mth.floor(desired[1]);
+                if (minecraft.level.getChunk(bx >> 4, bz >> 4,
+                        net.minecraft.world.level.chunk.ChunkStatus.FULL, false) == null) {
+                    projected[i] = new double[]{0.0D, 0.0D, -1.0D};
+                    continue;
+                }
+                int surface = minecraft.level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                double[] marker = projectWorld(desired[0] - CommandMode.cam.x,
+                        surface + 0.08D - CommandMode.cam.y,
+                        desired[1] - CommandMode.cam.z, w, h);
+                projected[i] = marker;
+                if (marker[2] > 0) {
+                    int px = (int) marker[0], py = (int) marker[1];
+                    int red = 0xFFFF514D;
+                    line(g, px - 5, py - 5, px + 5, py + 5, red);
+                    line(g, px - 5, py + 5, px + 5, py - 5, red);
+                }
                 continue;
             }
-            // Shared resolver returns block-center X/Z. Project at the exact
-            // walkable feet height (not the original ray's wall-intersection Y).
             int bx = net.minecraft.util.Mth.floor(slot[0]);
             int bz = net.minecraft.util.Mth.floor(slot[1]);
-            // FormationSlotAvailability carries the exact feet Y selected by
-            // the shared walkability resolver. Do not re-query a different heightmap
-            // here: that was the source of previews floating over or sinking below
-            // the server's actual deployment surface.
             double y = (slot.length >= 3 ? slot[2]
                     : minecraft.level.getHeight(
                             net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -5262,9 +5284,10 @@ public final class CommandScreen extends Screen {
             projected[i] = projectWorld(slot[0] - CommandMode.cam.x,
                     y - CommandMode.cam.y, slot[1] - CommandMode.cam.z, w, h);
             if (projected[i][2] <= 0) continue;
-
-            // A soft filled footprint plus a crisp perimeter reads as a unit shadow,
-            // not as another selection ring around the actual soldier.
+            int slotColor = failures.get(i) == FormationSlotAvailability.Failure.NONE
+                    ? (adjustedSlots > 0 && !isExactFormationSlot(slot, desiredSlots.get(i))
+                        ? 0xFFFFC45E : outline)
+                    : 0xFFFF514D;
             g.fill((int) projected[i][0] - 3, (int) projected[i][1] - 2,
                     (int) projected[i][0] + 4, (int) projected[i][1] + 3, shadow);
             double px = Double.NaN, py = Double.NaN;
@@ -5274,24 +5297,33 @@ public final class CommandScreen extends Screen {
                         y - CommandMode.cam.y,
                         slot[1] + Math.sin(angle) * 0.43D - CommandMode.cam.z, w, h);
                 if (point[2] > 0 && Double.isFinite(px))
-                    line(g, px, py, point[0], point[1], outline);
+                    line(g, px, py, point[0], point[1], slotColor);
                 px = point[2] > 0 ? point[0] : Double.NaN;
                 py = point[2] > 0 ? point[1] : Double.NaN;
             }
         }
 
-        // Connect the members of each rank so the complete line/block/wedge is
-        // readable as one ghost formation from the strategic camera.
+        // Connect every visible rank; the foremost rank is emphasized as the
+        // actual front edge, independent of individual entity look directions.
+        double frontDepth = slots.stream().mapToDouble(Formations.Slot::z).max().orElse(0.0D);
+        double rearDepth = slots.stream().mapToDouble(Formations.Slot::z).min().orElse(0.0D);
+        double rankTolerance = 0.001D;
+        List<Integer> frontRank = new ArrayList<>(), rearRank = new ArrayList<>();
         for (int i = 0; i < slots.size(); i++) {
+            Formations.Slot slot = slots.get(i);
+            if (Math.abs(slot.z() - frontDepth) <= rankTolerance) frontRank.add(i);
+            if (Math.abs(slot.z() - rearDepth) <= rankTolerance) rearRank.add(i);
             for (int j = i + 1; j < slots.size(); j++) {
-                Formations.Slot a = slots.get(i), b = slots.get(j);
-                if (Math.abs(a.z() - b.z()) > 0.001D) continue;
+                Formations.Slot other = slots.get(j);
+                if (Math.abs(slot.z() - other.z()) > rankTolerance) continue;
                 if (projected[i] != null && projected[j] != null
                         && projected[i][2] > 0 && projected[j][2] > 0)
                     line(g, projected[i][0], projected[i][1],
                             projected[j][0], projected[j][1], 0x8876D7A5);
             }
         }
+        drawFormationRankEdge(g, projected, frontRank, 0xFFFFE7A0);
+        drawFormationRankEdge(g, projected, rearRank, 0xFFB7C9DD);
 
         double[] origin = projectWorld(previewStart.x - CommandMode.cam.x,
                 previewStart.y + 0.16D - CommandMode.cam.y,
@@ -5308,13 +5340,37 @@ public final class CommandScreen extends Screen {
             }
         }
 
+        String failureSummary = unavailableSlots == 0 ? "все места доступны"
+                : unavailableSlots + " недоступно";
         String label = (previewLeftMove ? "ПЕРЕМЕЩЕНИЕ СТРОЕМ · " : "ПРЕДПРОСМОТР СТРОЯ · ") + formationSize
-                + " · " + type.title + " · " + requestedColumns + " в ширину · " + Math.round(yaw) + "°";
+                + " · " + type.title + " · фронт " + frontRank.size()
+                + " · " + exactSlots + " точно / " + adjustedSlots + " смещено / " + failureSummary
+                + " · " + Math.round(yaw) + "°";
         int tx = (int) mx + 14, ty = (int) my + 14;
         int tw = font.width(label) + 12;
         g.fill(tx - 4, ty - 3, tx + tw, ty + 13, 0xDD101820);
         g.renderOutline(tx - 4, ty - 3, tw + 4, 16, 0xFFE6C875);
         g.drawString(font, label, tx + 2, ty, 0xFFFFE6A0, false);
+    }
+
+    private static boolean isExactFormationSlot(double[] resolved, double[] desired) {
+        return resolved != null && desired != null
+                && Math.abs(resolved[0] - (Math.floor(desired[0]) + 0.5D)) < 1.0e-6D
+                && Math.abs(resolved[1] - (Math.floor(desired[1]) + 0.5D)) < 1.0e-6D;
+    }
+
+    private void drawFormationRankEdge(GuiGraphics g, double[][] projected,
+                                       List<Integer> rank, int color) {
+        if (rank == null || rank.size() < 2) return;
+        List<Integer> visible = new ArrayList<>();
+        for (int index : rank)
+            if (index >= 0 && index < projected.length && projected[index] != null
+                    && projected[index][2] > 0) visible.add(index);
+        visible.sort(Comparator.comparingDouble(index -> projected[index][0]));
+        for (int i = 1; i < visible.size(); i++) {
+            double[] a = projected[visible.get(i - 1)], b = projected[visible.get(i)];
+            line(g, a[0], a[1], b[0], b[1], color);
+        }
     }
 
     /** One Total-War footprint per selected permanent squad, never one per member or per army. */
