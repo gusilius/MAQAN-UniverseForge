@@ -2596,17 +2596,22 @@ public class TroopsMod {
                 affectedSquads.addAll(division.squadIds);
             } else throw new IllegalArgumentException("Неизвестный уровень иерархии");
 
+            // Freeze the validated hierarchy nodes before capturing them in the command callback.
+            // The lookup variables are assigned in multiple scope branches and are not effectively final.
+            final ArmyHierarchy.ArmyNode commandArmy = army;
+            final ArmyHierarchy.Corps commandCorps = corps;
+            final ArmyHierarchy.Division commandDivision = division;
             String payload = order.target() + "|" + order.kind() + "|" + order.x() + "|"
                     + order.z() + "|" + order.queue();
             int accepted = executeMilitaryCommand(player.createCommandSourceStack(),
                     "military.hierarchy_order", order.target(), payload,
                     "military:hierarchy:" + order.requestId().replace("-", ""), () -> {
                         if ("army".equals(scope)) dispatched[0] =
-                                HIERARCHY.commandArmy(army.ref, SQUADS, command, order.queue(), DELEGATION);
+                                HIERARCHY.commandArmy(commandArmy.ref, SQUADS, command, order.queue(), DELEGATION);
                         else if ("corps".equals(scope)) dispatched[0] =
-                                HIERARCHY.commandCorps(corps.id, SQUADS, command, order.queue(), DELEGATION);
+                                HIERARCHY.commandCorps(commandCorps.id, SQUADS, command, order.queue(), DELEGATION);
                         else dispatched[0] =
-                                HIERARCHY.commandDivision(division.id, SQUADS, command, order.queue(), DELEGATION);
+                                HIERARCHY.commandDivision(commandDivision.id, SQUADS, command, order.queue(), DELEGATION);
                         for (String squadId : affectedSquads)
                             if (DELEGATION.acceptsInheritedOrder(squadId))
                                 TroopController.requestImmediate(squadId);
