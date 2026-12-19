@@ -321,7 +321,11 @@ public class TroopEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
-        if (getNavigation() instanceof GroundPathNavigation g) g.setCanOpenDoors(true);
+        if (getNavigation() instanceof GroundPathNavigation g) {
+            g.setCanOpenDoors(true);
+            g.setCanPassDoors(true);
+            g.setCanFloat(true);
+        }
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new OpenDoorGoal(this, true));
         goalSelector.addGoal(2, new Brain(this));
