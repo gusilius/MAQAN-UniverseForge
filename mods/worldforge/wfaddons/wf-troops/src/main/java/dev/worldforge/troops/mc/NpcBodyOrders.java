@@ -292,6 +292,7 @@ final class NpcBodyOrders {
                                 false, false, -1.0D));
                 continue;
             }
+            CommandMovementCapabilities.prepare(mob);
             String authority = controller(mob);
             if (authority.isBlank()) authority = owner(mob);
             if (!squad.owner.equals(authority)) {
