@@ -308,7 +308,28 @@ final class NpcBodyOrders {
                 continue;
             }
             net.minecraft.nbt.CompoundTag persistent = mob.getPersistentData();
-            if (order.kind() != Squads.Kind.REFORM) persistent.remove(FORMATION_TARGET);
+            if (order.kind() != Squads.Kind.REFORM) {
+                persistent.remove(FORMATION_TARGET);
+                persistent.remove("worldforge_npc_formation_active_target");
+                persistent.remove("wf_troops_formation_recovery");
+            } else if (persistent.contains(FORMATION_TARGET)) {
+                net.minecraft.nbt.CompoundTag canonical = persistent.getCompound(FORMATION_TARGET);
+                double baseX = canonical.getDouble("x"), baseZ = canonical.getDouble("z");
+                double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
+                        mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
+                net.minecraft.nbt.CompoundTag active = persistent.getCompound("worldforge_npc_formation_active_target");
+                if (active.isEmpty() || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
+                        || Math.abs(active.getDouble("z") - destination[1]) > 0.05D) {
+                    String failure = invoke(mob, "commandFormationHold",
+                            new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
+                    if (failure == null) {
+                        net.minecraft.nbt.CompoundTag nextActive = new net.minecraft.nbt.CompoundTag();
+                        nextActive.putDouble("x", destination[0]);
+                        nextActive.putDouble("z", destination[1]);
+                        persistent.put("worldforge_npc_formation_active_target", nextActive);
+                    }
+                }
+            }
 
             net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
             boolean moving = navigation != null && !navigation.isDone();
