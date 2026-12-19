@@ -100,6 +100,24 @@ final class NpcBodyOrders {
         } catch (ReflectiveOperationException | RuntimeException unavailable) { return null; }
     }
 
+    static Squads.MemberRef memberRefForRoster(Entity entity) {
+        if (!isNpc(entity) || !(entity instanceof LivingEntity living) || !living.isAlive()) return null;
+        try {
+            Object value = entity.getClass().getMethod("globalCharacterId").invoke(entity);
+            String id = value == null ? "" : value.toString();
+            return id.isBlank() ? null : new Squads.MemberRef(Squads.MemberKind.CHARACTER, id);
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    static String rosterOwner(Entity entity) {
+        String permanent = owner(entity);
+        if (permanent == null || permanent.isBlank()) return controller(entity);
+        try { return UUID.fromString(permanent).toString(); }
+        catch (IllegalArgumentException legacyCharacterIdentity) { return controller(entity); }
+    }
+
     static ActionResult command(ServerPlayer player, OrderPacket packet) {
         int accepted = 0, rejected = 0, notFound = 0, notOwned = 0, npcCandidates = 0;
         List<String> diagnostics = new ArrayList<>();
