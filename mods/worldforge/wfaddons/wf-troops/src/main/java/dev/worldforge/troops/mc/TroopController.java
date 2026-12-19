@@ -202,7 +202,6 @@ final class TroopController {
                                 && controlled.contains(member.id()));
                 if (!hasControlledTroops && nonTroopOrder != null
                         && TroopsMod.SQUADS.nonTroopParticipantsComplete(s, nonTroopOrder.kind())) {
-                    if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
                     TroopsMod.SQUADS.completeCurrent(s.id);
                 }
                 if (s.current() != null) {
