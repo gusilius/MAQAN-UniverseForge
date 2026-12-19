@@ -41,7 +41,7 @@ final class PlayerBodyOrders {
     private static final Map<UUID,Order> ORDERS=new HashMap<>();
     private static final int MAX_VISITED=2600;
     private static final double SPEED=0.19;
-old order    private record Node(BlockPos pos,double g,double f) {}
+    private record Node(BlockPos pos,double g,double f) {}
     private PlayerBodyOrders() {}
 
     static CompoundTag writeSnapshot(Order order) {
@@ -87,7 +87,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
     static void restore(ServerPlayer player) {
         if(player==null)return;
         Order restored=readSnapshot(player.getPersistentData().getCompound(SAVE_KEY));
-        if(restored==null){player.getPersistentData().remove(SAVE_KEY);ORDERS.remove(player.getUUID());return;}
+        if(restored==null){player.getPersistentData().remove(SAVE_KEY);removeOrder(player);return;}
         restored.path=List.of();restored.lastPathTick=Long.MIN_VALUE;restored.lastActionTick=Long.MIN_VALUE;
         ORDERS.put(player.getUUID(),restored);
         player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ тела восстановлен: "+restored.kind.name()),true);
@@ -141,7 +141,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
         if(order.kind==Kind.ATTACK){
             Entity entity=level.getEntity(order.target);
             if(!(entity instanceof LivingEntity target)||!target.isAlive()||target==player||target instanceof net.minecraft.world.entity.player.Player){
-                ORDERS.remove(player.getUUID());
+                removeOrder(player);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ атаки отменён: цель больше недоступна"), true);
                 return;
             }
@@ -152,7 +152,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
             }
             BlockPos approach=approach(player,level,target.getX(),target.getZ());
             if(approach==null){
-                player.setDeltaMovement(Vec3.ZERO);ORDERS.remove(player.getUUID());
+                player.setDeltaMovement(Vec3.ZERO);removeOrder(player);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ атаки отменён: нет доступного пути к цели"), true);
                 return;
             }
@@ -162,7 +162,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
         if(order.kind==Kind.FOLLOW){
             Entity followed=level.getEntity(order.target);
             if(!(followed instanceof LivingEntity target)||!target.isAlive()||target==player){
-                ORDERS.remove(player.getUUID());player.setDeltaMovement(Vec3.ZERO);
+                removeOrder(player);player.setDeltaMovement(Vec3.ZERO);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Следование прекращено: цель недоступна"),true);return;
             }
             if(order.lastPathTick==Long.MIN_VALUE||level.getGameTime()-order.lastPathTick>=10){order.path=List.of();order.lastPathTick=level.getGameTime()-30;}
@@ -188,7 +188,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
         BlockPos target=order.block;
         if(target==null||!isChunkLoaded(level, target)){
-            ORDERS.remove(player.getUUID());
+            removeOrder(player);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: целевой блок или чанк недоступен"), true);
             return;
         }
@@ -197,34 +197,34 @@ old order    private record Node(BlockPos pos,double g,double f) {}
             order.lastActionTick=level.getGameTime();
             if(order.kind==Kind.CHOP){
                 if(level.destroyBlock(target,true,player)){
-                    player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);ORDERS.remove(player.getUUID());
+                    player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);removeOrder(player);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Указанный блок добыт"), true);
                 } else {
-                    ORDERS.remove(player.getUUID());
+                    removeOrder(player);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Не удалось добыть указанный блок"), true);
                 }
             }else{
                 BlockPos place=target.above();ItemStack held=player.getMainHandItem();
                 if(!(held.getItem() instanceof BlockItem blockItem)||!level.getBlockState(place).canBeReplaced()){
-                    ORDERS.remove(player.getUUID());
+                    removeOrder(player);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Строительство отменено: нужен подходящий блок в основной руке и свободное место"), true);
                     return;
                 }
                 BlockState state=blockItem.getBlock().defaultBlockState();
                 if(!state.canSurvive(level,place)||!level.setBlock(place,state,3)){
-                    ORDERS.remove(player.getUUID());
+                    removeOrder(player);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Блок нельзя разместить в выбранной позиции"), true);
                     return;
                 }
                 if(!player.isCreative())held.shrink(1);
-                player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);ORDERS.remove(player.getUUID());
+                player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);removeOrder(player);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Блок построен в выбранной позиции"), true);
             }
             return;
         }
         BlockPos approach=approach(player,level,target.getX(),target.getZ());
         if(approach==null){
-            player.setDeltaMovement(Vec3.ZERO);ORDERS.remove(player.getUUID());
+            player.setDeltaMovement(Vec3.ZERO);removeOrder(player);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: нет доступного подхода к цели"), true);
             return;
         }
@@ -236,7 +236,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
         if(distance<=stopDistance){
             player.setDeltaMovement(Vec3.ZERO);
             if(order.kind==Kind.MOVE){
-                ORDERS.remove(player.getUUID());
+                removeOrder(player);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Точка назначения достигнута"), true);
             }
             return;
@@ -248,7 +248,7 @@ old order    private record Node(BlockPos pos,double g,double f) {}
             order.lastPathTick=tick;
             if(order.path.size()<2){
                 if(++order.failedPathAttempts>=3){
-                    ORDERS.remove(player.getUUID());
+                    removeOrder(player);
                     player.setDeltaMovement(Vec3.ZERO);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: не удалось найти путь к точке (препятствие, высота или выгруженный чанк)"), true);
                 }
