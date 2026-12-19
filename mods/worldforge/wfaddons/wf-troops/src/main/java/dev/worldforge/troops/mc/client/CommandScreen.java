@@ -1188,8 +1188,7 @@ public final class CommandScreen extends Screen {
     private String pressedCardAction = "";
     private String pressedDockLabel = "";
     private long pressedDockAt;
-    private String focusedUnitId = "";
-    private String focusedSelectionSignature = "";
+    private final InspectorFocus inspectorFocus = new InspectorFocus();
 
     private String activeSkin() {
         long now = System.currentTimeMillis();
@@ -3394,8 +3393,7 @@ public final class CommandScreen extends Screen {
             if (entity != null) {
                 // Focus is presentation state only: do not mutate persistent squad scope,
                 // mixed recipients, queued orders, or the RTS camera target.
-                focusedUnitId = ids.get(index);
-                focusedSelectionSignature = String.join("|", ids);
+                inspectorFocus.focus(ids.get(index), ids);
                 conceptRightPanel = 3;
             }
         }
@@ -3464,7 +3462,7 @@ public final class CommandScreen extends Screen {
             return;
         }
         List<String> selected = CommandMode.selected();
-        String focus = focusedUnitId == null ? "" : focusedUnitId;
+        String focus = inspectorFocus.id();
         if (selected.isEmpty() && focus.isBlank()) {
             visibleEntityIndex = Map.of();
             visibleSelectionSignature = "";
@@ -3543,6 +3541,16 @@ public final class CommandScreen extends Screen {
                     details.add(method + ": " + text);
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
         }
+        if (entity instanceof LivingEntity living) {
+            ItemStack mainHand = living.getMainHandItem();
+            ItemStack offHand = living.getOffhandItem();
+            if (!mainHand.isEmpty()) details.add("Правая рука: " + mainHand.getHoverName().getString());
+            if (!offHand.isEmpty()) details.add("Левая рука: " + offHand.getHoverName().getString());
+            List<String> armor = new ArrayList<>();
+            for (ItemStack stack : living.getArmorSlots())
+                if (!stack.isEmpty()) armor.add(stack.getHoverName().getString());
+            if (!armor.isEmpty()) details.add("Экипировка: " + String.join(", ", armor));
+        }
         return String.join(" · ", details);
     }
 
@@ -3616,24 +3624,17 @@ public final class CommandScreen extends Screen {
     private void drawUnitInspector(GuiGraphics g, float partialTick) {
         List<String> ids = CommandMode.selected();
         if (buildOpen || recruitOpen || npcCreateOpen) return;
-        String selectionSignature = String.join("|", ids);
-        if (!selectionSignature.equals(focusedSelectionSignature)
-                || focusedUnitId.isBlank() || selectedEntity(focusedUnitId) == null) {
-            String playerId = minecraft != null && minecraft.player != null
-                    ? minecraft.player.getUUID().toString() : "";
-            String commanderId = "";
-            if (!selectedPersistentSquadId.isBlank()) {
-                SquadCard squad = persistentSquadCards.stream()
-                        .filter(card -> card.id().equals(selectedPersistentSquadId)).findFirst().orElse(null);
-                if (squad != null && !squad.leader().isBlank() && ids.contains(squad.leader()))
-                    commanderId = squad.leader();
-            }
-            focusedUnitId = ids.size() == 1 ? ids.get(0)
-                    : ids.contains(playerId) ? playerId
-                    : !commanderId.isBlank() ? commanderId
-                    : !ids.isEmpty() ? ids.get(0) : playerId;
-            focusedSelectionSignature = selectionSignature;
+        String playerId = minecraft != null && minecraft.player != null
+                ? minecraft.player.getUUID().toString() : "";
+        String commanderId = "";
+        if (!selectedPersistentSquadId.isBlank()) {
+            SquadCard squad = persistentSquadCards.stream()
+                    .filter(card -> card.id().equals(selectedPersistentSquadId)).findFirst().orElse(null);
+            if (squad != null && !squad.leader().isBlank() && ids.contains(squad.leader()))
+                commanderId = squad.leader();
         }
+        String focusedUnitId = inspectorFocus.update(ids, playerId, commanderId,
+                id -> selectedEntity(id) != null);
         if (ids.isEmpty() && focusedUnitId.isBlank()) return;
         drawHybridSelectionSummary(g);
         int shown = Math.min(ids.size(), unitSlotCount());
@@ -3708,7 +3709,7 @@ public final class CommandScreen extends Screen {
                         hp > 60 ? 0xFF69B75B : hp > 25 ? 0xFFD6A33F : 0xFFC94743);
 
             boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
-            if (id.equals(focusedUnitId)) {
+            if (id.equals(inspectorFocus.id())) {
                 g.renderOutline(x, y, w, h, 0xFFFFD36B);
                 g.renderOutline(x + 1, y + 1, Math.max(1,w - 2), Math.max(1,h - 2), 0x88FFE8A0);
             } else if (over) {
@@ -3733,7 +3734,8 @@ public final class CommandScreen extends Screen {
 
     /** Large individual inspector. It reads the focus UUID, never the command recipient list. */
     private void drawFocusedUnitInspector(GuiGraphics g, float partialTick) {
-        if (focusedUnitId == null || focusedUnitId.isBlank() || conceptRightPanel != 3
+        String focusedUnitId = inspectorFocus.id();
+        if (focusedUnitId.isBlank() || conceptRightPanel != 3
                 || buildOpen || recruitOpen || npcCreateOpen) return;
         net.minecraft.world.entity.Entity entity = selectedEntity(focusedUnitId);
         int[] rect = conceptWindowRect(false);
