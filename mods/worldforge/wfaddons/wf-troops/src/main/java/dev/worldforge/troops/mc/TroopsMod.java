@@ -3120,11 +3120,17 @@ public class TroopsMod {
             case OrderPacket.ORDER -> {
                 ActionResult playerBodyResult=null;
                 if(o.ids().contains(p.getUUID().toString())){
-                    int bodyKind = o.kind()==Squads.Kind.ATTACK.ordinal() ? OrderPacket.BODY_ATTACK
-                            : (o.kind()==Squads.Kind.STOP.ordinal() || o.kind()==Squads.Kind.HOLD.ordinal())
-                            ? OrderPacket.BODY_STOP : OrderPacket.BODY_MOVE;
+                    int bodyKind = switch (Squads.Kind.values()[o.kind()]) {
+                        case ATTACK -> OrderPacket.BODY_ATTACK;
+                        case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
+                        case FOLLOW -> OrderPacket.BODY_FOLLOW;
+                        case PATROL -> OrderPacket.BODY_PATROL;
+                        case HOLD -> OrderPacket.BODY_HOLD;
+                        case STOP -> OrderPacket.BODY_STOP;
+                        default -> OrderPacket.BODY_MOVE;
+                    };
                     OrderPacket bodyOrder=new OrderPacket(OrderPacket.PLAYER_BODY,List.of(p.getUUID().toString()),
-                            0,o.x(),o.z(),bodyKind==OrderPacket.BODY_ATTACK?o.target():"",false,bodyKind);
+                            0,o.x(),o.z(),bodyKind==OrderPacket.BODY_ATTACK||bodyKind==OrderPacket.BODY_FOLLOW?o.target():"",false,bodyKind);
                     playerBodyResult=PlayerBodyOrders.issue(p,bodyOrder);
                 }
                 ActionResult npcResult = null;
