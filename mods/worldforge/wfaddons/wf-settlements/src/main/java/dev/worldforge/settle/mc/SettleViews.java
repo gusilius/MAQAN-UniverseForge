@@ -16,6 +16,8 @@ public final class SettleViews {
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
+        m.put("npc_templates", net.minecraftforge.fml.ModList.get().isLoaded("wf_people")
+                ? dev.worldforge.people.mc.NpcTemplateStore.ids(sp.getServer()) : java.util.List.of());
         m.put("s", c.s.toJson());
         java.util.List<dev.worldforge.settle.CityRow> rows = new java.util.ArrayList<>();
         for (Colony x : SettleMod.COLONIES.values()) rows.add(dev.worldforge.settle.CityRow.of(x.s));
@@ -26,10 +28,13 @@ public final class SettleViews {
         if (net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
             int year = dev.worldforge.people.mc.PeopleMod.YEAR;
             for (String id : c.residentCharacterIds) {
-                dev.worldforge.people.Character person = dev.worldforge.people.mc.PeopleMod.authority().getGlobal(id);
-                if (person == null || !person.alive) continue;
-                boolean working = c.s.workers.stream().anyMatch(worker -> id.equals(worker.person));
-                residents.add(dev.worldforge.settle.ResidentRow.of(person, year, working));
+                try (var lease = dev.worldforge.people.mc.PeopleMod.findNpcLease(id)) {
+                    if (lease == null) continue;
+                    dev.worldforge.people.Character person = lease.get();
+                    if (person == null || !person.alive) continue;
+                    boolean working = c.s.workers.stream().anyMatch(worker -> id.equals(worker.person));
+                    residents.add(dev.worldforge.settle.ResidentRow.of(person, year, working));
+                }
             }
             residents.sort(java.util.Comparator.comparingInt((dev.worldforge.settle.ResidentRow row) -> row.age)
                     .thenComparing(row -> row.name, String.CASE_INSENSITIVE_ORDER));

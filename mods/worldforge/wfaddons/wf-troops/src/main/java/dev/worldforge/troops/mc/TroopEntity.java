@@ -1,5 +1,6 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.mod.WorldAiDifficulty;
 import dev.worldforge.troops.TroopDefs;
 import dev.worldforge.troops.TroopProgression;
 import net.minecraft.core.BlockPos;
@@ -48,13 +49,16 @@ public class TroopEntity extends PathfinderMob {
     public static final EntityDataAccessor<Integer> COMBAT_XP = SynchedEntityData.defineId(TroopEntity.class, EntityDataSerializers.INT);
 
     /** Режим боя во время приказа. */
-    public enum Engage { NONE, RANGE, NEAR, FULL }
+    public enum Engage { NONE, RANGE, NEAR, FULL, LINE }
 
     // серверное состояние приказа
     public boolean hasDest;
     public double destX, destZ;
     public double destYaw = Double.NaN;
     public Engage engage = Engage.NEAR;
+    /** Moving attack-move line leash; destination remains the member's persistent return slot. */
+    public boolean hasEngageAnchor;
+    public double engageAnchorX, engageAnchorZ;
     public UUID forced;                    // цель приказа "атаковать"
     public String realm = "";
     public int fortId;                     // защитник крепости (0 - полевой солдат)
@@ -95,6 +99,14 @@ public class TroopEntity extends PathfinderMob {
 
     public String unitId() { return entityData.get(UNIT); }
     public String ownerId() { return entityData.get(OWNER); }
+    /** Changes campaign allegiance without replacing the physical entity or its Character UUID. */
+    public void setCampaignAllegiance(String owner, String newRealm, int newFortId) {
+        if (level().isClientSide) throw new IllegalStateException("campaign allegiance is server-authoritative");
+        entityData.set(OWNER, owner == null ? "" : owner);
+        realm = newRealm == null ? "" : newRealm;
+        fortId = Math.max(0, newFortId);
+        armyId = 0;
+    }
     public int moralePct() { return entityData.get(MORALE); }
     public void setMorale(int pct) { if (entityData.get(MORALE) != pct) entityData.set(MORALE, pct); }
     public String syncedCharacterId() { return entityData.get(CHARACTER); }
@@ -107,8 +119,29 @@ public class TroopEntity extends PathfinderMob {
         if(!level().isClientSide&&entityData.get(COMBAT_XP)!=combatXp)entityData.set(COMBAT_XP,combatXp);
     }
     public double dmgMult = 1;
+    private static final UUID CAMPAIGN_SUPPORT_DAMAGE_MOD =
+            UUID.fromString("c0a4f7b2-6d9e-4e31-9c21-7b6f2d8a1045");
     private double supplyCombatMultiplier = 1.0;
     private double supplyMovementMultiplier = 1.0;
+    private double appliedSupplyCombatMultiplier = Double.NaN;
+    private double appliedSupplyMovementMultiplier = Double.NaN;
+    private double appliedDamageMultiplier = Double.NaN;
+    private double appliedInjurySpeedFactor = Double.NaN;
+    private double appliedCampaignSupportMultiplier = Double.NaN;
+    /** Cached from the canonical Character; combat ticks must not resolve or lease NPCs repeatedly. */
+    private double canonicalInjuryCombatMultiplier = 1.0;
+    /** Last Character morale synchronized; prevents a per-controller-cycle UUID lease when unchanged. */
+    private int canonicalCharacterMorale = -1;
+
+    public int canonicalCharacterMorale() { return canonicalCharacterMorale; }
+    public void setCanonicalCharacterMorale(int value) {
+        canonicalCharacterMorale = Math.max(0, Math.min(100, value));
+    }
+    public double canonicalInjuryCombatMultiplier() { return canonicalInjuryCombatMultiplier; }
+    public void setCanonicalInjuryCombatMultiplier(double value) {
+        if (!Double.isFinite(value)) throw new IllegalArgumentException("injury multiplier must be finite");
+        canonicalInjuryCombatMultiplier = Math.max(0.70, Math.min(1.0, value));
+    }
 
     /** Applies operational ration readiness without overwriting morale or injury modifiers. */
     public void setSupplyReadiness(double combatMultiplier, double movementMultiplier) {
@@ -116,21 +149,27 @@ public class TroopEntity extends PathfinderMob {
             throw new IllegalArgumentException("supply multipliers must be finite");
         supplyCombatMultiplier = Math.max(0.65, Math.min(1.0, combatMultiplier));
         supplyMovementMultiplier = Math.max(0.70, Math.min(1.0, movementMultiplier));
-        var attack = getAttribute(Attributes.ATTACK_DAMAGE);
-        if (attack != null) {
-            attack.removeModifier(SUPPLY_DAMAGE_MOD);
-            if (Math.abs(supplyCombatMultiplier - 1.0) > 0.001)
-                attack.addTransientModifier(new AttributeModifier(SUPPLY_DAMAGE_MOD,
-                        "wf_field_supply_combat", supplyCombatMultiplier - 1.0,
-                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Double.isNaN(appliedSupplyCombatMultiplier) || Math.abs(supplyCombatMultiplier - appliedSupplyCombatMultiplier) > 0.001) {
+            var attack = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (attack != null) {
+                attack.removeModifier(SUPPLY_DAMAGE_MOD);
+                if (Math.abs(supplyCombatMultiplier - 1.0) > 0.001)
+                    attack.addTransientModifier(new AttributeModifier(SUPPLY_DAMAGE_MOD,
+                            "wf_field_supply_combat", supplyCombatMultiplier - 1.0,
+                            AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedSupplyCombatMultiplier = supplyCombatMultiplier;
         }
-        var speed = getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.removeModifier(SUPPLY_SPEED_MOD);
-            if (Math.abs(supplyMovementMultiplier - 1.0) > 0.001)
-                speed.addTransientModifier(new AttributeModifier(SUPPLY_SPEED_MOD,
-                        "wf_field_supply_mobility", supplyMovementMultiplier - 1.0,
-                        AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Double.isNaN(appliedSupplyMovementMultiplier) || Math.abs(supplyMovementMultiplier - appliedSupplyMovementMultiplier) > 0.001) {
+            var speed = getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null) {
+                speed.removeModifier(SUPPLY_SPEED_MOD);
+                if (Math.abs(supplyMovementMultiplier - 1.0) > 0.001)
+                    speed.addTransientModifier(new AttributeModifier(SUPPLY_SPEED_MOD,
+                            "wf_field_supply_mobility", supplyMovementMultiplier - 1.0,
+                            AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedSupplyMovementMultiplier = supplyMovementMultiplier;
         }
     }
 
@@ -142,20 +181,47 @@ public class TroopEntity extends PathfinderMob {
     public void setDamageMult(double m) {
         double injury=TroopsMod.injuryCombatMultiplier(this);
         double effective=m*injury;
-        var ai = getAttribute(Attributes.ATTACK_DAMAGE);
-        if (ai != null) {
-            ai.removeModifier(MORALE_MOD);
-            if (Math.abs(effective - 1) > 0.01)
-                ai.addTransientModifier(new AttributeModifier(MORALE_MOD, "wf_morale_and_injury", effective - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+        if (Double.isNaN(appliedDamageMultiplier) || Math.abs(effective - appliedDamageMultiplier) > 0.01) {
+            var ai = getAttribute(Attributes.ATTACK_DAMAGE);
+            if (ai != null) {
+                ai.removeModifier(MORALE_MOD);
+                if (Math.abs(effective - 1) > 0.01)
+                    ai.addTransientModifier(new AttributeModifier(MORALE_MOD, "wf_morale_and_injury",
+                            effective - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedDamageMultiplier = effective;
         }
-        var speed=getAttribute(Attributes.MOVEMENT_SPEED);
-        if(speed!=null){
-            speed.removeModifier(INJURY_SPEED_MOD);
-            double speedFactor=Math.max(0.70,injury);
-            if(Math.abs(speedFactor-1)>0.01)
-                speed.addTransientModifier(new AttributeModifier(INJURY_SPEED_MOD,"wf_injury_mobility",speedFactor-1,AttributeModifier.Operation.MULTIPLY_TOTAL));
+        double speedFactor = Math.max(0.70, injury);
+        if (Double.isNaN(appliedInjurySpeedFactor) || Math.abs(speedFactor - appliedInjurySpeedFactor) > 0.01) {
+            var speed = getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null) {
+                speed.removeModifier(INJURY_SPEED_MOD);
+                if (Math.abs(speedFactor - 1) > 0.01)
+                    speed.addTransientModifier(new AttributeModifier(INJURY_SPEED_MOD,
+                            "wf_injury_mobility", speedFactor - 1, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            appliedInjurySpeedFactor = speedFactor;
         }
         dmgMult = effective;
+    }
+
+    /**
+     * Applies the contribution of unmaterialized campaign reinforcements without
+     * overwriting morale, injury or supply modifiers. Reasserted by the campaign
+     * runtime while this troop belongs to an active mixed battle.
+     */
+    public void setCampaignSupportDamageMultiplier(double multiplier) {
+        if (!Double.isFinite(multiplier) || multiplier < 1.0 || multiplier > 1.35)
+            throw new IllegalArgumentException("campaign support multiplier must be in [1.0, 1.35]");
+        if (Math.abs(multiplier - appliedCampaignSupportMultiplier) <= 0.001) return;
+        var attack = getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attack == null) return;
+        attack.removeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD);
+        if (multiplier > 1.001)
+            attack.addTransientModifier(new AttributeModifier(CAMPAIGN_SUPPORT_DAMAGE_MOD,
+                    "wf_campaign_virtual_support", multiplier - 1.0,
+                    AttributeModifier.Operation.MULTIPLY_TOTAL));
+        appliedCampaignSupportMultiplier = multiplier;
     }
 
     /** Враги вокруг точки: {сколько, x центра, z центра}. */
@@ -202,6 +268,7 @@ public class TroopEntity extends PathfinderMob {
         getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(Math.max(32, u.sight() + 8));
         setHealth((float) (u.hp() * TroopProgression.healthMultiplier(veteran)));
         equip(EquipmentSlot.MAINHAND, u.weapon());
+        equip(EquipmentSlot.OFFHAND, u.offhand());
         equip(EquipmentSlot.HEAD, u.head());
         equip(EquipmentSlot.CHEST, u.chest());
         equip(EquipmentSlot.LEGS, u.legs());
@@ -213,7 +280,7 @@ public class TroopEntity extends PathfinderMob {
 
     private void equip(EquipmentSlot slot, String id) {
         if (id == null || id.isEmpty()) return;
-        Item it = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
+        Item it = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
         if (it != null && it != net.minecraft.world.item.Items.AIR) setItemSlot(slot, new ItemStack(it));
     }
 
@@ -291,7 +358,16 @@ public class TroopEntity extends PathfinderMob {
     }
 
     /** Чужие отряды враждебны, если по ним отдан прямой приказ, это защитники и враги крепости или их государства воюют (свойство «enemies» государства). */
-    boolean hostileTo(TroopEntity o) { return o.forced != null && o.forced.equals(getUUID()) || (forced != null && forced.equals(o.getUUID())) || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm); }
+    boolean hostileTo(TroopEntity o) {
+        if (o == null) return false;
+        // Temporary battle-test armies share a private encounter realm. This
+        // makes every opposing member mutually targetable without editing world diplomacy.
+        if (realm != null && realm.startsWith("wf_ai_test:")
+                && realm.equals(o.realm) && !ownerId().equals(o.ownerId())) return true;
+        return (o.forced != null && o.forced.equals(getUUID()))
+                || (forced != null && forced.equals(o.getUUID()))
+                || TroopsMod.fortHostile(this, o) || TroopsMod.atWar(realm, o.realm);
+    }
 
     private LivingEntity findTarget(double radius) {
         AABB box = getBoundingBox().inflate(radius, 6, radius);
@@ -323,12 +399,71 @@ public class TroopEntity extends PathfinderMob {
     }
 
     /** Один мозг: идти к точке отряда / драться по режиму боя. */
+    public static NavigationStats navigationStats() { return Brain.navigationStats(); }
+
     static final class Brain extends Goal {
         private final TroopEntity m;
         private LivingEntity target;
         private int repath;
+        private BlockPos lastNavigationTarget;
+        private UUID lastNavigationEntity;
+        private double lastNavigationSpeed = Double.NaN;
+        private double lastDesiredX = Double.NaN;
+        private double lastDesiredZ = Double.NaN;
+        private UUID lastDesiredEntity;
+        private boolean activeBrain;
+        private static long navigationRequests;
+        private static long navigationSkips;
+        private static int activeBrains;
 
         Brain(TroopEntity m) { this.m = m; setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
+
+        @Override public void start() {
+            if (!m.level().isClientSide && !activeBrain) {
+                activeBrain = true;
+                activeBrains++;
+            }
+        }
+
+        @Override public void stop() {
+            if (activeBrain) {
+                activeBrain = false;
+                activeBrains = Math.max(0, activeBrains - 1);
+            }
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+        }
+
+        private void stopNavigation() {
+            if (!m.getNavigation().isDone()) m.getNavigation().stop();
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+            lastDesiredX = Double.NaN;
+            lastDesiredZ = Double.NaN;
+            lastDesiredEntity = null;
+        }
+
+        private void requestNavigation(BlockPos destination, UUID entityId, double speed,
+                                       double x, double z) {
+            if (destination.equals(lastNavigationTarget)
+                    && java.util.Objects.equals(entityId, lastNavigationEntity)
+                    && Math.abs(speed - lastNavigationSpeed) < 0.001
+                    && !m.getNavigation().isDone()) {
+                navigationSkips++;
+                return;
+            }
+            m.getNavigation().moveTo(x, destination.getY(), z, speed);
+            lastNavigationTarget = destination.immutable();
+            lastNavigationEntity = entityId;
+            lastNavigationSpeed = speed;
+            navigationRequests++;
+        }
+
+        static NavigationStats navigationStats() {
+            return new NavigationStats(navigationRequests, navigationSkips, activeBrains);
+        }
 
         @Override public boolean canUse() { return true; }
         @Override public boolean canContinueToUse() { return true; }
@@ -343,31 +478,72 @@ public class TroopEntity extends PathfinderMob {
             LivingEntity forced = m.forcedTarget();
             if (forced != null) target = forced;
             else if (target == null || !target.isAlive() || m.distanceToSqr(target) > 60 * 60) target = null;
+
+            // A newly assigned destination/attack target bypasses the ordinary
+            // repath throttle. Small sub-block drift is ignored to prevent path churn.
+            double desiredX = m.hasDest ? m.destX : Double.NaN;
+            double desiredZ = m.hasDest ? m.destZ : Double.NaN;
+            UUID desiredEntity = forced == null ? null : forced.getUUID();
+            boolean destinationChanged = desiredEntity != null
+                    ? !desiredEntity.equals(lastDesiredEntity)
+                    : lastDesiredEntity != null;
+            if (!destinationChanged && Double.isFinite(desiredX) && Double.isFinite(desiredZ)) {
+                double dx = desiredX - lastDesiredX, dz = desiredZ - lastDesiredZ;
+                destinationChanged = !Double.isFinite(lastDesiredX) || !Double.isFinite(lastDesiredZ)
+                        || dx * dx + dz * dz >= 0.25D * 0.25D;
+            } else if (!Double.isFinite(desiredX) || !Double.isFinite(desiredZ)) {
+                destinationChanged |= Double.isFinite(lastDesiredX) || Double.isFinite(lastDesiredZ);
+            }
+            if (destinationChanged) {
+                repath = 0;
+                // Invalidate the old path signature as well: a new point may be
+                // inside the same block, which must still receive the new order now.
+                lastNavigationTarget = null;
+                lastNavigationEntity = null;
+                lastNavigationSpeed = Double.NaN;
+                lastDesiredX = desiredX;
+                lastDesiredZ = desiredZ;
+                lastDesiredEntity = desiredEntity;
+            }
             if (forced == null && m.engage != Engage.NONE && (target == null || --m.seek <= 0)) {
-                m.seek = 10;
-                double r = switch (m.engage) { case RANGE -> reach + 0.5; case NEAR -> Math.min(14, d == null ? 14 : d.sight()); default -> d == null ? 24 : d.sight(); };
+                m.seek = WorldAiDifficulty.reactionInterval(10);
+                double r = switch (m.engage) {
+                    case RANGE -> reach + 0.5;
+                    case NEAR -> Math.min(14, d == null ? 14 : d.sight());
+                    case LINE -> Math.min(8.0D, d == null ? 8.0D : Math.max(3.0D, d.sight() * 0.35D));
+                    default -> d == null ? 24 : d.sight();
+                };
                 target = m.findTarget(r);
             }
             if (forced == null && m.engage == Engage.NONE) target = null;
+            if (forced == null && m.engage == Engage.LINE && target != null && m.hasDest
+                    && !dev.worldforge.troops.Formations.withinLeash(
+                    m.hasEngageAnchor ? m.engageAnchorX : m.destX,
+                    m.hasEngageAnchor ? m.engageAnchorZ : m.destZ,
+                    target.getX(), target.getZ(), Math.max(4.0D, d == null ? 6.0D : d.sight() * 0.45D))) {
+                target = null;
+            }
             boolean mustMove = m.hasDest && (m.engage == Engage.NONE || target == null);
             if (target != null && !mustMove) {
                 double dist = Math.sqrt(m.distanceToSqr(target));
                 m.getLookControl().setLookAt(target, 30, 30);
                 if (ranged) {
                     if (dist <= reach && m.hasLineOfSight(target)) {
-                        m.getNavigation().stop();
+                        stopNavigation();
                         if (m.cooldown <= 0) { m.cooldown = 28; m.shoot(target); }
                     } else if (m.engage != Engage.RANGE && --repath <= 0) {
                         repath = 8;
-                        m.getNavigation().moveTo(target, 1.0);
+                        BlockPos destination = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+                        requestNavigation(destination, target.getUUID(), 1.0, target.getX(), target.getZ());
                     }
                 } else {
                     if (dist <= reach + target.getBbWidth() / 2) {
-                        m.getNavigation().stop();
+                        stopNavigation();
                         if (m.cooldown <= 0) { m.cooldown = 20; m.swing(net.minecraft.world.InteractionHand.MAIN_HAND); if (m.doHurtTarget(target)) m.awardCombatXp(target.isAlive() ? 2 : 10); }
                     } else if (m.engage != Engage.RANGE && --repath <= 0) {
                         repath = 8;
-                        m.getNavigation().moveTo(target, 1.15);
+                        BlockPos destination = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+                        requestNavigation(destination, target.getUUID(), 1.15, target.getX(), target.getZ());
                     }
                 }
                 return;
@@ -378,16 +554,20 @@ public class TroopEntity extends PathfinderMob {
                     if (--repath <= 0) {
                         repath = 10;
                         int y = m.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(m.destX), (int) Math.floor(m.destZ));
-                        m.getNavigation().moveTo(m.destX, y, m.destZ, 1.0);
+                        BlockPos destination = BlockPos.containing(m.destX, y, m.destZ);
+                        requestNavigation(destination, null, 1.0, m.destX, m.destZ);
                     }
                 } else {
-                    m.getNavigation().stop();
+                    stopNavigation();
                     if (!Double.isNaN(m.destYaw)) {
                         float yaw = (float) m.destYaw;
                         m.setYRot(yaw); m.setYHeadRot(yaw); m.yBodyRot = yaw;
                     }
                 }
-            } else m.getNavigation().stop();
+            } else stopNavigation();
         }
+    }
+
+    public record NavigationStats(long requests, long skippedDuplicateRequests, int activeBrains) {
     }
 }

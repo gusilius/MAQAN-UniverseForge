@@ -9,6 +9,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -23,9 +24,29 @@ public final class PlatformClient {
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) { event.register(OPEN); }
 
+    @SubscribeEvent
+    public static void registerResourceReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
+                ThemeManager::onResourceManagerReload);
+    }
+
     @Mod.EventBusSubscriber(modid = MaqanPlatform.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
     public static final class Ticks {
+        private static boolean legacyPackPreferenceCleaned;
         private Ticks() { }
+
+        /**
+         * One-time migration of the obsolete external Warcraft faction archive.
+         * All MAQAN UI assets are now bundled in the mod JAR; remove the stale
+         * options.txt entry so Minecraft no longer reports the missing ZIP.
+         */
+        private static void removeObsoleteFactionPackPreference(Minecraft minecraft) {
+            if (legacyPackPreferenceCleaned) return;
+            legacyPackPreferenceCleaned = true;
+            if (minecraft.options.resourcePacks.remove("file/MAQAN-Warcraft-Faction-Interfaces.zip")) {
+                minecraft.options.save();
+            }
+        }
         /**
          * Intercept legacy WorldForge screens before Minecraft installs them.
          * Their existing rendering, input and domain actions are hosted by the
@@ -34,27 +55,27 @@ public final class PlatformClient {
         @SubscribeEvent
         public static void routeWorldForgeScreens(ScreenEvent.Opening event) {
             Screen next = event.getScreen();
-            if (next instanceof PlatformShellScreen) return;
+            if (next == null || next instanceof PlatformShellScreen) return;
+            // WorldForge screens (including world-creation and editor screens) must
+            // never summon the MAQAN workspace by themselves. A provider may only
+            // mount into a shell the player explicitly opened already. RTS creates
+            // its dedicated shell through CommandMode.openUnified().
+            Minecraft mc = Minecraft.getInstance();
+            if (!(mc.screen instanceof PlatformShellScreen shell)) return;
             String className = next.getClass().getName();
             if (!className.startsWith("dev.worldforge.")) return;
             String packageRoot = className.substring("dev.worldforge.".length()).split("\\.")[0];
             String providerModId = packageRoot.equals("mod") ? "worldforge" : "wf_" + packageRoot;
             if (!ModList.get().isLoaded(providerModId) && !providerModId.equals("worldforge")) return;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.screen instanceof PlatformShellScreen shell
-                    && shell.attachProviderView(providerModId, next)) {
-                // Opening is cancellable: retain the current shell instance and
-                // mount the provider view without closing/removing the shell.
-                event.setCanceled(true);
-                return;
-            }
-            event.setNewScreen(PlatformShellScreen.wrapProviderView(providerModId, next));
+            if (shell.attachProviderView(providerModId, next)) event.setCanceled(true);
         }
 
         @SubscribeEvent
         public static void clientTick(TickEvent.ClientTickEvent event) {
             if (event.phase != TickEvent.Phase.END) return;
+            ProviderInspectorBootstrap.ensureRegistered();
             Minecraft mc = Minecraft.getInstance();
+            removeObsoleteFactionPackPreference(mc);
             while (OPEN.consumeClick()) {
                 if (mc.screen instanceof PlatformShellScreen) mc.setScreen(null);
                 else mc.setScreen(new PlatformShellScreen());

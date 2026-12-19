@@ -61,11 +61,28 @@ public class FormsScreen extends Screen {
         return y;
     }
 
+    /** Shared editable root viewport: rendering and all hit targets use one transform. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, 700, 420, 8);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, 700, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, 420, fit)),
+                Math.max(1, Math.round(700 * fit)), Math.max(1, Math.round(420 * fit))};
+        return WFUi.interfaceElementBounds("wf_forms", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) 700, b[3] / (float) 420)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
     @Override
     @SuppressWarnings("unchecked")
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale)); my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose(); g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D); g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         WFUi.panel(g, font, x, y, W, H, "Состояния  ·  превращения и родовая кровь");
         int top = y + 24, bodyH = H - 34, lw = 210;
         WFUi.bevel(g, x + 10, top, lw, bodyH - 90, true);
@@ -153,10 +170,12 @@ public class FormsScreen extends Screen {
             if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; }
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
+        float scale = uiScale(); mx = toUiX(mx, scale); my = toUiY(my, scale);
         for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.run != null && WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h)) { h.run.run(); return true; } }
         return super.mouseClicked(mx, my, b);
     }

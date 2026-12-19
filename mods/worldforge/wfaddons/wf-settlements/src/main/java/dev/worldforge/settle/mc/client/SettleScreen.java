@@ -29,6 +29,7 @@ public class SettleScreen extends Screen {
     private final Consumer<String> cmd;
     private int tab, selWorker, selBuilding, scroll, cat;
     private List<ResidentRow> residents = new ArrayList<>();
+    private List<String> npcTemplates = new ArrayList<>();
     private String selectedResidentId = "";
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
 
@@ -49,6 +50,10 @@ public class SettleScreen extends Screen {
     private dev.worldforge.settle.TradeNetwork net = new dev.worldforge.settle.TradeNetwork();
     public void setCities(java.util.List<dev.worldforge.settle.CityRow> c, dev.worldforge.settle.TradeNetwork n) { this.cities = c; this.net = n; }
     public void setCities(java.util.List<dev.worldforge.settle.CityRow> c) { this.cities = c; }
+    public void setNpcTemplates(List<String> ids) {
+        this.npcTemplates = ids == null ? new ArrayList<>() : ids.stream().filter(id -> id != null && !id.isBlank()).distinct().sorted().collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+    }
+
     public void setResidents(List<ResidentRow> rows) {
         this.residents = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
         if (residents.stream().noneMatch(r -> r.id.equals(selectedResidentId))) selectedResidentId = "";
@@ -68,6 +73,22 @@ public class SettleScreen extends Screen {
     public boolean isPauseScreen() { return false; }
 
     private void hit(int x, int y, int w, int h, Runnable r, String title, List<String> tip) { hits.add(new Object[]{x, y, w, h, r, title, tip}); }
+
+    /** Uniformly fit authored panel geometry into the usable game viewport. */
+    private int[] uiBounds() {
+        float fit = WFUi.fitScale(width, height, W, H, 4);
+        int[] fallback = {(int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit))};
+        return WFUi.interfaceElementBounds("wf_settlements", "root", width, height, fallback);
+    }
+    private float uiScale() { int[] b = uiBounds(); return Math.max(0.001F, Math.min(b[2] / (float) W, b[3] / (float) H)); }
+    private double uiOffsetX(float scale) { return uiBounds()[0]; }
+    private double uiOffsetY(float scale) { return uiBounds()[1]; }
+    private double toUiX(double x, float scale) { return (x - uiOffsetX(scale)) / scale; }
+    private double toUiY(double y, float scale) { return (y - uiOffsetY(scale)) / scale; }
+
+
 
     private static int sev(int v) { return v >= 2 ? WFUi.BAD : v == 1 ? WFUi.GOLD : WFUi.MUTED; }
 
@@ -124,11 +145,18 @@ public class SettleScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         publishWorkspaceSelection();
+        WFUi.beginInterfaceFrame("wf_settlements",W,H);
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
+        float scale = uiScale();
+        mx = (int) Math.round(toUiX(mx, scale));
+        my = (int) Math.round(toUiY(my, scale));
+        g.pose().pushPose();
+        g.pose().translate(uiOffsetX(scale), uiOffsetY(scale), 0.0D);
+        g.pose().scale(scale, scale, 1.0F);
+        int x = 0, y = 0;
         int ap = s.approval();
         WFUi.panel(g, font, x, y, W, H, s.name + "  ·  жителей " + s.population()
-                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap);
+                + "  ·  работают " + s.workers.size() + "  ·  настроение " + ap, "root_panel");
         int tw = WFUi.tabs(g, font, x + 10, y + 24, 480, TABS, tab, mx, my);
         for (int i = 0; i < TABS.length; i++) { final int t = i; hit(x + 10 + i * (tw + 2), y + 24, tw, 15, () -> { tab = t; scroll = 0; }, null, null); }
         String au = s.auto ? "Автоназначение: вкл" : "Автоназначение: выкл";
@@ -151,9 +179,12 @@ public class SettleScreen extends Screen {
         for (int i = hits.size() - 1; i >= 0; i--) {
             Object[] hh = hits.get(i);
             @SuppressWarnings("unchecked") List<String> tip = (List<String>) hh[6];
-            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, width, height, (String) hh[5], tip); break; }
+            if (tip != null && WFUi.over(mx, my, (int) hh[0], (int) hh[1], (int) hh[2], (int) hh[3])) { WFUi.tooltip(g, font, mx, my, (int) Math.ceil(width / scale), (int) Math.ceil(height / scale), (String) hh[5], tip); break; }
         }
         super.render(g, mx, my, pt);
+        WFUi.renderEditor(g,font,"wf_settlements",W,H);
+        g.pose().popPose();
+
     }
 
     // ------------------------------------------------------------------ Обзор
@@ -260,8 +291,8 @@ public class SettleScreen extends Screen {
             if (ch.slots > 0) g.drawString(font, ch.staffed + "/" + ch.slots, col[2], ry + 2, ch.staffed < ch.slots ? WFUi.GOLD : WFUi.GOOD);
             if (b.state == Building.State.DONE && b.def.produces()) g.drawString(font, Math.round(ch.efficiency * 100) + "%", col[3], ry + 2, ch.efficiency > 0.7 ? WFUi.GOOD : ch.efficiency > 0 ? WFUi.GOLD : WFUi.BAD);
             g.drawString(font, String.valueOf(b.priority), col[4], ry + 2, WFUi.TX);
-            final int uid = b.uid;
-            hit(x + 3, ry - 1, lw - 6, 14, () -> { selBuilding = uid; selWorker = 0; selectedResidentId = ""; }, null, null);
+            final int rowBuildingId = b.uid;
+            hit(x + 3, ry - 1, lw - 6, 14, () -> { selBuilding = rowBuildingId; selWorker = 0; selectedResidentId = ""; }, null, null);
             ry += 14;
         }
         if (s.buildings.isEmpty()) g.drawString(font, "Пока ничего нет: вкладка «Строить».", x + 8, top + 22, WFUi.MUTED);
@@ -277,23 +308,54 @@ public class SettleScreen extends Screen {
         if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
         for (var e : ch.in.entrySet()) { g.drawString(font, "- " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.BAD); cy += 10; }
         for (var e : ch.out.entrySet()) { g.drawString(font, "+ " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.GOOD); cy += 10; }
-        cy += 4;
-        g.drawString(font, "РАБОТНИКИ", ix, cy, WFUi.GOLD_DIM);
+        cy += 3;
+        g.drawString(font, "ПРОИЗВОДСТВО ВОЙСК", ix, cy, WFUi.GOLD_DIM);
         cy += 12;
-        for (Worker w : s.assigned(b.uid)) {
-            if (cy > top + h - 60) break;
-            g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, cy, WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, cy, WFUi.INFO);
-            cy += 10;
+        String selectedTemplate = b.unitTemplate().isBlank() ? "по умолчанию / выключено" : b.unitTemplate();
+        g.drawString(font, font.plainSubstrByWidth("Шаблон: " + selectedTemplate, iw), ix, cy, WFUi.INFO);
+        cy += 12;
+        g.drawString(font, String.format("Цикл: %.1f сек. (0 = базовый)", b.unitCycleOverride), ix, cy, WFUi.MUTED);
+        int bw = (iw - 6) / 3;
+        int configY = cy + 5;
+        final int selectedBuildingId = b.uid;
+        btn(g, ix, configY, bw, "Шаблон ◀", !npcTemplates.isEmpty(), mx, my,
+                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
+        btn(g, ix + bw + 3, configY, bw, "Шаблон ▶", !npcTemplates.isEmpty(), mx, my,
+                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), 1), "Следующий сохранённый шаблон NPC");
+        btn(g, ix + (bw + 3) * 2, configY, bw, "Отключить", !b.unitTemplate().isBlank(), mx, my,
+                () -> cmd.accept("wfsettle unittemplate " + selectedBuildingId + " none"), "Отключить пользовательский выпуск юнитов");
+        int cycleY = configY + 18;
+        btn(g, ix, cycleY, bw, "− 5 сек.", b.unitCycleOverride > 0.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.max(0.0D, b.unitCycleOverride - 5.0D)), "Ускорить выпуск: уменьшить цикл на 5 секунд");
+        btn(g, ix + bw + 3, cycleY, bw, "+ 5 сек.", b.cycle() < 86400.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
+        btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
+                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
+        int workerY = cycleY + 20;
+        g.drawString(font, "РАБОТНИКИ", ix, workerY, WFUi.GOLD_DIM);
+        workerY += 12;
+        for (Worker w : s.assigned(selectedBuildingId)) {
+            if (workerY > top + h - 60) break;
+            g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, workerY, WFUi.TX);
+            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, workerY, WFUi.INFO);
+            workerY += 10;
         }
-        int by = top + h - 40, bw = (iw - 3) / 2;
-        final int uid = b.uid;
-        btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
-        btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + uid + " " + (b.priority - 1)), "Ниже приоритет");
+        int by = top + h - 40;
+
+        btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
+        btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority - 1)), "Ниже приоритет");
         by += 18;
         boolean done = b.state == Building.State.DONE;
-        btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + uid + " " + !b.paused), "Остановить или запустить производство");
-        btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + uid); selBuilding = 0; }, "Снести здание или отменить стройку");
+        btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + selectedBuildingId + " " + !b.paused), "Остановить или запустить производство");
+        btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + selectedBuildingId); selBuilding = 0; }, "Снести здание или отменить стройку");
+    }
+
+    private void chooseNpcTemplate(int buildingId, String current, int direction) {
+        if (npcTemplates.isEmpty()) return;
+        int currentIndex = npcTemplates.indexOf(current);
+        int next = currentIndex < 0 ? (direction > 0 ? 0 : npcTemplates.size() - 1)
+                : Math.floorMod(currentIndex + direction, npcTemplates.size());
+        cmd.accept("wfsettle unittemplate " + buildingId + " " + npcTemplates.get(next));
     }
 
     private void btn(GuiGraphics g, int x, int y, int w, String label, boolean en, int mx, int my, Runnable r, String tip) {
@@ -881,10 +943,15 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseClicked("wf_settlements",mx,my,button)) return true;
         if (button == 0) {
             for (int i = hits.size() - 1; i >= 0; i--) {
                 Object[] h = hits.get(i);
-                if (WFUi.over((int) mx, (int) my, (int) h[0], (int) h[1], (int) h[2], (int) h[3]) && h[4] != null) {
+                int[] hb=WFUi.adjustHitBounds("wf_settlements",(int)h[0],(int)h[1],(int)h[2],(int)h[3]);
+                if (WFUi.over((int) mx, (int) my, hb[0], hb[1], hb[2], hb[3]) && h[4] != null) {
                     ((Runnable) h[4]).run();
                     mapDragging = false;
                     return true;
@@ -892,7 +959,7 @@ public class SettleScreen extends Screen {
             }
         }
         if (tab == 8 && button == 0) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 mapDragging = true;
                 mapLastX = (int) mx;
@@ -905,6 +972,10 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseDragged("wf_settlements",mx,my)) return true;
         if (mapDragging && tab == 8 && button == 0) {
             mapPanX += mx - mapLastX;
             mapPanY += my - mapLastY;
@@ -917,14 +988,27 @@ public class SettleScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
+        if (WFUi.editorMouseReleased("wf_settlements")) return true;
         if (button == 0) mapDragging = false;
         return super.mouseReleased(mx, my, button);
     }
 
     @Override
+    public boolean keyPressed(int key,int scan,int mods) {
+        if(WFUi.editorKeyPressed("wf_settlements",key,mods))return true;
+        return super.keyPressed(key,scan,mods);
+    }
+
+    @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        float scale = uiScale();
+        mx = toUiX(mx, scale);
+        my = toUiY(my, scale);
         if (tab == 8) {
-            int x = (width - W) / 2 + 10, top = (height - H) / 2 + 44, cw = W - 20, h = H - 54;
+            int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 double next = Math.max(0.5, Math.min(4.0, mapZoom * Math.exp(d * 0.18)));
                 double ratio = next / mapZoom;

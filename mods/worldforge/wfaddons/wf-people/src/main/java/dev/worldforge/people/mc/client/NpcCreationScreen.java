@@ -1,0 +1,601 @@
+package dev.worldforge.people.mc.client;
+
+import dev.worldforge.mod.client.ClientViews;
+import dev.worldforge.people.mc.PeopleMod;
+import dev.worldforge.people.mc.CharacterProfileNet;
+import dev.worldforge.people.mc.client.NpcTemplateClientCache;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Canonical NPC authoring screen with a full-body, mouse-orbit GLB preview. */
+public final class NpcCreationScreen extends Screen {
+    private final java.util.UUID editingEntityUuid;
+    private boolean editingProfileLoaded;
+    private final List<String> profiles = new ArrayList<>();
+    private final List<String> professions = new ArrayList<>();
+    private final List<ResourceLocation> installedMobTypes = new ArrayList<>();
+    private int mobTypeIndex = -1;
+    private LivingEntity mobPreview;
+    private int profileIndex, professionIndex;
+    private EditBox name;
+    private EditBox squadId;
+    private EditBox attributes;
+    private EditBox abilities;
+    private EditBox skills;
+    private EditBox equipment;
+    private EditBox combatStats;
+    private EditBox templateId;
+    private EditBox entitySearch;
+    private String entityNamespace = "all";
+    private int selectedTemplateIndex = -1;
+    private String pendingTemplateId = "";
+    private String appliedTemplateId = "";
+    private int roleIndex, behaviorProfileIndex;
+    private static final String[] NPC_ROLES = {"general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"};
+    private static final String[] BEHAVIOR_PROFILES = {"balanced", "aggressive", "defensive", "passive"};
+    private float yaw = 0.0F, zoom = 1.0F;
+    private boolean dragging;
+    private float previewSeconds;
+    private double lastMouseX;
+    private String message = "Выберите модель и настройте внешний вид.";
+
+    public NpcCreationScreen() { this(null); }
+
+    private NpcCreationScreen(java.util.UUID editingEntityUuid) {
+        super(Component.literal(editingEntityUuid == null ? "Создание персонажа" : "Редактирование NPC"));
+        this.editingEntityUuid = editingEntityUuid;
+        profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
+        professions.add("none");
+        PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
+        ForgeRegistries.ENTITY_TYPES.getValues().stream()
+                .filter(type -> ForgeRegistries.ENTITY_TYPES.getKey(type) != null)
+                .filter(type -> !"player".equals(ForgeRegistries.ENTITY_TYPES.getKey(type).getPath()))
+                .map(type -> ForgeRegistries.ENTITY_TYPES.getKey(type))
+                .sorted().forEach(installedMobTypes::add);
+    }
+
+    public static void open(String payload) {
+        Minecraft.getInstance().setScreen(new NpcCreationScreen());
+    }
+
+    public static void openEditor(java.util.UUID entityUuid) {
+        Minecraft.getInstance().setScreen(new NpcCreationScreen(entityUuid));
+    }
+
+    private String profile() {
+        return profiles.isEmpty() ? "" : profiles.get(Math.floorMod(profileIndex, profiles.size()));
+    }
+
+    void selectEntityType(ResourceLocation id) {
+        if (id == null || !installedMobTypes.contains(id)) return;
+        mobTypeIndex = installedMobTypes.indexOf(id);
+        if (mobPreview != null) mobPreview.discard();
+        mobPreview = null;
+        if (Minecraft.getInstance().level != null) {
+            try {
+                Entity entity = ForgeRegistries.ENTITY_TYPES.getValue(id).create(Minecraft.getInstance().level);
+                if (entity instanceof LivingEntity living) mobPreview = living;
+                else if (entity != null) entity.discard();
+            } catch (RuntimeException failure) {
+                message = "Модель не удалось создать для предпросмотра: " + id;
+            }
+        }
+        message = "Выбрана сущность " + id;
+    }
+
+    private String profession() {
+        return professions.isEmpty() ? "none" : professions.get(Math.floorMod(professionIndex, professions.size()));
+    }
+
+    @Override
+    protected void init() {
+        CharacterProfileNet.requestNpcTemplates();
+        if (editingEntityUuid != null) CharacterProfileNet.request(editingEntityUuid);
+        int left = width / 2 - 178;
+        int top = Math.max(8, height / 2 - 205);
+        name = new EditBox(font, left + 12, top + 34, 190, 20, Component.literal("Имя"));
+        name.setMaxLength(64);
+        name.setValue(editingEntityUuid == null ? "Новый персонаж" : "Загрузка профиля...");
+        addRenderableWidget(name);
+        squadId = new EditBox(font, left + 12, top + 150, 190, 18, Component.literal("Отряд"));
+        squadId.setMaxLength(48);
+        squadId.setHint(Component.literal("ID отряда (необязательно)"));
+        addRenderableWidget(squadId);
+        addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
+            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex - 1, profiles.size());
+        }).bounds(left + 12, top + 66, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
+            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex + 1, profiles.size());
+        }).bounds(left + 178, top + 66, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Профессия ◀"), b -> {
+            professionIndex = Math.floorMod(professionIndex - 1, professions.size());
+        }).bounds(left + 12, top + 96, 92, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
+            professionIndex = Math.floorMod(professionIndex + 1, professions.size());
+        }).bounds(left + 108, top + 96, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Мобы модов ◀"), b -> {
+            cycleMob(-1);
+        }).bounds(left + 12, top + 122, 92, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Мобы модов ▶"), b -> {
+            cycleMob(1);
+        }).bounds(left + 108, top + 122, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("КАТАЛОГ"), b ->
+                Minecraft.getInstance().setScreen(new NpcEntityCatalogScreen(this)))
+                .bounds(left + 208, top + 122, 136, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Сброс модели"), b -> {
+            cycleMob(0);
+        }).bounds(left + 138, top + 66, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
+            message = message.startsWith("Пол: мужской") ? "Пол: женский" : "Пол: мужской";
+            rebuildWidgets();
+        }).bounds(left + 138, top + 96, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("−"), b -> zoom = Math.max(0.45F, zoom - 0.15F))
+                .bounds(left + 250, top + 182, 24, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> zoom = Math.min(3.0F, zoom + 0.15F))
+                .bounds(left + 278, top + 182, 24, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Роль: " + NPC_ROLES[roleIndex]), b -> {
+            roleIndex = (roleIndex + 1) % NPC_ROLES.length;
+            b.setMessage(Component.literal("Роль: " + NPC_ROLES[roleIndex]));
+        }).bounds(left + 224, top + 144, 120, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]), b -> {
+            behaviorProfileIndex = (behaviorProfileIndex + 1) % BEHAVIOR_PROFILES.length;
+            b.setMessage(Component.literal("AI: " + BEHAVIOR_PROFILES[behaviorProfileIndex]));
+        }).bounds(left + 224, top + 166, 120, 18).build());
+        entitySearch = new EditBox(font, left + 12, top + 194, 190, 18, Component.literal("Поиск мобов"));
+        entitySearch.setMaxLength(96);
+        entitySearch.setHint(Component.literal("Поиск ID / namespace / mob"));
+        addRenderableWidget(entitySearch);
+        addRenderableWidget(Button.builder(Component.literal("Мод: " + entityNamespace), b -> {
+            List<String> namespaces = installedMobTypes.stream().map(ResourceLocation::getNamespace).distinct().sorted().toList();
+            int current = namespaces.indexOf(entityNamespace);
+            entityNamespace = entityNamespace.equals("all") ? (namespaces.isEmpty() ? "all" : namespaces.get(0))
+                    : current >= namespaces.size() - 1 ? "all" : namespaces.get(current + 1);
+            mobTypeIndex = -1;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            b.setMessage(Component.literal("Мод: " + entityNamespace));
+        }).bounds(left + 208, top + 194, 136, 18).build());
+        attributes = new EditBox(font, left + 12, top + 226, 190, 18, Component.literal("Характеристики"));
+        attributes.setMaxLength(32);
+        attributes.setValue("5,5,5,5,5");
+        attributes.setHint(Component.literal("Дипл., воен., интр., упр., знания"));
+        addRenderableWidget(attributes);
+        abilities = new EditBox(font, left + 12, top + 250, 190, 18, Component.literal("Способности"));
+        abilities.setMaxLength(256);
+        abilities.setHint(Component.literal("ID способностей через запятую"));
+        addRenderableWidget(abilities);
+        addRenderableWidget(Button.builder(Component.literal("+ Способность"), b -> addCatalogAbility())
+                .bounds(left + 208, top + 250, 136, 18).build());
+        skills = new EditBox(font, left + 12, top + 274, 250, 18, Component.literal("Навыки"));
+        skills.setMaxLength(1024);
+        skills.setHint(Component.literal("swordsmanship:10,archery:5"));
+        addRenderableWidget(skills);
+        addRenderableWidget(Button.builder(Component.literal("+ Навык"), b -> addCatalogSkill())
+                .bounds(left + 266, top + 274, 78, 18).build());
+        equipment = new EditBox(font, left + 12, top + 298, 250, 18, Component.literal("Экипировка"));
+        equipment.setMaxLength(1024);
+        equipment.setHint(Component.literal("head=minecraft:iron_helmet,mainhand=minecraft:iron_sword"));
+        addRenderableWidget(equipment);
+        addRenderableWidget(Button.builder(Component.literal("+ Предмет"), b -> addCatalogEquipment())
+                .bounds(left + 266, top + 298, 78, 18).build());
+        combatStats = new EditBox(font, left + 12, top + 316, 250, 18, Component.literal("Боевые параметры"));
+        combatStats.setMaxLength(512);
+        combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,attack_speed:1.2,mana_max:50"));
+        addRenderableWidget(combatStats);
+        templateId = new EditBox(font, left + 12, top + 340, 150, 18, Component.literal("ID шаблона"));
+        templateId.setMaxLength(64);
+        templateId.setHint(Component.literal("my_guard"));
+        addRenderableWidget(templateId);
+        addRenderableWidget(Button.builder(Component.literal(editingEntityUuid == null ? "СОЗДАТЬ NPC" : "СОХРАНИТЬ ИЗМЕНЕНИЯ"),
+                        b -> { if (editingEntityUuid == null) create(); else saveExistingNpc(); })
+                .bounds(left + 224, top + 226, 120, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
+                b -> cycleSavedTemplate())
+                .bounds(left + 170, top + 340, 174, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
+                .bounds(left + 12, top + 362, 150, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
+                .bounds(left + 224, top + 362, 120, 18).build());
+    }
+
+
+    private void addCatalogAbility() {
+        var catalog = dev.worldforge.people.CharacterAbilityCatalog.snapshot();
+        if (catalog.isEmpty()) { message = "Каталог способностей пуст."; return; }
+        java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+        if (abilities != null && !abilities.getValue().isBlank() && !abilities.getValue().equalsIgnoreCase("none"))
+            selected.addAll(java.util.Arrays.stream(abilities.getValue().split(",")).map(String::trim).filter(v -> !v.isBlank()).toList());
+        String next = catalog.stream().map(dev.worldforge.people.CharacterAbilityCatalog.Definition::id)
+                .filter(id -> !selected.contains(id)).findFirst().orElse(null);
+        if (next == null) { message = "Все доступные способности уже добавлены."; return; }
+        selected.add(next);
+        abilities.setValue(String.join(",", selected));
+        message = "Добавлена способность " + next;
+    }
+
+    private void addCatalogSkill() {
+        var catalog = dev.worldforge.people.CharacterStats.allSkills();
+        if (catalog.isEmpty()) { message = "Каталог навыков пуст."; return; }
+        java.util.Map<String, Integer> selected = new java.util.LinkedHashMap<>();
+        if (skills != null && !skills.getValue().isBlank() && !skills.getValue().equalsIgnoreCase("none")) {
+            for (String entry : skills.getValue().split(",")) {
+                String[] pair = entry.trim().split(":", 2);
+                if (pair.length == 2) try { selected.put(pair[0], Math.max(0, Math.min(20, Integer.parseInt(pair[1])))); }
+                catch (NumberFormatException ignored) { }
+            }
+        }
+        String next = catalog.stream().map(dev.worldforge.people.CharacterStats.Skill::id)
+                .filter(id -> !selected.containsKey(id)).findFirst().orElse(null);
+        if (next == null) { message = "Все доступные навыки уже добавлены."; return; }
+        selected.put(next, 10);
+        skills.setValue(selected.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",")));
+        message = "Добавлен навык " + next + " · уровень 10";
+    }
+
+    private void addCatalogEquipment() {
+        var items = ForgeRegistries.ITEMS.getKeys().stream().filter(id -> !id.getNamespace().equals("air"))
+                .sorted().toList();
+        if (items.isEmpty()) { message = "Каталог предметов пуст."; return; }
+        String current = equipment == null ? "" : equipment.getValue();
+        java.util.Map<String, String> slots = new java.util.LinkedHashMap<>();
+        if (!current.isBlank() && !current.equalsIgnoreCase("none")) {
+            for (String entry : current.split(",")) {
+                String[] pair = entry.trim().split("=", 2);
+                if (pair.length == 2) slots.put(pair[0], pair[1]);
+            }
+        }
+        String[] order = {"mainhand", "offhand", "head", "chest", "legs", "feet"};
+        String slot = java.util.Arrays.stream(order).filter(value -> !slots.containsKey(value)).findFirst().orElse("mainhand");
+        String next = items.stream().map(Object::toString).filter(id -> !id.equals("minecraft:air"))
+                .filter(id -> !id.equals(slots.get(slot))).findFirst().orElse("minecraft:iron_sword");
+        slots.put(slot, next);
+        equipment.setValue(slots.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue())
+                .collect(java.util.stream.Collectors.joining(",")));
+        message = "Для слота " + slot + " выбран " + next + ". Можно вручную заменить ID предмета.";
+    }
+
+    private void cycleSavedTemplate() {
+        List<String> ids = NpcTemplateClientCache.ids();
+        if (ids.isEmpty()) {
+            CharacterProfileNet.requestNpcTemplates();
+            message = "Запрошен список шаблонов с сервера.";
+            return;
+        }
+        selectedTemplateIndex = Math.floorMod(selectedTemplateIndex + 1, ids.size());
+        pendingTemplateId = ids.get(selectedTemplateIndex);
+        appliedTemplateId = "";
+        if (templateId != null) templateId.setValue(pendingTemplateId);
+        CharacterProfileNet.requestNpcTemplate(pendingTemplateId);
+        applyCachedTemplate();
+    }
+
+    private void applyCachedTemplate() {
+        if (pendingTemplateId.isBlank() || pendingTemplateId.equals(appliedTemplateId)) return;
+        var data = NpcTemplateClientCache.get(pendingTemplateId);
+        if (data.isEmpty()) return;
+        String entity = data.getOrDefault("entity_type", "");
+        for (int i = 0; i < installedMobTypes.size(); i++) {
+            if (!installedMobTypes.get(i).toString().equals(entity)) continue;
+            mobTypeIndex = i;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            if (Minecraft.getInstance().level != null) {
+                Entity created = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(i)).create(Minecraft.getInstance().level);
+                if (created instanceof LivingEntity living) mobPreview = living;
+                else if (created != null) created.discard();
+            }
+            break;
+        }
+        int professionChoice = professions.indexOf(data.getOrDefault("profession", "none"));
+        if (professionChoice >= 0) professionIndex = professionChoice;
+        int roleChoice = java.util.Arrays.asList(NPC_ROLES).indexOf(data.getOrDefault("role", "general"));
+        if (roleChoice >= 0) roleIndex = roleChoice;
+        int behaviorChoice = java.util.Arrays.asList(BEHAVIOR_PROFILES).indexOf(data.getOrDefault("profile", "balanced"));
+        if (behaviorChoice >= 0) behaviorProfileIndex = behaviorChoice;
+        if (attributes != null) attributes.setValue(data.getOrDefault("attributes", "5,5,5,5,5"));
+        if (abilities != null) abilities.setValue(data.getOrDefault("abilities", "none"));
+        if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
+        if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
+        if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
+        appliedTemplateId = pendingTemplateId;
+        message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
+    }
+
+    private List<ResourceLocation> visibleMobTypes() {
+        String query = entitySearch == null ? "" : entitySearch.getValue().trim().toLowerCase(java.util.Locale.ROOT);
+        return installedMobTypes.stream()
+                .filter(id -> entityNamespace.equals("all") || id.getNamespace().equals(entityNamespace))
+                .filter(id -> query.isBlank() || id.toString().toLowerCase(java.util.Locale.ROOT).contains(query))
+                .toList();
+    }
+
+    private void cycleMob(int direction) {
+        if (direction == 0) {
+            mobTypeIndex = -1;
+            if (mobPreview != null) mobPreview.discard();
+            mobPreview = null;
+            return;
+        }
+        List<ResourceLocation> visible = visibleMobTypes();
+        if (visible.isEmpty()) { mobTypeIndex = -1; message = "По фильтру не найдено Mob-сущностей."; return; }
+        int current = mobTypeIndex < 0 ? -1 : visible.indexOf(installedMobTypes.get(mobTypeIndex));
+        int next = current < 0 ? (direction > 0 ? 0 : visible.size() - 1)
+                : Math.floorMod(current + direction, visible.size());
+        mobTypeIndex = installedMobTypes.indexOf(visible.get(next));
+        if (mobPreview != null) mobPreview.discard();
+        mobPreview = null;
+        if (Minecraft.getInstance().level != null) {
+            var type = ForgeRegistries.ENTITY_TYPES.getValue(installedMobTypes.get(mobTypeIndex));
+            try {
+                Entity entity = type == null ? null : type.create(Minecraft.getInstance().level);
+                if (entity instanceof LivingEntity living) mobPreview = living;
+                else if (entity != null) entity.discard();
+            } catch (RuntimeException ignored) {
+                mobPreview = null;
+            }
+        }
+    }
+
+    private void applyExistingProfile() {
+        if (editingEntityUuid == null || editingProfileLoaded) return;
+        var data = ClientProfileCache.get(editingEntityUuid);
+        if (data.isEmpty()) return;
+        name.setValue(String.valueOf(data.getOrDefault("name", "NPC")));
+        if (Minecraft.getInstance().level != null) {
+            Entity selected = null;
+            for (Entity candidate : Minecraft.getInstance().level.entitiesForRendering()) {
+                if (editingEntityUuid.equals(candidate.getUUID())) {
+                    selected = candidate;
+                    break;
+                }
+            }
+            if (selected instanceof LivingEntity living) {
+                // Render a detached preview clone; never let model cycling or screen cleanup
+                // discard the actual selected entity from the live world.
+                Entity preview = living.getType().create(Minecraft.getInstance().level);
+                if (preview instanceof LivingEntity clone) {
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.LEGS).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND).copy());
+                    clone.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND,
+                            living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND).copy());
+                    mobPreview = clone;
+                } else if (preview != null) preview.discard();
+            }
+        }
+        String professionId = String.valueOf(data.getOrDefault("profession", "none"));
+        int professionChoice = professions.indexOf(professionId);
+        if (professionChoice >= 0) professionIndex = professionChoice;
+        roleIndex = Math.max(0, java.util.Arrays.asList(NPC_ROLES)
+                .indexOf(String.valueOf(data.getOrDefault("role", "general"))));
+        behaviorProfileIndex = Math.max(0, java.util.Arrays.asList(BEHAVIOR_PROFILES)
+                .indexOf(String.valueOf(data.getOrDefault("behaviorProfile", "balanced"))));
+        Object rawAttributes = data.get("attributes");
+        if (rawAttributes instanceof java.util.Map<?, ?> values) {
+            attributes.setValue(java.util.Arrays.stream(dev.worldforge.people.CharacterStats.ATTRS)
+                    .map(key -> { Object raw = values.get(key); return String.valueOf(raw == null ? 5 : raw); })
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawAbilities = data.get("abilities");
+        if (rawAbilities instanceof java.util.List<?> values) {
+            abilities.setValue(values.stream().filter(java.util.Map.class::isInstance)
+                    .map(java.util.Map.class::cast).map(row -> String.valueOf(row.get("id")))
+                    .filter(id -> !id.isBlank()).collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawSkills = data.get("skills");
+        if (rawSkills instanceof java.util.Map<?, ?> values) {
+            skills.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
+                    .map(entry -> entry.getKey() + ":" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawCombatStats = data.get("combatStats");
+        if (rawCombatStats instanceof java.util.Map<?, ?> values) {
+            combatStats.setValue(values.entrySet().stream()
+                    .filter(entry -> entry.getKey() instanceof String && entry.getValue() instanceof Number)
+                    .map(entry -> entry.getKey() + ":" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        Object rawEquipment = data.get("equipment");
+        if (rawEquipment instanceof java.util.Map<?, ?> values) {
+            equipment.setValue(values.entrySet().stream().filter(entry -> entry.getKey() instanceof String)
+                    .map(entry -> {
+                        Object raw = entry.getValue();
+                        if (!(raw instanceof java.util.Map<?, ?> row)) return "";
+                        String id = String.valueOf(row.get("id") == null ? "" : row.get("id"));
+                        String itemData = String.valueOf(row.get("data") == null ? "" : row.get("data"));
+                        // Preserve the complete canonical ItemStack payload (enchantments,
+                        // damage, custom name and modded NBT) when loading an existing profile.
+                        return id.isBlank() ? "" : entry.getKey() + "=" + id
+                                + (itemData.isBlank() ? "" : "@" + itemData);
+                    }).filter(value -> !value.endsWith("="))
+                    .collect(java.util.stream.Collectors.joining(",")));
+        }
+        editingProfileLoaded = true;
+        message = "Профиль загружен по UUID. Изменения применятся к этому же мобу.";
+    }
+
+    private void saveExistingNpc() {
+        if (editingEntityUuid == null || !editingProfileLoaded) {
+            message = "Профиль ещё загружается; сохранение недоступно.";
+            return;
+        }
+        CharacterProfileNet.saveNpcProfile(editingEntityUuid, name.getValue().trim(), profession(),
+                NPC_ROLES[roleIndex], BEHAVIOR_PROFILES[behaviorProfileIndex],
+                attributes.getValue().trim(),
+                abilities.getValue().isBlank() ? "none" : abilities.getValue().trim(),
+                skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
+                equipment.getValue().isBlank() ? "none" : equipment.getValue().trim(),
+                combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim());
+        message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
+    }
+
+    private void create() {
+        String profile = profile();
+        String value = name == null ? "" : name.getValue().trim();
+        if (value.isBlank()) { message = "Введите имя персонажа."; return; }
+        String escaped = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        String gender = message.startsWith("Пол: женский") ? "f" : "m";
+        if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {
+            ResourceLocation entityType = installedMobTypes.get(mobTypeIndex);
+            String squad = squadId == null ? "" : squadId.getValue().trim();
+            String assignment = " " + (squad.isBlank() ? "none" : squad) + " " + NPC_ROLES[roleIndex]
+                    + " " + BEHAVIOR_PROFILES[behaviorProfileIndex];
+            String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
+            String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
+            String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
+            String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
+            String combatValues = combatStats == null || combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim();
+            ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
+                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + "|wfcombat|" + combatValues);
+        } else if (profile.isBlank())
+            ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
+                    + " none none 25 creative_spawn");
+        else
+            ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
+                    + " none none 25 creative_spawn " + profile());
+        onClose();
+    }
+
+    private void saveTemplate() {
+        if (mobTypeIndex < 0 || mobTypeIndex >= installedMobTypes.size()) {
+            message = "Для шаблона выберите исходную модель моба.";
+            return;
+        }
+        String id = templateId == null ? "" : templateId.getValue().trim();
+        if (!id.matches("[a-zA-Z0-9_.:-]{1,64}")) {
+            message = "Введите корректный ID шаблона.";
+            return;
+        }
+        String statValues = attributes == null ? "5,5,5,5,5" : attributes.getValue().trim();
+        String abilityIds = abilities == null || abilities.getValue().isBlank() ? "none" : abilities.getValue().trim();
+        String skillRanks = skills == null || skills.getValue().isBlank() ? "none" : skills.getValue().trim();
+        String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
+        String combatValues = combatStats == null || combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim();
+        ClientViews.command("wfpeople template save " + id + " " + installedMobTypes.get(mobTypeIndex)
+                + " " + profession() + " " + NPC_ROLES[roleIndex] + " " + BEHAVIOR_PROFILES[behaviorProfileIndex]
+                + " " + statValues + " " + (abilityIds.isBlank() ? "none" : abilityIds)
+                + " " + (skillRanks.isBlank() ? "none" : skillRanks)
+                + " " + (equipmentSlots.isBlank() ? "none" : equipmentSlots)
+                + "|wfcombat|" + (combatValues.isBlank() ? "none" : combatValues));
+        message = "Отправлена команда сохранения шаблона " + id;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        previewSeconds += 0.05F;
+        applyCachedTemplate();
+        applyExistingProfile();
+    }
+
+    @Override
+    public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float partialTick) {
+        renderBackground(g);
+        int left = width / 2 - 178, top = Math.max(8, height / 2 - 205);
+        g.fill(left, top, left + 356, top + 404, 0xEE101821);
+        g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
+        g.drawString(font, editingEntityUuid == null ? "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР"
+                : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
+        g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
+        g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
+        g.drawString(font, profile().isBlank() ? "Нет GLB-моделей" : profile(), left + 42, top + 72, 0xFFE4D6B8);
+        g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);
+        String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
+                ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";
+        g.drawString(font, "ПОИСК И ФИЛЬТР МОДА", left + 12, top + 184, 0xFFB9C7D8);
+        g.drawString(font, "Найдено: " + visibleMobTypes().size() + " / " + installedMobTypes.size(),
+                left + 12, top + 210, 0xFF8998A8);
+        g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
+        g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
+        g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
+        g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
+        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 266, 0xFFB9C7D8);
+        g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
+        g.drawString(font, "БОЕВЫЕ: HP, урон, броня, скорость, мана, выносливость", left + 12, top + 310, 0xFFB9C7D8);
+        g.drawString(font, "ключ:значение через запятую; пусто = исходные параметры", left + 12, top + 334, 0xFF8998A8);
+        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 358, 0xFFB9C7D8);
+        g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
+        g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
+        if (mobPreview != null) {
+            InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181,
+                    Math.max(24, Math.round(62 * zoom)), (float) (mx - (left + 284)),
+                    (float) (my - (top + 105)), mobPreview);
+        } else if (!profile().isBlank()) {
+            GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
+            String idleClip = model == null ? null : NpcAnimationController.resolveClip(
+                    NpcModelCatalog.find(profile()).orElse(null), model, "idle");
+            boolean drawn = idleClip == null
+                    ? GlbPreviewRenderer.renderProfile(g, profile(),
+                    left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
+                    yaw, zoom, partialTick)
+                    : GlbPreviewRenderer.renderAnimated(g, profile(),
+                    left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
+                    yaw, zoom, idleClip, previewSeconds, true, partialTick);
+            if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
+        }
+        if (mobPreview == null && (profile().isBlank() || !GlbPreviewRenderer.isDecoded(profile()))) {
+            if (Minecraft.getInstance().player != null) {
+                InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181, 62,
+                        (float) (mx - (left + 284)), (float) (my - (top + 105)),
+                        Minecraft.getInstance().player);
+            } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
+        }
+        g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
+        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 360, 0xFFE4D6B8);
+        super.render(g, mx, my, partialTick);
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (button == 0 && x >= width / 2 + 46 && x <= width / 2 + 166
+                && y >= height / 2 - 122 && y <= height / 2 + 40) {
+            dragging = true; lastMouseX = x; return true;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (dragging && button == 0) {
+            yaw += (float) (x - lastMouseX) * 1.2F;
+            lastMouseX = x;
+            return true;
+        }
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0 && dragging) { dragging = false; return true; }
+        return super.mouseReleased(x, y, button);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double delta) {
+        zoom = Math.max(0.45F, Math.min(3.0F, zoom + (delta > 0 ? 0.12F : -0.12F)));
+        return true;
+    }
+}

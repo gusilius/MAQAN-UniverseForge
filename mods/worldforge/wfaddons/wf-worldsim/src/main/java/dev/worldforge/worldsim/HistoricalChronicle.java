@@ -63,7 +63,8 @@ public final class HistoricalChronicle {
         if (event == null || event.text == null || event.text.isBlank()) return false;
         // Rejected AI proposals are diagnostics, not events in the world's history.
         if (event.text.startsWith("Отклонено исполнительной системой")) return false;
-        String id = "worldforge-event:" + event.seq;
+        String id = event.eventId == null || event.eventId.isBlank()
+                ? "worldforge-event:" + event.seq : event.eventId;
         if (!knownIds.add(id)) return false;
         int safeYear = Math.max(startingYear, calendarYear);
         int epoch = Math.max(0, (safeYear - startingYear) / YEARS_PER_EPOCH);

@@ -1,6 +1,7 @@
 package dev.worldforge.court;
 
 import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterAccessService;
 
 import dev.worldforge.mod.TitleEditor;
 import dev.worldforge.mod.api.ActionContext;
@@ -45,11 +46,14 @@ public final class CourtActions {
                         ? ActionResult.ok("Компромисс совета заключён")
                         : ActionResult.fail("Нет достаточной поддержки для компромисса"));
         reg("marriage_propose", "Предложить брак", List.of("наш персонаж", "их персонаж"), "Оценивает правитель другого государства: мнение, советники, возраст. Отказ объясняется", (s, c) -> {
-            Character mine = s.reg.get(c.arg(0, "наш персонаж"));
-            if (mine == null || !Marriages.family(s, mine).equals(c.realmId)) return ActionResult.fail("Это не член вашего дома");
-            Marriages.Offer o = Marriages.propose(s, mine.id, c.arg(1, "их персонаж"));
-            String why = o.problems.isEmpty() ? String.join("; ", o.reasons) : String.join("; ", o.problems);
-            return o.ok ? ActionResult.ok("Брак заключён (" + o.score + "): " + why) : ActionResult.fail("Отказ (" + o.score + "): " + why);
+            try (CharacterAccessService.Lease mineLease = s.reg.access().acquire(c.arg(0, "наш персонаж"))) {
+                if (mineLease == null) return ActionResult.fail("Это не член вашего дома");
+                Character mine = mineLease.get();
+                if (!Marriages.family(s, mine).equals(c.realmId)) return ActionResult.fail("Это не член вашего дома");
+                Marriages.Offer o = Marriages.propose(s, mine.id, c.arg(1, "их персонаж"));
+                String why = o.problems.isEmpty() ? String.join("; ", o.reasons) : String.join("; ", o.problems);
+                return o.ok ? ActionResult.ok("Брак заключён (" + o.score + "): " + why) : ActionResult.fail("Отказ (" + o.score + "): " + why);
+            }
         });
         reg("event_choose", "Ответить на событие", List.of("номер события", "номер ответа (с 1)"), "", (s, c) -> {
             CourtSim.Pending p = null;
