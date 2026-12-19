@@ -843,7 +843,13 @@ public final class Squads {
             if (remappedSlots == null) {
                 remappedSlots = new LinkedHashMap<>();
                 if (canonical != null) {
-                    for (MemberRef sourceMember : canonical.roster) {
+                    // Reserve slots only for selected members. Reserving the entire
+                    // source roster made a 1-member partial selection consume up to
+                    // 40 slots and could leave a multi-squad overlay without space.
+                    for (MemberRef sourceMember : selected) {
+                        Squad sourceOwner = sourceMember.kind() == MemberKind.TROOP
+                                ? squadOf(sourceMember.id()) : memberSquadOf(sourceMember);
+                        if (sourceOwner != canonical) continue;
                         Integer sourceSlot = readFormationSlot(canonical, sourceMember);
                         int targetSlot = sourceSlot != null && sourceSlot >= 0 && sourceSlot < MAX_SIZE
                                 && !reservedSlots[sourceSlot] ? sourceSlot : firstFreeFormationSlot(reservedSlots);
