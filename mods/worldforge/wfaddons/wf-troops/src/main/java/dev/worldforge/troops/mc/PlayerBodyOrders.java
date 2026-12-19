@@ -31,7 +31,6 @@ final class PlayerBodyOrders {
     static final class Order {
         final Kind kind; final double x,z,anchorX,anchorZ; final UUID target; final BlockPos block;
         List<TraversalPlanner.Node> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
-        final MovementProgressTracker progress = new MovementProgressTracker(0.15D, 40L);
         int failedPathAttempts; boolean patrolReverse;
         Order(Kind kind,double x,double z,UUID target,BlockPos block){this(kind,x,z,target,block,Double.NaN,Double.NaN);}
         Order(Kind kind,double x,double z,UUID target,BlockPos block,double anchorX,double anchorZ){
@@ -243,22 +242,6 @@ final class PlayerBodyOrders {
             return;
         }
         long tick=level.getGameTime();
-        MovementProgressTracker.State progressState = order.progress.update(player.getX(), player.getZ(), tick);
-        if (progressState == MovementProgressTracker.State.MOVED) {
-            order.failedPathAttempts = 0;
-        } else if (progressState == MovementProgressTracker.State.STALLED) {
-            order.path = List.of();
-            if (++order.failedPathAttempts >= 3) {
-                removeOrder(player);
-                player.setDeltaMovement(Vec3.ZERO);
-                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "Приказ отменён: тело игрока застряло после трёх попыток перестроения маршрута"), true);
-                return;
-            }
-            order.lastPathTick = tick - 5L;
-            player.setDeltaMovement(Vec3.ZERO);
-            return;
-        }
         if(order.path.isEmpty() || order.lastPathTick==Long.MIN_VALUE || tick-order.lastPathTick>=30){
             if(order.path.isEmpty() && order.lastPathTick!=Long.MIN_VALUE && tick-order.lastPathTick<5){player.setDeltaMovement(Vec3.ZERO);return;}
             order.path=findPath(player,level,(int)Math.floor(tx),(int)Math.floor(tz));
@@ -271,7 +254,8 @@ final class PlayerBodyOrders {
                 }
                 return;
             }
-            // Recovery attempts are cleared only after measurable movement progress.
+            // A successful route replaces prior failed route-search attempts.
+            order.failedPathAttempts = 0;
         }
         if(order.path.size()<2){
             order.path=List.of();
