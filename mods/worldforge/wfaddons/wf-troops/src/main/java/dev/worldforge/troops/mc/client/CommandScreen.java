@@ -3022,7 +3022,18 @@ public final class CommandScreen extends Screen {
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
         // Embedded MAQAN RTS intentionally exposes only the bottom command card.
         // Camera/body controls remain available through their existing keyboard bindings.
-        for (Btn button : dockButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
+        for (Btn button : dockButtons()) {
+            if (persistentSquadPage && (button.label().startsWith("Отряд ")
+                    || button.label().startsWith("Группа ")) && !button.label().endsWith("Пусто")) {
+                float fit = Math.min(button.w() / (float) UNIT_FRAME_WIDTH,
+                        button.h() / (float) UNIT_FRAME_HEIGHT);
+                int frameW = Math.max(1, Math.round(UNIT_FRAME_WIDTH * fit));
+                int frameH = Math.max(1, Math.round(UNIT_FRAME_HEIGHT * fit));
+                drawUnitFrame(g, button.x() + (button.w() - frameW) / 2,
+                        button.y() + (button.h() - frameH) / 2, frameW, frameH);
+            }
+            drawSkinHotspot(g, button, mouseX, mouseY);
+        }
         drawCustomPanels(g,mouseX,mouseY);
         if (!embeddedInMaqan) {
             for (Btn button : chromeButtons()) drawSkinHotspot(g, button, mouseX, mouseY);
@@ -3668,7 +3679,10 @@ public final class CommandScreen extends Screen {
                 };
                 g.drawCenteredString(font, badge, bx + 12, by + 3, 0xFFFFE0A0);
             }
-            drawUnitFrame(g, x, y, w, h);
+            // Individual units use square Warcraft-style portrait tiles. The
+            // tall Ork ornamental frame is reserved for squad cards below.
+            g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0xC9161B24);
+            g.renderOutline(x, y, w, h, 0xFF806A45);
             String name = font.plainSubstrByWidth(unitName, Math.max(1, w - 24));
             g.drawCenteredString(font, name, centerX, y + h - Math.round(h * 0.205F), 0xFFF2E7D0);
             int barX = x + Math.round(w * 0.22F), barRight = x + w - Math.round(w * 0.22F);
