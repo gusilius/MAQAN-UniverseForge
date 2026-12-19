@@ -843,10 +843,14 @@ public final class Squads {
             if (remappedSlots == null) {
                 remappedSlots = new LinkedHashMap<>();
                 if (canonical != null) {
-                    // Reserve slots only for selected members. Reserving the entire
-                    // source roster made a 1-member partial selection consume up to
-                    // 40 slots and could leave a multi-squad overlay without space.
-                    for (MemberRef sourceMember : selected) {
+                    // A partial selection from one permanent squad keeps the complete
+                    // source slot map, including unselected members. This preserves their
+                    // relative positions and prevents selected members from borrowing them.
+                    // When merging several squads, reserve only selected members so a
+                    // collection of large source rosters cannot exhaust the 40-slot overlay.
+                    Collection<MemberRef> sourceMembers = bySquad.size() == 1
+                            ? canonical.roster : selected;
+                    for (MemberRef sourceMember : sourceMembers) {
                         Squad sourceOwner = sourceMember.kind() == MemberKind.TROOP
                                 ? squadOf(sourceMember.id()) : memberSquadOf(sourceMember);
                         if (sourceOwner != canonical) continue;
