@@ -2365,7 +2365,8 @@ public final class CommandScreen extends Screen {
                                  case "QUEUED" -> "В очереди";
                                  case "EXECUTING" -> "Выполняется";
                                  case "WAITING" -> "Ожидает загрузки";
-                                 case "BLOCKED" -> "Заблокирован";
+                                 case "REPATH" -> "Ищет обходной маршрут";
+                                 case "STUCK", "BLOCKED" -> "Застрял / заблокирован";
                                  case "COMPLETED" -> "Завершён";
                                  default -> "Ожидает приказа";
                              };
