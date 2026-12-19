@@ -636,8 +636,23 @@ public final class Squads {
 
     public String recipientEntityId(Squad squad, MemberRef member) {
         if (squad == null || member == null) return "";
-        if (member.kind() == MemberKind.TROOP) return member.id();
+        if (member.kind() == MemberKind.TROOP || member.kind() == MemberKind.EXTERNAL_MOB)
+            return member.id();
         return squad.recipientEntities.getOrDefault(member, "");
+    }
+
+    /**
+     * Rebinds a loaded physical body to its canonical roster identity after chunk/world reload.
+     * The mapping is intentionally runtime-only; entity UUIDs remain owned by Minecraft.
+     */
+    public boolean bindRecipient(MemberRef member, String physicalEntityId) {
+        if (member == null || physicalEntityId == null || physicalEntityId.isBlank()) return false;
+        try { java.util.UUID.fromString(physicalEntityId); }
+        catch (IllegalArgumentException invalid) { return false; }
+        Squad squad = memberSquadOf(member);
+        if (squad == null || squad.transientSelection || !squad.roster.contains(member)) return false;
+        squad.recipientEntities.put(member, physicalEntityId);
+        return true;
     }
 
     /** True only when an adapter must receive a new order; WAITING retries after an entity reload. */
