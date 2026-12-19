@@ -37,6 +37,7 @@ final class InspectorFocus {
     }
 
     private static String signature(List<String> ids) {
-        return ids == null ? "" : String.join("|", ids);
+        return ids == null ? "" : ids.stream().filter(id -> id != null && !id.isBlank())
+                .distinct().sorted().collect(java.util.stream.Collectors.joining("|"));
     }
 }
