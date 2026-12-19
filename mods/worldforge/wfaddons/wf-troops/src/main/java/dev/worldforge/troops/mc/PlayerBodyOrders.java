@@ -31,6 +31,7 @@ final class PlayerBodyOrders {
     static final class Order {
         final Kind kind; final double x,z,anchorX,anchorZ; final UUID target; final BlockPos block;
         List<TraversalPlanner.Node> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
+        final MovementProgressTracker progress = new MovementProgressTracker(0.15D, 40L);
         int failedPathAttempts; boolean patrolReverse;
         Order(Kind kind,double x,double z,UUID target,BlockPos block){this(kind,x,z,target,block,Double.NaN,Double.NaN);}
         Order(Kind kind,double x,double z,UUID target,BlockPos block,double anchorX,double anchorZ){
@@ -242,6 +243,22 @@ final class PlayerBodyOrders {
             return;
         }
         long tick=level.getGameTime();
+        MovementProgressTracker.State progressState = order.progress.update(player.getX(), player.getZ(), tick);
+        if (progressState == MovementProgressTracker.State.MOVED) {
+            order.failedPathAttempts = 0;
+        } else if (progressState == MovementProgressTracker.State.STALLED) {
+            order.path = List.of();
+            if (++order.failedPathAttempts >= 3) {
+                removeOrder(player);
+                player.setDeltaMovement(Vec3.ZERO);
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "Приказ отменён: тело игрока застряло после трёх попыток перестроения маршрута"), true);
+                return;
+            }
+            order.lastPathTick = tick - 5L;
+            player.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
         if(order.path.isEmpty() || order.lastPathTick==Long.MIN_VALUE || tick-order.lastPathTick>=30){
             if(order.path.isEmpty() && order.lastPathTick!=Long.MIN_VALUE && tick-order.lastPathTick<5){player.setDeltaMovement(Vec3.ZERO);return;}
             order.path=findPath(player,level,(int)Math.floor(tx),(int)Math.floor(tz));
@@ -262,6 +279,15 @@ final class PlayerBodyOrders {
             return;
         }
         TraversalPlanner.Node next=order.path.get(1);
+        MinecraftTraversalEnvironment validation = new MinecraftTraversalEnvironment(player, TraversalProfile.player());
+        if (!validation.isChunkLoaded(next.x(), next.z()) || !validation.isSafe(next, TraversalProfile.player())) {
+            // A route can outlive its chunk or the terrain it was planned against.
+            // Never walk a stale step into an unloaded or newly obstructed position.
+            order.path = List.of();
+            order.lastPathTick = tick - 5L;
+            player.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
         double nx=next.x()+0.5-player.getX(),nz=next.z()+0.5-player.getZ(),horizontal=Math.hypot(nx,nz);
         if(horizontal<0.24 && Math.abs(next.y()-player.getY())<0.45D){order.path=List.copyOf(order.path.subList(1,order.path.size()));return;}
         double step=Math.min(SPEED,horizontal);
