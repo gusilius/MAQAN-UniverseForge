@@ -256,6 +256,20 @@ final class WorkerControl {
         return id.isBlank() ? null : new Squads.MemberRef(Squads.MemberKind.WORKER, id);
     }
 
+    static Squads.MemberRef memberRefForRoster(WFWorker worker) {
+        if (worker == null || !worker.isAlive() || worker.worker() == null) return null;
+        Colony colony = SettleMod.colony(worker.colonyId);
+        if (colony == null) return null;
+        String id = worker.syncedColonyId() + ":" + worker.syncedWorkerId();
+        return id.isBlank() || id.startsWith(":") || id.endsWith(":")
+                ? null : new Squads.MemberRef(Squads.MemberKind.WORKER, id);
+    }
+
+    static String rosterOwner(WFWorker worker) {
+        Colony colony = worker == null ? null : SettleMod.colony(worker.colonyId);
+        return colony == null ? "" : colony.owner;
+    }
+
     static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
         if (context == null) return null;
         int accepted = 0, rejected = 0, candidates = 0;
