@@ -924,6 +924,7 @@ public final class ExternalMobController {
         private int recoveryCooldown;
         private int recoveryAttempts;
         private final java.util.LinkedHashSet<BlockPos> failedWaypoints = new java.util.LinkedHashSet<>();
+        private BlockPos lastPlannedWaypoint;
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
@@ -950,6 +951,7 @@ public final class ExternalMobController {
             this.recoveryCooldown = 0;
             this.recoveryAttempts = 0;
             this.failedWaypoints.clear();
+            this.lastPlannedWaypoint = null;
             this.progressX = mob.getX(); this.progressY = mob.getY(); this.progressZ = mob.getZ();
             this.lastNavigationTarget = null;
             this.lastNavigationEntity = null;
@@ -986,6 +988,7 @@ public final class ExternalMobController {
             recoveryCooldown = 0;
             recoveryAttempts = 0;
             failedWaypoints.clear();
+            lastPlannedWaypoint = null;
         }
 
         private void requestNavigation(double x, double y, double z, double speed, Entity target) {
@@ -1008,7 +1011,8 @@ public final class ExternalMobController {
                     TraversalPlanner.Result route = environment.findPath(x, z, 640, 12);
                     if (route.complete() && route.path().size() > 1) {
                         TraversalPlanner.Node waypoint = route.path().get(1);
-                        failedWaypoints.remove(new BlockPos(waypoint.x(), waypoint.y(), waypoint.z()));
+                        lastPlannedWaypoint = new BlockPos(waypoint.x(), waypoint.y(), waypoint.z()).immutable();
+                        failedWaypoints.remove(lastPlannedWaypoint);
                         x = waypoint.x() + 0.5D;
                         y = waypoint.y();
                         z = waypoint.z() + 0.5D;
@@ -1053,7 +1057,7 @@ public final class ExternalMobController {
                     noProgressTicks++;
                 }
                 if (noProgressTicks >= 30 && recoveryCooldown == 0) {
-                    BlockPos failed = lastNavigationTarget;
+                    BlockPos failed = lastPlannedWaypoint;
                     if (failed != null && failedWaypoints.size() < 12) failedWaypoints.add(failed.immutable());
                     stopCommandNavigation();
                     noProgressTicks = 0;
@@ -1062,11 +1066,13 @@ public final class ExternalMobController {
                     repathDelay = 0;
                     progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
                     if (recoveryAttempts >= 4 && failedWaypoints.size() >= 4) {
-                        mob.getPersistentData().getCompound(ROOT).putString("movement_feedback",
-                                "STUCK: исчерпаны альтернативные маршруты");
+                        CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                        feedback.putString("movement_feedback", "STUCK: исчерпаны альтернативные маршруты");
+                        mob.getPersistentData().put(ROOT, feedback);
                     } else {
-                        mob.getPersistentData().getCompound(ROOT).putString("movement_feedback",
-                                "REPATH: обнаружено застревание, ищется обход");
+                        CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                        feedback.putString("movement_feedback", "REPATH: обнаружено застревание, ищется обход");
+                        mob.getPersistentData().put(ROOT, feedback);
                     }
                 }
             } else {
