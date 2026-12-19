@@ -25,25 +25,27 @@ final class FormationRecovery {
                 || !Double.isFinite(baseX) || !Double.isFinite(baseZ) || !Double.isFinite(yaw))
             return new double[]{baseX, baseZ};
         CompoundTag persistent = entity.getPersistentData();
-        CompoundTag saved = persistent.getCompound(KEY);
+        FormationRecoverySnapshot saved = FormationRecoverySnapshot.load(persistent.getCompound(KEY));
         Squads.ParticipantFeedback feedback = squad.participantFeedback.get(member);
         boolean stuck = feedback != null && feedback.generation() == squad.orderGeneration()
                 && "STUCK".equals(feedback.state());
 
         if (!stuck) {
-            if (saved.isEmpty()) return new double[]{baseX, baseZ};
-            double restoreX = saved.getDouble("base_x");
-            double restoreZ = saved.getDouble("base_z");
+            if (saved == null) {
+                persistent.remove(KEY);
+                return new double[]{baseX, baseZ};
+            }
             persistent.remove(KEY);
-            return new double[]{restoreX, restoreZ};
+            return new double[]{saved.baseX(), saved.baseZ()};
         }
 
         long generation = squad.orderGeneration();
-        if (!saved.isEmpty() && saved.getLong("generation") == generation
-                && Math.abs(saved.getDouble("base_x") - baseX) < 0.01D
-                && Math.abs(saved.getDouble("base_z") - baseZ) < 0.01D) {
-            double[] cached = new double[]{saved.getDouble("detour_x"), saved.getDouble("detour_z")};
-            if (FormationSlotAvailability.usable(cached)) return cached;
+        if (saved != null && saved.matches(generation, baseX, baseZ)) {
+            double[] cached = new double[]{saved.detourX(), saved.detourZ()};
+            if (FormationSlotAvailability.usable(cached)
+                    && FormationRecoveryGeometry.separatedFrom(cached, reserved)
+                    && FormationRecoveryGeometry.separatedFrom(cached, List.of(new double[]{baseX, baseZ})))
+                return cached;
         }
 
         List<double[]> occupied = reserved == null ? new ArrayList<>() : new ArrayList<>(reserved);
@@ -52,13 +54,13 @@ final class FormationRecovery {
         for (double[] candidate : FormationRecoveryGeometry.candidates(baseX, baseZ, yaw)) {
             double[] safe = FormationSlotAvailability.resolve((LevelReader) entity.level(), candidate, occupied);
             if (safe == null) continue;
-            CompoundTag next = new CompoundTag();
-            next.putLong("generation", generation);
-            next.putDouble("base_x", baseX);
-            next.putDouble("base_z", baseZ);
-            next.putDouble("detour_x", safe[0]);
-            next.putDouble("detour_z", safe[1]);
-            persistent.put(KEY, next);
+            if (!FormationRecoveryGeometry.separatedFrom(safe, reserved)
+                    || !FormationRecoveryGeometry.separatedFrom(safe, List.of(new double[]{baseX, baseZ})))
+                continue;
+            FormationRecoverySnapshot next = new FormationRecoverySnapshot(
+                    generation, baseX, baseZ, safe[0], safe[1]);
+            if (!next.valid()) continue;
+            persistent.put(KEY, next.save());
             return new double[]{safe[0], safe[1]};
         }
         return new double[]{baseX, baseZ};
