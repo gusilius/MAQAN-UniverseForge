@@ -170,7 +170,7 @@ public final class CommandMode {
 
         if (result.action() == OrderPacket.SQUAD_SELECT) {
             TYPED_SELECTION.applyResolved(result.target(), result.ids(), result.arg());
-            SEL.set(TYPED_SELECTION.entityIds());
+            pinPlayerBody(mc);
             // Keep the selected permanent squad as the active Total-War command scope.
             // Hybrid can contain several squad objects, so its typed selection remains
             // authoritative and must not collapse to the last clicked squad.
@@ -1022,7 +1022,7 @@ public final class CommandMode {
                 && entityHit.getEntity() instanceof LivingEntity living && selectable(mc, living)
                 ? entityHit.getEntity().getUUID().toString() : null;
         if (id == null) {
-            if (!shift) { TYPED_SELECTION.clear(); SEL.clear(); CommandScreen.setSelectedSquad(""); }
+            if (!shift) { TYPED_SELECTION.clear(); SEL.clear(); pinPlayerBody(mc); CommandScreen.setSelectedSquad(""); }
             return false;
         }
         boolean alt = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_ALT)
@@ -1038,10 +1038,17 @@ public final class CommandMode {
         return true;
     }
 
+    /** In RTS camera mode the player's physical body is a pinned command recipient by default. */
+    private static void pinPlayerBody(Minecraft mc) {
+        if (mc == null || mc.player == null || !mc.player.isAlive()) return;
+        TYPED_SELECTION.addIndividuals(List.of(mc.player.getUUID().toString()));
+        SEL.set(TYPED_SELECTION.entityIds());
+    }
+
     private static void selectIndividual(String id, boolean additive) {
         if (id == null || id.isBlank()) return;
         TYPED_SELECTION.selectIndividual(id, additive);
-        SEL.set(TYPED_SELECTION.entityIds());
+        pinPlayerBody(Minecraft.getInstance());
         CommandScreen.setSelectedSquad("");
     }
 
