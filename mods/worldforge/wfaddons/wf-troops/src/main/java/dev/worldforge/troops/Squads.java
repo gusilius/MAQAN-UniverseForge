@@ -49,7 +49,8 @@ public final class Squads {
         private long orderGeneration;
         public long orderGeneration() { return orderGeneration; }
         private void advanceOrderGeneration() {
-            orderGeneration = orderGeneration == Long.MAX_VALUE ? 1L : orderGeneration + 1L;
+            // Never wrap: reusing an old epoch could make a delayed adapter result look current.
+            orderGeneration = Math.incrementExact(orderGeneration);
             invalidateParticipantExecution(this);
         }
         /** Stable per-body formation slot IDs; independent of the currently loaded subset. */
@@ -707,10 +708,10 @@ public final class Squads {
         // deployment is a temporary override, never a mutation of the base preset.
         if (o.kind() != Kind.REFORM) s.deploymentSlots.clear();
         if (o.kind() == Kind.STOP) {
+            s.advanceOrderGeneration();
             s.queue.clear();
             s.patrolReturning = false;
             s.queue.addLast(o);
-            s.advanceOrderGeneration();
             s.executionState = "ACCEPTED";
             s.executionReason = "";
             return;
@@ -1071,7 +1072,10 @@ public final class Squads {
     public void completeCurrent(String squadId) {
         Squad s = squads.get(squadId);
         if (s == null || s.queue.isEmpty()) return;
-        Order o=s.queue.pollFirst();
+        Order o = s.queue.peekFirst();
+        // Advance before mutating the queue: epoch exhaustion must leave the active order intact.
+        s.advanceOrderGeneration();
+        s.queue.pollFirst();
         if(o.kind()==Kind.PATROL){
             if(!s.patrolReturning){
                 s.patrolReturning=true;
@@ -1081,9 +1085,7 @@ public final class Squads {
                 s.queue.addLast(new Order(Kind.PATROL,s.patrolDestinationX,s.patrolDestinationZ,""));
             }
         }
-        // The next queued order becomes active immediately; discard the previous
-        // order's adapter results so they cannot be mistaken for confirmation of it.
-        s.advanceOrderGeneration();
+        // The new generation was advanced before queue mutation above.
         // queueCount separately reports only commands still waiting behind it.
         s.executionState = s.queue.isEmpty() ? "COMPLETED" : "EXECUTING";
         s.executionReason = "";
