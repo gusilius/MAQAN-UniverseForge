@@ -54,7 +54,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         }
         if(action==HIERARCHY_ORDER){
             return ids.isEmpty() && target != null
-                    && (target.matches("army:[0-9a-fA-F-]{36}/[A-Za-z0-9_.-]{1,256}/[1-9][0-9]{0,8}")
+                    && (target.matches("army:[0-9a-fA-F-]{36}/[A-Za-z0-9_-]{1,512}/[1-9][0-9]{0,8}")
                     || target.matches("corps:[A-Za-z0-9_.-]{1,64}")
                     || target.matches("division:[A-Za-z0-9_.-]{1,64}"))
                     && kind>=0 && kind<dev.worldforge.troops.Squads.Kind.values().length
