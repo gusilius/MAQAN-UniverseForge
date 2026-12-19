@@ -1189,6 +1189,7 @@ public final class CommandScreen extends Screen {
     private String pressedDockLabel = "";
     private long pressedDockAt;
     private String focusedUnitId = "";
+    private String focusedSelectionSignature = "";
 
     private String activeSkin() {
         long now = System.currentTimeMillis();
@@ -3394,6 +3395,7 @@ public final class CommandScreen extends Screen {
                 // Focus is presentation state only: do not mutate persistent squad scope,
                 // mixed recipients, queued orders, or the RTS camera target.
                 focusedUnitId = ids.get(index);
+                focusedSelectionSignature = String.join("|", ids);
                 conceptRightPanel = 3;
             }
         }
@@ -3614,10 +3616,21 @@ public final class CommandScreen extends Screen {
     private void drawUnitInspector(GuiGraphics g, float partialTick) {
         List<String> ids = CommandMode.selected();
         if (buildOpen || recruitOpen || npcCreateOpen) return;
-        if (focusedUnitId.isBlank() || selectedEntity(focusedUnitId) == null) {
+        String selectionSignature = String.join("|", ids);
+        if (!selectionSignature.equals(focusedSelectionSignature)
+                || focusedUnitId.isBlank() || selectedEntity(focusedUnitId) == null) {
             String playerId = minecraft != null && minecraft.player != null
                     ? minecraft.player.getUUID().toString() : "";
-            focusedUnitId = ids.contains(playerId) ? playerId : ids.isEmpty() ? "" : ids.get(0);
+            String commanderId = "";
+            if (!selectedPersistentSquadId.isBlank()) {
+                SquadCard squad = persistentSquadCards.stream()
+                        .filter(card -> card.id().equals(selectedPersistentSquadId)).findFirst().orElse(null);
+                if (squad != null && !squad.leader().isBlank() && ids.contains(squad.leader()))
+                    commanderId = squad.leader();
+            }
+            focusedUnitId = ids.contains(playerId) ? playerId
+                    : !commanderId.isBlank() ? commanderId : ids.isEmpty() ? "" : ids.get(0);
+            focusedSelectionSignature = selectionSignature;
         }
         if (ids.isEmpty() && focusedUnitId.isBlank()) return;
         drawHybridSelectionSummary(g);
