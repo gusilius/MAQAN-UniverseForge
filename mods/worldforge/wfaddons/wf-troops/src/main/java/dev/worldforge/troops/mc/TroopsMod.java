@@ -3022,9 +3022,38 @@ public class TroopsMod {
                         p.displayClientMessage(Component.literal(workerResult.message), true);
                     }
                 }
-                if (!mixed.commandTroops())
+                // Build one typed roster for the whole selected group. NPCs, workers and
+                // adopted mobs remain canonical participants; the temporary overlay only
+                // leases execution and never rewrites their permanent squad membership.
+                LinkedHashSet<Squads.MemberRef> selectedOtherMembers = new LinkedHashSet<>();
+                Map<Squads.MemberRef, String> selectedPhysicalEntities = new LinkedHashMap<>();
+                for (String rawId : o.ids()) {
+                    Entity selectedEntity;
+                    try { selectedEntity = p.serverLevel().getEntity(UUID.fromString(rawId)); }
+                    catch (RuntimeException invalid) { selectedEntity = null; }
+                    if (selectedEntity == null || !selectedEntity.isAlive()) continue;
+                    Squads.MemberRef selectedMember = NpcBodyOrders.memberRef(p, selectedEntity);
+                    if (selectedMember == null) selectedMember = ExternalMobController.memberRef(p, selectedEntity);
+                    if (selectedMember == null && ModList.get().isLoaded("wf_settle"))
+                        selectedMember = WorkerControl.memberRef(p, selectedEntity);
+                    if (selectedMember == null) continue;
+                    selectedOtherMembers.add(selectedMember);
+                    selectedPhysicalEntities.put(selectedMember, selectedEntity.getUUID().toString());
+                }
+                if (!mixed.commandTroops()) {
+                    if (!selectedOtherMembers.isEmpty()) {
+                        Squads.Squad mixedGroup = SQUADS.commandMixedUnits(owner, List.of(),
+                                selectedOtherMembers, selectedPhysicalEntities, ord, o.queue());
+                        if (mixedGroup != null) {
+                            TroopController.requestImmediate(mixedGroup.id);
+                            String message = mixedGroup.name + " (" + mixedGroup.roster.size()
+                                    + "): " + ord.kind().title;
+                            return ActionResult.ok(message);
+                        }
+                    }
                     return playerBodyResult!=null?playerBodyResult:(npcResult!=null?npcResult:
                             (externalMobResult!=null?externalMobResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения"))));
+                }
                 for (String id : selectedTroops) {
                     Squads.Squad routed = SQUADS.squadOf(id);
                     if (routed != null && routed.owner.equals(owner) && routed.routed && ord.kind() != Squads.Kind.STOP) {
@@ -3060,7 +3089,10 @@ public class TroopsMod {
                 // overlay for partial mixed selections. Every fully selected squad is a
                 // direct player takeover, not only the first squad returned by the executor.
                 List<String> fullySelectedSquads = SQUADS.fullySelectedSquadIds(owner, selectedTroops);
-                Squads.Squad squad = SQUADS.commandUnits(owner, selectedTroops, ord, o.queue());
+                Squads.Squad squad = selectedOtherMembers.isEmpty()
+                        ? SQUADS.commandUnits(owner, selectedTroops, ord, o.queue())
+                        : SQUADS.commandMixedUnits(owner, selectedTroops, selectedOtherMembers,
+                                selectedPhysicalEntities, ord, o.queue());
                 if (squad != null) {
                     for (String selectedSquadId : fullySelectedSquads)
                         DELEGATION.reclaim(selectedSquadId);
