@@ -1436,8 +1436,14 @@ public final class CommandScreen extends Screen {
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
                         : slot == 4 ? "Отделить в отряд" : slot == 5 ? "Создать боевой отряд"
                         : slot == 6 ? "← Отряды" : "Строи →")
+                        : hierarchyCommandPage
+                        ? (slot == 7 ? "← Отряды" : slot == 6 ? "Обновить" : slot < 6
+                            ? (group < hierarchyRows().size()
+                                ? (expandedHierarchyNodes.contains(hierarchyRows().get(group).id()) ? "▾ " : "▸ ")
+                                    + hierarchyRows().get(group).label() : "—")
+                            : new String[]{"", "", "", "", "", "", "", "", "Движение", "Удерживать", "Стоп", "Отступить"}[slot])
                         : persistentSquadPage
-                        ? (slot == 7 ? (hasShiftDown() ? "← Группы" : "NPC →") : slot == 6 ? "Обновить отряды"
+                        ? (slot == 7 ? (hasShiftDown() ? "← Группы" : "Иерархия →") : slot == 6 ? "Обновить отряды"
                             : squadCard == null ? "Пусто" : (squadCard.temporary() ? "Группа " : "Отряд ")
                                      + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
@@ -1449,6 +1455,8 @@ public final class CommandScreen extends Screen {
                             == new Formations.Type[]{Formations.Type.LOOSE, Formations.Type.CROSS, Formations.Type.LINE,
                                 Formations.Type.SQUARE, Formations.Type.WEDGE, Formations.Type.COLUMN,
                                 Formations.Type.CIRCLE, Formations.Type.BLOCK}[slot]
+                        : hierarchyCommandPage && slot < 6 && group < hierarchyRows().size()
+                        ? hierarchyRows().get(group).id().equals(selectedHierarchyTarget)
                         : persistentSquadPage && squadCard != null
                         ? squadCard.id().equals(selectedPersistentSquadId)
                         : controlGroupCommandPage && slot != 7 && CONTROL_GROUPS.containsKey(group);
@@ -1482,11 +1490,23 @@ public final class CommandScreen extends Screen {
                         }
                         return;
                     }
+                    if (hierarchyCommandPage) {
+                        if (slot == 7) { hierarchyCommandPage = false; persistentSquadPage = true; return; }
+                        if (slot == 6) { requestPersistentSquads(); return; }
+                        if (slot < 6) {
+                            List<HierarchyRow> rows = hierarchyRows();
+                            if (group < rows.size()) toggleHierarchyNode(rows.get(group));
+                        } else if (slot == 8) sendHierarchyOrder(Squads.Kind.MOVE, CommandMode.cam.x, CommandMode.cam.z, false);
+                        else if (slot == 9) sendHierarchyOrder(Squads.Kind.HOLD, 0, 0, false);
+                        else if (slot == 10) sendHierarchyOrder(Squads.Kind.STOP, 0, 0, false);
+                        else if (slot == 11) sendHierarchyOrder(Squads.Kind.RETREAT, CommandMode.cam.x, CommandMode.cam.z, false);
+                        return;
+                    }
                     if (slot == 7) {
                         boolean backwards = hasShiftDown();
                         if (persistentSquadPage) {
-                            if (backwards) { persistentSquadPage = false; controlGroupCommandPage = true; }
-                            else { persistentSquadPage = false; controlGroupCommandPage = false; commanderCommandPage = false; npcCommandPage = true; }
+                            if (!backwards) { hierarchyCommandPage = true; requestPersistentSquads(); }
+                            else { persistentSquadPage = false; controlGroupCommandPage = true; }
                         } else if (controlGroupCommandPage) {
                             if (backwards) { controlGroupCommandPage = false; commanderCommandPage = true; }
                             else { persistentSquadPage = true; requestPersistentSquads(); }
