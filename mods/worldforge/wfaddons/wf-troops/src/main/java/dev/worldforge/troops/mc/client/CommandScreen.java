@@ -3380,9 +3380,9 @@ public final class CommandScreen extends Screen {
         if (index >= 0 && index < ids.size()) {
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
             if (entity != null) {
+                // Inspecting a member must not replace the temporary group recipients.
                 focusedUnitId = ids.get(index);
                 leavePersistentSquadCommandScope();
-                CommandMode.setSelection(List.of(ids.get(index)));
                 CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
             }
         }
@@ -3601,6 +3601,11 @@ public final class CommandScreen extends Screen {
     private void drawUnitInspector(GuiGraphics g, float partialTick) {
         List<String> ids = CommandMode.selected();
         if (ids.isEmpty() || buildOpen || recruitOpen || npcCreateOpen) return;
+        if (focusedUnitId.isBlank() || !ids.contains(focusedUnitId)) {
+            String playerId = minecraft != null && minecraft.player != null
+                    ? minecraft.player.getUUID().toString() : "";
+            focusedUnitId = ids.contains(playerId) ? playerId : ids.get(0);
+        }
         drawHybridSelectionSummary(g);
         int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
