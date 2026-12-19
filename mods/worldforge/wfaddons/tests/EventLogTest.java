@@ -54,7 +54,8 @@ public final class EventLogTest {
         AtomicInteger restoredDeliveries = new AtomicInteger();
         restored.addListener(event -> restoredDeliveries.incrementAndGet());
         EventLog.Event duplicateAfterRestore = restored.postOnce("settlement:mill:build:42",
-                EventLog.Category.SETTLEMENT, "Повтор после рестарта", List.of(), 150);
+                EventLog.Category.SETTLEMENT, "Мельница построена",
+                List.of("realm_river"), 120);
         check(duplicateAfterRestore != null && duplicateAfterRestore.seq == 1
                         && restored.size() == 3 && restoredDeliveries.get() == 0,
                 "dedupe window и stable event IDs переживают сохранение и загрузку");
