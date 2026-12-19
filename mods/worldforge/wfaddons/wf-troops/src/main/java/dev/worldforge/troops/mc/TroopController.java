@@ -363,23 +363,31 @@ final class TroopController {
                                 ? s.deploymentSlots.getOrDefault(t.getUUID().toString(),
                                         FormationSlotAvailability.assignedSlot(slot, world))
                                 : FormationSlotAvailability.assignedSlot(slot, world);
+                        Squads.MemberRef memberRef = new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString());
+                        Squads.ParticipantFeedback feedback = s.participantFeedback.get(memberRef);
+                        boolean confirmedStuck = feedback != null && feedback.generation() == generation
+                                && "STUCK".equals(feedback.state());
+                        if (w == null && confirmedStuck && !s.transientSelection) {
+                            List<double[]> desiredSlots = Formations.place(
+                                    Formations.slots(s.formation, Math.max(1, s.formationSlots.size()),
+                                            spacing(s), s.formationColumns), o.x(), o.z(), yaw);
+                            if (slot >= 0 && slot < desiredSlots.size()) {
+                                w = recoverySlot(s, t.getUUID().toString(), generation,
+                                        desiredSlots.get(slot), yaw, t.level(), arrivalTargets);
+                            }
+                        } else if (w != null && confirmedStuck && !s.transientSelection) {
+                            double[] detour = recoverySlot(s, t.getUUID().toString(), generation,
+                                    w, yaw, t.level(), arrivalTargets);
+                            if (detour != null) w = detour;
+                        } else {
+                            RECOVERY_SLOTS.remove(recoveryKey(s.id, t.getUUID().toString()));
+                        }
                         if (w == null) {
                             allSlotsAvailable = false;
                             unavailableSlots++;
                             t.hasDest = false;
                             t.getNavigation().stop();
                             continue;
-                        }
-                        Squads.MemberRef memberRef = new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString());
-                        Squads.ParticipantFeedback feedback = s.participantFeedback.get(memberRef);
-                        boolean confirmedStuck = feedback != null && feedback.generation() == generation
-                                && "STUCK".equals(feedback.state());
-                        if (confirmedStuck && !s.transientSelection) {
-                            double[] detour = recoverySlot(s, t.getUUID().toString(), generation,
-                                    w, yaw, t.level(), arrivalTargets);
-                            if (detour != null) w = detour;
-                        } else {
-                            RECOVERY_SLOTS.remove(recoveryKey(s.id, t.getUUID().toString()));
                         }
                         t.hasDest = true; t.destX = w[0]; t.destZ = w[1]; t.destYaw = yaw;
                         t.forced = null;
