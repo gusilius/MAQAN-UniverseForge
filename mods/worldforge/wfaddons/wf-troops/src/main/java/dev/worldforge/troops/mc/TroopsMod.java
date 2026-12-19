@@ -2996,8 +2996,8 @@ public class TroopsMod {
                             0,o.x(),o.z(),bodyKind==OrderPacket.BODY_ATTACK?o.target():"",false,bodyKind);
                     playerBodyResult=PlayerBodyOrders.issue(p,bodyOrder);
                 }
-                ActionResult npcResult=NpcBodyOrders.command(p,o);
-                ActionResult externalMobResult=ExternalMobController.command(p,o);
+                ActionResult npcResult = null;
+                ActionResult externalMobResult = null;
                 Squads.Order ord = o.kind() == Squads.Kind.ATTACK.ordinal()
                         ? new Squads.Order(Squads.Kind.ATTACK, 0, 0, o.target())
                         : new Squads.Order(Squads.Kind.values()[Math.max(0, Math.min(o.kind(), Squads.Kind.values().length - 1))],
@@ -3006,22 +3006,6 @@ public class TroopsMod {
                 boolean selectedWorkers = ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o);
                 MixedOrders.Plan mixed = MixedOrders.plan(ord.kind(), selectedWorkers, !selectedTroops.isEmpty());
                 ActionResult workerResult = null;
-                if (mixed.workers() != MixedOrders.WorkerAction.NONE) {
-                    int workerAction = switch (mixed.workers()) {
-                        case MOVE -> OrderPacket.WORK;
-                        case FOLLOW -> OrderPacket.WORK_FOLLOW;
-                        case HOLD -> OrderPacket.WORK_HOLD;
-                        case STOP -> OrderPacket.WORK_STOP;
-                        default -> -1;
-                    };
-                    if (workerAction >= 0) {
-                        String workerTarget = mixed.workers() == MixedOrders.WorkerAction.FOLLOW ? o.target() : "";
-                        OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(),
-                                workerTarget, o.queue(), 0);
-                        workerResult = WorkerControl.command(p, workerOrder);
-                        p.displayClientMessage(Component.literal(workerResult.message), true);
-                    }
-                }
                 // Build one typed roster for the whole selected group. NPCs, workers and
                 // adopted mobs remain canonical participants; the temporary overlay only
                 // leases execution and never rewrites their permanent squad membership.
@@ -3039,6 +3023,28 @@ public class TroopsMod {
                     if (selectedMember == null) continue;
                     selectedOtherMembers.add(selectedMember);
                     selectedPhysicalEntities.put(selectedMember, selectedEntity.getUUID().toString());
+                }
+                // A participant in the typed overlay must never also receive a direct
+                // adapter command: that would create two controllers for one entity.
+                if (selectedOtherMembers.isEmpty()) {
+                    npcResult = NpcBodyOrders.command(p, o);
+                    externalMobResult = ExternalMobController.command(p, o);
+                    if (mixed.workers() != MixedOrders.WorkerAction.NONE) {
+                        int workerAction = switch (mixed.workers()) {
+                            case MOVE -> OrderPacket.WORK;
+                            case FOLLOW -> OrderPacket.WORK_FOLLOW;
+                            case HOLD -> OrderPacket.WORK_HOLD;
+                            case STOP -> OrderPacket.WORK_STOP;
+                            default -> -1;
+                        };
+                        if (workerAction >= 0) {
+                            String workerTarget = mixed.workers() == MixedOrders.WorkerAction.FOLLOW ? o.target() : "";
+                            OrderPacket workerOrder = new OrderPacket(workerAction, o.ids(), 0, o.x(), o.z(),
+                                    workerTarget, o.queue(), 0);
+                            workerResult = WorkerControl.command(p, workerOrder);
+                            p.displayClientMessage(Component.literal(workerResult.message), true);
+                        }
+                    }
                 }
                 if (!mixed.commandTroops()) {
                     if (!selectedOtherMembers.isEmpty()) {
