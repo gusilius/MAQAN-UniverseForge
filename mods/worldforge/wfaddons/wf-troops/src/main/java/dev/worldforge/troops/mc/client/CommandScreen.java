@@ -3380,10 +3380,10 @@ public final class CommandScreen extends Screen {
         if (index >= 0 && index < ids.size()) {
             net.minecraft.world.entity.Entity entity = selectedEntity(ids.get(index));
             if (entity != null) {
-                // Inspecting a member must not replace the temporary group recipients.
+                // Focus is presentation state only: do not mutate persistent squad scope,
+                // mixed recipients, queued orders, or the RTS camera target.
                 focusedUnitId = ids.get(index);
-                leavePersistentSquadCommandScope();
-                CommandMode.RIG.focusOn(entity.getX(), entity.getZ());
+                conceptRightPanel = 3;
             }
         }
         return true;
@@ -3451,17 +3451,19 @@ public final class CommandScreen extends Screen {
             return;
         }
         List<String> selected = CommandMode.selected();
-        if (selected.isEmpty()) {
+        String focus = focusedUnitId == null ? "" : focusedUnitId;
+        if (selected.isEmpty() && focus.isBlank()) {
             visibleEntityIndex = Map.of();
             visibleSelectionSignature = "";
             lastVisibleIndexTick = minecraft.level.getGameTime();
             return;
         }
-        String signature = String.join("|", selected);
+        String signature = String.join("|", selected) + "|focus:" + focus;
         long tick = minecraft.level.getGameTime();
         if (signature.equals(visibleSelectionSignature)
                 && lastVisibleIndexTick != Long.MIN_VALUE && tick - lastVisibleIndexTick < 5L) return;
         java.util.Set<String> wanted = new java.util.HashSet<>(selected);
+        if (!focus.isBlank()) wanted.add(focus);
         Map<String, net.minecraft.world.entity.Entity> index = new HashMap<>();
         if (minecraft.player != null && wanted.remove(minecraft.player.getUUID().toString()))
             index.put(minecraft.player.getUUID().toString(), minecraft.player);
@@ -3600,12 +3602,13 @@ public final class CommandScreen extends Screen {
 
     private void drawUnitInspector(GuiGraphics g, float partialTick) {
         List<String> ids = CommandMode.selected();
-        if (ids.isEmpty() || buildOpen || recruitOpen || npcCreateOpen) return;
-        if (focusedUnitId.isBlank() || !ids.contains(focusedUnitId)) {
+        if (buildOpen || recruitOpen || npcCreateOpen) return;
+        if (focusedUnitId.isBlank() || selectedEntity(focusedUnitId) == null) {
             String playerId = minecraft != null && minecraft.player != null
                     ? minecraft.player.getUUID().toString() : "";
-            focusedUnitId = ids.contains(playerId) ? playerId : ids.get(0);
+            focusedUnitId = ids.contains(playerId) ? playerId : ids.isEmpty() ? "" : ids.get(0);
         }
+        if (ids.isEmpty() && focusedUnitId.isBlank()) return;
         drawHybridSelectionSummary(g);
         int shown = Math.min(ids.size(), unitSlotCount());
         for (int i = 0; i < shown; i++) {
