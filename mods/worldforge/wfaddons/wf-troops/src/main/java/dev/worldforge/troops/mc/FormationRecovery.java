@@ -66,10 +66,8 @@ final class FormationRecovery {
         List<double[]> occupied = new ArrayList<>();
         if (self == null || squad == null) return occupied;
         for (Squads.MemberRef other : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
-            if (other.equals(new Squads.MemberRef(Squads.MemberKind.TROOP, self.getUUID().toString()))
-                    || other.equals(new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, self.getUUID().toString())))
-                continue;
             String raw = TroopsMod.SQUADS.recipientEntityId(squad, other);
+            if (self.getUUID().toString().equals(raw)) continue;
             java.util.UUID id;
             try { id = raw == null || raw.isBlank() ? null : java.util.UUID.fromString(raw); }
             catch (IllegalArgumentException invalid) { id = null; }
