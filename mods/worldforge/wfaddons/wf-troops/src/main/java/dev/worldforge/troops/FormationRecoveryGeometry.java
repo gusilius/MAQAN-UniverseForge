@@ -7,6 +7,20 @@ import java.util.List;
 public final class FormationRecoveryGeometry {
     private FormationRecoveryGeometry() { }
 
+    /** True only when a candidate keeps at least one block of horizontal separation. */
+    public static boolean separatedFrom(double[] candidate, List<double[]> reserved) {
+        if (candidate == null || candidate.length < 2
+                || !Double.isFinite(candidate[0]) || !Double.isFinite(candidate[1])) return false;
+        if (reserved == null) return true;
+        for (double[] other : reserved) {
+            if (other == null || other.length < 2
+                    || !Double.isFinite(other[0]) || !Double.isFinite(other[1])) continue;
+            double dx = candidate[0] - other[0], dz = candidate[1] - other[1];
+            if (dx * dx + dz * dz < 1.0D) return false;
+        }
+        return true;
+    }
+
     public static List<double[]> candidates(double x, double z, double yawDegrees) {
         if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yawDegrees))
             return List.of();
