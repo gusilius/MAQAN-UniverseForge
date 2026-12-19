@@ -2507,7 +2507,7 @@ public class TroopsMod {
                 Map<String, Object> row = new LinkedHashMap<>();
                 for (Map.Entry<?, ?> entry : raw.entrySet())
                     if (entry.getKey() instanceof String key) row.put(key, entry.getValue());
-                row.put("key", army.ref.stableKey());
+                row.put("key", army.ref.worldId() + "/" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(army.ref.mapId().getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "/" + army.ref.armyId());
                 row.put("corpsCount", army.corpsIds.size());
                 armies.add(row);
             }
@@ -2536,7 +2536,9 @@ public class TroopsMod {
                 String[] identity = key.split("/", -1);
                 if (identity.length != 3) throw new IllegalArgumentException("Некорректный ключ армии");
                 dev.worldforge.mod.identity.WorldId world = dev.worldforge.mod.identity.WorldId.parse(identity[0]);
-                ArmyRef ref = new ArmyRef(world, identity[1], Integer.parseInt(identity[2]));
+                String mapId = new String(java.util.Base64.getUrlDecoder().decode(identity[1]),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                ArmyRef ref = new ArmyRef(world, mapId, Integer.parseInt(identity[2]));
                 ArmyHierarchy.ArmyNode army = HIERARCHY.army(ref);
                 MapData currentMap = EditorManager.dataFor(player.serverLevel());
                 if (army == null || !player.getUUID().toString().equals(army.owner)
