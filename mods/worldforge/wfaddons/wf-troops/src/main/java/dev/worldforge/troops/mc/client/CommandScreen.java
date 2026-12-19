@@ -3347,6 +3347,38 @@ public final class CommandScreen extends Screen {
         return String.join(" · ", details);
     }
 
+    /** Live combat values only; absent attributes stay explicitly unavailable. */
+    private String unitCombatStats(net.minecraft.world.entity.Entity entity) {
+        if (!(entity instanceof LivingEntity living)) return "Нет загруженной боевой сущности";
+        List<String> values = new ArrayList<>();
+        values.add(String.format(Locale.ROOT, "HP %.1f/%.1f", living.getHealth(), living.getMaxHealth()));
+        net.minecraft.world.entity.ai.attributes.AttributeInstance armor =
+                living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance toughness =
+                living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance damage =
+                living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance attackSpeed =
+                living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED);
+        net.minecraft.world.entity.ai.attributes.AttributeInstance movement =
+                living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        if (armor != null) values.add(String.format(Locale.ROOT, "Броня %.1f", armor.getValue()));
+        if (toughness != null && toughness.getValue() > 0)
+            values.add(String.format(Locale.ROOT, "Твёрдость %.1f", toughness.getValue()));
+        if (damage != null) values.add(String.format(Locale.ROOT, "Урон %.1f", damage.getValue()));
+        if (attackSpeed != null) values.add(String.format(Locale.ROOT, "Скорость атаки %.2f", attackSpeed.getValue()));
+        if (movement != null) values.add(String.format(Locale.ROOT, "Скорость %.3f", movement.getValue()));
+        if (living instanceof Mob mob) {
+            values.add("AI " + (mob.isNoAi() ? "отключён" : "активен"));
+            dev.worldforge.people.mc.client.ClientProfileCache.request(living.getUUID());
+            Map<String, Object> profile = dev.worldforge.people.mc.client.ClientProfileCache.get(living.getUUID());
+            Object mana = profile.get("mana");
+            if (mana instanceof Number number)
+                values.add(String.format(Locale.ROOT, "Мана %.1f", number.doubleValue()));
+        }
+        return String.join(" · ", values);
+    }
+
     private boolean drawCanonicalUnitPortrait(GuiGraphics g, net.minecraft.world.entity.Entity entity,
                                                 int x, int y, int width, int height, float partialTick) {
         if (entity == null) return false;
@@ -3451,7 +3483,10 @@ public final class CommandScreen extends Screen {
                 g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0x18FFE7A0);
                 g.renderOutline(x, y, w, h, 0xFFFFE6A0);
                 String details = unitDetailText(entity);
-                g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP" + (details.isBlank() ? "" : " · " + details)), (int) mx, (int) my);
+                String combat = unitCombatStats(entity);
+                String status = "UUID " + id + (details.isBlank() ? "" : " · " + details)
+                        + (combat.isBlank() ? "" : " · " + combat);
+                g.renderTooltip(font, Component.literal(unitName + " · " + hp + "% HP · " + status), (int) mx, (int) my);
             }
         }
         if (ids.size() > shown && shown > 0) {
