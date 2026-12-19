@@ -183,7 +183,8 @@ public final class CommandMode {
         }
         boolean stop = result.action() == OrderPacket.ORDER
                 && (result.kind() == Squads.Kind.STOP.ordinal() || result.kind() == Squads.Kind.HOLD.ordinal());
-        stop |= result.action() == OrderPacket.PLAYER_BODY && result.arg() == OrderPacket.BODY_STOP;
+        stop |= result.action() == OrderPacket.PLAYER_BODY
+                && (result.arg() == OrderPacket.BODY_STOP || result.arg() == OrderPacket.BODY_HOLD);
         stop |= result.action() == OrderPacket.WORK_STOP || result.action() == OrderPacket.WORK_HOLD;
         if (stop) {
             clearCommandRoutes(result.ids());
@@ -212,6 +213,7 @@ public final class CommandMode {
     private static boolean isConfirmedMovement(dev.worldforge.troops.mc.OrderResultPacket result) {
         if (result.action() == OrderPacket.ORDER)
             return result.kind() == Squads.Kind.MOVE.ordinal()
+                    || result.kind() == Squads.Kind.ATTACK_MOVE.ordinal()
                     || result.kind() == Squads.Kind.PATROL.ordinal()
                     || result.kind() == Squads.Kind.ATTACK.ordinal();
         if (result.action() == OrderPacket.PLAYER_BODY)
