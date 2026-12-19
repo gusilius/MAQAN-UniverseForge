@@ -196,13 +196,22 @@ final class TroopController {
                         new Squads.ParticipantFeedback(state, reason, loaded, moving, blocked, distance));
             }
             if (alive.isEmpty()) {
+                Squads.Order nonTroopOrder = s.current();
+                boolean hasControlledTroops = canonicalRoster.stream()
+                        .anyMatch(member -> member.kind() == Squads.MemberKind.TROOP
+                                && controlled.contains(member.id()));
+                if (!hasControlledTroops && nonTroopOrder != null
+                        && TroopsMod.SQUADS.nonTroopParticipantsComplete(s, nonTroopOrder.kind())) {
+                    if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
+                }
                 if (s.current() != null) {
                     if (s.executionLoaded > 0) {
                         s.executionState = "EXECUTING";
                         s.executionReason = "Приказ обрабатывают внешние адаптеры";
                     } else if (s.executionTotal > 0) {
                         s.executionState = "WAITING";
-                        s.executionReason = "Военные сущности не загружены в активных чанках";
+                        s.executionReason = "Участники отряда не загружены в активных чанках";
                     } else {
                         s.executionState = "WAITING";
                         s.executionReason = "Ожидается исполнитель NPC или рабочего адаптера";
@@ -245,7 +254,8 @@ final class TroopController {
                     troop.engage = TroopEntity.Engage.NONE;
                     troop.getNavigation().stop();
                 }
-                TroopsMod.SQUADS.completeCurrent(s.id);
+                if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
                 continue;
             }
             if (morale(server, frame, moraleValues[frameIndex])) {
@@ -347,7 +357,8 @@ final class TroopController {
                             s.yaw = yaw;
                             s.formationLocked = true;
                         }
-                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
                     }
                 }
                 case RETREAT -> {
@@ -376,14 +387,16 @@ final class TroopController {
                         s.cz = destination[1];
                         s.yaw = yaw;
                         s.formationLocked = true;
-                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
                     }
                 }
                 case ATTACK -> {
                     UUID targetId = safeUuid(o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (!(target instanceof net.minecraft.world.entity.LivingEntity le) || !le.isAlive()) {
-                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
                         s.executionState = "COMPLETED";
                         s.executionReason = "Цель уничтожена или недоступна";
                         break;
@@ -397,7 +410,8 @@ final class TroopController {
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) {
                         FOLLOW_ANCHORS.remove(s.id);
-                        TroopsMod.SQUADS.completeCurrent(s.id);
+                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
                         s.executionState = "BLOCKED";
                         s.executionReason = "Командир или охраняемая цель не найдены";
                         s.executionBlocked = alive.size();
@@ -430,7 +444,8 @@ final class TroopController {
                     s.executionMoving = followMoving;
                     s.executionBlocked = 0;
                 }
-                default -> TroopsMod.SQUADS.completeCurrent(s.id);
+                default -> if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
+                    TroopsMod.SQUADS.completeCurrent(s.id);
             }
         }
         long elapsed = Math.max(0L, System.nanoTime() - rosterStartedAt);
