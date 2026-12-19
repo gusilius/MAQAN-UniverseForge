@@ -352,22 +352,26 @@ final class WorkerControl {
                 continue;
             }
             if (order.kind() == Squads.Kind.REFORM) {
-                double baseX = colony.cx + resident.orderX;
-                double baseZ = colony.cz + resident.orderZ;
-                double[] destination = FormationRecovery.destination(body, squad, member, baseX, baseZ,
+                double canonicalX = colony.cx + (resident.formationRecovery
+                        ? resident.formationBaseX : resident.orderX);
+                double canonicalZ = colony.cz + (resident.formationRecovery
+                        ? resident.formationBaseZ : resident.orderZ);
+                double[] destination = FormationRecovery.destination(body, squad, member, canonicalX, canonicalZ,
                         body.getYRot(), FormationRecovery.occupiedSlots(body, squad));
                 try {
                     if (resident.formationRecovery) {
-                        if (Math.abs(destination[0] - resident.orderX - colony.cx) > 0.05D
-                                || Math.abs(destination[1] - resident.orderZ - colony.cz) > 0.05D)
+                        if (Math.abs(destination[0] - canonicalX) <= 0.05D
+                                && Math.abs(destination[1] - canonicalZ) <= 0.05D) {
+                            colony.s.restoreFormationSlot(body.workerId);
+                        } else if (Math.abs(destination[0] - body.getX()) > 0.05D
+                                || Math.abs(destination[1] - body.getZ()) > 0.05D) {
                             colony.s.recoverFormationAt(body.workerId, destination[0] - colony.cx,
                                     destination[1] - colony.cz, resident.formationBaseX, resident.formationBaseZ);
-                    } else if (Math.abs(destination[0] - baseX) > 0.05D
-                            || Math.abs(destination[1] - baseZ) > 0.05D) {
+                        }
+                    } else if (Math.abs(destination[0] - canonicalX) > 0.05D
+                            || Math.abs(destination[1] - canonicalZ) > 0.05D) {
                         colony.s.recoverFormationAt(body.workerId, destination[0] - colony.cx,
                                 destination[1] - colony.cz, resident.orderX, resident.orderZ);
-                    } else if (resident.formationRecovery) {
-                        colony.s.restoreFormationSlot(body.workerId);
                     }
                 } catch (RuntimeException recoveryFailure) {
                     reasonForRecoveryFailure(squad, member, generation, recoveryFailure);
