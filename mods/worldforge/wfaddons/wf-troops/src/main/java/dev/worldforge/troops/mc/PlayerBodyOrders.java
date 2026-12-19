@@ -30,7 +30,7 @@ final class PlayerBodyOrders {
     enum Kind { MOVE, ATTACK, ATTACK_MOVE, FOLLOW, PATROL, HOLD, CHOP, BUILD }
     static final class Order {
         final Kind kind; final double x,z,anchorX,anchorZ; final UUID target; final BlockPos block;
-        List<BlockPos> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
+        List<TraversalPlanner.Node> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
         int failedPathAttempts; boolean patrolReverse;
         Order(Kind kind,double x,double z,UUID target,BlockPos block){this(kind,x,z,target,block,Double.NaN,Double.NaN);}
         Order(Kind kind,double x,double z,UUID target,BlockPos block,double anchorX,double anchorZ){
@@ -261,11 +261,16 @@ final class PlayerBodyOrders {
             player.setDeltaMovement(Vec3.ZERO);
             return;
         }
-        BlockPos next=order.path.get(1);
-        double nx=next.getX()+0.5-player.getX(),nz=next.getZ()+0.5-player.getZ(),horizontal=Math.hypot(nx,nz);
-        if(horizontal<0.24){order.path=List.copyOf(order.path.subList(1,order.path.size()));return;}
-        double step=Math.min(SPEED,horizontal),dy=Math.max(-0.12,Math.min(0.12,next.getY()-player.getY()));
-        Vec3 motion=new Vec3(nx/horizontal*step,dy,nz/horizontal*step);
+        TraversalPlanner.Node next=order.path.get(1);
+        double nx=next.x()+0.5-player.getX(),nz=next.z()+0.5-player.getZ(),horizontal=Math.hypot(nx,nz);
+        if(horizontal<0.24 && Math.abs(next.y()-player.getY())<0.45D){order.path=List.copyOf(order.path.subList(1,order.path.size()));return;}
+        double step=Math.min(SPEED,horizontal);
+        double vertical=0.0D;
+        if(next.mode()==TraversalPlanner.Mode.JUMP && player.onGround() && next.y()>player.getY()+0.25D) vertical=0.42D;
+        else if(next.mode()==TraversalPlanner.Mode.CLIMB) vertical=Math.max(-0.18D,Math.min(0.18D,next.y()+0.1D-player.getY()));
+        else if(next.mode()==TraversalPlanner.Mode.SWIM || next.mode()==TraversalPlanner.Mode.DIVE) vertical=Math.max(-0.12D,Math.min(0.12D,next.y()+0.1D-player.getY()));
+        else if(next.mode()==TraversalPlanner.Mode.WALK) vertical=Math.max(-0.12D,Math.min(0.12D,next.y()-player.getY()));
+        Vec3 motion=new Vec3(horizontal<1.0E-4D?0.0D:nx/horizontal*step,vertical,horizontal<1.0E-4D?0.0D:nz/horizontal*step);
         player.setYRot((float)Math.toDegrees(Math.atan2(-motion.x,motion.z)));
         player.move(MoverType.SELF,motion);
         // Server-side movement of ServerPlayer is not automatically reflected by the
@@ -296,47 +301,10 @@ final class PlayerBodyOrders {
         return best;
     }
 
-    private static List<BlockPos> findPath(ServerPlayer player,ServerLevel level,int goalX,int goalZ){
-        int sx=(int)Math.floor(player.getX()),sz=(int)Math.floor(player.getZ());
-        // Keep each server A* request comfortably inside the navigation horizon.
-        // Distant player-body orders advance through these 16-block waypoints.
-        int dx = goalX - sx, dz = goalZ - sz;
-        int span = Math.max(Math.abs(dx), Math.abs(dz));
-        if (span > 16) {
-            goalX = sx + (int)Math.round(dx * (16.0D / span));
-            goalZ = sz + (int)Math.round(dz * (16.0D / span));
-        }
-        BlockPos start=surface(player,level,sx,sz),goal=surface(player,level,goalX,goalZ);
-        if(start==null||goal==null)return List.of();
-        if(sx==goalX&&sz==goalZ)return List.of(start,goal);
-        PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::f));
-        Map<Long,Double> cost=new HashMap<>();Map<Long,BlockPos> came=new HashMap<>();
-        cost.put(key(sx,sz),0.0);open.add(new Node(start,0,Math.hypot(goalX-sx,goalZ-sz)));
-        BlockPos reached=null;int visited=0;int[][] dirs={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
-        while(!open.isEmpty()&&visited++<MAX_VISITED){
-            Node node=open.poll();BlockPos pos=node.pos();long current=key(pos.getX(),pos.getZ());
-            if(node.g()>cost.getOrDefault(current,Double.POSITIVE_INFINITY)+1e-6)continue;
-            if(pos.getX()==goalX&&pos.getZ()==goalZ){reached=pos;break;}
-            for(int[] dir:dirs){
-                int x=pos.getX()+dir[0],z=pos.getZ()+dir[1];BlockPos next=surface(player,level,x,z);
-                if(next==null||Math.abs(next.getY()-pos.getY())>1)continue;
-                double ng=node.g()+(dir[0]!=0&&dir[1]!=0?1.41421356:1.0)+Math.abs(next.getY()-pos.getY())*0.35;
-                long k=key(x,z);if(ng>=cost.getOrDefault(k,Double.POSITIVE_INFINITY))continue;
-                cost.put(k,ng);came.put(k,pos);open.add(new Node(next,ng,ng+Math.hypot(goalX-x,goalZ-z)));
-            }
-        }
-        if(reached==null)return List.of();
-        List<BlockPos> path=new ArrayList<>();BlockPos cursor=reached;path.add(cursor);
-        while(cursor.getX()!=sx||cursor.getZ()!=sz){cursor=came.get(key(cursor.getX(),cursor.getZ()));if(cursor==null)return List.of();path.add(cursor);}
-        Collections.reverse(path);return List.copyOf(path);
+    private static List<TraversalPlanner.Node> findPath(ServerPlayer player,ServerLevel level,int goalX,int goalZ){
+        TraversalProfile profile=TraversalProfile.player();
+        MinecraftTraversalEnvironment environment=new MinecraftTraversalEnvironment(player,profile);
+        TraversalPlanner.Result result=environment.findPath(goalX+0.5D,goalZ+0.5D,MAX_VISITED,16);
+        return result.complete()?result.path():List.of();
     }
-    private static BlockPos surface(ServerPlayer player,ServerLevel level,int x,int z){
-        BlockPos sample=new BlockPos(x,level.getMinBuildHeight()+1,z);if(!isChunkLoaded(level, sample))return null;
-        int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x,z);
-        if(y<=level.getMinBuildHeight()+1||y>=level.getMaxBuildHeight()-2)return null;
-        BlockPos feet=new BlockPos(x,y,z);AABB box=player.getBoundingBox().move(x+0.5-player.getX(),y-player.getY(),z+0.5-player.getZ());
-        if(!level.noCollision(player,box)||level.getBlockState(feet.below()).getCollisionShape(level,feet.below()).isEmpty())return null;
-        return feet;
-    }
-    private static long key(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}
 }
