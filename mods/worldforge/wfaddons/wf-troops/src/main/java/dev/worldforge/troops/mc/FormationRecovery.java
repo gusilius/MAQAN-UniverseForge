@@ -47,6 +47,8 @@ final class FormationRecovery {
         }
 
         List<double[]> occupied = reserved == null ? new ArrayList<>() : new ArrayList<>(reserved);
+        // Never let a detour consume the member's own canonical slot.
+        occupied.add(new double[]{baseX, baseZ});
         for (double[] candidate : FormationRecoveryGeometry.candidates(baseX, baseZ, yaw)) {
             double[] safe = FormationSlotAvailability.resolve((LevelReader) entity.level(), candidate, occupied);
             if (safe == null) continue;
