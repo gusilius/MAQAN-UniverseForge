@@ -43,6 +43,9 @@ public final class ExternalMobController {
     private static final String DIRECT_ORDER = "direct_order";
     private static final String QUEUED_ORDERS = "queued_orders";
     private static final String FORMATION_TARGET = "formation_target";
+    private static final String MOVEMENT_FEEDBACK = "movement_feedback";
+    private static final String FAILED_WAYPOINTS = "failed_waypoints";
+    private static final String LAST_WAYPOINT = "last_waypoint";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
     private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
@@ -746,6 +749,8 @@ public final class ExternalMobController {
         if (!(entity instanceof Mob mob)) return;
         // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
         // old goal instances and restore adapter-owned AI before a fresh lease is attached.
+        CommandLease commandLease = COMMAND_GOALS.get(mob.getUUID());
+        if (commandLease != null) commandLease.movement().persistRecoveryState();
         detachCommandGoals(mob);
         AutonomousCombatGoal autonomous = AUTONOMOUS_GOALS.remove(mob.getUUID());
         if (autonomous != null) mob.goalSelector.removeGoal(autonomous);
@@ -834,8 +839,10 @@ public final class ExternalMobController {
             // Adapter feedback is authoritative for permanent and temporary groups.
             // A completed path is not enough: verify the requested destination/target.
             net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
+            String recoveryState = data.getString(MOVEMENT_FEEDBACK);
             boolean blocked = memberOrder != null && (navigation == null
-                    || (!navigation.isDone() && navigation.isStuck()));
+                    || (!navigation.isDone() && navigation.isStuck())
+                    || "STUCK".equals(recoveryState));
             boolean moving = memberOrder != null && !blocked && navigation != null && !navigation.isDone();
             // Persistent orders are never "completed" merely because a member is close
             // to its anchor. STOP/HOLD complete only after commanded navigation has ceased.
@@ -894,9 +901,12 @@ public final class ExternalMobController {
                 }
             }
             String state = blocked ? "STUCK" : completed ? "COMPLETED"
+                    : "REPATH".equals(recoveryState) ? "REPATH"
                     : moving ? "EXECUTING" : "WAITING";
-            if (blocked && reason.isBlank()) reason = "Навигация моба сообщает о застревании";
-            else if (!blocked && !completed && !moving) reason = "Навигация ожидает следующего шага";
+            if ("STUCK".equals(recoveryState)) reason = "Застревание: исчерпаны альтернативные маршруты";
+            else if ("REPATH".equals(recoveryState)) reason = "Застревание обнаружено: строится альтернативный маршрут";
+            else if (blocked && reason.isBlank()) reason = "Навигация моба сообщает о застревании";
+            else if (!blocked && !completed && !moving && reason.isBlank()) reason = "Навигация ожидает следующего шага";
             TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                     new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
         }
@@ -928,6 +938,7 @@ public final class ExternalMobController {
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
+            loadRecoveryState();
             // Hold every ordinary movement/looking action while the mob is enlisted.
             // TargetSelector is arbitrated separately by CommandTargetGoal below.
             setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
@@ -952,10 +963,51 @@ public final class ExternalMobController {
             this.recoveryAttempts = 0;
             this.failedWaypoints.clear();
             this.lastPlannedWaypoint = null;
+            clearRecoveryState();
             this.progressX = mob.getX(); this.progressY = mob.getY(); this.progressZ = mob.getZ();
             this.lastNavigationTarget = null;
             this.lastNavigationEntity = null;
             this.lastNavigationSpeed = Double.NaN;
+        }
+
+        private void loadRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            ListTag saved = data.getList(FAILED_WAYPOINTS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i = 0; i < saved.size() && failedWaypoints.size() < 12; i++) {
+                CompoundTag point = saved.getCompound(i);
+                failedWaypoints.add(new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z")));
+            }
+            if (data.contains(LAST_WAYPOINT, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag point = data.getCompound(LAST_WAYPOINT);
+                lastPlannedWaypoint = new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z")).immutable();
+            }
+        }
+
+        private void persistRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            ListTag saved = new ListTag();
+            for (BlockPos point : failedWaypoints) {
+                CompoundTag encoded = new CompoundTag();
+                encoded.putInt("x", point.getX()); encoded.putInt("y", point.getY()); encoded.putInt("z", point.getZ());
+                saved.add(encoded);
+            }
+            data.put(FAILED_WAYPOINTS, saved);
+            if (lastPlannedWaypoint != null) {
+                CompoundTag point = new CompoundTag();
+                point.putInt("x", lastPlannedWaypoint.getX());
+                point.putInt("y", lastPlannedWaypoint.getY());
+                point.putInt("z", lastPlannedWaypoint.getZ());
+                data.put(LAST_WAYPOINT, point);
+            } else data.remove(LAST_WAYPOINT);
+            mob.getPersistentData().put(ROOT, data);
+        }
+
+        private void clearRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            data.remove(FAILED_WAYPOINTS);
+            data.remove(LAST_WAYPOINT);
+            data.remove(MOVEMENT_FEEDBACK);
+            mob.getPersistentData().put(ROOT, data);
         }
 
         // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
@@ -1053,12 +1105,16 @@ public final class ExternalMobController {
                 if (moved >= 0.04D) {
                     noProgressTicks = 0;
                     progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+                    CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                    feedback.remove(MOVEMENT_FEEDBACK);
+                    mob.getPersistentData().put(ROOT, feedback);
                 } else if (!navigation.isDone()) {
                     noProgressTicks++;
                 }
                 if (noProgressTicks >= 30 && recoveryCooldown == 0) {
                     BlockPos failed = lastPlannedWaypoint;
                     if (failed != null && failedWaypoints.size() < 12) failedWaypoints.add(failed.immutable());
+                    persistRecoveryState();
                     stopCommandNavigation();
                     noProgressTicks = 0;
                     recoveryAttempts++;
@@ -1067,11 +1123,11 @@ public final class ExternalMobController {
                     progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
                     if (recoveryAttempts >= 4 && failedWaypoints.size() >= 4) {
                         CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
-                        feedback.putString("movement_feedback", "STUCK: исчерпаны альтернативные маршруты");
+                        feedback.putString(MOVEMENT_FEEDBACK, "STUCK");
                         mob.getPersistentData().put(ROOT, feedback);
                     } else {
                         CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
-                        feedback.putString("movement_feedback", "REPATH: обнаружено застревание, ищется обход");
+                        feedback.putString(MOVEMENT_FEEDBACK, "REPATH");
                         mob.getPersistentData().put(ROOT, feedback);
                     }
                 }
@@ -1081,7 +1137,8 @@ public final class ExternalMobController {
             }
             switch (active.kind()) {
                 case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
-                    if (--repathDelay <= 0 || navigation.isDone()) {
+                    if (repathDelay > 0) repathDelay--;
+                    if (repathDelay == 0) {
                         double x = active.x(), z = active.z();
                         repathDelay = 10;
                         requestNavigation(x, mob.getY(), z, movementSpeed(), null);
@@ -1110,9 +1167,12 @@ public final class ExternalMobController {
                         if (defensive) {
                             // Defensive profile holds its ground instead of chasing beyond its guard radius.
                             stopCommandNavigation();
-                        } else if (--repathDelay <= 0 || navigation.isDone()) {
+                        } else {
+                            if (repathDelay > 0) repathDelay--;
+                            if (repathDelay == 0) {
                             repathDelay = 5;
                             requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
+                            }
                         }
                     } else {
                         stopCommandNavigation();
@@ -1135,9 +1195,12 @@ public final class ExternalMobController {
                     UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
                     Entity followed = findInMobLevel(mob, followId);
                     if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
-                            && (--repathDelay <= 0 || navigation.isDone())) {
-                        repathDelay = 10;
-                        requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
+                            ) {
+                        if (repathDelay > 0) repathDelay--;
+                        if (repathDelay == 0) {
+                            repathDelay = 10;
+                            requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
+                        }
                     } else if (followed == null || followed == mob) stopCommandNavigation();
                     if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
                 }
