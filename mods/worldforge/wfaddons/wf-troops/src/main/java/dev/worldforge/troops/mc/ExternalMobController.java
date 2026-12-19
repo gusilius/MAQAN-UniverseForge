@@ -680,6 +680,7 @@ public final class ExternalMobController {
         lease.targeting().update(order);
     }
     private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
+        CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
             acquireCustomAi(mob);
             CommandGoal movement = new CommandGoal(mob);
