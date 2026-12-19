@@ -271,7 +271,7 @@ final class PlayerBodyOrders {
                 }
                 return;
             }
-            order.failedPathAttempts=0;
+            // Recovery attempts are cleared only after measurable movement progress.
         }
         if(order.path.size()<2){
             order.path=List.of();
