@@ -1525,32 +1525,50 @@ public final class ThemeManager {
     }
 
     /**
-     * Eight portrait sockets in the central wooden roster board:
-     * two rows by four columns. Coordinates use the actual 2119x480 artwork.
+     * Four live portrait sockets on the central wooden roster board.
+     * They use the same 128:171 unit-frame aspect ratio and the exact fitted
+     * 2119x480 console transform as the minimap and command buttons.
      */
     public static synchronized int rtsUnitSlotCount(int width, int height) {
         initialize();
-        // The tall skull alcove is the dedicated selected-unit portrait socket.
-        // Keep one focused portrait here; additional selected units are represented by the +N counter.
-        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 1 : 0;
+        return manifestValid && ORK_CONSOLE != null && width > 0 && height > 0 ? 4 : 0;
     }
 
     public static synchronized int[] rtsUnitSlotBounds(int width, int height, int index) {
         initialize();
-        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0 || index != 0)
+        if (!manifestValid || ORK_CONSOLE == null || width <= 0 || height <= 0
+                || index < 0 || index >= rtsUnitSlotCount(width, height))
             return new int[]{0, 0, 0, 0};
         int[] art = orkConsoleArtworkBounds(width, height);
         if (art[2] <= 0 || art[3] <= 0) return new int[]{0, 0, 0, 0};
-        // Portrait frame belongs in the tall recessed skull alcove, not on the
-        // central wooden plank. The source aspect ratio is preserved by the renderer.
-        // Match the 128x171 Ork-Unit.png frame's native aspect ratio. The
-        // former 150x195 rectangle stretched the portrait rim horizontally.
-        int sx = 628, sy = 126, sw = 146, sh = 195;
-        int x = Math.round(art[0] + sx / (float) ORK_CONSOLE.width() * art[2]);
-        int y = Math.round(art[1] + sy / (float) ORK_CONSOLE.height() * art[3]);
-        int w = Math.max(1, Math.round(sw / (float) ORK_CONSOLE.width() * art[2]));
-        int h = Math.max(1, Math.round(sh / (float) ORK_CONSOLE.height() * art[3]));
-        return applyUserBounds("portrait", width, height, new int[]{x, y, w, h});
+
+        // Four equally sized cards occupy the empty roster plank between the
+        // portrait alcove and the command sockets. Their complete frames remain
+        // inside the 2119x480 artwork; no screen-edge offsets or legacy panel
+        // coordinates are mixed into this source-image coordinate system.
+        int sourceX = 790 + index * 202, sourceY = 108;
+        int sourceW = 180, sourceH = 240;
+        int x = Math.round(art[0] + sourceX / (float) ORK_CONSOLE.width() * art[2]);
+        int y = Math.round(art[1] + sourceY / (float) ORK_CONSOLE.height() * art[3]);
+        int w = Math.max(1, Math.round(sourceW / (float) ORK_CONSOLE.width() * art[2]));
+        int h = Math.max(1, Math.round(sourceH / (float) ORK_CONSOLE.height() * art[3]));
+        int[] defaultFirst = {
+                Math.round(art[0] + 790 / (float) ORK_CONSOLE.width() * art[2]),
+                y, w, h
+        };
+        int[] configuredFirst = applyUserBounds("portrait", width, height, defaultFirst);
+        // The layout editor's single portrait control moves/resizes the complete
+        // card rail as one unit, so customization can never stack the four cards
+        // on top of each other.
+        double sx = configuredFirst[2] / (double) Math.max(1, defaultFirst[2]);
+        double sy = configuredFirst[3] / (double) Math.max(1, defaultFirst[3]);
+        int configuredX = configuredFirst[0] + (int) Math.round((x - defaultFirst[0]) * sx);
+        int configuredY = configuredFirst[1] + (int) Math.round((y - defaultFirst[1]) * sy);
+        int configuredW = Math.max(1, (int) Math.round(w * sx));
+        int configuredH = Math.max(1, (int) Math.round(h * sy));
+        return new int[]{Math.max(0, Math.min(width - configuredW, configuredX)),
+                Math.max(0, Math.min(height - configuredH, configuredY)),
+                Math.min(width, configuredW), Math.min(height, configuredH)};
     }
 
     private static void drawChromeElement(GuiGraphics graphics, String element,
