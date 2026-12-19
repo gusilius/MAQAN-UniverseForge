@@ -747,6 +747,13 @@ public final class Squads {
         return commandUnits(owner, troopIds, otherMembers, physicalEntityIds, order, false, true);
     }
 
+    /** Immediate/queued unified command for selected troops, Characters, workers and adopted mobs. */
+    public Squad commandMixedUnits(String owner, Collection<String> troopIds,
+                                   Collection<MemberRef> otherMembers,
+                                   Map<MemberRef, String> physicalEntityIds, Order order, boolean queue) {
+        return commandUnits(owner, troopIds, otherMembers, physicalEntityIds, order, queue, true);
+    }
+
     private Squad commandUnits(String owner, Collection<String> units, Order o, boolean queue, boolean forceOverlay) {
         return commandUnits(owner, units, List.of(), Map.of(), o, queue, forceOverlay);
     }
@@ -779,7 +786,8 @@ public final class Squads {
             String previousId = transientByRosterMember.get(member);
             Squad previous = previousId == null ? null : squads.get(previousId);
             if ((canonical != null && owner.equals(canonical.owner))
-                    || (previous != null && previous.transientSelection && owner.equals(previous.owner)))
+                    || (previous != null && previous.transientSelection && owner.equals(previous.owner))
+                    || physicalEntityIds.containsKey(member))
                 selected.add(member);
         }
         if (selected.isEmpty()) return null;
