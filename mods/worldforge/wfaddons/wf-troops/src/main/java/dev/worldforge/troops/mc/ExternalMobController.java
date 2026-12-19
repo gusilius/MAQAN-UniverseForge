@@ -949,6 +949,13 @@ public final class ExternalMobController {
             String normalizedOwner = assignedOwner == null ? "" : assignedOwner;
             if (java.util.Objects.equals(this.order, next)
                     && this.role.equals(normalizedRole) && this.owner.equals(normalizedOwner)) return;
+            boolean resumingPersistedOrder = false;
+            if (this.order == null && next != null) {
+                CompoundTag persisted = mob.getPersistentData().getCompound(ROOT);
+                resumingPersistedOrder = persisted.getString(SQUAD).isBlank()
+                        ? persisted.getCompound(DIRECT_ORDER).equals(encodeOrder(next))
+                        : !persisted.getString(SQUAD).isBlank();
+            }
             this.order = next;
             this.role = normalizedRole;
             this.owner = normalizedOwner;
@@ -960,10 +967,12 @@ public final class ExternalMobController {
             this.repathDelay = 0;
             this.noProgressTicks = 0;
             this.recoveryCooldown = 0;
-            this.recoveryAttempts = 0;
-            this.failedWaypoints.clear();
-            this.lastPlannedWaypoint = null;
-            clearRecoveryState();
+            if (!resumingPersistedOrder) {
+                this.recoveryAttempts = 0;
+                this.failedWaypoints.clear();
+                this.lastPlannedWaypoint = null;
+                clearRecoveryState();
+            }
             this.progressX = mob.getX(); this.progressY = mob.getY(); this.progressZ = mob.getZ();
             this.lastNavigationTarget = null;
             this.lastNavigationEntity = null;
@@ -1065,6 +1074,7 @@ public final class ExternalMobController {
                         TraversalPlanner.Node waypoint = route.path().get(1);
                         lastPlannedWaypoint = new BlockPos(waypoint.x(), waypoint.y(), waypoint.z()).immutable();
                         failedWaypoints.remove(lastPlannedWaypoint);
+                        persistRecoveryState();
                         x = waypoint.x() + 0.5D;
                         y = waypoint.y();
                         z = waypoint.z() + 0.5D;
