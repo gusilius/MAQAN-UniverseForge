@@ -376,6 +376,40 @@ class SquadRosterTest {
 
 
     @Test
+    void mixedPartialOverlayReservesCanonicalSlotsAndAllocatesStandaloneMember() {
+        Squads squads = new Squads();
+        Squads.Squad canonical = squads.create("owner", "Mixed", java.util.List.of("a", "b"));
+        Squads.MemberRef npc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc-canonical");
+        assertTrue(squads.addMember(canonical.id, npc));
+        int a = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a"));
+        int b = squads.ensureFormationSlot(canonical.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b"));
+        int n = squads.ensureFormationSlot(canonical.id, npc);
+        Squads.MemberRef standalone = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, "mob-standalone");
+
+        Squads.Squad overlay = squads.commandMixedUnits("owner", java.util.List.of("a"),
+                java.util.List.of(standalone), java.util.Map.of(standalone, "physical-mob"),
+                new Squads.Order(Squads.Kind.MOVE, 24, 32, ""), false);
+
+        assertNotNull(overlay);
+        assertTrue(overlay.transientSelection);
+        assertEquals(2, overlay.roster.size());
+        assertEquals(4, overlay.formationSlots.size(),
+                "overlay must reserve every canonical source slot and allocate one standalone slot");
+        assertEquals(a, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "a")));
+        assertEquals(b, squads.ensureFormationSlot(overlay.id,
+                new Squads.MemberRef(Squads.MemberKind.TROOP, "b")));
+        assertEquals(n, squads.ensureFormationSlot(overlay.id, npc));
+        assertEquals(4, new java.util.HashSet<>(overlay.formationSlots.values()).size(),
+                "selected and reserved slots must remain collision-free");
+        assertEquals(java.util.List.of("a", "b"), canonical.members);
+        assertTrue(squads.rosterOf(canonical.id).contains(npc),
+                "temporary mixed selection must not rewrite canonical membership");
+    }
+
+    @Test
     void multiSquadBattleGroupIsOneTemporaryControllerAndKeepsBaseSquads() {
         Squads squads = new Squads();
         Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
