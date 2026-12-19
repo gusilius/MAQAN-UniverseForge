@@ -1546,14 +1546,14 @@ public final class ThemeManager {
         // portrait alcove and the command sockets. Their complete frames remain
         // inside the 2119x480 artwork; no screen-edge offsets or legacy panel
         // coordinates are mixed into this source-image coordinate system.
-        int sourceX = 790 + index * 202, sourceY = 108;
-        int sourceW = 180, sourceH = 240;
+        int sourceX = 805 + index * 202, sourceY = 153;
+        int sourceW = 150, sourceH = 150;
         int x = Math.round(art[0] + sourceX / (float) ORK_CONSOLE.width() * art[2]);
         int y = Math.round(art[1] + sourceY / (float) ORK_CONSOLE.height() * art[3]);
         int w = Math.max(1, Math.round(sourceW / (float) ORK_CONSOLE.width() * art[2]));
         int h = Math.max(1, Math.round(sourceH / (float) ORK_CONSOLE.height() * art[3]));
         int[] defaultFirst = {
-                Math.round(art[0] + 790 / (float) ORK_CONSOLE.width() * art[2]),
+                Math.round(art[0] + 805 / (float) ORK_CONSOLE.width() * art[2]),
                 y, w, h
         };
         int[] configuredFirst = applyUserBounds("portrait", width, height, defaultFirst);
