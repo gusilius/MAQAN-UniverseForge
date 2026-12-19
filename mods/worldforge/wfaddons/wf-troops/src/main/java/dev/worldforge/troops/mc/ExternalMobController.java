@@ -827,10 +827,24 @@ public final class ExternalMobController {
                 if (data.getBoolean("formation_completed")) memberOrder = null;
                 else if (data.contains(FORMATION_TARGET)) {
                     CompoundTag formation = data.getCompound(FORMATION_TARGET);
-                    memberOrder = new Squads.Order(Squads.Kind.REFORM, formation.getDouble("x"), formation.getDouble("z"), "");
+                    double baseX = formation.getDouble("x"), baseZ = formation.getDouble("z");
+                    double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
+                            mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
+                    CompoundTag active = data.getCompound("formation_active_target");
+                    if (active.isEmpty() || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
+                            || Math.abs(active.getDouble("z") - destination[1]) > 0.05D) {
+                        CompoundTag nextActive = new CompoundTag();
+                        nextActive.putDouble("x", destination[0]);
+                        nextActive.putDouble("z", destination[1]);
+                        data.put("formation_active_target", nextActive);
+                        mob.getPersistentData().put(ROOT, data);
+                    }
+                    memberOrder = new Squads.Order(Squads.Kind.REFORM, destination[0], destination[1], "");
                 }
             } else {
                 data.remove(FORMATION_TARGET);
+                data.remove("formation_active_target");
+                data.remove("wf_troops_formation_recovery");
                 data.remove("formation_completed");
                 mob.getPersistentData().put(ROOT, data);
             }
