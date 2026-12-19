@@ -257,7 +257,7 @@ public final class Formations {
         List<Integer> cavalry = new ArrayList<>();
         List<Integer> remainingUnits = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            if (roleGroup(roles.get(i)) == 1) cavalry.add(i);
+            if (roleGroup(roles.get(i)) == 4) cavalry.add(i);
             else remainingUnits.add(i);
         }
         List<Integer> flankSlots = new ArrayList<>(Arrays.asList(slotOrder));
