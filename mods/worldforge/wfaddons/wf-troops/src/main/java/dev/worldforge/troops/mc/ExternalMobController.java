@@ -981,6 +981,26 @@ public final class ExternalMobController {
                     && java.util.Objects.equals(targetId, lastNavigationEntity)
                     && Math.abs(speed - lastNavigationSpeed) < 0.001
                     && !mob.getNavigation().isDone()) return;
+
+            // Ground participants use the shared 3D planner to choose a safe next
+            // waypoint, while their native PathNavigation/MoveControl still performs
+            // collision handling, jumping and species-specific motion. Moving targets,
+            // aquatic mobs and flyers remain on their native navigation implementation.
+            if (target == null && mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation) {
+                TraversalProfile traversal = CommandMovementCapabilities.profile(mob);
+                if (traversal.walk()) {
+                    MinecraftTraversalEnvironment environment = new MinecraftTraversalEnvironment(mob, traversal);
+                    TraversalPlanner.Result route = environment.findPath(x, z, 640, 12);
+                    if (route.complete() && route.path().size() > 1) {
+                        TraversalPlanner.Node waypoint = route.path().get(1);
+                        x = waypoint.x() + 0.5D;
+                        y = waypoint.y();
+                        z = waypoint.z() + 0.5D;
+                    }
+                    // If the bounded planner cannot produce a route, preserve the
+                    // existing native navigation fallback instead of freezing a mob.
+                }
+            }
             if (target == null) mob.getNavigation().moveTo(x, y, z, speed);
             else mob.getNavigation().moveTo(target, speed);
             lastNavigationTarget = destination.immutable();
