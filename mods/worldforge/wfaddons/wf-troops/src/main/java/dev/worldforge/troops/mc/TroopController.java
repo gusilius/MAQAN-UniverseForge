@@ -394,11 +394,19 @@ final class TroopController {
                 case ATTACK -> {
                     UUID targetId = safeUuid(o.target());
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
+                    if (target == null) {
+                        // A missing entity may be in an unloaded chunk/dimension.
+                        // Keep the order active so it can resume when the target is materialized.
+                        s.executionState = "WAITING";
+                        s.executionReason = "Ожидается загрузка цели атаки";
+                        s.executionWaiting = Math.max(1, s.executionWaiting);
+                        break;
+                    }
                     if (!(target instanceof net.minecraft.world.entity.LivingEntity le) || !le.isAlive()) {
                         if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
-                    TroopsMod.SQUADS.completeCurrent(s.id);
+                            TroopsMod.SQUADS.completeCurrent(s.id);
                         s.executionState = "COMPLETED";
-                        s.executionReason = "Цель уничтожена или недоступна";
+                        s.executionReason = "Цель уничтожена";
                         break;
                     }
                     for (TroopEntity t : alive) { t.hasDest = false; t.forced = target.getUUID(); t.engage = TroopEntity.Engage.FULL; }
@@ -410,11 +418,11 @@ final class TroopController {
                     Entity target = targetId == null ? null : TroopsMod.find(targetId);
                     if (target == null) {
                         FOLLOW_ANCHORS.remove(s.id);
-                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind()))
-                    TroopsMod.SQUADS.completeCurrent(s.id);
-                        s.executionState = "BLOCKED";
-                        s.executionReason = "Командир или охраняемая цель не найдены";
-                        s.executionBlocked = alive.size();
+                        // FOLLOW/GUARD are persistent. An unloaded commander/guard target
+                        // is a wait condition, not completion or a permanent navigation fault.
+                        s.executionState = "WAITING";
+                        s.executionReason = "Ожидается загрузка командира или охраняемой цели";
+                        s.executionWaiting = Math.max(1, s.executionWaiting);
                         break;
                     }
                     FollowAnchor anchor = followAnchor(s, target, o.kind());
