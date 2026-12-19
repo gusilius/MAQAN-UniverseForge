@@ -122,6 +122,16 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
                 node.z() + 0.5D - width / 2.0D, node.x() + 0.5D + width / 2.0D,
                 node.y() + height, node.z() + 0.5D + width / 2.0D);
         if (!level.noCollision(entity, body)) return false;
+        int occupiedTop = Math.min(level.getMaxBuildHeight() - 1, node.y() + (int) Math.ceil(height));
+        for (int scanY = node.y(); scanY <= occupiedTop; scanY++) {
+            BlockState occupied = level.getBlockState(new BlockPos(node.x(), scanY, node.z()));
+            FluidState occupiedFluid = occupied.getFluidState();
+            if (occupied.is(Blocks.LAVA) || occupiedFluid.is(FluidTags.LAVA)
+                    || occupied.is(Blocks.FIRE) || occupied.is(Blocks.SOUL_FIRE)
+                    || occupied.is(Blocks.CACTUS) || occupied.is(Blocks.MAGMA_BLOCK)
+                    || occupied.is(Blocks.CAMPFIRE) || occupied.is(Blocks.SOUL_CAMPFIRE)
+                    || occupied.is(Blocks.SWEET_BERRY_BUSH) || occupied.is(Blocks.POWDER_SNOW)) return false;
+        }
 
         return switch (node.mode()) {
             case WALK, JUMP -> !feetState.getFluidState().is(FluidTags.LAVA)
@@ -173,7 +183,7 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
         if (!isChunkLoaded(x, z)) return;
         TraversalPlanner.Node next = nodeAt(x, y, z, preferredMode(x, y, z));
         if (dy > 0) next = nodeAt(x, y, z, mode);
-        if (!isSafe(next, capabilities)) return;
+        if (!isSafe(next, capabilities) || !transitionClear(from, x, y, z, capabilities)) return;
         if (dx != 0 && dz != 0) {
             TraversalPlanner.Node sideA = nodeAt(from.x() + dx, from.y(), from.z(), TraversalPlanner.Mode.WALK);
             TraversalPlanner.Node sideB = nodeAt(from.x(), from.y(), from.z() + dz, TraversalPlanner.Mode.WALK);
@@ -182,6 +192,20 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double hazard = dy < 0 ? Math.max(0.0D, Math.abs(dy) - 1.0D) * 1.75D : 0.0D;
         edges.add(new TraversalPlanner.Edge(next, Math.max(0.1D, distance), hazard));
+    }
+
+    private boolean transitionClear(TraversalPlanner.Node from, int x, int y, int z,
+                                    TraversalProfile capabilities) {
+        int direction = Integer.compare(y, from.y());
+        if (direction == 0) return true;
+        for (int scanY = from.y() + direction; scanY != y + direction; scanY += direction) {
+            if (scanY <= level.getMinBuildHeight() || scanY >= level.getMaxBuildHeight() - 1) return false;
+            AABB body = new AABB(x + 0.5D - width / 2.0D, scanY,
+                    z + 0.5D - width / 2.0D, x + 0.5D + width / 2.0D,
+                    scanY + height, z + 0.5D + width / 2.0D);
+            if (!level.noCollision(entity, body)) return false;
+        }
+        return true;
     }
 
     private void addFluidEdge(List<TraversalPlanner.Edge> edges, TraversalPlanner.Node from,
