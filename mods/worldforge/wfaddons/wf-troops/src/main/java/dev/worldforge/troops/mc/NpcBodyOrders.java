@@ -14,6 +14,8 @@ import java.util.UUID;
 
 /** Optional bridge to player-owned wf_people bodies; reflection keeps wf_people optional. */
 final class NpcBodyOrders {
+    private static final String FORMATION_TARGET = "worldforge_npc_formation_target";
+
     private NpcBodyOrders() {}
 
     private static boolean isNpc(Entity entity) {
@@ -227,7 +229,13 @@ final class NpcBodyOrders {
             }
             String failure = invoke(entity, "commandFormationHold",
                     new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
-            if (failure == null) accepted++;
+            if (failure == null) {
+                net.minecraft.nbt.CompoundTag target = new net.minecraft.nbt.CompoundTag();
+                target.putDouble("x", destination[0]);
+                target.putDouble("z", destination[1]);
+                entity.getPersistentData().put(FORMATION_TARGET, target);
+                accepted++;
+            }
             else {
                 rejected++;
                 if (diagnostics.size() < 4) diagnostics.add(entity.getName().getString() + ": " + failure);
@@ -274,10 +282,13 @@ final class NpcBodyOrders {
                 continue;
             }
             if (order == null) {
+                mob.getPersistentData().remove(FORMATION_TARGET);
                 TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
                         new Squads.ParticipantFeedback("IDLE", "", true, false, false, -1.0D));
                 continue;
             }
+            net.minecraft.nbt.CompoundTag persistent = mob.getPersistentData();
+            if (order.kind() != Squads.Kind.REFORM) persistent.remove(FORMATION_TARGET);
 
             net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
             boolean moving = navigation != null && !navigation.isDone();
@@ -287,8 +298,15 @@ final class NpcBodyOrders {
             String reason = "";
             switch (order.kind()) {
                 case MOVE, RETREAT, REFORM, ATTACK_MOVE, PATROL -> {
-                    distance = Math.sqrt(mob.distanceToSqr(order.x(), mob.getY(), order.z()));
+                    double targetX = order.x(), targetZ = order.z();
+                    if (order.kind() == Squads.Kind.REFORM && persistent.contains(FORMATION_TARGET)) {
+                        net.minecraft.nbt.CompoundTag target = persistent.getCompound(FORMATION_TARGET);
+                        targetX = target.getDouble("x");
+                        targetZ = target.getDouble("z");
+                    }
+                    distance = Math.sqrt(mob.distanceToSqr(targetX, mob.getY(), targetZ));
                     completed = distance <= 1.5D && !moving;
+                    if (completed && order.kind() == Squads.Kind.REFORM) persistent.remove(FORMATION_TARGET);
                 }
                 case FOLLOW -> {
                     UUID targetId = parseTarget(order.target(), squad.owner);
