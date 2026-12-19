@@ -323,6 +323,7 @@ final class WorkerControl {
                                 false, false, -1.0D));
                 continue;
             }
+            CommandMovementCapabilities.prepare(body);
             Colony colony = body.colony();
             Worker resident = body.worker();
             if (colony == null || resident == null) {
