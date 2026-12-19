@@ -637,8 +637,8 @@ public final class Squads {
 
     public String recipientEntityId(Squad squad, MemberRef member) {
         if (squad == null || member == null) return "";
-        if (member.kind() == MemberKind.TROOP || member.kind() == MemberKind.EXTERNAL_MOB)
-            return member.id();
+        if (member.kind() == MemberKind.TROOP || member.kind() == MemberKind.EXTERNAL_MOB
+                || member.kind() == MemberKind.PLAYER_BODY) return member.id();
         return squad.recipientEntities.getOrDefault(member, "");
     }
 
