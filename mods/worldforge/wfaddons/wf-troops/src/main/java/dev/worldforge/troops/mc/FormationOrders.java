@@ -104,8 +104,11 @@ final class FormationOrders {
         String owner = player.getUUID().toString();
         for (String raw : packet.ids()) {
             Entity entity;
-            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
-            catch (RuntimeException invalid) { entity = null; }
+            try {
+                UUID requested = UUID.fromString(raw);
+                entity = requested.equals(player.getUUID())
+                        ? player : player.serverLevel().getEntity(requested);
+            } catch (RuntimeException invalid) { entity = null; }
             if (entity == null || !seenEntities.add(entity.getUUID())) continue;
             Squads.MemberRef member = null;
             if (entity == player && player.isAlive()) {
