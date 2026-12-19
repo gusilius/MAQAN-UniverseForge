@@ -26,15 +26,18 @@ final class PlayerBodyOrders {
                 net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
     }
 
-    private enum Kind { MOVE, ATTACK, CHOP, BUILD }
+    private enum Kind { MOVE, ATTACK, ATTACK_MOVE, FOLLOW, PATROL, HOLD, CHOP, BUILD }
     private static final Map<UUID,Order> ORDERS=new HashMap<>();
     private static final int MAX_VISITED=2600;
     private static final double SPEED=0.19;
     private static final class Order {
-        final Kind kind; final double x,z; final UUID target; final BlockPos block;
+        final Kind kind; final double x,z,anchorX,anchorZ; final UUID target; final BlockPos block;
         List<BlockPos> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
-        int failedPathAttempts;
-        Order(Kind kind,double x,double z,UUID target,BlockPos block){this.kind=kind;this.x=x;this.z=z;this.target=target;this.block=block;}
+        int failedPathAttempts; boolean patrolReverse;
+        Order(Kind kind,double x,double z,UUID target,BlockPos block){this(kind,x,z,target,block,Double.NaN,Double.NaN);}
+        Order(Kind kind,double x,double z,UUID target,BlockPos block,double anchorX,double anchorZ){
+            this.kind=kind;this.x=x;this.z=z;this.target=target;this.block=block;this.anchorX=anchorX;this.anchorZ=anchorZ;
+        }
     }
     private record Node(BlockPos pos,double g,double f) {}
     private PlayerBodyOrders(){}
@@ -47,10 +50,22 @@ final class PlayerBodyOrders {
         if (action == OrderPacket.BODY_STOP) {
             ORDERS.remove(player.getUUID());
             player.setDeltaMovement(Vec3.ZERO);
-            return ActionResult.ok("Персонаж остановлен");
+            return ActionResult.ok("Персонаж остановлен; приказ снят");
+        }
+        if (action == OrderPacket.BODY_HOLD) {
+            ORDERS.put(player.getUUID(),new Order(Kind.HOLD,player.getX(),player.getZ(),null,null));
+            player.setDeltaMovement(Vec3.ZERO);
+            return ActionResult.ok("Персонаж удерживает текущую позицию");
         }
         Order order;
         if(action==OrderPacket.BODY_MOVE)order=new Order(Kind.MOVE,packet.x(),packet.z(),null,null);
+        else if(action==OrderPacket.BODY_ATTACK_MOVE)order=new Order(Kind.ATTACK_MOVE,packet.x(),packet.z(),null,null);
+        else if(action==OrderPacket.BODY_FOLLOW){
+            UUID target;try{target=UUID.fromString(packet.target());}catch(RuntimeException ex){return ActionResult.fail("Цель следования не найдена");}
+            if(target.equals(player.getUUID()))return ActionResult.fail("Нельзя приказать персонажу следовать за самим собой");
+            order=new Order(Kind.FOLLOW,0,0,target,null);
+        }
+        else if(action==OrderPacket.BODY_PATROL)order=new Order(Kind.PATROL,packet.x(),packet.z(),null,null,player.getX(),player.getZ());
         else if(action==OrderPacket.BODY_ATTACK){
             UUID target;try{target=UUID.fromString(packet.target());}catch(RuntimeException ex){return ActionResult.fail("Цель атаки не найдена");}
             order=new Order(Kind.ATTACK,0,0,target,null);
@@ -61,7 +76,7 @@ final class PlayerBodyOrders {
             }catch(NumberFormatException ex){return ActionResult.fail("Неверные координаты блока");}
         }
         ORDERS.put(player.getUUID(),order);
-        String accepted = switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";};
+        String accepted = switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case ATTACK_MOVE->"Персонаж получил приказ атаковать по пути";case FOLLOW->"Персонаж следует за выбранной целью";case PATROL->"Персонаж патрулирует маршрут";case HOLD->"Персонаж удерживает позицию";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";};
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(accepted), true);
         return ActionResult.ok(accepted);
     }
@@ -89,6 +104,33 @@ final class PlayerBodyOrders {
                 return;
             }
             moveToward(player,level,order,approach.getX()+0.5,approach.getZ()+0.5,0.9);return;
+        }
+        if(order.kind==Kind.HOLD){player.setDeltaMovement(Vec3.ZERO);return;}
+        if(order.kind==Kind.FOLLOW){
+            Entity followed=level.getEntity(order.target);
+            if(!(followed instanceof LivingEntity target)||!target.isAlive()||target==player){
+                ORDERS.remove(player.getUUID());player.setDeltaMovement(Vec3.ZERO);
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal("Следование прекращено: цель недоступна"),true);return;
+            }
+            if(level.getGameTime()-order.lastPathTick>=10){order.path=List.of();order.lastPathTick=level.getGameTime()-30;}
+            moveToward(player,level,order,target.getX(),target.getZ(),2.5);return;
+        }
+        if(order.kind==Kind.ATTACK_MOVE){
+            LivingEntity enemy=level.getEntitiesOfClass(LivingEntity.class,player.getBoundingBox().inflate(3.0D),
+                    candidate->candidate!=player&&candidate.isAlive()&&candidate instanceof net.minecraft.world.entity.monster.Enemy
+                            &&!(candidate instanceof net.minecraft.world.entity.player.Player))
+                    .stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+            if(enemy!=null&&player.distanceTo(enemy)<=3.0D){
+                player.setDeltaMovement(Vec3.ZERO);
+                if(level.getGameTime()-order.lastActionTick>=12){player.attack(enemy);order.lastActionTick=level.getGameTime();}
+                return;
+            }
+            moveToward(player,level,order,order.x,order.z,1.25);return;
+        }
+        if(order.kind==Kind.PATROL){
+            double tx=order.patrolReverse?order.anchorX:order.x,tz=order.patrolReverse?order.anchorZ:order.z;
+            if(Math.hypot(tx-player.getX(),tz-player.getZ())<=1.25D){order.patrolReverse=!order.patrolReverse;order.path=List.of();}
+            moveToward(player,level,order,tx,tz,1.25);return;
         }
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
         BlockPos target=order.block;
