@@ -666,6 +666,7 @@ public final class ExternalMobController {
     }
 
     private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
+        CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
             acquireCustomAi(mob);
             CommandGoal movement = new CommandGoal(mob);
