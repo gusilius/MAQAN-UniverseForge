@@ -54,20 +54,8 @@ final class TroopController {
         // it. The canonical slot index and formation yaw/front are never rewritten.
         List<double[]> occupied = new ArrayList<>(reserved);
         occupied.add(assigned);
-        double forwardX = Math.sin(Math.toRadians(yaw));
-        double forwardZ = -Math.cos(Math.toRadians(yaw));
-        double sideX = Math.cos(Math.toRadians(yaw));
-        double sideZ = Math.sin(Math.toRadians(yaw));
-        double[][] offsets = {
-                {forwardX * 2.2D, forwardZ * 2.2D},
-                {-forwardX * 2.2D, -forwardZ * 2.2D},
-                {sideX * 2.2D, sideZ * 2.2D},
-                {-sideX * 2.2D, -sideZ * 2.2D},
-                {forwardX * 1.6D + sideX * 1.6D, forwardZ * 1.6D + sideZ * 1.6D},
-                {forwardX * 1.6D - sideX * 1.6D, forwardZ * 1.6D - sideZ * 1.6D}
-        };
-        for (double[] offset : offsets) {
-            double[] desired = new double[]{assigned[0] + offset[0], assigned[1] + offset[1]};
+        for (double[] desired : dev.worldforge.troops.FormationRecoveryGeometry.candidates(
+                assigned[0], assigned[1], yaw)) {
             double[] safe = dev.worldforge.troops.FormationSlotAvailability.resolve(level, desired, occupied);
             if (safe == null) continue;
             RECOVERY_SLOTS.put(key, new RecoverySlot(generation, safe[0], safe[1]));
