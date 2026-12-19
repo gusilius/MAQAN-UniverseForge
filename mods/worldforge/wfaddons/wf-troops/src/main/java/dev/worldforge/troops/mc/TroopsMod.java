@@ -2552,55 +2552,75 @@ public class TroopsMod {
             sendOrderResult(player, order, false, "Некорректный адрес иерархии");
             return;
         }
-        String kind = parts[0], key = parts[1];
-        ArmyHierarchy.DispatchStats stats;
+        String scope = parts[0], key = parts[1];
         try {
+            if (actionPersistenceBlocked) throw new IllegalStateException(
+                    "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             Squads.Order command = new Squads.Order(Squads.Kind.values()[order.kind()],
                     order.x(), order.z(), "");
-            if ("army".equals(kind)) {
+            ArmyHierarchy.DispatchStats[] dispatched = {new ArmyHierarchy.DispatchStats(0, 0, 0)};
+            List<String> affectedSquads = new ArrayList<>();
+            ArmyHierarchy.ArmyNode army;
+            ArmyHierarchy.Corps corps = null;
+            ArmyHierarchy.Division division = null;
+            MapData currentMap = EditorManager.dataFor(player.serverLevel());
+            if ("army".equals(scope)) {
                 String[] identity = key.split("/", -1);
                 if (identity.length != 3) throw new IllegalArgumentException("Некорректный ключ армии");
                 dev.worldforge.mod.identity.WorldId world = dev.worldforge.mod.identity.WorldId.parse(identity[0]);
                 String mapId = new String(java.util.Base64.getUrlDecoder().decode(identity[1]),
                         java.nio.charset.StandardCharsets.UTF_8);
                 ArmyRef ref = new ArmyRef(world, mapId, Integer.parseInt(identity[2]));
-                ArmyHierarchy.ArmyNode army = HIERARCHY.army(ref);
-                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+                army = HIERARCHY.army(ref);
                 if (army == null || !player.getUUID().toString().equals(army.owner)
                         || currentMap == null || !currentMap.name.equals(ref.mapId()))
                     throw new IllegalArgumentException("Армия не найдена или недоступна");
                 for (String corpsId : army.corpsIds) {
-                    ArmyHierarchy.Corps corps = HIERARCHY.corps(corpsId);
-                    if (corps != null) for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
+                    ArmyHierarchy.Corps child = HIERARCHY.corps(corpsId);
+                    if (child != null) affectedSquads.addAll(child.squadIds);
                 }
-                stats = HIERARCHY.commandArmy(ref, SQUADS, command, order.queue(), DELEGATION);
-            } else if ("corps".equals(kind)) {
-                ArmyHierarchy.Corps corps = HIERARCHY.corps(key);
-                ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
-                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+            } else if ("corps".equals(scope)) {
+                corps = HIERARCHY.corps(key);
+                army = corps == null ? null : HIERARCHY.army(corps.armyRef);
                 if (army == null || !player.getUUID().toString().equals(army.owner)
                         || currentMap == null || !currentMap.name.equals(army.ref.mapId()))
                     throw new IllegalArgumentException("Корпус не найден или недоступен");
-                for (String squadId : corps.squadIds) DELEGATION.reclaim(squadId);
-                stats = HIERARCHY.commandCorps(key, SQUADS, command, order.queue(), DELEGATION);
-            } else if ("division".equals(kind)) {
-                ArmyHierarchy.Division division = HIERARCHY.division(key);
-                ArmyHierarchy.Corps corps = division == null ? null : HIERARCHY.corps(division.corpsId);
-                ArmyHierarchy.ArmyNode army = corps == null ? null : HIERARCHY.army(corps.armyRef);
-                MapData currentMap = EditorManager.dataFor(player.serverLevel());
+                affectedSquads.addAll(corps.squadIds);
+            } else if ("division".equals(scope)) {
+                division = HIERARCHY.division(key);
+                corps = division == null ? null : HIERARCHY.corps(division.corpsId);
+                army = corps == null ? null : HIERARCHY.army(corps.armyRef);
                 if (army == null || !player.getUUID().toString().equals(army.owner)
                         || currentMap == null || !currentMap.name.equals(army.ref.mapId()))
                     throw new IllegalArgumentException("Дивизия не найдена или недоступна");
-                for (String squadId : division.squadIds) DELEGATION.reclaim(squadId);
-                stats = HIERARCHY.commandDivision(key, SQUADS, command, order.queue(), DELEGATION);
+                affectedSquads.addAll(division.squadIds);
             } else throw new IllegalArgumentException("Неизвестный уровень иерархии");
-            if (!saveDurably()) throw new IllegalStateException("Приказ не подтверждён сохранением");
+
+            String payload = order.target() + "|" + order.kind() + "|" + order.x() + "|"
+                    + order.z() + "|" + order.queue();
+            int accepted = executeMilitaryCommand(player.createCommandSourceStack(),
+                    "military.hierarchy_order", order.target(), payload,
+                    "military:hierarchy:" + order.requestId().replace("-", ""), () -> {
+                        if ("army".equals(scope)) dispatched[0] =
+                                HIERARCHY.commandArmy(army.ref, SQUADS, command, order.queue(), DELEGATION);
+                        else if ("corps".equals(scope)) dispatched[0] =
+                                HIERARCHY.commandCorps(corps.id, SQUADS, command, order.queue(), DELEGATION);
+                        else dispatched[0] =
+                                HIERARCHY.commandDivision(division.id, SQUADS, command, order.queue(), DELEGATION);
+                        for (String squadId : affectedSquads)
+                            if (DELEGATION.acceptsInheritedOrder(squadId))
+                                TroopController.requestImmediate(squadId);
+                        return dispatched[0].issued() + dispatched[0].delegated();
+                    });
+            ArmyHierarchy.DispatchStats stats = dispatched[0];
+            boolean ok = accepted > 0;
+            String message = ok
+                    ? "Приказ иерархии: отправлено " + stats.issued() + ", делегировано "
+                        + stats.delegated() + ", отсутствует " + stats.missing()
+                    : "Приказ иерархии отклонён или не сохранён";
             NET.send(PacketDistributor.PLAYER.with(() -> player), new OrderResultPacket(
-                    order.requestId(), stats.issued() + stats.delegated() > 0,
-                    "Приказ иерархии: отправлено " + stats.issued() + ", делегировано "
-                            + stats.delegated() + ", отсутствует " + stats.missing(),
-                    order.action(), order.kind(), order.arg(), List.of(), order.x(), player.getY(),
-                    order.z(), order.target(), order.queue()));
+                    order.requestId(), ok, message, order.action(), order.kind(), order.arg(),
+                    List.of(), order.x(), player.getY(), order.z(), order.target(), order.queue()));
         } catch (RuntimeException failure) {
             sendOrderResult(player, order, false, failure.getMessage() == null
                     ? "Не удалось выполнить приказ иерархии" : failure.getMessage());
