@@ -363,6 +363,44 @@ public class TroopsTest {
                 && orderRestored.get(ordered.id).current().kind() == Squads.Kind.ATTACK
                 && orderRestored.get(ordered.id).current().target().endsWith("0001"),
                 "сохранение и восстановление активного приказа и очереди отряда");
+
+        Squads completion = new Squads();
+        Squads.Squad mixedCompletion = completion.create("owner", "Mixed completion", List.of("soldier-a"));
+        Squads.MemberRef completionNpc = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "npc-a");
+        Squads.MemberRef completionWorker = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-a");
+        Squads.MemberRef completionMob = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, "mob-a");
+        completion.addMember(mixedCompletion.id, completionNpc);
+        completion.addMember(mixedCompletion.id, completionWorker);
+        completion.addMember(mixedCompletion.id, completionMob);
+        completion.command(mixedCompletion.id, Squads.Order.move(40, 50), false);
+        long moveGeneration = mixedCompletion.orderGeneration();
+        completion.setParticipantFeedback(mixedCompletion.id, completionNpc, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, moveGeneration,
+                new Squads.ParticipantFeedback("EXECUTING", "", true, true, false, 5));
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(!completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.MOVE),
+                "смешанный приказ MOVE ждёт незавершённого рабочего");
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, moveGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        check(completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.MOVE),
+                "смешанный MOVE завершён только после подтверждения всех трёх адаптеров");
+        completion.command(mixedCompletion.id, new Squads.Order(Squads.Kind.ATTACK, 0, 0,
+                "00000000-0000-0000-0000-000000000001"), false);
+        long attackGeneration = mixedCompletion.orderGeneration();
+        completion.setParticipantFeedback(mixedCompletion.id, completionNpc, attackGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, attackGeneration,
+                new Squads.ParticipantFeedback("COMPLETED", "", true, false, false, 0));
+        completion.setParticipantFeedback(mixedCompletion.id, completionWorker, attackGeneration,
+                new Squads.ParticipantFeedback("IDLE", "Рабочий не боевой участник", true, false, false, -1));
+        check(completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.ATTACK),
+                "ATTACK не блокируется рабочим, которому боевой приказ не назначается");
+        completion.setParticipantFeedback(mixedCompletion.id, completionMob, attackGeneration,
+                new Squads.ParticipantFeedback("WAITING", "чанк выгружен", false, false, false, -1));
+        check(!completion.nonTroopParticipantsComplete(mixedCompletion, Squads.Kind.ATTACK),
+                "выгруженный внешний моб не считается завершившим приказ");
         Squads damagedOrders = new Squads();
         damagedOrders.fromJson("{\"squads\":[{\"id\":\"s1\",\"owner\":\"p1\",\"members\":[\"u1\"],\"queue\":[null,7,{\"kind\":\"UNKNOWN\"},{\"kind\":\"MOVE\",\"x\":4,\"z\":5}]}]}");
         check(damagedOrders.get("s1").queue.size() == 1 && damagedOrders.get("s1").current().x() == 4,
