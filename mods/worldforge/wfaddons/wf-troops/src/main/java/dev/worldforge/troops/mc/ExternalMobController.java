@@ -919,6 +919,11 @@ public final class ExternalMobController {
         private UUID lastNavigationEntity;
         private double lastNavigationSpeed = Double.NaN;
         private boolean activeGoal;
+        private double progressX = Double.NaN, progressY = Double.NaN, progressZ = Double.NaN;
+        private int noProgressTicks;
+        private int recoveryCooldown;
+        private int recoveryAttempts;
+        private final java.util.LinkedHashSet<BlockPos> failedWaypoints = new java.util.LinkedHashSet<>();
 
         private CommandGoal(Mob mob) {
             this.mob = mob;
@@ -941,6 +946,11 @@ public final class ExternalMobController {
             // A genuinely new command must be acted on immediately, not after the
             // previous command's repath throttle expires.
             this.repathDelay = 0;
+            this.noProgressTicks = 0;
+            this.recoveryCooldown = 0;
+            this.recoveryAttempts = 0;
+            this.failedWaypoints.clear();
+            this.progressX = mob.getX(); this.progressY = mob.getY(); this.progressZ = mob.getZ();
             this.lastNavigationTarget = null;
             this.lastNavigationEntity = null;
             this.lastNavigationSpeed = Double.NaN;
@@ -972,6 +982,10 @@ public final class ExternalMobController {
             lastNavigationTarget = null;
             lastNavigationEntity = null;
             lastNavigationSpeed = Double.NaN;
+            noProgressTicks = 0;
+            recoveryCooldown = 0;
+            recoveryAttempts = 0;
+            failedWaypoints.clear();
         }
 
         private void requestNavigation(double x, double y, double z, double speed, Entity target) {
@@ -990,9 +1004,11 @@ public final class ExternalMobController {
                 TraversalProfile traversal = CommandMovementCapabilities.profile(mob);
                 if (traversal.walk()) {
                     MinecraftTraversalEnvironment environment = new MinecraftTraversalEnvironment(mob, traversal);
+                    for (BlockPos failed : failedWaypoints) environment.exclude(failed);
                     TraversalPlanner.Result route = environment.findPath(x, z, 640, 12);
                     if (route.complete() && route.path().size() > 1) {
                         TraversalPlanner.Node waypoint = route.path().get(1);
+                        failedWaypoints.remove(new BlockPos(waypoint.x(), waypoint.y(), waypoint.z()));
                         x = waypoint.x() + 0.5D;
                         y = waypoint.y();
                         z = waypoint.z() + 0.5D;
@@ -1023,6 +1039,39 @@ public final class ExternalMobController {
             if (active == null) {
                 stopCommandNavigation();
                 return;
+            }
+            if (recoveryCooldown > 0) recoveryCooldown--;
+            if (active.kind() == Squads.Kind.MOVE || active.kind() == Squads.Kind.REFORM
+                    || active.kind() == Squads.Kind.RETREAT || active.kind() == Squads.Kind.PATROL
+                    || active.kind() == Squads.Kind.ATTACK_MOVE) {
+                double moved = Double.isFinite(progressX)
+                        ? mob.distanceToSqr(progressX, progressY, progressZ) : Double.MAX_VALUE;
+                if (moved >= 0.04D) {
+                    noProgressTicks = 0;
+                    progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+                } else if (!navigation.isDone()) {
+                    noProgressTicks++;
+                }
+                if (noProgressTicks >= 30 && recoveryCooldown == 0) {
+                    BlockPos failed = lastNavigationTarget;
+                    if (failed != null && failedWaypoints.size() < 12) failedWaypoints.add(failed.immutable());
+                    stopCommandNavigation();
+                    noProgressTicks = 0;
+                    recoveryAttempts++;
+                    recoveryCooldown = Math.min(40, 8 + recoveryAttempts * 8);
+                    repathDelay = 0;
+                    progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+                    if (recoveryAttempts >= 4 && failedWaypoints.size() >= 4) {
+                        mob.getPersistentData().getCompound(ROOT).putString("movement_feedback",
+                                "STUCK: исчерпаны альтернативные маршруты");
+                    } else {
+                        mob.getPersistentData().getCompound(ROOT).putString("movement_feedback",
+                                "REPATH: обнаружено застревание, ищется обход");
+                    }
+                }
+            } else {
+                noProgressTicks = 0;
+                progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
             }
             switch (active.kind()) {
                 case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
