@@ -3278,7 +3278,6 @@ public class TroopsMod {
                     return ActionResult.ok(workerResult != null && !workerResult.ok
                             ? message + "; приказ рабочим не выполнен: " + workerResult.message : message);
                 }
-                if (playerBodyResult != null && playerBodyResult.ok) return playerBodyResult;
                 if (npcResult != null && npcResult.ok) return npcResult;
                 if (externalMobResult != null && externalMobResult.ok) return externalMobResult;
                 if (workerResult != null && workerResult.ok) return workerResult;
