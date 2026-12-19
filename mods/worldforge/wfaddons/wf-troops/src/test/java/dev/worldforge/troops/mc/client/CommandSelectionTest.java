@@ -36,6 +36,16 @@ class CommandSelectionTest {
     }
 
     @Test
+    void removingPinnedPlayerDoesNotMutateSelectedSquadRoster() {
+        CommandSelection selection = new CommandSelection();
+        selection.applyResolved("squad-a", List.of("soldier-1", "soldier-2"), 0);
+        selection.addIndividuals(List.of("player"));
+        selection.removeIndividual("player");
+        assertEquals(List.of("soldier-1", "soldier-2"), selection.entityIds());
+        assertEquals(List.of("soldier-1", "soldier-2"), selection.squads().get("squad-a"));
+    }
+
+    @Test
     void addingSquadDoesNotPermanentlyMergeStandaloneUnitsIntoItsRoster() {
         CommandSelection selection = new CommandSelection();
         selection.applyResolved("", List.of("worker"), 0);
