@@ -505,19 +505,29 @@ public final class CommandMode {
             dispatchHybridSelection(p);
             return;
         }
+        Minecraft mc = Minecraft.getInstance();
         String squadId = CommandScreen.selectedPersistentSquadId();
         if (!squadId.isBlank()) {
-            if (p.action() == OrderPacket.ORDER)
-                p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
+            if (p.action() == OrderPacket.ORDER) {
+                boolean playerAlsoSelected = mc.player != null && p.ids() != null
+                        && p.ids().contains(mc.player.getUUID().toString());
+                OrderPacket squadOrder = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
                         p.x(), p.z(), p.target(), p.queue(), 0, p.requestId());
-            else if (p.action() == OrderPacket.FORMATION)
+                TroopsMod.NET.sendToServer(squadOrder);
+                // FREE/Total-War selection is a persistent squad plus independent
+                // participants. The player body is never silently absorbed into or
+                // dropped behind the canonical squad command.
+                if (playerAlsoSelected)
+                    sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(mc.player.getUUID().toString()),
+                            p.kind(), p.x(), p.z(), p.target(), p.queue(), 0));
+                return;
+            } else if (p.action() == OrderPacket.FORMATION)
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
                         p.x(), p.z(), p.target(), p.queue(), 1, p.requestId());
             else if (p.action() == OrderPacket.STANCE)
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
                         p.x(), p.z(), p.target(), p.queue(), 2, p.requestId());
         }
-        Minecraft mc = Minecraft.getInstance();
         int count = p.ids() == null ? 0 : (int) p.ids().stream()
                 .filter(id -> id != null && !id.isBlank()).distinct().count();
         // BUILD_LIST is a read-only catalogue query and intentionally has no unit IDs.
