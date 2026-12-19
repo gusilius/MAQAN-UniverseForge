@@ -169,6 +169,16 @@ public class TroopsTest {
         int[] as = Formations.assign(roles, sl, null);
         check(new HashSet<>(Arrays.asList(Arrays.stream(as).boxed().toArray())).size() == 5, "места уникальны");
         check(sl.get(as[1]).z() >= sl.get(as[0]).z(), "ближний бой впереди стрелков");
+        check(Math.abs(sl.get(as[2]).x()) >= Math.abs(sl.get(as[1]).x())
+                        && Math.abs(sl.get(as[2]).x()) >= Math.abs(sl.get(as[0]).x()),
+                "автоматическая расстановка выводит кавалерию на фланг");
+        List<String> extendedRoles = List.of("siege", "support", "ranged", "melee", "cavalry");
+        int[] extended = Formations.assign(extendedRoles, sl, null);
+        check(new HashSet<>(Arrays.stream(extended).boxed().toList()).size() == extendedRoles.size(),
+                "расширенные тактические роли сохраняют уникальные UUID-слоты");
+        check(sl.get(extended[0]).z() <= sl.get(extended[2]).z()
+                        && sl.get(extended[1]).z() <= sl.get(extended[2]).z(),
+                "осадная техника и поддержка не вытесняют стрелков на переднюю линию");
 
         // отряды
         Squads sq = new Squads();
