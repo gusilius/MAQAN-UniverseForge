@@ -115,6 +115,13 @@ final class PlayerBodyOrders {
         removeOrder(player);
     }
 
+    private static void fail(ServerPlayer player) {
+        if(player==null)return;
+        ACTIVE_GENERATIONS.remove(player.getUUID());
+        COMPLETED_GENERATIONS.remove(player.getUUID());
+        removeOrder(player);
+    }
+
     /** Execute player bodies through the same transient typed roster and feedback epoch as other participants. */
     static void step(net.minecraft.server.MinecraftServer server, dev.worldforge.troops.Squads.Squad squad) {
         if(server==null||squad==null)return;
@@ -336,6 +343,7 @@ final class PlayerBodyOrders {
             player.setDeltaMovement(Vec3.ZERO);
             if(order.kind==Kind.MOVE){
                 complete(player);
+                player.getPersistentData().remove("wf_troops_player_formation_target");
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Точка назначения достигнута"), true);
             }
             return;
@@ -347,7 +355,7 @@ final class PlayerBodyOrders {
             order.lastPathTick=tick;
             if(order.path.size()<2){
                 if(++order.failedPathAttempts>=3){
-                    removeOrder(player);
+                    fail(player);
                     player.setDeltaMovement(Vec3.ZERO);
                     player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ отменён: не удалось найти путь к точке (препятствие, высота или выгруженный чанк)"), true);
                 }
