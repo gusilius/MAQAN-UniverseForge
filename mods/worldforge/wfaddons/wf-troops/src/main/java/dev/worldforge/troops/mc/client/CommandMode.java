@@ -1200,6 +1200,8 @@ public final class CommandMode {
         renderedCameraValid = false;
         if(!preserveSelection){
             SEL.clear();
+            // Player is the default controllable unit in RTS camera modes.
+            selectIndividual(mc.player.getUUID().toString(), false);
             prevCamera = mc.options.getCameraType();
         }
         mc.options.setCameraType(CameraType.FIRST_PERSON);
