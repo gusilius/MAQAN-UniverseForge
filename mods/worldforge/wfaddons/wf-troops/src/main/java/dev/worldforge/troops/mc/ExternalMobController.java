@@ -129,6 +129,13 @@ public final class ExternalMobController {
         return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
     }
 
+    static Squads.MemberRef memberRefForRoster(Entity entity) {
+        if (!(entity instanceof Mob mob) || !mob.isAlive()) return null;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!CONTROLLED.equals(data.getString(CONTROL_MODE)) || data.getString(OWNER).isBlank()) return null;
+        return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+    }
+
     /** Direct orders for individually selected adopted mobs; no permanent squad is created. */
     static ActionResult command(ServerPlayer player, OrderPacket packet) {
         int accepted = 0, rejected = 0, candidates = 0;
