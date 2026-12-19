@@ -112,7 +112,7 @@ final class PlayerBodyOrders {
                 ORDERS.remove(player.getUUID());player.setDeltaMovement(Vec3.ZERO);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Следование прекращено: цель недоступна"),true);return;
             }
-            if(level.getGameTime()-order.lastPathTick>=10){order.path=List.of();order.lastPathTick=level.getGameTime()-30;}
+            if(order.lastPathTick==Long.MIN_VALUE||level.getGameTime()-order.lastPathTick>=10){order.path=List.of();order.lastPathTick=level.getGameTime()-30;}
             moveToward(player,level,order,target.getX(),target.getZ(),2.5);return;
         }
         if(order.kind==Kind.ATTACK_MOVE){
@@ -189,8 +189,8 @@ final class PlayerBodyOrders {
             return;
         }
         long tick=level.getGameTime();
-        if(order.path.isEmpty() || tick-order.lastPathTick>=30){
-            if(order.path.isEmpty() && tick-order.lastPathTick<5){player.setDeltaMovement(Vec3.ZERO);return;}
+        if(order.path.isEmpty() || order.lastPathTick==Long.MIN_VALUE || tick-order.lastPathTick>=30){
+            if(order.path.isEmpty() && order.lastPathTick!=Long.MIN_VALUE && tick-order.lastPathTick<5){player.setDeltaMovement(Vec3.ZERO);return;}
             order.path=findPath(player,level,(int)Math.floor(tx),(int)Math.floor(tz));
             order.lastPathTick=tick;
             if(order.path.size()<2){
