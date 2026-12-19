@@ -40,6 +40,10 @@ final class CommandSelection {
         }
     }
 
+    void removeIndividual(String id) {
+        if (id != null && !id.isBlank()) individuals.remove(id);
+    }
+
     void addIndividuals(List<String> ids) {
         if (ids == null) return;
         for (String id : ids) {
