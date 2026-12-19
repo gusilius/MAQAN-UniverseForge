@@ -837,22 +837,32 @@ public final class Squads {
         for (MemberRef member : selected) {
             Squad canonical = member.kind() == MemberKind.TROOP
                     ? squadOf(member.id()) : memberSquadOf(member);
-            if (canonical == null || !owner.equals(canonical.owner)) continue;
+            boolean standalone = canonical == null && physicalEntityIds.containsKey(member);
+            if (!standalone && (canonical == null || !owner.equals(canonical.owner))) continue;
             Map<MemberRef, Integer> remappedSlots = sourceSlotMaps.get(canonical);
             if (remappedSlots == null) {
                 remappedSlots = new LinkedHashMap<>();
-                for (MemberRef sourceMember : canonical.roster) {
-                    Integer sourceSlot = readFormationSlot(canonical, sourceMember);
-                    int targetSlot = sourceSlot != null && sourceSlot >= 0 && sourceSlot < MAX_SIZE
-                            && !reservedSlots[sourceSlot] ? sourceSlot : firstFreeFormationSlot(reservedSlots);
-                    if (targetSlot < 0) break;
-                    remappedSlots.put(sourceMember, targetSlot);
-                    overlay.formationSlots.put(formationSlotKey(sourceMember), targetSlot);
-                    reservedSlots[targetSlot] = true;
+                if (canonical != null) {
+                    for (MemberRef sourceMember : canonical.roster) {
+                        Integer sourceSlot = readFormationSlot(canonical, sourceMember);
+                        int targetSlot = sourceSlot != null && sourceSlot >= 0 && sourceSlot < MAX_SIZE
+                                && !reservedSlots[sourceSlot] ? sourceSlot : firstFreeFormationSlot(reservedSlots);
+                        if (targetSlot < 0) break;
+                        remappedSlots.put(sourceMember, targetSlot);
+                        overlay.formationSlots.put(formationSlotKey(sourceMember), targetSlot);
+                        reservedSlots[targetSlot] = true;
+                    }
                 }
                 sourceSlotMaps.put(canonical, remappedSlots);
             }
-            if (overlay.roster.isEmpty()) {
+            if (standalone && !remappedSlots.containsKey(member)) {
+                int targetSlot = firstFreeFormationSlot(reservedSlots);
+                if (targetSlot < 0) continue;
+                remappedSlots.put(member, targetSlot);
+                overlay.formationSlots.put(formationSlotKey(member), targetSlot);
+                reservedSlots[targetSlot] = true;
+            }
+            if (overlay.roster.isEmpty() && canonical != null) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
                 overlay.formationColumns = canonical.formationColumns;
