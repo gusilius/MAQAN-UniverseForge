@@ -16,6 +16,10 @@ final class CommandMovementCapabilities {
 
     private CommandMovementCapabilities() {}
 
+    static TraversalProfile profile(Mob mob) {
+        return TraversalProfile.forMob(mob);
+    }
+
     static void prepare(Mob mob) {
         if (mob == null || mob.getPersistentData().getBoolean(CONFIGURED)) return;
         PathNavigation navigation = mob.getNavigation();
