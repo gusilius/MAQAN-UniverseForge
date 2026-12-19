@@ -53,9 +53,9 @@ public final class EventLogTest {
         restored.fromJson(saved);
         AtomicInteger restoredDeliveries = new AtomicInteger();
         restored.addListener(event -> restoredDeliveries.incrementAndGet());
-        EventLog.Event duplicateAfterRestore = restored.postOnce("settlement:mill:build:42",
+        EventLog.Event duplicateAfterRestore = restored.postScopedOnce("settlement:mill:build:42",
                 EventLog.Category.SETTLEMENT, "Мельница построена",
-                List.of("realm_river"), 120);
+                List.of("realm_river"), List.of("settlement:river"), 120);
         check(duplicateAfterRestore != null && duplicateAfterRestore.seq == 1
                         && duplicateAfterRestore.text.equals("Мельница построена")
                         && duplicateAfterRestore.realms.equals(List.of("realm_river"))
