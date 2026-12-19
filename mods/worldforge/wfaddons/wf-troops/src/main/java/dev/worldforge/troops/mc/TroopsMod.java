@@ -3157,8 +3157,11 @@ public class TroopsMod {
                 Map<Squads.MemberRef, String> selectedPhysicalEntities = new LinkedHashMap<>();
                 for (String rawId : o.ids()) {
                     Entity selectedEntity;
-                    try { selectedEntity = p.serverLevel().getEntity(UUID.fromString(rawId)); }
-                    catch (RuntimeException invalid) { selectedEntity = null; }
+                    try {
+                        UUID selectedId = UUID.fromString(rawId);
+                        selectedEntity = selectedId.equals(p.getUUID())
+                                ? p : p.serverLevel().getEntity(selectedId);
+                    } catch (RuntimeException invalid) { selectedEntity = null; }
                     if (selectedEntity == null || !selectedEntity.isAlive()) continue;
                     Squads.MemberRef selectedMember = selectedEntity == p
                             ? new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY, p.getUUID().toString())
