@@ -527,10 +527,17 @@ public final class CommandMode {
                     TroopsMod.NET.sendToServer(squadOrder);
                 }
                 return;
-            } else if (p.action() == OrderPacket.FORMATION)
+            } else if (p.action() == OrderPacket.FORMATION) {
+                boolean playerAlsoSelected = mc.player != null && p.ids() != null
+                        && p.ids().contains(mc.player.getUUID().toString());
+                if (playerAlsoSelected) {
+                    sendDirect(new OrderPacket(OrderPacket.FORMATION, p.ids(), p.kind(),
+                            p.x(), p.z(), p.target(), p.queue(), p.arg(), p.requestId()));
+                    return;
+                }
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
                         p.x(), p.z(), p.target(), p.queue(), 1, p.requestId());
-            else if (p.action() == OrderPacket.STANCE)
+            } else if (p.action() == OrderPacket.STANCE)
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
                         p.x(), p.z(), p.target(), p.queue(), 2, p.requestId());
         }
