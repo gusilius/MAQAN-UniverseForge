@@ -139,23 +139,37 @@ final class PlayerBodyOrders {
                                 "",true,false,false,0.0D));
                 continue;
             }
+            double commandX=order.x(),commandZ=order.z();
             int action=switch(order.kind()) {
                 case MOVE, RETREAT -> OrderPacket.BODY_MOVE;
                 case ATTACK -> OrderPacket.BODY_ATTACK;
                 case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
                 case FOLLOW, GUARD -> OrderPacket.BODY_FOLLOW;
                 case PATROL -> OrderPacket.BODY_PATROL;
-                case HOLD, REFORM -> OrderPacket.BODY_HOLD;
+                case HOLD -> OrderPacket.BODY_HOLD;
                 case STOP -> OrderPacket.BODY_STOP;
+                case REFORM -> {
+                    net.minecraft.nbt.CompoundTag slot=player.getPersistentData()
+                            .getCompound("wf_troops_player_formation_target");
+                    if(slot.isEmpty()) {
+                        TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                                new dev.worldforge.troops.Squads.ParticipantFeedback("WAITING",
+                                        "Ожидается назначение индивидуального слота построения",true,false,false,-1.0D));
+                        yield OrderPacket.BODY_HOLD;
+                    }
+                    commandX=slot.getDouble("x");
+                    commandZ=slot.getDouble("z");
+                    yield OrderPacket.BODY_MOVE;
+                }
             };
             String target=(action==OrderPacket.BODY_ATTACK||action==OrderPacket.BODY_FOLLOW)
                     ?(order.kind()==dev.worldforge.troops.Squads.Kind.GUARD?squad.owner:order.target()):"";
-            String signature=generation+":"+order.kind()+":"+order.x()+":"+order.z()+":"+target;
+            String signature=generation+":"+order.kind()+":"+commandX+":"+commandZ+":"+target;
             if(TroopsMod.SQUADS.claimParticipantOrder(squad.id,member,signature)) {
                 ACTIVE_GENERATIONS.put(id,generation);
                 COMPLETED_GENERATIONS.remove(id);
                 OrderPacket packet=new OrderPacket(OrderPacket.PLAYER_BODY,List.of(id.toString()),0,
-                        order.x(),order.z(),target,false,action);
+                        commandX,commandZ,target,false,action);
                 ActionResult accepted=issue(player,packet);
                 if(!accepted.ok) {
                     TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
@@ -168,9 +182,11 @@ final class PlayerBodyOrders {
             double distance=(order.kind()==dev.worldforge.troops.Squads.Kind.ATTACK
                     ||order.kind()==dev.worldforge.troops.Squads.Kind.FOLLOW
                     ||order.kind()==dev.worldforge.troops.Squads.Kind.GUARD)?-1.0D
-                    :Math.hypot(order.x()-player.getX(),order.z()-player.getZ());
+                    :Math.hypot(commandX-player.getX(),commandZ-player.getZ());
             boolean moving=active!=null&&active.kind!=Kind.HOLD&&active.path.size()>1;
             if(active!=null&&active.kind==Kind.HOLD)completed=true;
+            if(completed&&order.kind()==dev.worldforge.troops.Squads.Kind.REFORM)
+                player.getPersistentData().remove("wf_troops_player_formation_target");
             String state=completed?"COMPLETED":active==null?"WAITING":moving?"EXECUTING":"WAITING";
             TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
                     new dev.worldforge.troops.Squads.ParticipantFeedback(state,
