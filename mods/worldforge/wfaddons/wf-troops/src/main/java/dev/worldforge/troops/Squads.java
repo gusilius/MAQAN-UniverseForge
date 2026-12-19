@@ -6,7 +6,7 @@ import java.util.*;
 public final class Squads {
     public enum Kind { MOVE("Идти"), ATTACK_MOVE("Атаковать по пути"), ATTACK("Атаковать цель"), HOLD("Держать позицию"), PATROL("Патруль"), FOLLOW("Следовать"), GUARD("Охранять"), RETREAT("Отступить"), STOP("Стоп"), REFORM("Перестроиться");
         public final String title; Kind(String t) { title = t; } }
-    public enum MemberKind { TROOP, CHARACTER, WORKER, EXTERNAL_MOB }
+    public enum MemberKind { TROOP, CHARACTER, WORKER, EXTERNAL_MOB, PLAYER_BODY }
     public record ParticipantFeedback(String state, String reason, boolean loaded,
                                        boolean moving, boolean blocked, double distance, long generation) {
         public ParticipantFeedback(String state, String reason, boolean loaded,
@@ -254,7 +254,7 @@ public final class Squads {
         LinkedHashSet<String> troops = new LinkedHashSet<>();
         for (String id : troopIds) if (id != null && !id.isBlank()) troops.add(id);
         LinkedHashSet<MemberRef> others = new LinkedHashSet<>();
-        for (MemberRef member : otherMembers) { if (member == null || member.kind() == MemberKind.TROOP) throw new IllegalArgumentException("non-troop roster entries must be CHARACTER, WORKER or EXTERNAL_MOB"); others.add(member); }
+        for (MemberRef member : otherMembers) { if (member == null || member.kind() == MemberKind.TROOP || member.kind() == MemberKind.PLAYER_BODY) throw new IllegalArgumentException("permanent rosters accept CHARACTER, WORKER or EXTERNAL_MOB; player bodies are transient command participants"); others.add(member); }
         if (troops.size() + others.size() < 2 || troops.size() + others.size() > MAX_SIZE) throw new IllegalArgumentException("mixed squad must contain 2.." + MAX_SIZE + " unique members");
         for (String id : troops) { Squad current = squadOf(id); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("troop belongs to another owner"); }
         for (MemberRef member : others) { Squad current = memberSquadOf(member); if (current != null && !owner.equals(current.owner)) throw new IllegalStateException("character or worker belongs to another owner"); }
@@ -284,7 +284,7 @@ public final class Squads {
     /** Add a canonical Character.globalId or stable worker ID to a permanent squad. */
     public boolean addMember(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
-        if (squad == null || squad.transientSelection || member == null
+        if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.PLAYER_BODY
                 || squad.roster.size() >= MAX_SIZE || memberSquadOf(member) != null) return false;
         squad.roster.add(member);
         return true;
@@ -293,7 +293,8 @@ public final class Squads {
     /** Removes only a non-troop roster entry; troop lifecycle remains owned by remove(String). */
     public boolean removeMember(String squadId, MemberRef member) {
         Squad squad = squads.get(squadId);
-        if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP) return false;
+        if (squad == null || squad.transientSelection || member == null || member.kind() == MemberKind.TROOP
+                || member.kind() == MemberKind.PLAYER_BODY) return false;
         boolean removed = squad.roster.remove(member);
         if (removed) {
             String overlayId = transientByRosterMember.remove(member);
@@ -1447,6 +1448,7 @@ public final class Squads {
                     if (!(rawMember instanceof Map<?, ?> data)) continue;
                     try {
                         MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
+                        if (kind == MemberKind.PLAYER_BODY) continue; // Player bodies are never persistent roster members.
                         String memberId = data.get("id") instanceof String memberIdValue ? memberIdValue : "";
                         MemberRef member = new MemberRef(kind, memberId);
                         if (seenRosterMembers.add(member) && s.roster.size() < MAX_SIZE)
