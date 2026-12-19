@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
                           boolean queue, int arg, String requestId) {
     public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4;
-    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26,MOB_PROFILE=27;
+    public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26,MOB_PROFILE=27,HIERARCHY_ORDER=28;
 
     /** Source-compatible constructor for existing UI and internal call sites. */
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
@@ -46,11 +46,23 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         try { UUID.fromString(requestId); } catch (RuntimeException ex) { return false; }
         java.util.HashSet<String> unique=new java.util.HashSet<>();
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
-        if(action<ORDER||action>MOB_PROFILE)return false;
+        if(action<ORDER||action>HIERARCHY_ORDER)return false;
         if(action==MOB_PROFILE){
             if(ids.size()!=1||kind!=0||arg!=0||queue||!target.isEmpty())return false;
             try{UUID.fromString(ids.get(0));}catch(RuntimeException invalid){return false;}
             return Double.isFinite(x)&&Double.isFinite(z)&&x==0.0D&&z==0.0D;
+        }
+        if(action==HIERARCHY_ORDER){
+            return ids.isEmpty() && target != null
+                    && (target.matches("army:[0-9a-fA-F-]{36}/[A-Za-z0-9_.-]{1,256}/[1-9][0-9]{0,8}")
+                    || target.matches("corps:[A-Za-z0-9_.-]{1,64}")
+                    || target.matches("division:[A-Za-z0-9_.-]{1,64}"))
+                    && kind>=0 && kind<dev.worldforge.troops.Squads.Kind.values().length
+                    && kind!=dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()
+                    && kind!=dev.worldforge.troops.Squads.Kind.FOLLOW.ordinal()
+                    && kind!=dev.worldforge.troops.Squads.Kind.GUARD.ordinal()
+                    && Double.isFinite(x)&&Double.isFinite(z)
+                    && Math.abs(x)<=30_000_000&&Math.abs(z)<=30_000_000;
         }
         if(action==CAMPAIGN_BATTLE_LIST||action==CAMPAIGN_PRISONER_LIST||action==CAMPAIGN_FORT_LIST)
             return ids.isEmpty()&&target.isEmpty();
