@@ -39,6 +39,9 @@ final class PlayerBodyOrders {
     }
     private static final String SAVE_KEY="wf_troops_player_body_order";
     private static final Map<UUID,Order> ORDERS=new HashMap<>();
+    /** Execution epoch belongs to the transient squad lease, never to player identity. */
+    private static final Map<UUID,Long> ACTIVE_GENERATIONS=new HashMap<>();
+    private static final Map<UUID,Long> COMPLETED_GENERATIONS=new HashMap<>();
     private static final int MAX_VISITED=2600;
     private static final double SPEED=0.19;
     private record Node(BlockPos pos,double g,double f) {}
@@ -92,8 +95,88 @@ final class PlayerBodyOrders {
         ORDERS.put(player.getUUID(),restored);
         player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ тела восстановлен: "+restored.kind.name()),true);
     }
-    static void logout(ServerPlayer player) { if(player!=null)ORDERS.remove(player.getUUID()); }
-    static void clear(ServerPlayer player) { removeOrder(player); }
+    static void logout(ServerPlayer player) {
+        if(player!=null) {
+            ORDERS.remove(player.getUUID());
+            ACTIVE_GENERATIONS.remove(player.getUUID());
+        }
+    }
+    static void clear(ServerPlayer player) {
+        if(player==null)return;
+        removeOrder(player);
+        ACTIVE_GENERATIONS.remove(player.getUUID());
+        COMPLETED_GENERATIONS.remove(player.getUUID());
+    }
+
+    private static void complete(ServerPlayer player) {
+        if(player==null)return;
+        Long generation=ACTIVE_GENERATIONS.get(player.getUUID());
+        if(generation!=null)COMPLETED_GENERATIONS.put(player.getUUID(),generation);
+        removeOrder(player);
+    }
+
+    /** Execute player bodies through the same transient typed roster and feedback epoch as other participants. */
+    static void step(net.minecraft.server.MinecraftServer server, dev.worldforge.troops.Squads.Squad squad) {
+        if(server==null||squad==null)return;
+        long generation=squad.orderGeneration();
+        dev.worldforge.troops.Squads.Order order=squad.current();
+        for(dev.worldforge.troops.Squads.MemberRef member:TroopsMod.SQUADS.controlledRosterMembers(squad)) {
+            if(member.kind()!=dev.worldforge.troops.Squads.MemberKind.PLAYER_BODY)continue;
+            UUID id;
+            try{id=UUID.fromString(member.id());}
+            catch(IllegalArgumentException invalid){continue;}
+            ServerPlayer player=server.getPlayerList().getPlayer(id);
+            if(player==null||!player.isAlive()) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                        new dev.worldforge.troops.Squads.ParticipantFeedback("WAITING",
+                                "Тело игрока не подключено или недоступно",false,false,false,-1.0D));
+                continue;
+            }
+            if(order==null) {
+                boolean completed=Objects.equals(COMPLETED_GENERATIONS.get(id),generation);
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                        new dev.worldforge.troops.Squads.ParticipantFeedback(completed?"COMPLETED":"IDLE",
+                                "",true,false,false,0.0D));
+                continue;
+            }
+            int action=switch(order.kind()) {
+                case MOVE, RETREAT -> OrderPacket.BODY_MOVE;
+                case ATTACK -> OrderPacket.BODY_ATTACK;
+                case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
+                case FOLLOW, GUARD -> OrderPacket.BODY_FOLLOW;
+                case PATROL -> OrderPacket.BODY_PATROL;
+                case HOLD, REFORM -> OrderPacket.BODY_HOLD;
+                case STOP -> OrderPacket.BODY_STOP;
+            };
+            String target=(action==OrderPacket.BODY_ATTACK||action==OrderPacket.BODY_FOLLOW)
+                    ?(order.kind()==dev.worldforge.troops.Squads.Kind.GUARD?squad.owner:order.target()):"";
+            String signature=generation+":"+order.kind()+":"+order.x()+":"+order.z()+":"+target;
+            if(TroopsMod.SQUADS.claimParticipantOrder(squad.id,member,signature)) {
+                ACTIVE_GENERATIONS.put(id,generation);
+                COMPLETED_GENERATIONS.remove(id);
+                OrderPacket packet=new OrderPacket(OrderPacket.PLAYER_BODY,List.of(id.toString()),0,
+                        order.x(),order.z(),target,false,action);
+                ActionResult accepted=issue(player,packet);
+                if(!accepted.ok) {
+                    TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                            new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",accepted.message,true,false,true,-1.0D));
+                    continue;
+                }
+            }
+            Order active=ORDERS.get(id);
+            boolean completed=active==null&&Objects.equals(COMPLETED_GENERATIONS.get(id),generation);
+            double distance=(order.kind()==dev.worldforge.troops.Squads.Kind.ATTACK
+                    ||order.kind()==dev.worldforge.troops.Squads.Kind.FOLLOW
+                    ||order.kind()==dev.worldforge.troops.Squads.Kind.GUARD)?-1.0D
+                    :Math.hypot(order.x()-player.getX(),order.z()-player.getZ());
+            boolean moving=active!=null&&active.kind!=Kind.HOLD&&active.path.size()>1;
+            if(active!=null&&active.kind==Kind.HOLD)completed=true;
+            String state=completed?"COMPLETED":active==null?"WAITING":moving?"EXECUTING":"WAITING";
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                    new dev.worldforge.troops.Squads.ParticipantFeedback(state,
+                            active==null&&!completed?"Ожидается исполнитель тела игрока":"",true,moving,false,distance));
+        }
+    }
 
     static ActionResult issue(ServerPlayer player,OrderPacket packet){
         if(player==null||packet==null||packet.action()!=OrderPacket.PLAYER_BODY
@@ -101,7 +184,7 @@ final class PlayerBodyOrders {
             return ActionResult.fail("Приказ тела отклонён: неверный владелец");
         int action=packet.arg();
         if (action == OrderPacket.BODY_STOP) {
-            removeOrder(player);
+            complete(player);
             player.setDeltaMovement(Vec3.ZERO);
             return ActionResult.ok("Персонаж остановлен; приказ снят");
         }
@@ -236,7 +319,7 @@ final class PlayerBodyOrders {
         if(distance<=stopDistance){
             player.setDeltaMovement(Vec3.ZERO);
             if(order.kind==Kind.MOVE){
-                removeOrder(player);
+                complete(player);
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal("Точка назначения достигнута"), true);
             }
             return;
