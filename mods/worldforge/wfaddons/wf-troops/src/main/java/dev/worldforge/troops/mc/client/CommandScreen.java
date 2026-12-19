@@ -3699,6 +3699,71 @@ public final class CommandScreen extends Screen {
             g.renderOutline(bx - 7, by - 3, 22, 13, 0xFFFFD36B);
             g.drawCenteredString(font, "+" + (ids.size() - shown), bx + 4, by, 0xFFFFD36B);
         }
+        drawFocusedUnitInspector(g, partialTick);
+    }
+
+    /** Large individual inspector. It reads the focus UUID, never the command recipient list. */
+    private void drawFocusedUnitInspector(GuiGraphics g, float partialTick) {
+        if (focusedUnitId == null || focusedUnitId.isBlank() || conceptRightPanel != 3
+                || buildOpen || recruitOpen || npcCreateOpen) return;
+        net.minecraft.world.entity.Entity entity = selectedEntity(focusedUnitId);
+        int[] rect = conceptWindowRect(false);
+        if (rect[2] < 100 || rect[3] < 120) return;
+        int x = rect[0], y = rect[1], w = rect[2], h = rect[3];
+        drawConceptWindow(g, "inspector");
+        g.drawString(font, "ИНДИВИДУАЛЬНЫЙ ИНСПЕКТОР", x + 30, y + 7, 0xFFE6C875, false);
+        if (!(entity instanceof LivingEntity living)) {
+            g.drawString(font, "Участник не загружен или недоступен", x + 12, y + 34, 0xFFFFA0A0, false);
+            g.drawString(font, "UUID: " + focusedUnitId, x + 12, y + 50, 0xFFBFC7D5, false);
+            return;
+        }
+        int portraitX = x + 18, portraitY = y + 30;
+        int portraitW = Math.max(48, w - 36), portraitH = Math.max(72, Math.min(190, h / 3));
+        g.enableScissor(portraitX, portraitY, portraitX + portraitW, portraitY + portraitH);
+        try {
+            boolean canonical = drawCanonicalUnitPortrait(g, entity, portraitX, portraitY,
+                    portraitW, portraitH, partialTick);
+            if (!canonical) InventoryScreen.renderEntityInInventoryFollowsMouse(g,
+                    portraitX + portraitW / 2, portraitY + portraitH - 4,
+                    Math.max(24, Math.min(92, portraitH / 2)),
+                    (float) (mx - (portraitX + portraitW / 2)),
+                    (float) (my - (portraitY + portraitH / 2)), living);
+        } catch (RuntimeException ignored) {
+            g.drawCenteredString(font, "МОДЕЛЬ НЕДОСТУПНА", portraitX + portraitW / 2,
+                    portraitY + portraitH / 2, 0xFFFFA0A0);
+        } finally {
+            g.disableScissor();
+        }
+        int rowY = portraitY + portraitH + 8;
+        int lineHeight = 12;
+        String name = living.getDisplayName().getString();
+        g.drawString(font, font.plainSubstrByWidth(name, w - 24), x + 12, rowY, 0xFFFFE5B0, false);
+        rowY += lineHeight + 2;
+        String kind = entity instanceof TroopEntity ? "Воин"
+                : CommandMode.isWorkerEntity(living) ? "Рабочий"
+                : "wf_people:npc".equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(entity.getType())))
+                    ? "Персонаж" : entity instanceof Mob ? "Внешний моб" : "Сущность";
+        g.drawString(font, kind + " · " + (living.isAlive() ? "Жив" : "Погиб"), x + 12, rowY, 0xFFD7DCE8, false);
+        rowY += lineHeight + 2;
+        String combat = unitCombatStats(entity);
+        for (String part : combat.split(" · ")) {
+            if (rowY > y + h - 16) break;
+            g.drawString(font, font.plainSubstrByWidth(part, w - 24), x + 12, rowY, 0xFFB8D8A0, false);
+            rowY += lineHeight;
+        }
+        String details = unitDetailText(entity);
+        if (!details.isBlank() && rowY <= y + h - 16) {
+            rowY += 3;
+            g.drawString(font, "ПРОФИЛЬ И СПОСОБНОСТИ", x + 12, rowY, 0xFFE6C875, false);
+            rowY += lineHeight;
+            for (String part : details.split(" · ")) {
+                if (rowY > y + h - 16) break;
+                g.drawString(font, font.plainSubstrByWidth(part, w - 24), x + 12, rowY, 0xFFD7DCE8, false);
+                rowY += lineHeight;
+            }
+        }
+        if (rowY <= y + h - 16)
+            g.drawString(font, "UUID " + focusedUnitId, x + 12, y + h - 14, 0xFF8E98A8, false);
     }
 
     private int[] layoutEditorBounds(String key) {
