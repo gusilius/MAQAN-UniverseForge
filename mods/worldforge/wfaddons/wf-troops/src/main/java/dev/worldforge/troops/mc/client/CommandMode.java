@@ -151,6 +151,15 @@ public final class CommandMode {
             mc.player.displayClientMessage(Component.literal(result.message()), true);
             return;
         }
+        if (result.action() == OrderPacket.HIERARCHY_ORDER) {
+            if (mc.player != null) mc.player.displayClientMessage(
+                    Component.literal(result.accepted() ? result.message()
+                            : "Приказ иерархии отклонён: " + result.message()), true);
+            if (!result.accepted()) TroopsMod.LOGGER.warn(
+                    "RTS hierarchy order rejected: request={}, target={}, reason={}",
+                    result.requestId(), result.target(), result.message());
+            return;
+        }
         if (!result.accepted()) {
             String reason = result.message().isBlank() ? "Сервер отклонил приказ" : result.message();
             mc.player.displayClientMessage(Component.literal("Приказ отклонён: " + reason), true);
@@ -512,7 +521,8 @@ public final class CommandMode {
         // BUILD_LIST is a read-only catalogue query and intentionally has no unit IDs.
         // Every state-changing order must identify at least one selected entity.
         if (count == 0 && p.action() != OrderPacket.BUILD_LIST
-                && p.action() != OrderPacket.SQUAD_LIST && p.action() != OrderPacket.SQUAD_SELECT) {
+                && p.action() != OrderPacket.SQUAD_LIST && p.action() != OrderPacket.SQUAD_SELECT
+                && p.action() != OrderPacket.HIERARCHY_ORDER) {
             TroopsMod.LOGGER.warn("RTS client dispatch skipped: request={}, action={}, reason=empty-selection",
                     p.requestId(), p.action());
             if (mc.player != null)
