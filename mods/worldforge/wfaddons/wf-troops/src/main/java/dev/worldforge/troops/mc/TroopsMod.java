@@ -676,8 +676,33 @@ public class TroopsMod {
         if (e.getLevel().isClientSide) return;
         // External vanilla/mod mobs keep their canonical UUID and NBT roster link.
         // Reattach the command goals immediately when a chunk brings the mob back.
-        if (e.getEntity() instanceof Mob externalMob) ExternalMobController.restore(externalMob);
-        if (!(e.getEntity() instanceof TroopEntity troop)) return;
+        Entity joined = e.getEntity();
+        if (joined instanceof Mob externalMob) ExternalMobController.restore(externalMob);
+        // Canonical non-troop members keep their domain identity in the saved squad
+        // roster. Rebuild the runtime physical-UUID binding whenever a chunk loads.
+        if (joined instanceof ServerPlayer) return;
+        if (server != null) {
+            for (Squads.Squad squad : SQUADS.executionSquads()) {
+                if (squad.transientSelection || squad.finishedTransient) continue;
+                if (joined instanceof Mob externalMob) {
+                    Squads.MemberRef external = ExternalMobController.memberRefForRoster(externalMob);
+                    if (external != null && squad.owner.equals(externalMob.getPersistentData()
+                            .getCompound("wf_army_member").getString("owner")))
+                        SQUADS.bindRecipient(external, joined.getUUID().toString());
+                }
+                if (ModList.get().isLoaded("wf_people") && joined instanceof Mob npc) {
+                    Squads.MemberRef character = NpcBodyOrders.memberRefForRoster(npc);
+                    if (character != null && squad.owner.equals(NpcBodyOrders.rosterOwner(npc)))
+                        SQUADS.bindRecipient(character, joined.getUUID().toString());
+                }
+                if (ModList.get().isLoaded("wf_settle") && joined instanceof dev.worldforge.settle.mc.WFWorker worker) {
+                    Squads.MemberRef resident = WorkerControl.memberRefForRoster(worker);
+                    if (resident != null && squad.owner.equals(WorkerControl.rosterOwner(worker)))
+                        SQUADS.bindRecipient(resident, joined.getUUID().toString());
+                }
+            }
+        }
+        if (!(joined instanceof TroopEntity troop)) return;
         String entityId = troop.getUUID().toString();
 
         if (CAPTIVES.hasEntity(entityId)) {
