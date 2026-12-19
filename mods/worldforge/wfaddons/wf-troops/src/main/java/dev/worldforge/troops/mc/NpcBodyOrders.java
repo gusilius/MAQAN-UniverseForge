@@ -311,6 +311,7 @@ final class NpcBodyOrders {
             if (order.kind() != Squads.Kind.REFORM) {
                 persistent.remove(FORMATION_TARGET);
                 persistent.remove("worldforge_npc_formation_active_target");
+                persistent.remove("worldforge_npc_formation_retry_at");
                 persistent.remove("wf_troops_formation_recovery");
             } else if (persistent.contains(FORMATION_TARGET)) {
                 net.minecraft.nbt.CompoundTag canonical = persistent.getCompound(FORMATION_TARGET);
@@ -318,15 +319,24 @@ final class NpcBodyOrders {
                 double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
                         mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
                 net.minecraft.nbt.CompoundTag active = persistent.getCompound("worldforge_npc_formation_active_target");
-                if (active.isEmpty() || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
-                        || Math.abs(active.getDouble("z") - destination[1]) > 0.05D) {
+                boolean changedTarget = active.isEmpty()
+                        || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
+                        || Math.abs(active.getDouble("z") - destination[1]) > 0.05D;
+                long now = mob.level().getGameTime();
+                long retryAt = persistent.getLong("worldforge_npc_formation_retry_at");
+                if (changedTarget || now >= retryAt) {
                     String failure = invoke(mob, "commandFormationHold",
                             new Class<?>[]{double.class, double.class}, destination[0], destination[1]);
+                    net.minecraft.nbt.CompoundTag nextActive = new net.minecraft.nbt.CompoundTag();
+                    nextActive.putDouble("x", destination[0]);
+                    nextActive.putDouble("z", destination[1]);
+                    persistent.put("worldforge_npc_formation_active_target", nextActive);
                     if (failure == null) {
-                        net.minecraft.nbt.CompoundTag nextActive = new net.minecraft.nbt.CompoundTag();
-                        nextActive.putDouble("x", destination[0]);
-                        nextActive.putDouble("z", destination[1]);
-                        persistent.put("worldforge_npc_formation_active_target", nextActive);
+                        persistent.remove("worldforge_npc_formation_retry_at");
+                    } else {
+                        persistent.putLong("worldforge_npc_formation_retry_at", now + 10L);
+                        TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
+                                new Squads.ParticipantFeedback("STUCK", failure, true, false, true, -1.0D));
                     }
                 }
             }
