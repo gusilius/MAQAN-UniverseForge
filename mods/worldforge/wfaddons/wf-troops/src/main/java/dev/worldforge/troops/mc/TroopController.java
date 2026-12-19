@@ -353,18 +353,18 @@ final class TroopController {
                                 : FormationSlotAvailability.assignedSlot(slot, world);
                         Squads.MemberRef memberRef = new Squads.MemberRef(Squads.MemberKind.TROOP, t.getUUID().toString());
                         Squads.ParticipantFeedback feedback = s.participantFeedback.get(memberRef);
-                        boolean confirmedStuck = feedback != null && feedback.generation() == generation
+                        boolean confirmedStuck = feedback != null && feedback.generation() == s.orderGeneration()
                                 && "STUCK".equals(feedback.state());
                         if (w == null && confirmedStuck && !s.transientSelection) {
                             List<double[]> desiredSlots = Formations.place(
                                     Formations.slots(s.formation, Math.max(1, s.formationSlots.size()),
                                             spacing(s), s.formationColumns), o.x(), o.z(), yaw);
                             if (slot >= 0 && slot < desiredSlots.size()) {
-                                w = recoverySlot(s, t.getUUID().toString(), generation,
+                                w = recoverySlot(s, t.getUUID().toString(), s.orderGeneration(),
                                         desiredSlots.get(slot), yaw, t.level(), arrivalTargets);
                             }
                         } else if (w != null && confirmedStuck && !s.transientSelection) {
-                            double[] detour = recoverySlot(s, t.getUUID().toString(), generation,
+                            double[] detour = recoverySlot(s, t.getUUID().toString(), s.orderGeneration(),
                                     w, yaw, t.level(), arrivalTargets);
                             if (detour != null) w = detour;
                         } else {
