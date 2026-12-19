@@ -23,6 +23,7 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
     private final TraversalProfile profile;
     private final double width;
     private final double height;
+    private final java.util.Set<BlockPos> excluded = new java.util.HashSet<>();
 
     MinecraftTraversalEnvironment(Entity entity, TraversalProfile profile) {
         if (entity == null || profile == null) throw new IllegalArgumentException("Entity and profile are required");
@@ -32,6 +33,8 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
         this.width = Math.max(0.2D, entity.getBbWidth());
         this.height = Math.max(0.5D, entity.getBbHeight());
     }
+
+    void exclude(BlockPos position) { if (position != null && excluded.size() < 12) excluded.add(position.immutable()); }
 
     TraversalPlanner.Result findPath(double targetX, double targetZ, int maxVisited, int horizontalHorizon) {
         int startX = net.minecraft.core.BlockPos.containing(entity.getX(), entity.getY() + 0.05D, entity.getZ()).getX();
@@ -107,7 +110,7 @@ final class MinecraftTraversalEnvironment implements TraversalPlanner.Environmen
 
     @Override
     public boolean isSafe(TraversalPlanner.Node node, TraversalProfile capabilities) {
-        if (node == null || !isChunkLoaded(node.x(), node.z())
+        if (node == null || excluded.contains(new BlockPos(node.x(), node.y(), node.z())) || !isChunkLoaded(node.x(), node.z())
                 || node.y() <= level.getMinBuildHeight() || node.y() >= level.getMaxBuildHeight() - 1) return false;
         BlockPos feet = new BlockPos(node.x(), node.y(), node.z());
         BlockState feetState = level.getBlockState(feet);
