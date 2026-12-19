@@ -912,6 +912,9 @@ public final class Settlement {
         state.add(worker.manualFollowOwner);
         state.add(worker.orderX);
         state.add(worker.orderZ);
+        state.add(worker.formationRecovery);
+        state.add(worker.formationBaseX);
+        state.add(worker.formationBaseZ);
         state.add(new ArrayList<>(worker.orderQueue));
         state.add(worker.lifeAction);
         state.add(worker.lifeTargetX);
@@ -1349,6 +1352,41 @@ public final class Settlement {
             if (w == null) throw new OrderException("Нет рабочего " + workerId);
             w.formationHold = true;
             w.status = "приказ: удерживать место в строю";
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Apply a temporary detour while retaining the canonical formation slot durably. */
+    public void recoverFormationAt(int workerId, double x, double z, double baseX, double baseZ) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            if (!w.formationRecovery) {
+                w.formationBaseX = baseX;
+                w.formationBaseZ = baseZ;
+            }
+            moveToInternal(workerId, x, z, false);
+            w.formationHold = true;
+            w.formationRecovery = true;
+            w.status = "приказ: обход препятствия в строю";
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Return a recovered worker to its original canonical slot. */
+    public void restoreFormationSlot(int workerId) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null || !w.formationRecovery) return null;
+            double x = w.formationBaseX, z = w.formationBaseZ;
+            moveToInternal(workerId, x, z, false);
+            w.formationHold = true;
+            w.formationRecovery = false;
+            w.formationBaseX = 0;
+            w.formationBaseZ = 0;
+            w.status = "приказ: возвращается в строй";
             markMutation();
             return null;
         });
@@ -2277,6 +2315,8 @@ public final class Settlement {
             m.put("haul_progress", w.haulProgress);
             m.put("manual_hauler", w.manualHauler);
             m.put("manual_order", w.manualOrder); m.put("formation_hold", w.formationHold); m.put("manual_return_building", w.manualReturnBuilding); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
+            m.put("formation_recovery", w.formationRecovery);
+            m.put("formation_base_x", w.formationBaseX); m.put("formation_base_z", w.formationBaseZ);
             List<Object> queuedOrders=new ArrayList<>();
             for(Worker.ManualOrder order:w.orderQueue)queuedOrders.add(Map.of("x",order.x(),"z",order.z()));
             m.put("order_queue",queuedOrders);
@@ -2404,6 +2444,9 @@ public final class Settlement {
             w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.formationHold = Boolean.TRUE.equals(m.get("formation_hold")) && w.manualOrder; w.manualReturnBuilding = m.get("manual_return_building") instanceof Number rb ? Math.max(0, rb.intValue()) : 0; w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
             if (m.get("order_x") instanceof Number ox) w.orderX = ox.doubleValue();
             if (m.get("order_z") instanceof Number oz) w.orderZ = oz.doubleValue();
+            w.formationRecovery = Boolean.TRUE.equals(m.get("formation_recovery")) && w.manualOrder && w.formationHold;
+            if (m.get("formation_base_x") instanceof Number bx && Double.isFinite(bx.doubleValue())) w.formationBaseX = bx.doubleValue();
+            if (m.get("formation_base_z") instanceof Number bz && Double.isFinite(bz.doubleValue())) w.formationBaseZ = bz.doubleValue();
             if(m.get("order_queue") instanceof List<?> queued){
                 for(Object item:queued){
                     if(w.orderQueue.size()>=Worker.MAX_MANUAL_ORDERS)break;
