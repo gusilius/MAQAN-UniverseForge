@@ -298,7 +298,21 @@ public final class CommandScreen extends Screen {
                               int moving, int blocked, int waiting,
                               List<String> members, List<String> sourceSquads,
                               List<String> recipientDescriptions) {}
+    private record HierarchySquad(String id, String name, int count, String formation,
+                                   String stance, String order, double morale, boolean routed) {}
+    private record HierarchyDivision(String id, String name, String commander,
+                                      List<HierarchySquad> squads) {}
+    private record HierarchyCorps(String id, String name, String commander,
+                                  List<HierarchySquad> squads, List<HierarchyDivision> divisions) {}
+    private record HierarchyArmy(String key, String name, String commander,
+                                 List<HierarchyCorps> corps) {}
+    private record HierarchyRow(String id, String label, int depth, String type,
+                                String order, int count) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
+    private static volatile List<HierarchyArmy> hierarchyArmies = List.of();
+    private static final Set<String> expandedHierarchyNodes = new HashSet<>();
+    private static volatile String selectedHierarchyTarget = "";
+    private boolean hierarchyCommandPage;
     private static volatile String selectedPersistentSquadId = "";
     /** Bounded client mirror of temporary group facing, keyed by sorted member UUIDs. */
     private static final LinkedHashMap<String, Double> TEMPORARY_FORMATION_YAWS =
@@ -378,8 +392,33 @@ public final class CommandScreen extends Screen {
     public static void setSquadPayload(String payload) {
         try {
             Object parsed = Json.parse(payload == null ? "[]" : payload);
+            Object squadRows = parsed;
+            List<HierarchyArmy> nextArmies = new ArrayList<>();
+            if (parsed instanceof Map<?, ?> root) {
+                squadRows = root.get("squads");
+                if (root.get("armies") instanceof List<?> armyRows) for (Object armyValue : armyRows) {
+                    if (!(armyValue instanceof Map<?, ?> army)) continue;
+                    List<HierarchyCorps> corpsList = new ArrayList<>();
+                    if (army.get("corps") instanceof List<?> corpsRows) for (Object corpsValue : corpsRows) {
+                        if (!(corpsValue instanceof Map<?, ?> corps)) continue;
+                        List<HierarchySquad> corpsSquads = parseHierarchySquads(corps.get("squads"));
+                        List<HierarchyDivision> divisions = new ArrayList<>();
+                        if (corps.get("divisions") instanceof List<?> divisionRows) for (Object divisionValue : divisionRows) {
+                            if (!(divisionValue instanceof Map<?, ?> division)) continue;
+                            divisions.add(new HierarchyDivision(String.valueOf(division.get("id")),
+                                    String.valueOf(division.get("name")), String.valueOf(division.get("commander")),
+                                    parseHierarchySquads(division.get("squads"))));
+                        }
+                        corpsList.add(new HierarchyCorps(String.valueOf(corps.get("id")),
+                                String.valueOf(corps.get("name")), String.valueOf(corps.get("commander")),
+                                corpsSquads, divisions));
+                    }
+                    nextArmies.add(new HierarchyArmy(String.valueOf(army.get("key")),
+                            String.valueOf(army.get("name")), String.valueOf(army.get("commander")), corpsList));
+                }
+            }
             List<SquadCard> next = new ArrayList<>();
-            if (parsed instanceof List<?> rows) for (Object value : rows) {
+            if (squadRows instanceof List<?> rows) for (Object value : rows) {
                 if (!(value instanceof Map<?, ?> row)) continue;
                 String id = String.valueOf(row.containsKey("id") ? row.get("id") : "");
                 if (id.isBlank()) continue;
@@ -414,9 +453,97 @@ public final class CommandScreen extends Screen {
                                 }).toList() : List.of()));
             }
             persistentSquadCards = List.copyOf(next);
+            hierarchyArmies = List.copyOf(nextArmies);
+            expandedHierarchyNodes.retainAll(allHierarchyIds(hierarchyArmies));
         } catch (RuntimeException invalid) {
             org.slf4j.LoggerFactory.getLogger("wf_troops").warn("Squad card payload rejected", invalid);
         }
+    }
+
+    private static List<HierarchySquad> parseHierarchySquads(Object raw) {
+        if (!(raw instanceof List<?> rows)) return List.of();
+        List<HierarchySquad> result = new ArrayList<>();
+        for (Object value : rows) if (value instanceof Map<?, ?> row) {
+            result.add(new HierarchySquad(String.valueOf(row.get("id")), String.valueOf(row.get("name")),
+                    row.get("n") instanceof Number n ? n.intValue() : 0,
+                    String.valueOf(row.get("formation")), String.valueOf(row.get("stance")),
+                    String.valueOf(row.get("order")),
+                    row.get("morale") instanceof Number morale ? morale.doubleValue() : 0.0D,
+                    Boolean.TRUE.equals(row.get("routed"))));
+        }
+        return List.copyOf(result);
+    }
+
+    private static Set<String> allHierarchyIds(List<HierarchyArmy> armies) {
+        Set<String> ids = new HashSet<>();
+        for (HierarchyArmy army : armies) {
+            ids.add("army:" + army.key());
+            for (HierarchyCorps corps : army.corps()) {
+                ids.add("corps:" + corps.id());
+                for (HierarchyDivision division : corps.divisions()) ids.add("division:" + division.id());
+            }
+        }
+        return ids;
+    }
+
+    private List<HierarchyRow> hierarchyRows() {
+        List<HierarchyRow> rows = new ArrayList<>();
+        for (HierarchyArmy army : hierarchyArmies) {
+            String armyId = "army:" + army.key();
+            rows.add(new HierarchyRow(armyId, "АРМИЯ · " + army.name(), 0, "army",
+                    army.commander().isBlank() ? "Командир не назначен" : "Командир " + army.commander(), 0));
+            if (!expandedHierarchyNodes.contains(armyId)) continue;
+            for (HierarchyCorps corps : army.corps()) {
+                String corpsId = "corps:" + corps.id();
+                rows.add(new HierarchyRow(corpsId, "КОРПУС · " + corps.name(), 1, "corps",
+                        corps.commander().isBlank() ? "Без командира" : "Командир " + corps.commander(),
+                        corps.squads().size() + corps.divisions().stream().mapToInt(d -> d.squads().size()).sum()));
+                if (!expandedHierarchyNodes.contains(corpsId)) continue;
+                for (HierarchyDivision division : corps.divisions()) {
+                    String divisionId = "division:" + division.id();
+                    rows.add(new HierarchyRow(divisionId, "ДИВИЗИЯ · " + division.name(), 2, "division",
+                            division.commander().isBlank() ? "Без командира" : "Командир " + division.commander(),
+                            division.squads().size()));
+                    if (expandedHierarchyNodes.contains(divisionId))
+                        for (HierarchySquad squad : division.squads())
+                            rows.add(new HierarchyRow("squad:" + squad.id(),
+                                    "ОТРЯД · " + squad.name(), 3, "squad",
+                                    squad.order() + " · " + squad.formation() + " · " + squad.stance(),
+                                    squad.count()));
+                }
+                for (HierarchySquad squad : corps.squads())
+                    rows.add(new HierarchyRow("squad:" + squad.id(), "ОТРЯД · " + squad.name(), 2,
+                            "squad", squad.order() + " · " + squad.formation() + " · " + squad.stance(),
+                            squad.count()));
+            }
+        }
+        return rows;
+    }
+
+    private void toggleHierarchyNode(HierarchyRow row) {
+        if (row == null) return;
+        if ("squad".equals(row.type())) {
+            String id = row.id().substring("squad:".length());
+            SquadCard card = persistentSquadCards.stream().filter(value -> value.id().equals(id)).findFirst().orElse(null);
+            if (card != null) {
+                selectPersistentSquad(persistentSquadCards.indexOf(card));
+                selectedHierarchyTarget = "";
+            }
+            return;
+        }
+        if (!expandedHierarchyNodes.add(row.id())) expandedHierarchyNodes.remove(row.id());
+        selectedHierarchyTarget = row.id();
+    }
+
+    private void sendHierarchyOrder(Squads.Kind kind, double x, double z, boolean queue) {
+        String target = selectedHierarchyTarget;
+        if (target.isBlank()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Сначала выберите армию, корпус или дивизию"), true);
+            return;
+        }
+        CommandMode.send(new OrderPacket(OrderPacket.HIERARCHY_ORDER, List.of(), kind.ordinal(),
+                x, z, target, queue, 0));
     }
 
     public static String selectedPersistentSquadId() { return selectedPersistentSquadId; }
