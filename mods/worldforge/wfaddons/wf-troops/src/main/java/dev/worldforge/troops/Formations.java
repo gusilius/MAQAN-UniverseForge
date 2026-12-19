@@ -250,12 +250,40 @@ public final class Formations {
 
         Integer[] unitOrder = new Integer[n], slotOrder = new Integer[n];
         for (int i = 0; i < n; i++) { unitOrder[i] = i; slotOrder[i] = i; }
-        Arrays.sort(unitOrder, Comparator.<Integer>comparingInt(i -> rank(roles.get(i)))
-                .thenComparingDouble(i -> currentX(currentLocal, i)));
-        Arrays.sort(slotOrder, Comparator.<Integer>comparingDouble(i -> -slots.get(i).z())
+
+        // Cavalry is assigned to the outer wings first, rather than being packed
+        // into the same depth lane as infantry. This is only the automatic preset:
+        // callers may still override any member's slot with an explicit order.
+        List<Integer> cavalry = new ArrayList<>();
+        List<Integer> remainingUnits = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (roleGroup(roles.get(i)) == 1) cavalry.add(i);
+            else remainingUnits.add(i);
+        }
+        List<Integer> flankSlots = new ArrayList<>(Arrays.asList(slotOrder));
+        flankSlots.sort(Comparator.<Integer>comparingDouble(i -> -Math.abs(slots.get(i).x()))
+                .thenComparingDouble(i -> -slots.get(i).z())
                 .thenComparingDouble(i -> slots.get(i).x()));
+        cavalry.sort(Comparator.<Integer>comparingDouble(i -> currentX(currentLocal, i))
+                .thenComparingInt(Integer::intValue));
         int[] res = new int[n];
-        for (int k = 0; k < n; k++) res[unitOrder[k]] = slotOrder[k];
+        boolean[] used = new boolean[n];
+        int cavalryCount = Math.min(cavalry.size(), n);
+        for (int k = 0; k < cavalryCount; k++) {
+            int slot = flankSlots.get(k);
+            res[cavalry.get(k)] = slot;
+            used[slot] = true;
+        }
+
+        List<Integer> freeSlots = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (!used[i]) freeSlots.add(i);
+        freeSlots.sort(Comparator.<Integer>comparingDouble(i -> -slots.get(i).z())
+                .thenComparingDouble(i -> slots.get(i).x()));
+        remainingUnits.sort(Comparator.<Integer>comparingInt(i -> roleGroup(roles.get(i)))
+                .thenComparingDouble(i -> currentX(currentLocal, i))
+                .thenComparingInt(Integer::intValue));
+        for (int k = 0; k < remainingUnits.size(); k++)
+            res[remainingUnits.get(k)] = freeSlots.get(k);
         return res;
     }
 
@@ -266,13 +294,16 @@ public final class Formations {
                 ? position[0] : 0.0;
     }
 
-    private static int rank(String role) {
-        if (role == null) return 3;
+    /** Automatic tactical grouping; unknown/custom roles remain unconstrained. */
+    private static int roleGroup(String role) {
+        if (role == null) return 5;
         return switch (role.trim().toLowerCase(Locale.ROOT)) {
             case "melee" -> 0;
-            case "cavalry" -> 1;
-            case "ranged" -> 2;
-            default -> 3;
+            case "ranged" -> 1;
+            case "support" -> 2;
+            case "siege" -> 3;
+            case "cavalry" -> 4;
+            default -> 5;
         };
     }
 }
