@@ -60,6 +60,9 @@ public final class Worker {
     public boolean manualFollow;
     public String manualFollowOwner = "";
     public double orderX, orderZ;
+    /** Canonical formation slot retained while a temporary stuck-member detour is active. */
+    public boolean formationRecovery;
+    public double formationBaseX, formationBaseZ;
     /** Autonomous daily-life state temporarily suspends work without changing profession or job assignment. */
     public String lifeAction = "";
     public double lifeTargetX, lifeTargetZ;
