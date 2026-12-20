@@ -586,6 +586,15 @@ final class TroopController {
             }
             return;
         }
+        // A blocked/routed HOLD line can call its reserve even after the local
+        // threat scan becomes empty (for example, enemies moved out of sight).
+        if (existingTask != null && "HOLD".equals(existingTask.role())
+                && (squad.routed || squad.morale <= 0.45 || "BLOCKED".equals(squad.executionState))) {
+            String reason = squad.routed ? "Передняя линия разгромлена"
+                    : squad.morale <= 0.45 ? "Низкий боевой дух передней линии"
+                    : "Передняя линия заблокирована";
+            TroopsMod.HIERARCHY.activateReserve(squad.id, reason);
+        }
         // Resolve enemies only after servicing a durable reserve deployment.
         double[] enemies = alive.get(0).tacticalEnemiesAround(centerX, centerZ, 28, squad.yaw);
         if (enemies[0] <= 0) return;
@@ -644,8 +653,16 @@ final class TroopController {
         // Existing local orders remain authoritative; their status is reported
         // without replacing the order or advancing its generation.
         if (squad.current() != null) {
-            TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
-                    ArmyHierarchy.CoordinationStatus.EXECUTING, "Исполняется ранее выданный приказ");
+            // Preserve a concrete adapter/formation failure until an actual
+            // recovery order is issued; otherwise the monitor would erase BLOCKED
+            // on the very next controller pass.
+            if (!ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(assignment.status())
+                    && !ArmyHierarchy.CoordinationStatus.FAILED.name().equals(assignment.status())) {
+                TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
+                        assignment.generation(), assignment.orderGeneration(),
+                        ArmyHierarchy.CoordinationStatus.EXECUTING,
+                        "Исполняется ранее выданный приказ");
+            }
             return;
         }
         if ("RESERVE".equals(assignment.role())) {
