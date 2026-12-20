@@ -530,11 +530,21 @@ public final class ArmyHierarchy {
         List<Object> savedCoordination = new ArrayList<>();
         for (Map.Entry<ArmyRef, CoordinationPlan> entry : coordinationPlans.entrySet()) {
             List<Object> tasks = new ArrayList<>();
-            for (CoordinationTask task : entry.getValue().tasks.values()) tasks.add(Map.of(
-                    "squad", task.squadId(), "role", task.role(), "echelon", task.echelon(),
-                    "parent", task.parentId(), "side", task.flankSide(), "status", task.status(),
-                    "reason", task.reason(), "x", task.targetX(), "z", task.targetZ(),
-                    "threatX", task.threatX(), "threatZ", task.threatZ()));
+            for (CoordinationTask task : entry.getValue().tasks.values()) {
+                Map<String, Object> savedTask = new LinkedHashMap<>();
+                savedTask.put("squad", task.squadId());
+                savedTask.put("role", task.role());
+                savedTask.put("echelon", task.echelon());
+                savedTask.put("parent", task.parentId());
+                savedTask.put("side", task.flankSide());
+                savedTask.put("status", task.status());
+                savedTask.put("reason", task.reason());
+                savedTask.put("x", task.targetX());
+                savedTask.put("z", task.targetZ());
+                savedTask.put("threatX", task.threatX());
+                savedTask.put("threatZ", task.threatZ());
+                tasks.add(savedTask);
+            }
             savedCoordination.add(Map.of("worldId", entry.getKey().worldId().toString(),
                     "mapId", entry.getKey().mapId(), "army", entry.getKey().armyId(),
                     "threatX", entry.getValue().threatX, "threatZ", entry.getValue().threatZ,
