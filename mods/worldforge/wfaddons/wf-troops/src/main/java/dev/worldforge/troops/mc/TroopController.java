@@ -540,11 +540,11 @@ final class TroopController {
         // Resolve once per decision cycle: the same canonical profile drives both
         // tactical judgement and its reassessment cadence (never the stale policy default).
         int commanderSkill = canonicalCommanderSkill(policy);
-        double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
+        double[] enemies = alive.get(0).tacticalEnemiesAround(centerX, centerZ, 28, squad.yaw);
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
-                squad.morale, commanderSkill);
+                squad.morale, commanderSkill, enemies[3], enemies[4], enemies[5]);
         if (decision.action() == CommanderTactics.Action.NONE) return;
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
