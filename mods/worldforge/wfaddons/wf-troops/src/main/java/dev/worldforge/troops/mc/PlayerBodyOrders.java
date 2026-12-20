@@ -227,7 +227,10 @@ final class PlayerBodyOrders {
             boolean moving=active!=null&&active.kind!=Kind.HOLD&&active.path.size()>1;
             if(completed&&order.kind()==dev.worldforge.troops.Squads.Kind.REFORM)
                 player.getPersistentData().remove("wf_troops_player_formation_target");
-            String state=completed?"COMPLETED":active==null?"WAITING":moving?"EXECUTING":"WAITING";
+            // An accepted live order must not be re-issued merely because its first
+            // route has not been planned yet. WAITING is reserved for unloaded bodies.
+            String state=completed?"COMPLETED":active==null?"WAITING"
+                    :active.kind==Kind.HOLD?"HOLDING":"EXECUTING";
             TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
                     new dev.worldforge.troops.Squads.ParticipantFeedback(state,
                             active==null&&!completed?"Ожидается исполнитель тела игрока":active!=null&&active.kind==Kind.HOLD?"Удерживает назначенную позицию":"",true,moving,false,distance));
