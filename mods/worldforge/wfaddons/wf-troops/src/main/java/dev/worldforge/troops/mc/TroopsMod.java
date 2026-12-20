@@ -3207,7 +3207,7 @@ public class TroopsMod {
                         }
                     }
                     return npcResult!=null?npcResult:
-                            (externalMobResult!=null?externalMobResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения"))));
+                            (externalMobResult!=null?externalMobResult:(workerResult != null ? workerResult : ActionResult.fail("Не выбраны подходящие рабочие или военные подразделения")));
                 }
                 for (String id : selectedTroops) {
                     Squads.Squad routed = SQUADS.squadOf(id);
