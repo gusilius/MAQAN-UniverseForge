@@ -1,5 +1,6 @@
 package dev.worldforge.troops.mc;
 
+import dev.worldforge.troops.ArmyHierarchy;
 import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.CommandDelegation;
 import dev.worldforge.troops.CommanderTactics;
