@@ -548,34 +548,40 @@ final class TroopController {
         java.util.List<CommanderTactics.SquadPosition> peers = new java.util.ArrayList<>();
         for (Squads.Squad peer : TroopsMod.HIERARCHY.coordinationGroup(squad.id, TroopsMod.SQUADS)) {
             CommandDelegation.Policy peerPolicy = TroopsMod.DELEGATION.get(peer.id);
-            if (peer.current() != null || peerPolicy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
+            if (peerPolicy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
                     || !TroopsMod.DELEGATION.isAppointedCommander(peer, peerPolicy)) continue;
             double px = peer.id.equals(squad.id) ? centerX : peer.cx;
             double pz = peer.id.equals(squad.id) ? centerZ : peer.cz;
             peers.add(new CommanderTactics.SquadPosition(peer.id, px, pz));
         }
-        CommanderTactics.CoordinationAssignment assignment =
-                CommanderTactics.coordinationAssignment(peers, squad.id, enemies[1], enemies[2]);
+        ArmyHierarchy.CoordinationTask assignment = TroopsMod.HIERARCHY.ensureCoordinationPlan(
+                squad.id, peers, enemies[1], enemies[2]);
         if (assignment == null) return;
-        // Reserve units deliberately remain uncommitted; their existing formation,
-        // stance and local defence stay under the normal executor.
-        if (assignment.role() == CommanderTactics.CoordinationRole.RESERVE) {
+        // A task already in progress belongs to its squad executor. Keep its
+        // strategic role stable, but never overwrite its current local order.
+        if (squad.current() != null) {
+            TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
+                    ArmyHierarchy.CoordinationStatus.EXECUTING, "Исполняется ранее выданный приказ");
+            return;
+        }
+        if ("RESERVE".equals(assignment.role())) {
+            TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
+                    ArmyHierarchy.CoordinationStatus.RESERVE, "Ожидает сигнала о перегрузке передней линии");
             COMMANDER_COOLDOWN.put(squad.id, controllerStep
                     + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
             return;
         }
-
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
-                false, squad.current() != null, centerX, centerZ,
+                false, false, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
                 squad.morale, commanderSkill, enemies[3], enemies[4], enemies[5]);
         if (decision.action() == CommanderTactics.Action.NONE) return;
-        if (decision.action() == CommanderTactics.Action.ENGAGE
-                && assignment.role() == CommanderTactics.CoordinationRole.FLANK) {
-            int side = (squad.id.hashCode() & 1) == 0 ? -1 : 1;
-            double[] flank = CommanderTactics.flankDestination(centerX, centerZ,
-                    enemies[1], enemies[2], side);
-            decision = new CommanderTactics.Decision(decision.action(), flank[0], flank[1]);
+        if ("FLANK".equals(assignment.role())) {
+            decision = new CommanderTactics.Decision(CommanderTactics.Action.ENGAGE,
+                    assignment.targetX(), assignment.targetZ());
+        } else if ("HOLD".equals(assignment.role())) {
+            decision = new CommanderTactics.Decision(CommanderTactics.Action.ENGAGE,
+                    assignment.targetX(), assignment.targetZ());
         }
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
@@ -586,6 +592,11 @@ final class TroopController {
                 ? new Squads.Order(Squads.Kind.RETREAT, decision.x(), decision.z(), "")
                 : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
         TroopsMod.SQUADS.command(squad.id, order, false);
+        TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
+                decision.action() == CommanderTactics.Action.RETREAT
+                        ? ArmyHierarchy.CoordinationStatus.EXECUTING
+                        : ArmyHierarchy.CoordinationStatus.EXECUTING,
+                "Задача " + assignment.role() + " передана исполнительному контуру");
         // Give a retreat time to reach its rally point and recover before
         // reconsidering the same threat. Engagements can be reconsidered sooner.
         COMMANDER_COOLDOWN.put(squad.id, controllerStep
