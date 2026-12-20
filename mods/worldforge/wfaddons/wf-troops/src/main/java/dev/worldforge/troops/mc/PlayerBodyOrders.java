@@ -94,20 +94,20 @@ final class PlayerBodyOrders {
         // The temporary mixed squad is the authoritative command queue. Never revive
         // a stale per-player snapshot as an independent order after login/server reload.
         removeOrder(player);
-        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
-        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        dev.worldforge.troops.Squads.MemberRef member=new dev.worldforge.troops.Squads.MemberRef(dev.worldforge.troops.Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        dev.worldforge.troops.Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
         if(overlay!=null&&overlay.current()!=null) {
             TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,overlay.orderGeneration(),
-                    new Squads.ParticipantFeedback("WAITING","Игрок переподключился; ожидается повторная выдача текущего приказа",false,false,false,-1.0D));
+                    new dev.worldforge.troops.Squads.ParticipantFeedback("WAITING","Игрок переподключился; ожидается повторная выдача текущего приказа",false,false,false,-1.0D));
         }
     }
     static void logout(ServerPlayer player) {
         if(player==null)return;
-        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
-        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        dev.worldforge.troops.Squads.MemberRef member=new dev.worldforge.troops.Squads.MemberRef(dev.worldforge.troops.Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        dev.worldforge.troops.Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
         if(overlay!=null&&overlay.current()!=null) {
             TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,overlay.orderGeneration(),
-                    new Squads.ParticipantFeedback("WAITING","Игрок отключился; приказ ожидает переподключения",false,false,false,-1.0D));
+                    new dev.worldforge.troops.Squads.ParticipantFeedback("WAITING","Игрок отключился; приказ ожидает переподключения",false,false,false,-1.0D));
         }
         removeOrder(player);
         ACTIVE_GENERATIONS.remove(player.getUUID());
@@ -117,15 +117,15 @@ final class PlayerBodyOrders {
     }
     static void cancelForLifecycle(ServerPlayer player,String reason) {
         if(player==null)return;
-        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
-        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        dev.worldforge.troops.Squads.MemberRef member=new dev.worldforge.troops.Squads.MemberRef(dev.worldforge.troops.Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        dev.worldforge.troops.Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
         Long generation=ACTIVE_GENERATIONS.get(player.getUUID());
         fail(player);
         if(overlay!=null&&overlay.current()!=null) {
             long epoch=overlay.orderGeneration();
             if(generation==null)generation=epoch;
             if(generation==epoch)TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,epoch,
-                    new Squads.ParticipantFeedback("REJECTED",reason,true,false,true,-1.0D));
+                    new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",reason,true,false,true,-1.0D));
         }
     }
     static void clear(ServerPlayer player) {
