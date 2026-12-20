@@ -224,13 +224,48 @@ public class TroopEntity extends PathfinderMob {
         appliedCampaignSupportMultiplier = multiplier;
     }
 
-    /** Враги вокруг точки: {сколько, x центра, z центра}. */
+    /** Враги вокруг точки: {число, центрX, центрZ}; сохранено для прежних потребителей. */
     public double[] enemiesAround(double cx, double cz, double r) {
         AABB box = new AABB(cx - r, getY() - 8, cz - r, cx + r, getY() + 8, cz + r);
         double sx = 0, sz = 0;
         int n = 0;
-        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, box, this::isEnemy)) { sx += e.getX(); sz += e.getZ(); n++; }
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, box, this::isEnemy)) {
+            sx += e.getX(); sz += e.getZ(); n++;
+        }
         return n == 0 ? new double[]{0, cx, cz} : new double[]{n, sx / n, sz / n};
+    }
+
+    /**
+     * Tactical snapshot: {count, centroidX, centroidZ, flankCount, priorityX, priorityZ}.
+     * Flank pressure is measured against the formation's forward axis, not each
+     * soldier's current look direction. The nearest visible enemy is the immediate
+     * target; the centroid remains the reference for force ratio and withdrawal.
+     */
+    public double[] tacticalEnemiesAround(double cx, double cz, double r, double formationYawDegrees) {
+        AABB box = new AABB(cx - r, getY() - 8, cz - r, cx + r, getY() + 8, cz + r);
+        double yaw = Math.toRadians(formationYawDegrees);
+        double forwardX = -Math.sin(yaw), forwardZ = Math.cos(yaw);
+        double rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
+        double sx = 0, sz = 0, nearestDistance = Double.POSITIVE_INFINITY;
+        double nearestX = cx, nearestZ = cz;
+        int count = 0, flankCount = 0;
+        for (LivingEntity enemy : level().getEntitiesOfClass(LivingEntity.class, box, this::isEnemy)) {
+            double dx = enemy.getX() - cx, dz = enemy.getZ() - cz;
+            double forward = dx * forwardX + dz * forwardZ;
+            double lateral = dx * rightX + dz * rightZ;
+            double distance = dx * dx + dz * dz;
+            sx += enemy.getX();
+            sz += enemy.getZ();
+            count++;
+            if (forward < 0 || Math.abs(lateral) > Math.abs(forward) * 0.65) flankCount++;
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearestX = enemy.getX();
+                nearestZ = enemy.getZ();
+            }
+        }
+        if (count == 0) return new double[]{0, cx, cz, 0, cx, cz};
+        return new double[]{count, sx / count, sz / count, flankCount, nearestX, nearestZ};
     }
 
     public String squadId() { return entityData.get(SQUAD); }
