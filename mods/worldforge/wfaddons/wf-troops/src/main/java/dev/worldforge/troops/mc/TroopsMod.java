@@ -1425,12 +1425,13 @@ public class TroopsMod {
     }
     @SubscribeEvent
     public void playerBodyDeath(LivingDeathEvent event) {
-        if(event.getEntity() instanceof ServerPlayer player)PlayerBodyOrders.clear(player);
+        if(event.getEntity() instanceof ServerPlayer player)
+            PlayerBodyOrders.cancelForLifecycle(player,"Приказ тела отменён: игрок погиб");
     }
     @SubscribeEvent
     public void playerBodyDimensionChanged(PlayerEvent.PlayerChangedDimensionEvent event) {
         if(event.getEntity() instanceof ServerPlayer player) {
-            PlayerBodyOrders.clear(player);
+            PlayerBodyOrders.cancelForLifecycle(player,"Приказ тела отменён при смене измерения");
             player.displayClientMessage(Component.literal("Приказ тела отменён при смене измерения"),true);
         }
     }
