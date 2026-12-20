@@ -557,8 +557,27 @@ final class TroopController {
         ArmyHierarchy.CoordinationTask assignment = TroopsMod.HIERARCHY.ensureCoordinationPlan(
                 squad.id, peers, enemies[1], enemies[2]);
         if (assignment == null) return;
-        // A task already in progress belongs to its squad executor. Keep its
-        // strategic role stable, but never overwrite its current local order.
+        // A blocked flank gets one persisted opposite-side retry. Resetting its
+        // status prevents oscillation until another actual blocked report arrives.
+        if ("FLANK".equals(assignment.role())
+                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(assignment.status())) {
+            double[] alternate = CommanderTactics.flankDestination(centerX, centerZ,
+                    enemies[1], enemies[2], -assignment.flankSide());
+            TroopsMod.HIERARCHY.reverseFlank(squad.id, alternate[0], alternate[1]);
+            assignment = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+        }
+        // The front can call a reserve when it is routed, blocked, low on morale,
+        // or materially outnumbered. The promoted squad receives a durable HOLD task.
+        if ("HOLD".equals(assignment.role()) && (squad.routed || squad.morale <= 0.45
+                || "BLOCKED".equals(squad.executionState)
+                || enemies[0] >= Math.max(1.0, squad.roster.size() * 1.25))) {
+            String reason = squad.routed ? "Передняя линия разгромлена"
+                    : squad.morale <= 0.45 ? "Низкий боевой дух передней линии"
+                    : "Передняя линия заблокирована или перегружена";
+            TroopsMod.HIERARCHY.activateReserve(squad.id, reason);
+        }
+        // Existing local orders remain authoritative; their status is reported
+        // without replacing the order or advancing its generation.
         if (squad.current() != null) {
             TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
                     ArmyHierarchy.CoordinationStatus.EXECUTING, "Исполняется ранее выданный приказ");
@@ -593,10 +612,8 @@ final class TroopController {
                 : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
         TroopsMod.SQUADS.command(squad.id, order, false);
         TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
-                decision.action() == CommanderTactics.Action.RETREAT
-                        ? ArmyHierarchy.CoordinationStatus.EXECUTING
-                        : ArmyHierarchy.CoordinationStatus.EXECUTING,
-                "Задача " + assignment.role() + " передана исполнительному контуру");
+                ArmyHierarchy.CoordinationStatus.EXECUTING,
+                "Задача " + assignment.role() + " передана на уровень " + assignment.echelon());
         // Give a retreat time to reach its rally point and recover before
         // reconsidering the same threat. Engagements can be reconsidered sooner.
         COMMANDER_COOLDOWN.put(squad.id, controllerStep
