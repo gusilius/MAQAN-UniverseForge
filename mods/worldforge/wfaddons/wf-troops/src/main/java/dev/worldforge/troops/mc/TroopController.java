@@ -566,9 +566,27 @@ final class TroopController {
         // A delegated policy is not a free-floating AI flag: only its currently
         // appointed canonical commander may make formation-level decisions.
         if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
-        // Resolve once per decision cycle: the same canonical profile drives both
-        // tactical judgement and its reassessment cadence (never the stale policy default).
         int commanderSkill = canonicalCommanderSkill(policy);
+        ArmyHierarchy.CoordinationTask existingTask = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+        // A promoted reserve receives its first movement order even when it is
+        // outside the local threat scan radius. The durable task target is the
+        // rally point; the regular squad executor handles actual pathing.
+        if (existingTask != null && "HOLD".equals(existingTask.role())
+                && existingTask.orderGeneration() == 0L && !existingTask.reason().isBlank()
+                && squad.current() == null) {
+            if (TroopsMod.DELEGATION.mayIssue(squad.id, policy.commanderCharacterId(),
+                    CommandDelegation.Action.ENGAGE_VISIBLE_THREAT)) {
+                TroopsMod.SQUADS.command(squad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE,
+                        existingTask.targetX(), existingTask.targetZ(), ""), false);
+                TroopsMod.HIERARCHY.recordCoordinationOrder(squad.id, existingTask.generation(),
+                        squad.orderGeneration());
+                TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id, existingTask.generation(),
+                        squad.orderGeneration(), ArmyHierarchy.CoordinationStatus.EXECUTING,
+                        "Резерв получил приказ выдвинуться на позицию передней линии");
+            }
+            return;
+        }
+        // Resolve enemies only after servicing a durable reserve deployment.
         double[] enemies = alive.get(0).tacticalEnemiesAround(centerX, centerZ, 28, squad.yaw);
         if (enemies[0] <= 0) return;
 
@@ -589,11 +607,29 @@ final class TroopController {
         // A blocked flank gets one persisted opposite-side retry. Resetting its
         // status prevents oscillation until another actual blocked report arrives.
         if ("FLANK".equals(assignment.role())
-                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(assignment.status())) {
+                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(assignment.status())
+                && (assignment.orderGeneration() == 0L
+                    || assignment.orderGeneration() == squad.orderGeneration())) {
             double[] alternate = CommanderTactics.flankDestination(centerX, centerZ,
                     enemies[1], enemies[2], -assignment.flankSide());
-            TroopsMod.HIERARCHY.reverseFlank(squad.id, alternate[0], alternate[1]);
-            assignment = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+            if (TroopsMod.HIERARCHY.reverseFlank(squad.id, alternate[0], alternate[1])) {
+                assignment = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+                // Replace only our own blocked tactical order; player-issued or
+                // independently delegated local orders remain authoritative.
+                if (assignment != null && squad.current() != null
+                        && assignment.orderGeneration() == squad.orderGeneration()) {
+                    TroopsMod.SQUADS.command(squad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE,
+                            assignment.targetX(), assignment.targetZ(), ""), false);
+                    TroopsMod.HIERARCHY.recordCoordinationOrder(squad.id, assignment.generation(),
+                            squad.orderGeneration());
+                    TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id, assignment.generation(),
+                            squad.orderGeneration(), ArmyHierarchy.CoordinationStatus.EXECUTING,
+                            "Первый фланговый маршрут заблокирован; выполняется однократный обход с другой стороны");
+                    COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                            + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
+                    return;
+                }
+            }
         }
         // The front can call a reserve when it is routed, blocked, low on morale,
         // or materially outnumbered. The promoted squad receives a durable HOLD task.
