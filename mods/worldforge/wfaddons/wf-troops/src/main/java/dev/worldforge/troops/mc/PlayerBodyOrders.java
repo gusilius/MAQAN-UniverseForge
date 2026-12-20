@@ -37,7 +37,6 @@ final class PlayerBodyOrders {
             this.kind=kind;this.x=x;this.z=z;this.target=target;this.block=block;this.anchorX=anchorX;this.anchorZ=anchorZ;
         }
     }
-    private static final String SAVE_KEY="wf_troops_player_body_order";
     private static final Map<UUID,Order> ORDERS=new HashMap<>();
     /** Execution epoch belongs to the transient squad lease, never to player identity. */
     private static final Map<UUID,Long> ACTIVE_GENERATIONS=new HashMap<>();
@@ -49,46 +48,12 @@ final class PlayerBodyOrders {
     private record Node(BlockPos pos,double g,double f) {}
     private PlayerBodyOrders() {}
 
-    static CompoundTag writeSnapshot(Order order) {
-        CompoundTag tag=new CompoundTag();
-        if(order==null)return tag;
-        tag.putInt("version",1);tag.putString("kind",order.kind.name());
-        tag.putDouble("x",order.x);tag.putDouble("z",order.z);
-        tag.putDouble("anchorX",order.anchorX);tag.putDouble("anchorZ",order.anchorZ);
-        tag.putBoolean("patrolReverse",order.patrolReverse);
-        if(order.target!=null)tag.putString("target",order.target.toString());
-        if(order.block!=null){tag.putInt("blockX",order.block.getX());tag.putInt("blockY",order.block.getY());tag.putInt("blockZ",order.block.getZ());}
-        return tag;
-    }
-
-    static Order readSnapshot(CompoundTag tag) {
-        if(tag==null||tag.getInt("version")!=1)return null;
-        try {
-            Kind kind=Kind.valueOf(tag.getString("kind"));
-            double x=tag.getDouble("x"),z=tag.getDouble("z"),ax=tag.getDouble("anchorX"),az=tag.getDouble("anchorZ");
-            UUID target=tag.contains("target")?UUID.fromString(tag.getString("target")):null;
-            BlockPos block=tag.contains("blockX")&&tag.contains("blockY")&&tag.contains("blockZ")
-                    ?new BlockPos(tag.getInt("blockX"),tag.getInt("blockY"),tag.getInt("blockZ")):null;
-            if((kind==Kind.MOVE||kind==Kind.ATTACK_MOVE||kind==Kind.PATROL)
-                    &&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return null;
-            if(kind==Kind.PATROL&&(!Double.isFinite(ax)||!Double.isFinite(az)))return null;
-            if((kind==Kind.ATTACK||kind==Kind.FOLLOW)&&target==null)return null;
-            if((kind==Kind.CHOP||kind==Kind.BUILD)&&block==null)return null;
-            Order order=new Order(kind,x,z,target,block,ax,az);
-            order.patrolReverse=tag.getBoolean("patrolReverse");
-            return order;
-        } catch(RuntimeException invalid){return null;}
-    }
-
     private static void storeOrder(ServerPlayer player,Order order) {
-        // The transient Squads overlay owns the durable command queue. This map is
-        // only the loaded player's execution projection, never a second save source.
+        // Squads owns the command queue; this is only the loaded player's runtime projection.
         ORDERS.put(player.getUUID(),order);
     }
     private static void removeOrder(ServerPlayer player) {
-        if(player==null)return;
-        ORDERS.remove(player.getUUID());
-        player.getPersistentData().remove(SAVE_KEY);
+        if(player!=null)ORDERS.remove(player.getUUID());
     }
     static void restore(ServerPlayer player) {
         if(player==null)return;
