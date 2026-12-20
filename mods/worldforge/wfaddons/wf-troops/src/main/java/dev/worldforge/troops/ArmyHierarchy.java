@@ -776,7 +776,7 @@ public final class ArmyHierarchy {
                         decimal(t.get("threatX"), plan.threatX), decimal(t.get("threatZ"), plan.threatZ),
                         Math.max(1L, longValue(t.get("generation"), plan.generation)),
                         Math.max(0L, longValue(t.get("orderGeneration"), 0L)),
-                        Math.max(0, Math.min(1, integer(t.get("flankRetries"), 0))));
+                        Math.max(0, Math.min(1, integer(t.get("flankRetries"), 0)))));
             }
             if (!plan.tasks.isEmpty()) stagedCoordination.put(ref, plan);
         }
