@@ -606,8 +606,10 @@ public final class Squads {
     }
 
     /**
-     * Queue advancement must wait for every non-troop executor in a mixed roster.
+     * Queue advancement waits for every non-troop executor to reach a terminal outcome.
      * TroopEntity completion is evaluated by TroopController's native formation path.
+     * A rejected participant must not deadlock the whole mixed group; its failure remains
+     * visible in feedback while the other participants finish the current order.
      * Civilian workers are intentionally excluded from direct ATTACK orders.
      */
     public boolean nonTroopParticipantsComplete(Squad squad, Kind orderKind) {
@@ -617,7 +619,7 @@ public final class Squads {
             if (orderKind == Kind.ATTACK && member.kind() == MemberKind.WORKER) continue;
             ParticipantFeedback feedback = squad.participantFeedback.get(member);
             if (feedback == null || feedback.generation() != squad.orderGeneration
-                    || !"COMPLETED".equals(feedback.state())) return false;
+                    || !("COMPLETED".equals(feedback.state()) || "REJECTED".equals(feedback.state()))) return false;
         }
         return true;
     }
