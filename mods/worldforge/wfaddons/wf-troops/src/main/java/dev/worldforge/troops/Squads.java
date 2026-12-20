@@ -624,6 +624,19 @@ public final class Squads {
         return true;
     }
 
+    /** True only when every applicable non-troop participant reported successful completion. */
+    public boolean nonTroopParticipantsSucceeded(Squad squad, Kind orderKind) {
+        if (squad == null || orderKind == null) return false;
+        for (MemberRef member : squad.roster) {
+            if (member.kind() == MemberKind.TROOP) continue;
+            if (orderKind == Kind.ATTACK && member.kind() == MemberKind.WORKER) continue;
+            ParticipantFeedback feedback = squad.participantFeedback.get(member);
+            if (feedback == null || feedback.generation() != squad.orderGeneration
+                    || !"COMPLETED".equals(feedback.state())) return false;
+        }
+        return true;
+    }
+
     /** Compatibility path for non-adapter callers; adapters use an explicitly captured generation. */
     public void setParticipantFeedback(String squadId, MemberRef member, ParticipantFeedback feedback) {
         Squad squad = squads.get(squadId);
