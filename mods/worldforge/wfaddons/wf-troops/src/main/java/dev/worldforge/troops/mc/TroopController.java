@@ -541,11 +541,42 @@ final class TroopController {
         // tactical judgement and its reassessment cadence (never the stale policy default).
         int commanderSkill = canonicalCommanderSkill(policy);
         double[] enemies = alive.get(0).tacticalEnemiesAround(centerX, centerZ, 28, squad.yaw);
+        if (enemies[0] <= 0) return;
+
+        // Coordinate only permanent, currently delegated squads inside this army.
+        // Player-direct squads and squads already executing any order are excluded.
+        java.util.List<CommanderTactics.SquadPosition> peers = new java.util.ArrayList<>();
+        for (Squads.Squad peer : TroopsMod.HIERARCHY.coordinationGroup(squad.id, TroopsMod.SQUADS)) {
+            CommandDelegation.Policy peerPolicy = TroopsMod.DELEGATION.get(peer.id);
+            if (peer.current() != null || peerPolicy.mode() == CommandDelegation.Mode.PLAYER_DIRECT
+                    || !TroopsMod.DELEGATION.isAppointedCommander(peer, peerPolicy)) continue;
+            double px = peer.id.equals(squad.id) ? centerX : peer.cx;
+            double pz = peer.id.equals(squad.id) ? centerZ : peer.cz;
+            peers.add(new CommanderTactics.SquadPosition(peer.id, px, pz));
+        }
+        CommanderTactics.CoordinationAssignment assignment =
+                CommanderTactics.coordinationAssignment(peers, squad.id, enemies[1], enemies[2]);
+        if (assignment == null) return;
+        // Reserve units deliberately remain uncommitted; their existing formation,
+        // stance and local defence stay under the normal executor.
+        if (assignment.role() == CommanderTactics.CoordinationRole.RESERVE) {
+            COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                    + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
+            return;
+        }
+
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
                 squad.morale, commanderSkill, enemies[3], enemies[4], enemies[5]);
         if (decision.action() == CommanderTactics.Action.NONE) return;
+        if (decision.action() == CommanderTactics.Action.ENGAGE
+                && assignment.role() == CommanderTactics.CoordinationRole.FLANK) {
+            int side = (squad.id.hashCode() & 1) == 0 ? -1 : 1;
+            double[] flank = CommanderTactics.flankDestination(centerX, centerZ,
+                    enemies[1], enemies[2], side);
+            decision = new CommanderTactics.Decision(decision.action(), flank[0], flank[1]);
+        }
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
                 ? CommandDelegation.Action.RETREAT : CommandDelegation.Action.ENGAGE_VISIBLE_THREAT;
