@@ -26,7 +26,7 @@ final class PlayerBodyOrders {
                 net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
     }
 
-    enum Kind { MOVE, ATTACK, ATTACK_MOVE, FOLLOW, PATROL, HOLD, CHOP, BUILD }
+    enum Kind { MOVE, ATTACK, ATTACK_MOVE, FOLLOW, PATROL, HOLD, GUARD, CHOP, BUILD }
     static final class Order {
         final Kind kind; final double x,z,anchorX,anchorZ; final UUID target; final BlockPos block;
         List<TraversalPlanner.Node> path=List.of(); long lastPathTick=Long.MIN_VALUE; long lastActionTick=Long.MIN_VALUE;
@@ -175,7 +175,7 @@ final class PlayerBodyOrders {
                 case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
                 case FOLLOW -> Objects.equals(order.target(), id.toString())
                         ? OrderPacket.BODY_HOLD : OrderPacket.BODY_FOLLOW;
-                case GUARD -> OrderPacket.BODY_HOLD;
+                case GUARD -> OrderPacket.BODY_GUARD;
                 case PATROL -> OrderPacket.BODY_PATROL;
                 case HOLD -> OrderPacket.BODY_HOLD;
                 case STOP -> OrderPacket.BODY_STOP;
@@ -247,6 +247,13 @@ final class PlayerBodyOrders {
             player.setDeltaMovement(Vec3.ZERO);
             return ActionResult.ok("Персонаж удерживает текущую позицию");
         }
+        if (action == OrderPacket.BODY_GUARD) {
+            if (!Double.isFinite(packet.x()) || !Double.isFinite(packet.z())
+                    || Math.abs(packet.x()) > 30_000_000 || Math.abs(packet.z()) > 30_000_000)
+                return ActionResult.fail("Неверные координаты охраняемого поста");
+            storeOrder(player,new Order(Kind.GUARD,packet.x(),packet.z(),null,null));
+            return ActionResult.ok("Персонаж охраняет назначенную позицию");
+        }
         Order order;
         if(action==OrderPacket.BODY_MOVE)order=new Order(Kind.MOVE,packet.x(),packet.z(),null,null);
         else if(action==OrderPacket.BODY_ATTACK_MOVE)order=new Order(Kind.ATTACK_MOVE,packet.x(),packet.z(),null,null);
@@ -266,7 +273,7 @@ final class PlayerBodyOrders {
             }catch(NumberFormatException ex){return ActionResult.fail("Неверные координаты блока");}
         }
         storeOrder(player,order);
-        String accepted = switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case ATTACK_MOVE->"Персонаж получил приказ атаковать по пути";case FOLLOW->"Персонаж следует за выбранной целью";case PATROL->"Персонаж патрулирует маршрут";case HOLD->"Персонаж удерживает позицию";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";};
+        String accepted = switch(order.kind){case MOVE->"Персонаж получил приказ на перемещение";case ATTACK->"Персонаж получил приказ атаковать";case ATTACK_MOVE->"Персонаж получил приказ атаковать по пути";case FOLLOW->"Персонаж следует за выбранной целью";case PATROL->"Персонаж патрулирует маршрут";case HOLD->"Персонаж удерживает позицию";case GUARD->"Персонаж охраняет позицию";case CHOP->"Персонаж получил приказ добыть блок";case BUILD->"Персонаж получил приказ построить блок";};
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(accepted), true);
         return ActionResult.ok(accepted);
     }
@@ -294,6 +301,34 @@ final class PlayerBodyOrders {
                 return;
             }
             moveToward(player,level,order,approach.getX()+0.5,approach.getZ()+0.5,0.9);return;
+        }
+        if(order.kind==Kind.GUARD){
+            LivingEntity enemy=level.getEntitiesOfClass(LivingEntity.class,
+                    player.getBoundingBox().inflate(8.0D),
+                    candidate->candidate!=player&&candidate.isAlive()
+                            &&candidate instanceof net.minecraft.world.entity.monster.Enemy
+                            &&!(candidate instanceof net.minecraft.world.entity.player.Player))
+                    .stream().min(Comparator.comparingDouble(player::distanceToSqr)).orElse(null);
+            if(enemy!=null){
+                if(player.distanceTo(enemy)<=3.0D){
+                    player.setDeltaMovement(Vec3.ZERO);
+                    if(level.getGameTime()-order.lastActionTick>=12){
+                        player.attack(enemy);order.lastActionTick=level.getGameTime();
+                    }
+                }else{
+                    BlockPos approach=approach(player,level,enemy.getX(),enemy.getZ());
+                    if(approach==null){player.setDeltaMovement(Vec3.ZERO);return;}
+                    moveToward(player,level,order,approach.getX()+0.5,approach.getZ()+0.5,2.5D);
+                }
+                return;
+            }
+            if(Math.hypot(order.x-player.getX(),order.z-player.getZ())>2.0D){
+                moveToward(player,level,order,order.x,order.z,1.25D);
+            }else{
+                player.setDeltaMovement(Vec3.ZERO);
+                order.path=List.of();
+            }
+            return;
         }
         if(order.kind==Kind.HOLD){player.setDeltaMovement(Vec3.ZERO);return;}
         if(order.kind==Kind.FOLLOW){
