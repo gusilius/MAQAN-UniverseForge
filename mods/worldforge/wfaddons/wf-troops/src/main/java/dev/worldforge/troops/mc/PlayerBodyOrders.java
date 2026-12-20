@@ -319,7 +319,7 @@ final class PlayerBodyOrders {
         }
         if(order.kind==Kind.PATROL){
             double tx=order.patrolReverse?order.anchorX:order.x,tz=order.patrolReverse?order.anchorZ:order.z;
-            if(Math.hypot(tx-player.getX(),tz-player.getZ())<=1.25D){order.patrolReverse=!order.patrolReverse;order.path=List.of();player.getPersistentData().put(SAVE_KEY,writeSnapshot(order));}
+            if(Math.hypot(tx-player.getX(),tz-player.getZ())<=1.25D){order.patrolReverse=!order.patrolReverse;order.path=List.of();}
             moveToward(player,level,order,tx,tz,1.25);return;
         }
         if(order.kind==Kind.MOVE){moveToward(player,level,order,order.x,order.z,1.25);return;}
