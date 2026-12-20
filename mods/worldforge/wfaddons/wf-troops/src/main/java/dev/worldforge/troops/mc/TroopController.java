@@ -581,8 +581,21 @@ final class TroopController {
         // A delegated policy is not a free-floating AI flag: only its currently
         // appointed canonical commander may make formation-level decisions.
         if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
-        int commanderSkill = canonicalCommanderSkill(policy);
         ArmyHierarchy.CoordinationTask existingTask = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+        // Completed hold assignments are stable; no periodic threat scan is
+        // needed unless a new external order replaces them.
+        if (existingTask != null
+                && ArmyHierarchy.CoordinationStatus.HOLDING.name().equals(existingTask.status())
+                && squad.current() == null) return;
+        // A live failure/rout is an urgent tactical signal and bypasses the
+        // commander cadence. Healthy active orders retain the bounded scan rate.
+        boolean urgentRecovery = squad.routed || squad.morale <= 0.45
+                || existingTask != null
+                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(existingTask.status());
+        Long scheduledDecision = COMMANDER_COOLDOWN.get(squad.id);
+        if (!urgentRecovery && squad.current() != null && scheduledDecision != null
+                && controllerStep < scheduledDecision) return;
+        int commanderSkill = canonicalCommanderSkill(policy);
         // A promoted reserve receives its first movement order even when it is
         // outside the local threat scan radius. The durable task target is the
         // rally point; the regular squad executor handles actual pathing.
