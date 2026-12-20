@@ -81,6 +81,8 @@ public final class CommandMode {
     static boolean firstPersonCommand;
     static boolean active;
     private static boolean playerBodyParticipating = true;
+    private static boolean playerBodyOrderIssued;
+    private static boolean manualTakeoverLatched;
     private static CommandScreen hostedCommandView;
     private static boolean radialSuppressed;
     static final UnitSelection SEL = new UnitSelection();
@@ -633,6 +635,11 @@ public final class CommandMode {
         if (packet == null || packet.ids() == null || packet.ids().stream()
                 .noneMatch(id -> id != null && !id.isBlank())) return;
         Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && packet.ids().contains(mc.player.getUUID().toString())
+                && (packet.action() == OrderPacket.ORDER || packet.action() == OrderPacket.FORMATION)) {
+            playerBodyOrderIssued = packet.action() != OrderPacket.ORDER
+                    || packet.kind() != Squads.Kind.STOP.ordinal();
+        }
         TroopsMod.LOGGER.info("RTS hybrid dispatch: request={}, action={}, kind={}, recipients={}",
                 packet.requestId(), packet.action(), packet.kind(), packet.ids().size());
         TroopsMod.NET.sendToServer(packet);
@@ -1513,6 +1520,28 @@ public final class CommandMode {
             firstPersonInput(Minecraft.getInstance(), e);
         }
 
+    /** Manual first-person movement takes authority back from an outstanding RTS body order. */
+    private static void takeBackPlayerBodyControl(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.level == null || active || mc.screen != null) {
+            manualTakeoverLatched = false;
+            return;
+        }
+        boolean moving = mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
+                || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown()
+                || mc.options.keyJump.isDown();
+        if (!moving) {
+            manualTakeoverLatched = false;
+            return;
+        }
+        if (manualTakeoverLatched || !playerBodyOrderIssued) return;
+        manualTakeoverLatched = true;
+        String id = mc.player.getUUID().toString();
+        sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(id), Squads.Kind.STOP.ordinal(),
+                mc.player.getX(), mc.player.getZ(), "", false, 0));
+        mc.player.displayClientMessage(Component.literal(
+                "Обычное управление возвращено; приказ тела остановлен"), true);
+    }
+
         @SubscribeEvent
         public void tick(TickEvent.ClientTickEvent e) {
             if (e.phase != TickEvent.Phase.END) return;
@@ -1529,6 +1558,7 @@ public final class CommandMode {
                 return;
             }
             publishWorkspaceSelection(mc);
+            takeBackPlayerBodyControl(mc);
             while (CAMPAIGN_MANAGEMENT.consumeClick()) {
                 if (mc.screen == null || mc.screen instanceof CommandScreen)
                     mc.setScreen(new CampaignManagementScreen());
