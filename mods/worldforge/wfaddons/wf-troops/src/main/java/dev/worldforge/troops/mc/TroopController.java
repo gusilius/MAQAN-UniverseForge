@@ -537,11 +537,14 @@ final class TroopController {
         // A delegated policy is not a free-floating AI flag: only its currently
         // appointed canonical commander may make formation-level decisions.
         if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
+        // Resolve once per decision cycle: the same canonical profile drives both
+        // tactical judgement and its reassessment cadence (never the stale policy default).
+        int commanderSkill = canonicalCommanderSkill(policy);
         double[] enemies = alive.get(0).enemiesAround(centerX, centerZ, 28);
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
-                squad.morale, canonicalCommanderSkill(policy));
+                squad.morale, commanderSkill);
         if (decision.action() == CommanderTactics.Action.NONE) return;
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
@@ -555,7 +558,7 @@ final class TroopController {
         // Give a retreat time to reach its rally point and recover before
         // reconsidering the same threat. Engagements can be reconsidered sooner.
         COMMANDER_COOLDOWN.put(squad.id, controllerStep
-                + CommanderTactics.decisionInterval(policy.skill(), decision.action()));
+                + CommanderTactics.decisionInterval(commanderSkill, decision.action()));
     }
 
     /**
