@@ -233,7 +233,10 @@ final class TroopController {
             for (TroopEntity t : alive) { liveX += t.getX(); liveZ += t.getZ(); }
             liveX /= alive.size(); liveZ /= alive.size();
             Squads.Order activeOrder = s.current();
-            if (activeOrder == null) runCommanderTactics(s, alive, liveX, liveZ);
+            // Run the tactical monitor while an order is active as well: this is
+            // how a blocked/routed front line can request its reserve without
+            // waiting for the old movement order to disappear.
+            runCommanderTactics(s, alive, liveX, liveZ);
             boolean anchoredIdle = s.formationLocked
                     && (activeOrder == null || activeOrder.kind() == Squads.Kind.HOLD
                     || activeOrder.kind() == Squads.Kind.STOP);
@@ -560,8 +563,6 @@ final class TroopController {
             COMMANDER_COOLDOWN.remove(squad.id);
             return;
         }
-        Long nextDecisionStep = COMMANDER_COOLDOWN.get(squad.id);
-        if (nextDecisionStep != null && controllerStep < nextDecisionStep) return;
         // A delegated policy is not a free-floating AI flag: only its currently
         // appointed canonical commander may make formation-level decisions.
         if (!TroopsMod.DELEGATION.isAppointedCommander(squad, policy)) return;
@@ -618,6 +619,8 @@ final class TroopController {
                     + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
             return;
         }
+        Long nextDecisionStep = COMMANDER_COOLDOWN.get(squad.id);
+        if (nextDecisionStep != null && controllerStep < nextDecisionStep) return;
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, false, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
