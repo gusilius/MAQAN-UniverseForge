@@ -475,6 +475,48 @@ public final class ArmyHierarchy {
         return new DispatchStats(sent, delegated, missing);
     }
 
+    private List<String> armySquadIds(ArmyRef ref) {
+        List<String> ids = new ArrayList<>();
+        ArmyNode army = armies.get(ref);
+        if (army == null) return ids;
+        for (String corpsId : army.corpsIds) {
+            Corps child = corps.get(corpsId);
+            if (child == null || !child.armyRef.equals(ref)) continue;
+            ids.addAll(child.squadIds);
+            for (String divisionId : child.divisionIds) {
+                Division division = divisions.get(divisionId);
+                if (division != null && division.corpsId.equals(child.id)) ids.addAll(division.squadIds);
+            }
+        }
+        return ids.stream().distinct().toList();
+    }
+
+    private Map<String, Object> coordinationSummary(Collection<String> squadIds) {
+        int total = 0, assigned = 0, executing = 0, holding = 0, completed = 0,
+                blocked = 0, failed = 0, reserve = 0;
+        for (String squadId : squadIds) {
+            CoordinationTask task = coordinationTask(squadId);
+            if (task == null) continue;
+            total++;
+            switch (task.status()) {
+                case "ASSIGNED" -> assigned++;
+                case "EXECUTING" -> executing++;
+                case "HOLDING" -> holding++;
+                case "COMPLETED" -> completed++;
+                case "BLOCKED" -> blocked++;
+                case "FAILED" -> failed++;
+                case "RESERVE" -> reserve++;
+                default -> { }
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", total); result.put("assigned", assigned);
+        result.put("executing", executing); result.put("holding", holding);
+        result.put("completed", completed); result.put("blocked", blocked);
+        result.put("failed", failed); result.put("reserve", reserve);
+        return result;
+    }
+
     public String viewJson(ArmyRef ref) {
         return viewJson(ref, null);
     }
@@ -493,15 +535,22 @@ public final class ArmyHierarchy {
                 if (division == null || !division.corpsId.equals(corps.id)) continue;
                 savedDivisions.add(Map.of("id", division.id, "name", division.name,
                         "commander", division.commanderCharacterId,
-                        "squads", squadCards(division.squadIds, squads)));
+                        "squads", squadCards(division.squadIds, squads),
+                        "taskSummary", coordinationSummary(division.squadIds)));
+            }
+            List<String> corpsSquads = new ArrayList<>(corps.squadIds);
+            for (String divisionId : corps.divisionIds) {
+                Division division = divisions.get(divisionId);
+                if (division != null && division.corpsId.equals(corps.id)) corpsSquads.addAll(division.squadIds);
             }
             children.add(Map.of("id", corps.id, "name", corps.name,
                     "commander", corps.commanderCharacterId, "squads", squadCards(corps.squadIds, squads),
-                    "divisions", savedDivisions));
+                    "divisions", savedDivisions, "taskSummary", coordinationSummary(corpsSquads)));
         }
         return Json.write(Map.of("worldId", ref.worldId().toString(), "mapId", ref.mapId(),
                 "armyId", army.strategicArmyId, "name", army.name, "realm", army.realm,
-                "commander", army.commanderCharacterId, "corps", children));
+                "commander", army.commanderCharacterId, "corps", children,
+                "taskSummary", coordinationSummary(armySquadIds(ref))));
     }
 
     private List<Object> squadCards(Collection<String> ids, Squads squads) {
