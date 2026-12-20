@@ -97,6 +97,30 @@ public final class ArmyHierarchy {
         return null;
     }
 
+    /**
+     * Permanent, owner-scoped squads in the same strategic army. The returned
+     * live squad objects are the canonical registry entries; transient RTS
+     * selection overlays and squads from other armies are never included.
+     */
+    public List<Squads.Squad> coordinationGroup(String squadId, Squads squads) {
+        if (squadId == null || squads == null) return List.of();
+        Corps source = corpsForSquad(squadId);
+        ArmyNode army = source == null ? null : armies.get(source.armyRef);
+        if (army == null) return List.of();
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (String corpsId : army.corpsIds) {
+            Corps child = corps.get(corpsId);
+            if (child != null && child.armyRef.equals(army.ref)) ids.addAll(child.squadIds);
+        }
+        List<Squads.Squad> result = new ArrayList<>();
+        for (String id : ids) {
+            Squads.Squad candidate = squads.get(id);
+            if (candidate != null && !candidate.transientSelection
+                    && army.owner.equals(candidate.owner)) result.add(candidate);
+        }
+        return List.copyOf(result);
+    }
+
     public ArmyNode ensureArmy(ArmyRef ref, String name, String owner, String realm) {
         if (ref == null || blank(owner)) throw new IllegalArgumentException("army reference and owner are required");
         ArmyNode node = armies.get(ref);
