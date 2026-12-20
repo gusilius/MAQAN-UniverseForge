@@ -687,6 +687,11 @@ final class TroopController {
                     + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
             return;
         }
+        // HOLDING is a completed, anchored tactical assignment. Keep the line
+        // in the normal formation executor; do not turn it into a recurring
+        // ATTACK_MOVE whenever the commander cooldown expires.
+        if (ArmyHierarchy.CoordinationStatus.HOLDING.name().equals(assignment.status())
+                && squad.current() == null) return;
         Long nextDecisionStep = COMMANDER_COOLDOWN.get(squad.id);
         if (nextDecisionStep != null && controllerStep < nextDecisionStep) return;
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
