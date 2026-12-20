@@ -391,10 +391,17 @@ final class TroopController {
                             s.formationLocked = true;
                         }
                         if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind())) {
+                            long taskGeneration = TroopsMod.HIERARCHY.coordinationTask(s.id) == null
+                                    ? 0L : TroopsMod.HIERARCHY.coordinationTask(s.id).generation();
+                            long completedOrderGeneration = s.orderGeneration();
+                            boolean wasCoordinationOrder = TroopsMod.HIERARCHY.coordinationTask(s.id) != null
+                                    && TroopsMod.HIERARCHY.coordinationTask(s.id).orderGeneration()
+                                    == completedOrderGeneration;
                             TroopsMod.SQUADS.completeCurrent(s.id);
-                            TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
+                            if (wasCoordinationOrder) TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
+                                    taskGeneration, completedOrderGeneration,
                                     ArmyHierarchy.CoordinationStatus.HOLDING,
-                                    "Формация достигла назначенной позиции и удерживает линию");
+                                    "Все загруженные участники достигли своих слотов; остальные подтверждения получены");
                         }
                     }
                 }
@@ -624,8 +631,10 @@ final class TroopController {
                 ? new Squads.Order(Squads.Kind.RETREAT, decision.x(), decision.z(), "")
                 : new Squads.Order(Squads.Kind.ATTACK_MOVE, decision.x(), decision.z(), "");
         TroopsMod.SQUADS.command(squad.id, order, false);
-        TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id,
-                ArmyHierarchy.CoordinationStatus.EXECUTING,
+        TroopsMod.HIERARCHY.recordCoordinationOrder(squad.id, assignment.generation(),
+                squad.orderGeneration());
+        TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id, assignment.generation(),
+                squad.orderGeneration(), ArmyHierarchy.CoordinationStatus.EXECUTING,
                 "Задача " + assignment.role() + " передана на уровень " + assignment.echelon());
         // Give a retreat time to reach its rally point and recover before
         // reconsidering the same threat. Engagements can be reconsidered sooner.
