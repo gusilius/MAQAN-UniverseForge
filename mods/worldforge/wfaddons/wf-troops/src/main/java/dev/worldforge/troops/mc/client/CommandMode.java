@@ -562,8 +562,19 @@ public final class CommandMode {
             TroopsMod.LOGGER.info("RTS client dispatch: request={}, action={}, kind={}, units={}, target=({}, {})",
                     p.requestId(), p.action(), p.kind(), count, p.x(), p.z());
         }
+        trackPlayerBodyOrder(p, mc);
         TroopsMod.NET.sendToServer(p);
     }
+
+    private static void trackPlayerBodyOrder(OrderPacket packet, Minecraft mc) {
+        if (packet == null || mc == null || mc.player == null || packet.ids() == null
+                || !packet.ids().contains(mc.player.getUUID().toString())) return;
+        if (packet.action() == OrderPacket.ORDER || packet.action() == OrderPacket.FORMATION) {
+            playerBodyOrderIssued = packet.action() != OrderPacket.ORDER
+                    || packet.kind() != Squads.Kind.STOP.ordinal();
+        }
+    }
+
     private static void dispatchHybridSelection(OrderPacket command) {
         Minecraft mc = Minecraft.getInstance();
         Vec3 selectionCenter = command.action() == OrderPacket.FORMATION
@@ -635,11 +646,7 @@ public final class CommandMode {
         if (packet == null || packet.ids() == null || packet.ids().stream()
                 .noneMatch(id -> id != null && !id.isBlank())) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && packet.ids().contains(mc.player.getUUID().toString())
-                && (packet.action() == OrderPacket.ORDER || packet.action() == OrderPacket.FORMATION)) {
-            playerBodyOrderIssued = packet.action() != OrderPacket.ORDER
-                    || packet.kind() != Squads.Kind.STOP.ordinal();
-        }
+        trackPlayerBodyOrder(packet, mc);
         TroopsMod.LOGGER.info("RTS hybrid dispatch: request={}, action={}, kind={}, recipients={}",
                 packet.requestId(), packet.action(), packet.kind(), packet.ids().size());
         TroopsMod.NET.sendToServer(packet);
