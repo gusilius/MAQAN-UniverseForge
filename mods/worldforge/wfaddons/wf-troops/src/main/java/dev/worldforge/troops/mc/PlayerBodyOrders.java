@@ -81,8 +81,9 @@ final class PlayerBodyOrders {
     }
 
     private static void storeOrder(ServerPlayer player,Order order) {
+        // The transient Squads overlay owns the durable command queue. This map is
+        // only the loaded player's execution projection, never a second save source.
         ORDERS.put(player.getUUID(),order);
-        player.getPersistentData().put(SAVE_KEY,writeSnapshot(order));
     }
     private static void removeOrder(ServerPlayer player) {
         if(player==null)return;
