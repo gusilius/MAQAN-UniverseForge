@@ -17,6 +17,20 @@ public final class CommanderTactics {
 
     private CommanderTactics() {}
 
+    /**
+     * Converts the canonical Character profile (all source values are 0..20)
+     * into the 0..100 judgement scale used by delegation. Martial ability is
+     * balanced with learned tactics, command and leadership; this is decision
+     * quality only and never grants troop combat-stat bonuses.
+     */
+    public static int commanderSkill(int martial, int tactics, int command, int leadership) {
+        int m = Math.max(0, Math.min(20, martial));
+        int t = Math.max(0, Math.min(20, tactics));
+        int c = Math.max(0, Math.min(20, command));
+        int l = Math.max(0, Math.min(20, leadership));
+        return (m * 30 + t * 30 + c * 25 + l * 15) / 20;
+    }
+
     /** Skilled commanders reassess faster; this changes information/reaction quality, not unit stats. */
     public static int decisionInterval(int skill, Action action) {
         int bounded = WorldAiDifficulty.effectiveSkill(skill);
