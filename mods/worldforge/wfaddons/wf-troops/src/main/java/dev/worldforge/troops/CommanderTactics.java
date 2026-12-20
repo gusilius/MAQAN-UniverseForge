@@ -10,9 +10,51 @@ import dev.worldforge.mod.WorldAiDifficulty;
  */
 public final class CommanderTactics {
     public enum Action { NONE, ENGAGE, RETREAT }
+    public enum CoordinationRole { HOLD, FLANK, RESERVE }
+    public record SquadPosition(String squadId, double x, double z) {}
+    public record CoordinationAssignment(CoordinationRole role, int rank, int groupSize) {}
 
     public record Decision(Action action, double x, double z) {
         public static Decision none() { return new Decision(Action.NONE, 0, 0); }
+    }
+
+    /**
+     * Deterministic army-level assignment: the squad nearest the threat fixes it,
+     * the next squad manoeuvres around it, and remaining delegated squads stay
+     * uncommitted as reserve. Only supplied eligible squads participate.
+     */
+    public static CoordinationAssignment coordinationAssignment(
+            java.util.List<SquadPosition> candidates, String squadId,
+            double enemyX, double enemyZ) {
+        if (candidates == null || squadId == null || squadId.isBlank()
+                || !Double.isFinite(enemyX) || !Double.isFinite(enemyZ)) return null;
+        java.util.List<SquadPosition> ordered = candidates.stream()
+                .filter(p -> p != null && p.squadId() != null && !p.squadId().isBlank()
+                        && Double.isFinite(p.x()) && Double.isFinite(p.z()))
+                .collect(java.util.stream.Collectors.toMap(SquadPosition::squadId,
+                        p -> p, (first, ignored) -> first, java.util.LinkedHashMap::new))
+                .values().stream()
+                .sorted(java.util.Comparator
+                        .comparingDouble((SquadPosition p) -> Math.hypot(p.x() - enemyX, p.z() - enemyZ))
+                        .thenComparing(SquadPosition::squadId))
+                .toList();
+        for (int i = 0; i < ordered.size(); i++) {
+            if (!ordered.get(i).squadId().equals(squadId)) continue;
+            CoordinationRole role = i == 0 ? CoordinationRole.HOLD
+                    : i == 1 ? CoordinationRole.FLANK : CoordinationRole.RESERVE;
+            return new CoordinationAssignment(role, i, ordered.size());
+        }
+        return null;
+    }
+
+    /** Stable left/right flank destination around the shared threat centroid. */
+    public static double[] flankDestination(double centerX, double centerZ,
+                                            double enemyX, double enemyZ, int side) {
+        double dx = enemyX - centerX, dz = enemyZ - centerZ;
+        double length = Math.max(1.0, Math.hypot(dx, dz));
+        double sign = side < 0 ? -1.0 : 1.0;
+        return new double[]{enemyX + (dz / length) * 10.0 * sign,
+                enemyZ - (dx / length) * 10.0 * sign};
     }
 
     private CommanderTactics() {}
