@@ -1306,6 +1306,7 @@ public final class CommandMode {
 
     static void exit(Minecraft mc) {
         if (!active) return;
+        cancelPlayerBodyOrder(mc);
         active = false; // Set first: removing the hosted view calls removed() synchronously.
         vp = null;
         invVp = null;
@@ -1337,6 +1338,7 @@ public final class CommandMode {
     static void onCommandViewRemoved(CommandScreen view) {
         if (view == null || hostedCommandView != view || !active) return;
         Minecraft mc = Minecraft.getInstance();
+        cancelPlayerBodyOrder(mc);
         active = false;
         vp = null;
         invVp = null;
@@ -1516,6 +1518,7 @@ public final class CommandMode {
         public void logout(ClientPlayerNetworkEvent.LoggingOut e) {
             if (active) persistCamera(Minecraft.getInstance());
             active = false; firstPersonCommand = false; camEntity = null; renderedCameraValid = false;
+            playerBodyOrderIssued = false; manualTakeoverLatched = false;
             invProjection = null;
             cameraPositionInitialized = false;
             hostedCommandView = null; TYPED_SELECTION.clear(); SEL.clear();
@@ -1526,6 +1529,16 @@ public final class CommandMode {
         public void interaction(InputEvent.InteractionKeyMappingTriggered e) {
             firstPersonInput(Minecraft.getInstance(), e);
         }
+
+    /** Stops only the physical player recipient; the rest of a mixed army keeps its current order. */
+    private static void cancelPlayerBodyOrder(Minecraft mc) {
+        if (mc == null || mc.player == null || !playerBodyOrderIssued) return;
+        String id = mc.player.getUUID().toString();
+        sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(id), Squads.Kind.STOP.ordinal(),
+                mc.player.getX(), mc.player.getZ(), "", false, 0));
+        playerBodyOrderIssued = false;
+        manualTakeoverLatched = false;
+    }
 
     /** Manual first-person movement takes authority back from an outstanding RTS body order. */
     private static void takeBackPlayerBodyControl(Minecraft mc) {
