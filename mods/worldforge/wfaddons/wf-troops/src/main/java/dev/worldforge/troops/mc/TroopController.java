@@ -390,7 +390,8 @@ final class TroopController {
                             s.yaw = yaw;
                             s.formationLocked = true;
                         }
-                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind())) {
+                        if (s.executionLoaded == s.executionTotal
+                                && TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind())) {
                             long taskGeneration = TroopsMod.HIERARCHY.coordinationTask(s.id) == null
                                     ? 0L : TroopsMod.HIERARCHY.coordinationTask(s.id).generation();
                             long completedOrderGeneration = s.orderGeneration();
@@ -431,11 +432,18 @@ final class TroopController {
                         s.cz = destination[1];
                         s.yaw = yaw;
                         s.formationLocked = true;
-                        if (TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind())) {
+                        if (s.executionLoaded == s.executionTotal
+                                && TroopsMod.SQUADS.nonTroopParticipantsComplete(s, o.kind())) {
+                            long taskGeneration = TroopsMod.HIERARCHY.coordinationTask(s.id) == null
+                                    ? 0L : TroopsMod.HIERARCHY.coordinationTask(s.id).generation();
+                            long completedOrderGeneration = s.orderGeneration();
+                            ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
+                            boolean tracked = task != null && task.orderGeneration() == completedOrderGeneration;
                             TroopsMod.SQUADS.completeCurrent(s.id);
-                            TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
+                            if (tracked) TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
+                                    taskGeneration, completedOrderGeneration,
                                     ArmyHierarchy.CoordinationStatus.COMPLETED,
-                                    "Отряд достиг точки сбора после отступления");
+                                    "Все участники загружены и подтвердили достижение точки сбора");
                         }
                     }
                 }
