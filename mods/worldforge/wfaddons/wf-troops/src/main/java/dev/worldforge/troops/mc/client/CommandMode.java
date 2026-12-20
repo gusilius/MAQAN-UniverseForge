@@ -1445,6 +1445,16 @@ public final class CommandMode {
         return String.format(java.util.Locale.ROOT, "%.1f", value);
     }
 
+    /** Stops only the physical player recipient; the rest of a mixed army keeps its current order. */
+    private static void cancelPlayerBodyOrder(Minecraft mc) {
+        if (mc == null || mc.player == null || !playerBodyOrderIssued) return;
+        String id = mc.player.getUUID().toString();
+        sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(id), Squads.Kind.STOP.ordinal(),
+                mc.player.getX(), mc.player.getZ(), "", false, 0));
+        playerBodyOrderIssued = false;
+        manualTakeoverLatched = false;
+    }
+
     static final class Runtime {
         @SubscribeEvent
         public void matrices(RenderLevelStageEvent e) {
@@ -1529,16 +1539,6 @@ public final class CommandMode {
         public void interaction(InputEvent.InteractionKeyMappingTriggered e) {
             firstPersonInput(Minecraft.getInstance(), e);
         }
-
-    /** Stops only the physical player recipient; the rest of a mixed army keeps its current order. */
-    private static void cancelPlayerBodyOrder(Minecraft mc) {
-        if (mc == null || mc.player == null || !playerBodyOrderIssued) return;
-        String id = mc.player.getUUID().toString();
-        sendDirect(new OrderPacket(OrderPacket.ORDER, List.of(id), Squads.Kind.STOP.ordinal(),
-                mc.player.getX(), mc.player.getZ(), "", false, 0));
-        playerBodyOrderIssued = false;
-        manualTakeoverLatched = false;
-    }
 
     /** Manual first-person movement takes authority back from an outstanding RTS body order. */
     private static void takeBackPlayerBodyControl(Minecraft mc) {
