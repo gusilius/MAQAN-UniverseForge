@@ -113,6 +113,35 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void flankPressureCanTriggerWithdrawalBeforeRawNumbersBecomeOverwhelming() {
+        var policy = policy(CommandDelegation.Mode.AUTONOMOUS, 40, true, true);
+        var decision = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 8, 10, 0, 8, 0.90, 100,
+                7, 9, 1);
+        assertEquals(CommanderTactics.Action.RETREAT, decision.action());
+        assertTrue(decision.x() < 0);
+    }
+
+    @Test
+    void immediatePriorityTargetIsUsedInsteadOfEnemyCentroid() {
+        var policy = policy(CommandDelegation.Mode.DELEGATED, 40, true, true);
+        var decision = CommanderTactics.evaluate(policy, false, false,
+                0, 0, 4, 12, 0, 12, 0.90, 50,
+                1, 3, 2);
+        assertEquals(CommanderTactics.Action.ENGAGE, decision.action());
+        assertEquals(3, decision.x());
+        assertEquals(2, decision.z());
+    }
+
+    @Test
+    void invalidFlankSnapshotCannotIssueAutonomousOrders() {
+        var policy = policy(CommandDelegation.Mode.AUTONOMOUS, 40, true, true);
+        assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(policy,
+                false, false, 0, 0, 4, 8, 0, 8, 0.90, 50,
+                5, 2, 0).action());
+    }
+
+    @Test
     void directPlayerPolicyNeverRunsAutonomously() {
         assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(
                 policy(CommandDelegation.Mode.PLAYER_DIRECT, 0, true, true),
