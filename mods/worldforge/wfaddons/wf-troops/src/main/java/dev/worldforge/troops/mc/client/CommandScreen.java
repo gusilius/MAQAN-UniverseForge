@@ -2568,7 +2568,12 @@ public final class CommandScreen extends Screen {
             if(minecraft.player!=null)minecraft.player.displayClientMessage(Component.literal("Сначала выделите рабочих или войска"),true);
             return;
         }
-        CommandMode.send(new OrderPacket(OrderPacket.ORDER,ids,order.ordinal(),0,0,"",false,0));
+        double guardX = order == Squads.Kind.GUARD && minecraft.player != null
+                ? minecraft.player.getX() : 0.0D;
+        double guardZ = order == Squads.Kind.GUARD && minecraft.player != null
+                ? minecraft.player.getZ() : 0.0D;
+        CommandMode.send(new OrderPacket(OrderPacket.ORDER, ids, order.ordinal(),
+                guardX, guardZ, "", false, 0));
         if (order == Squads.Kind.STOP || order == Squads.Kind.HOLD) CommandMode.clearCommandRoutes(ids);
     }
 
