@@ -91,19 +91,41 @@ final class PlayerBodyOrders {
     }
     static void restore(ServerPlayer player) {
         if(player==null)return;
-        Order restored=readSnapshot(player.getPersistentData().getCompound(SAVE_KEY));
-        if(restored==null){player.getPersistentData().remove(SAVE_KEY);removeOrder(player);return;}
-        restored.path=List.of();restored.lastPathTick=Long.MIN_VALUE;restored.lastActionTick=Long.MIN_VALUE;
-        ORDERS.put(player.getUUID(),restored);
-        player.displayClientMessage(net.minecraft.network.chat.Component.literal("Приказ тела восстановлен: "+restored.kind.name()),true);
+        // The temporary mixed squad is the authoritative command queue. Never revive
+        // a stale per-player snapshot as an independent order after login/server reload.
+        removeOrder(player);
+        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        if(overlay!=null&&overlay.current()!=null) {
+            TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,overlay.orderGeneration(),
+                    new Squads.ParticipantFeedback("WAITING","Игрок переподключился; ожидается повторная выдача текущего приказа",false,false,false,-1.0D));
+        }
     }
     static void logout(ServerPlayer player) {
-        if(player!=null) {
-            ORDERS.remove(player.getUUID());
-            ACTIVE_GENERATIONS.remove(player.getUUID());
-            ACTIVE_DIMENSIONS.remove(player.getUUID());
-            COMPLETED_GENERATIONS.remove(player.getUUID());
-            FAILED_GENERATIONS.remove(player.getUUID());
+        if(player==null)return;
+        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        if(overlay!=null&&overlay.current()!=null) {
+            TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,overlay.orderGeneration(),
+                    new Squads.ParticipantFeedback("WAITING","Игрок отключился; приказ ожидает переподключения",false,false,false,-1.0D));
+        }
+        removeOrder(player);
+        ACTIVE_GENERATIONS.remove(player.getUUID());
+        ACTIVE_DIMENSIONS.remove(player.getUUID());
+        COMPLETED_GENERATIONS.remove(player.getUUID());
+        FAILED_GENERATIONS.remove(player.getUUID());
+    }
+    static void cancelForLifecycle(ServerPlayer player,String reason) {
+        if(player==null)return;
+        MemberRef member=new MemberRef(Squads.MemberKind.PLAYER_BODY,player.getUUID().toString());
+        Squads.Squad overlay=TroopsMod.SQUADS.transientSquadFor(member);
+        Long generation=ACTIVE_GENERATIONS.get(player.getUUID());
+        fail(player);
+        if(overlay!=null&&overlay.current()!=null) {
+            long epoch=overlay.orderGeneration();
+            if(generation==null)generation=epoch;
+            if(generation==epoch)TroopsMod.SQUADS.setParticipantFeedback(overlay.id,member,epoch,
+                    new Squads.ParticipantFeedback("REJECTED",reason,true,false,true,-1.0D));
         }
     }
     static void clear(ServerPlayer player) {
@@ -145,10 +167,17 @@ final class PlayerBodyOrders {
             try{id=UUID.fromString(member.id());}
             catch(IllegalArgumentException invalid){continue;}
             ServerPlayer player=server.getPlayerList().getPlayer(id);
-            if(player==null||!player.isAlive()) {
+            if(player==null) {
                 TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
                         new dev.worldforge.troops.Squads.ParticipantFeedback("WAITING",
-                                "Тело игрока не подключено или недоступно",false,false,false,-1.0D));
+                                "Игрок отключён; приказ ожидает переподключения",false,false,false,-1.0D));
+                continue;
+            }
+            if(!player.isAlive()) {
+                cancelForLifecycle(player,"Приказ тела отменён: игрок погиб");
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                        new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",
+                                "Приказ тела отменён: игрок погиб",true,false,true,-1.0D));
                 continue;
             }
             net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> activeDimension=ACTIVE_DIMENSIONS.get(id);
