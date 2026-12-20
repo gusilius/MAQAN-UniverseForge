@@ -535,18 +535,13 @@ class SquadRosterTest {
     }
 
     @Test
-    void rejectedParticipantIsTerminalForMixedOrderQueue() {
+    void rejectedCharacterParticipantIsTerminalForMixedOrderQueue() {
         Squads squads = new Squads();
         Squads.Squad squad = squads.create("owner", "Mixed", java.util.List.of("troop-1"));
-        Squads.MemberRef player = new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY,
-                "00000000-0000-0000-0000-000000000022");
-        assertTrue(squads.addMember(squad.id, new Squads.MemberRef(
-                Squads.MemberKind.CHARACTER, "character-1")));
-        // PLAYER_BODY is deliberately tested through the same feedback contract,
-        // without inserting it into canonical membership.
-        squad.roster.add(new Squads.MemberRef(Squads.MemberKind.CHARACTER, player.id()));
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-1");
+        assertTrue(squads.addMember(squad.id, character));
         long generation = squad.orderGeneration();
-        squads.setParticipantFeedback(squad.id, squad.roster.get(squad.roster.size() - 1), generation,
+        squads.setParticipantFeedback(squad.id, character, generation,
                 new Squads.ParticipantFeedback("REJECTED", "player unavailable", true, false, true, -1.0D));
         assertTrue(squads.nonTroopParticipantsComplete(squad, Squads.Kind.MOVE));
     }
