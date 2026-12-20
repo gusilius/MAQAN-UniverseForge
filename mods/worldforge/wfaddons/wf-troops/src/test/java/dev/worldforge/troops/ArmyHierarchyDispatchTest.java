@@ -150,6 +150,71 @@ class ArmyHierarchyDispatchTest {
     }
 
     @Test
+    void taskAndOrderGenerationsRejectLateFeedbackAndSurviveReload() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(48, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        Squads.Squad reserve = squads.create("player", "Reserve", List.of("reserve-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, flank.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, reserve.id, squads));
+        var positions = List.of(
+                new CommanderTactics.SquadPosition(hold.id, 2, 0),
+                new CommanderTactics.SquadPosition(flank.id, 10, 0),
+                new CommanderTactics.SquadPosition(reserve.id, 25, 0));
+        var task = hierarchy.ensureCoordinationPlan(hold.id, positions, 0, 0);
+        assertNotNull(task);
+        assertTrue(task.generation() > 0);
+        assertTrue(hierarchy.recordCoordinationOrder(hold.id, task.generation(), 11));
+        assertTrue(hierarchy.updateCoordinationFeedback(hold.id, task.generation(), 11,
+                ArmyHierarchy.CoordinationStatus.EXECUTING, "Движение начато"));
+        assertFalse(hierarchy.updateCoordinationFeedback(hold.id, task.generation(), 10,
+                ArmyHierarchy.CoordinationStatus.COMPLETED, "Запоздалое подтверждение"));
+        assertEquals("EXECUTING", hierarchy.coordinationTask(hold.id).status());
+        assertEquals(11, hierarchy.coordinationTask(hold.id).orderGeneration());
+
+        var restored = new ArmyHierarchy();
+        restored.fromJson(hierarchy.toJson());
+        var receipt = restored.coordinationTask(hold.id);
+        assertEquals(task.generation(), receipt.generation());
+        assertEquals(11, receipt.orderGeneration());
+        assertEquals("Движение начато", receipt.reason());
+
+        String view = restored.viewJson(army.ref, squads);
+        assertTrue(view.contains("\"taskSummary\""));
+        assertTrue(view.contains("\"executing\":1"));
+    }
+
+    @Test
+    void flankRetryIsLimitedToOneAndItsRetryCountPersists() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(49, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, flank.id, squads));
+        var positions = List.of(
+                new CommanderTactics.SquadPosition(hold.id, 2, 0),
+                new CommanderTactics.SquadPosition(flank.id, 10, 0));
+        hierarchy.ensureCoordinationPlan(hold.id, positions, 0, 0);
+        var before = hierarchy.coordinationTask(flank.id);
+        assertTrue(hierarchy.reverseFlank(flank.id, 10, -10));
+        var after = hierarchy.coordinationTask(flank.id);
+        assertEquals(1, after.flankRetries());
+        assertEquals(-before.flankSide(), after.flankSide());
+        assertFalse(hierarchy.reverseFlank(flank.id, 10, 10));
+        var restored = new ArmyHierarchy();
+        restored.fromJson(hierarchy.toJson());
+        assertEquals(1, restored.coordinationTask(flank.id).flankRetries());
+        assertFalse(restored.reverseFlank(flank.id, 10, 10));
+    }
+
+    @Test
     void directDivisionOrderDoesNotLeakIntoSiblingDivision() {
         ArmyHierarchy hierarchy = new ArmyHierarchy();
         Squads squads = new Squads();
