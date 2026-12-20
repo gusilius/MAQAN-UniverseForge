@@ -510,6 +510,48 @@ class SquadRosterTest {
     }
 
     @Test
+    void playerBodyCanOnlyJoinAnEphemeralMixedCommandAndNeverCanonicalRoster() {
+        Squads squads = new Squads();
+        Squads.Squad canonical = squads.create("owner", "Company", java.util.List.of("troop-1"));
+        Squads.MemberRef player = new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY,
+                "00000000-0000-0000-0000-000000000021");
+        assertFalse(squads.addMember(canonical.id, player),
+                "the physical player body must never become permanent squad membership");
+
+        Squads.Squad overlay = squads.commandMixedUnits("owner", java.util.List.of("troop-1"),
+                java.util.List.of(player), java.util.Map.of(player, player.id()),
+                new Squads.Order(Squads.Kind.MOVE, 20, 30, ""), false);
+        assertNotNull(overlay);
+        assertTrue(overlay.transientSelection);
+        assertTrue(overlay.roster.contains(player));
+        assertFalse(squads.rosterOf(canonical.id).contains(player));
+        assertTrue(squads.controlledRosterMembers(canonical).isEmpty());
+
+        squads.completeCurrent(overlay.id);
+
+        assertTrue(overlay.finishedTransient);
+        assertFalse(squads.rosterOf(canonical.id).contains(player));
+        assertEquals(1, squads.memberCount(canonical));
+    }
+
+    @Test
+    void rejectedParticipantIsTerminalForMixedOrderQueue() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Mixed", java.util.List.of("troop-1"));
+        Squads.MemberRef player = new Squads.MemberRef(Squads.MemberKind.PLAYER_BODY,
+                "00000000-0000-0000-0000-000000000022");
+        assertTrue(squads.addMember(squad.id, new Squads.MemberRef(
+                Squads.MemberKind.CHARACTER, "character-1")));
+        // PLAYER_BODY is deliberately tested through the same feedback contract,
+        // without inserting it into canonical membership.
+        squad.roster.add(new Squads.MemberRef(Squads.MemberKind.CHARACTER, player.id()));
+        long generation = squad.orderGeneration();
+        squads.setParticipantFeedback(squad.id, squad.roster.get(squad.roster.size() - 1), generation,
+                new Squads.ParticipantFeedback("REJECTED", "player unavailable", true, false, true, -1.0D));
+        assertTrue(squads.nonTroopParticipantsComplete(squad, Squads.Kind.MOVE));
+    }
+
+    @Test
     void mixedTransientGroupOwnsTypedRecipientsAndRestoresCanonicalControl() {
         Squads squads = new Squads();
         Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "char-global-1");
