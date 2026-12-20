@@ -42,6 +42,7 @@ final class PlayerBodyOrders {
     /** Execution epoch belongs to the transient squad lease, never to player identity. */
     private static final Map<UUID,Long> ACTIVE_GENERATIONS=new HashMap<>();
     private static final Map<UUID,Long> COMPLETED_GENERATIONS=new HashMap<>();
+    private static final Map<UUID,Long> FAILED_GENERATIONS=new HashMap<>();
     private static final Map<UUID,net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>> ACTIVE_DIMENSIONS=new HashMap<>();
     private static final int MAX_VISITED=2600;
     private static final double SPEED=0.19;
@@ -101,6 +102,8 @@ final class PlayerBodyOrders {
             ORDERS.remove(player.getUUID());
             ACTIVE_GENERATIONS.remove(player.getUUID());
             ACTIVE_DIMENSIONS.remove(player.getUUID());
+            COMPLETED_GENERATIONS.remove(player.getUUID());
+            FAILED_GENERATIONS.remove(player.getUUID());
         }
     }
     static void clear(ServerPlayer player) {
@@ -108,6 +111,7 @@ final class PlayerBodyOrders {
         removeOrder(player);
         ACTIVE_GENERATIONS.remove(player.getUUID());
         COMPLETED_GENERATIONS.remove(player.getUUID());
+        FAILED_GENERATIONS.remove(player.getUUID());
         ACTIVE_DIMENSIONS.remove(player.getUUID());
     }
 
@@ -115,12 +119,16 @@ final class PlayerBodyOrders {
         if(player==null)return;
         Long generation=ACTIVE_GENERATIONS.get(player.getUUID());
         if(generation!=null)COMPLETED_GENERATIONS.put(player.getUUID(),generation);
+        ACTIVE_GENERATIONS.remove(player.getUUID());
+        ACTIVE_DIMENSIONS.remove(player.getUUID());
+        FAILED_GENERATIONS.remove(player.getUUID());
         removeOrder(player);
     }
 
     private static void fail(ServerPlayer player) {
         if(player==null)return;
-        ACTIVE_GENERATIONS.remove(player.getUUID());
+        Long generation=ACTIVE_GENERATIONS.remove(player.getUUID());
+        if(generation!=null)FAILED_GENERATIONS.put(player.getUUID(),generation);
         COMPLETED_GENERATIONS.remove(player.getUUID());
         ACTIVE_DIMENSIONS.remove(player.getUUID());
         removeOrder(player);
@@ -149,6 +157,12 @@ final class PlayerBodyOrders {
                 TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
                         new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",
                                 "Приказ тела отменён: игрок сменил измерение",true,false,true,-1.0D));
+                continue;
+            }
+            if(Objects.equals(FAILED_GENERATIONS.get(id),generation)) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
+                        new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",
+                                "Приказ тела завершился ошибкой и не будет автоматически повторяться",true,false,true,-1.0D));
                 continue;
             }
             if(order==null) {
@@ -196,6 +210,9 @@ final class PlayerBodyOrders {
                         commandX,commandZ,target,false,action);
                 ActionResult accepted=issue(player,packet);
                 if(!accepted.ok) {
+                    FAILED_GENERATIONS.put(id,generation);
+                    ACTIVE_GENERATIONS.remove(id);
+                    ACTIVE_DIMENSIONS.remove(id);
                     TroopsMod.SQUADS.setParticipantFeedback(squad.id,member,generation,
                             new dev.worldforge.troops.Squads.ParticipantFeedback("REJECTED",accepted.message,true,false,true,-1.0D));
                     continue;
