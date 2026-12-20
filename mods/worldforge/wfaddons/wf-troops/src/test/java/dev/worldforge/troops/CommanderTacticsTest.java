@@ -104,6 +104,15 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void canonicalCommanderProfileCombinesMartialTacticsCommandAndLeadership() {
+        assertEquals(100, CommanderTactics.commanderSkill(20, 20, 20, 20));
+        assertEquals(0, CommanderTactics.commanderSkill(0, 0, 0, 0));
+        assertEquals(50, CommanderTactics.commanderSkill(10, 10, 10, 10));
+        assertEquals(30, CommanderTactics.commanderSkill(20, 0, 0, 0));
+        assertEquals(100, CommanderTactics.commanderSkill(40, 40, 40, 40));
+    }
+
+    @Test
     void directPlayerPolicyNeverRunsAutonomously() {
         assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(
                 policy(CommandDelegation.Mode.PLAYER_DIRECT, 0, true, true),
