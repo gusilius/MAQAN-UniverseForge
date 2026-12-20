@@ -65,6 +65,7 @@ public final class ArmyHierarchy {
                                    double targetX, double targetZ, double threatX, double threatZ) { }
     private static final class CoordinationPlan {
         double threatX, threatZ;
+        boolean reserveActivated;
         final Map<String, CoordinationTask> tasks = new LinkedHashMap<>();
     }
     private final Map<ArmyRef, CoordinationPlan> coordinationPlans = new LinkedHashMap<>();
@@ -198,7 +199,7 @@ public final class ArmyHierarchy {
         Corps parent = corpsForSquad(squadId);
         ArmyNode army = parent == null ? null : armies.get(parent.armyRef);
         CoordinationPlan plan = army == null ? null : coordinationPlans.get(army.ref);
-        if (plan == null) return null;
+        if (plan == null || plan.reserveActivated) return null;
         CoordinationTask reserve = plan.tasks.values().stream()
                 .filter(task -> "RESERVE".equals(task.role())
                         && CoordinationStatus.RESERVE.name().equals(task.status()))
@@ -209,6 +210,7 @@ public final class ArmyHierarchy {
                 reason == null ? "Резерв введён в бой" : reason,
                 reserve.threatX(), reserve.threatZ(), reserve.threatX(), reserve.threatZ());
         plan.tasks.put(promoted.squadId(), promoted);
+        plan.reserveActivated = true;
         return promoted;
     }
 
@@ -496,6 +498,13 @@ public final class ArmyHierarchy {
             card.put("formation", squad.formation.title);
             card.put("stance", squad.stance.title);
             card.put("order", order == null ? "Ожидает" : order.kind().title);
+            CoordinationTask task = coordinationTask(squad.id);
+            card.put("taskRole", task == null ? "" : task.role());
+            card.put("taskStatus", task == null ? "" : task.status());
+            card.put("taskReason", task == null ? "" : task.reason());
+            card.put("taskEchelon", task == null ? "" : task.echelon());
+            card.put("taskTargetX", task == null ? 0 : task.targetX());
+            card.put("taskTargetZ", task == null ? 0 : task.targetZ());
             card.put("leader", squad.leaderCharacterId);
             card.put("morale", Double.isFinite(squad.morale) ? Math.max(0, Math.min(1, squad.morale)) : 0);
             card.put("routed", squad.routed);
@@ -548,7 +557,7 @@ public final class ArmyHierarchy {
             savedCoordination.add(Map.of("worldId", entry.getKey().worldId().toString(),
                     "mapId", entry.getKey().mapId(), "army", entry.getKey().armyId(),
                     "threatX", entry.getValue().threatX, "threatZ", entry.getValue().threatZ,
-                    "tasks", tasks));
+                    "reserveActivated", entry.getValue().reserveActivated, "tasks", tasks));
         }
         return Json.write(Map.of("format", "wf-army-hierarchy/4", "nextCorps", nextCorps,
                 "nextDivision", nextDivision, "armies", savedArmies, "corps", savedCorps,
@@ -673,6 +682,7 @@ public final class ArmyHierarchy {
             CoordinationPlan plan = new CoordinationPlan();
             plan.threatX = decimal(m.get("threatX"), 0);
             plan.threatZ = decimal(m.get("threatZ"), 0);
+            plan.reserveActivated = Boolean.TRUE.equals(m.get("reserveActivated"));
             if (m.get("tasks") instanceof List<?> tasks) for (Object raw : tasks) {
                 if (!(raw instanceof Map<?, ?> t)) continue;
                 String squadId = string(t.get("squad")), role = string(t.get("role"));
