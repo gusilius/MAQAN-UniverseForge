@@ -58,6 +58,27 @@ class ArmyHierarchyDispatchTest {
     }
 
     @Test
+    void coordinationGroupContainsOnlyPermanentSquadsFromTheSameArmy() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(44, "Army A", "player", "realm");
+        ArmyHierarchy.Corps firstCorps = hierarchy.createCorps(army.ref, "First Corps");
+        ArmyHierarchy.Corps secondCorps = hierarchy.createCorps(army.ref, "Second Corps");
+        ArmyHierarchy.ArmyNode otherArmy = hierarchy.ensureArmy(45, "Army B", "player", "realm");
+        ArmyHierarchy.Corps otherCorps = hierarchy.createCorps(otherArmy.ref, "Other Corps");
+        Squads.Squad first = squads.create("player", "First", List.of("troop-a"));
+        Squads.Squad second = squads.create("player", "Second", List.of("troop-b"));
+        Squads.Squad foreign = squads.create("player", "Foreign", List.of("troop-c"));
+        assertTrue(hierarchy.assignSquad(firstCorps.id, first.id, squads));
+        assertTrue(hierarchy.assignSquad(secondCorps.id, second.id, squads));
+        assertTrue(hierarchy.assignSquad(otherCorps.id, foreign.id, squads));
+
+        var group = hierarchy.coordinationGroup(first.id, squads);
+        assertEquals(List.of(first.id, second.id), group.stream().map(s -> s.id).toList());
+        assertFalse(group.stream().anyMatch(s -> s.id.equals(foreign.id)));
+    }
+
+    @Test
     void directDivisionOrderDoesNotLeakIntoSiblingDivision() {
         ArmyHierarchy hierarchy = new ArmyHierarchy();
         Squads squads = new Squads();
