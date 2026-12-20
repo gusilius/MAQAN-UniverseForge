@@ -142,6 +142,38 @@ class CommanderTacticsTest {
     }
 
     @Test
+    void armyCoordinationAssignsHoldFlankAndReserveByDistanceToThreat() {
+        var positions = java.util.List.of(
+                new CommanderTactics.SquadPosition("reserve", 30, 0),
+                new CommanderTactics.SquadPosition("flank", 12, 0),
+                new CommanderTactics.SquadPosition("hold", 4, 0));
+        assertEquals(CommanderTactics.CoordinationRole.HOLD,
+                CommanderTactics.coordinationAssignment(positions, "hold", 0, 0).role());
+        assertEquals(CommanderTactics.CoordinationRole.FLANK,
+                CommanderTactics.coordinationAssignment(positions, "flank", 0, 0).role());
+        assertEquals(CommanderTactics.CoordinationRole.RESERVE,
+                CommanderTactics.coordinationAssignment(positions, "reserve", 0, 0).role());
+    }
+
+    @Test
+    void flankDestinationMovesToTheSideOfTheThreatAxis() {
+        double[] left = CommanderTactics.flankDestination(0, 0, 10, 0, -1);
+        double[] right = CommanderTactics.flankDestination(0, 0, 10, 0, 1);
+        assertEquals(10, left[0]);
+        assertEquals(10, right[0]);
+        assertTrue(left[1] > 0);
+        assertTrue(right[1] < 0);
+    }
+
+    @Test
+    void coordinationRejectsMissingOrInvalidSquadPosition() {
+        assertNull(CommanderTactics.coordinationAssignment(
+                java.util.List.of(new CommanderTactics.SquadPosition("x", Double.NaN, 0)),
+                "x", 0, 0));
+        assertNull(CommanderTactics.coordinationAssignment(java.util.List.of(), "x", 0, 0));
+    }
+
+    @Test
     void directPlayerPolicyNeverRunsAutonomously() {
         assertEquals(CommanderTactics.Action.NONE, CommanderTactics.evaluate(
                 policy(CommandDelegation.Mode.PLAYER_DIRECT, 0, true, true),
