@@ -284,8 +284,10 @@ final class TroopController {
                 s.executionState = "BLOCKED";
                 s.executionReason = "Отряд отступает из-за низкого боевого духа";
                 s.executionBlocked = alive.size();
-                TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
-                        ArmyHierarchy.CoordinationStatus.BLOCKED, s.executionReason);
+                ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
+                if (task != null && task.orderGeneration() == s.orderGeneration())
+                    TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id, task.generation(),
+                            s.orderGeneration(), ArmyHierarchy.CoordinationStatus.BLOCKED, s.executionReason);
                 continue;
             }
             TroopEntity.Engage defaultEngage = switch (s.stance) {
@@ -388,8 +390,10 @@ final class TroopController {
                     if (unavailableSlots > 0) {
                         s.executionState = "BLOCKED";
                         s.executionReason = "Часть назначенных слотов занята, недоступна или находится в незагруженном чанке";
-                        TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
-                                ArmyHierarchy.CoordinationStatus.BLOCKED, s.executionReason);
+                        ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
+                        if (task != null && task.orderGeneration() == s.orderGeneration())
+                            TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id, task.generation(),
+                                    s.orderGeneration(), ArmyHierarchy.CoordinationStatus.BLOCKED, s.executionReason);
                     }
                     // Each member must reach its own assigned slot. Averages can hide
                     // blocked stragglers and let the formation unlock prematurely.
