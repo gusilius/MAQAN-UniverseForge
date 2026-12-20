@@ -476,7 +476,7 @@ public final class ArmyHierarchy {
                 "commander", army.commanderCharacterId, "corps", children));
     }
 
-    private static List<Object> squadCards(Collection<String> ids, Squads squads) {
+    private List<Object> squadCards(Collection<String> ids, Squads squads) {
         List<Object> cards = new ArrayList<>();
         for (String id : ids) {
             Squads.Squad squad = squads == null ? null : squads.get(id);
