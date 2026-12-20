@@ -593,7 +593,7 @@ final class TroopController {
                 || existingTask != null
                 && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(existingTask.status());
         Long scheduledDecision = COMMANDER_COOLDOWN.get(squad.id);
-        if (!urgentRecovery && squad.current() != null && scheduledDecision != null
+        if (!urgentRecovery && scheduledDecision != null
                 && controllerStep < scheduledDecision) return;
         int commanderSkill = canonicalCommanderSkill(policy);
         // A promoted reserve receives its first movement order even when it is
@@ -623,9 +623,37 @@ final class TroopController {
                     : "Передняя линия заблокирована";
             TroopsMod.HIERARCHY.activateReserve(squad.id, reason);
         }
+        // A blocked flank can retry from the persisted threat centroid even
+        // after the enemy leaves the local scan. This retry is bounded to one
+        // side switch and only replaces the task's own still-current order.
+        if (existingTask != null && "FLANK".equals(existingTask.role())
+                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(existingTask.status())
+                && existingTask.flankRetries() == 0
+                && existingTask.orderGeneration() == squad.orderGeneration()
+                && squad.current() != null) {
+            double[] alternate = CommanderTactics.flankDestination(centerX, centerZ,
+                    existingTask.threatX(), existingTask.threatZ(), -existingTask.flankSide());
+            if (TroopsMod.HIERARCHY.reverseFlank(squad.id, alternate[0], alternate[1])) {
+                ArmyHierarchy.CoordinationTask retry = TroopsMod.HIERARCHY.coordinationTask(squad.id);
+                TroopsMod.SQUADS.command(squad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE,
+                        retry.targetX(), retry.targetZ(), ""), false);
+                TroopsMod.HIERARCHY.recordCoordinationOrder(squad.id, retry.generation(),
+                        squad.orderGeneration());
+                TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id, retry.generation(),
+                        squad.orderGeneration(), ArmyHierarchy.CoordinationStatus.EXECUTING,
+                        "Первый фланговый маршрут заблокирован; выполняется единственный обход с другой стороны");
+                COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                        + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
+                return;
+            }
+        }
         // Resolve enemies only after servicing a durable reserve deployment.
         double[] enemies = alive.get(0).tacticalEnemiesAround(centerX, centerZ, 28, squad.yaw);
-        if (enemies[0] <= 0) return;
+        if (enemies[0] <= 0) {
+            COMMANDER_COOLDOWN.put(squad.id, controllerStep
+                    + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
+            return;
+        }
 
         // Coordinate only permanent, currently delegated squads inside this army.
         // Player-direct squads and squads already executing any order are excluded.
@@ -641,33 +669,6 @@ final class TroopController {
         ArmyHierarchy.CoordinationTask assignment = TroopsMod.HIERARCHY.ensureCoordinationPlan(
                 squad.id, peers, enemies[1], enemies[2]);
         if (assignment == null) return;
-        // A blocked flank gets one persisted opposite-side retry. Resetting its
-        // status prevents oscillation until another actual blocked report arrives.
-        if ("FLANK".equals(assignment.role())
-                && ArmyHierarchy.CoordinationStatus.BLOCKED.name().equals(assignment.status())
-                && (assignment.orderGeneration() == 0L
-                    || assignment.orderGeneration() == squad.orderGeneration())) {
-            double[] alternate = CommanderTactics.flankDestination(centerX, centerZ,
-                    enemies[1], enemies[2], -assignment.flankSide());
-            if (TroopsMod.HIERARCHY.reverseFlank(squad.id, alternate[0], alternate[1])) {
-                assignment = TroopsMod.HIERARCHY.coordinationTask(squad.id);
-                // Replace only our own blocked tactical order; player-issued or
-                // independently delegated local orders remain authoritative.
-                if (assignment != null && squad.current() != null
-                        && assignment.orderGeneration() == squad.orderGeneration()) {
-                    TroopsMod.SQUADS.command(squad.id, new Squads.Order(Squads.Kind.ATTACK_MOVE,
-                            assignment.targetX(), assignment.targetZ(), ""), false);
-                    TroopsMod.HIERARCHY.recordCoordinationOrder(squad.id, assignment.generation(),
-                            squad.orderGeneration());
-                    TroopsMod.HIERARCHY.updateCoordinationFeedback(squad.id, assignment.generation(),
-                            squad.orderGeneration(), ArmyHierarchy.CoordinationStatus.EXECUTING,
-                            "Первый фланговый маршрут заблокирован; выполняется однократный обход с другой стороны");
-                    COMMANDER_COOLDOWN.put(squad.id, controllerStep
-                            + CommanderTactics.decisionInterval(commanderSkill, CommanderTactics.Action.ENGAGE));
-                    return;
-                }
-            }
-        }
         // The front can call a reserve when it is routed, blocked, low on morale,
         // or materially outnumbered. The promoted squad receives a durable HOLD task.
         if ("HOLD".equals(assignment.role()) && (squad.routed || squad.morale <= 0.45
