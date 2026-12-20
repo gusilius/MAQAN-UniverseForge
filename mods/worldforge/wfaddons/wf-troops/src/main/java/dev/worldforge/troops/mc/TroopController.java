@@ -7,6 +7,11 @@ import dev.worldforge.troops.Morale;
 import dev.worldforge.troops.Leadership;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.FormationSlotAvailability;
+import dev.worldforge.people.Character;
+import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterStats;
+import dev.worldforge.people.PopulationSimulation;
+import dev.worldforge.people.mc.PeopleMod;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.fml.ModList;
@@ -495,6 +500,31 @@ final class TroopController {
      * has no player/local order. Engagement uses ATTACK_MOVE so the existing
      * formation executor advances as a line and then holds instead of chasing.
      */
+    /** Read the appointed commander's canonical profile through a short-lived Character lease. */
+    private static int canonicalCommanderSkill(CommandDelegation.Policy policy) {
+        int fallback = Math.max(0, Math.min(100, policy.skill()));
+        if (policy.commanderCharacterId() == null || policy.commanderCharacterId().isBlank()
+                || !ModList.get().isLoaded("wf_people")) return fallback;
+        var authority = PeopleMod.authority();
+        if (authority == null) return fallback;
+        CharacterRegistry registry = authority.registryForGlobal(policy.commanderCharacterId());
+        if (registry == null) return fallback;
+        try (var lease = registry.access().acquireGlobal(policy.commanderCharacterId())) {
+            if (lease == null) return fallback;
+            Character commander = lease.get();
+            if (commander == null || !commander.alive
+                    || !policy.commanderCharacterId().equals(commander.globalId)) return fallback;
+            return CommanderTactics.commanderSkill(
+                    CharacterStats.value(commander, "martial"),
+                    CharacterStats.skillRank(commander, "tactics"),
+                    CharacterStats.skillRank(commander, "command"),
+                    CharacterStats.skillRank(commander, "leadership"));
+        } catch (RuntimeException unavailable) {
+            // A transiently unavailable canonical record must not stop troop execution.
+            return fallback;
+        }
+    }
+
     private static void runCommanderTactics(Squads.Squad squad, List<TroopEntity> alive,
                                             double centerX, double centerZ) {
         CommandDelegation.Policy policy = TroopsMod.DELEGATION.get(squad.id);
@@ -511,7 +541,7 @@ final class TroopController {
         CommanderTactics.Decision decision = CommanderTactics.evaluate(policy,
                 false, squad.current() != null, centerX, centerZ,
                 enemies[0], enemies[1], enemies[2], Math.max(1, squad.roster.size()),
-                squad.morale, policy.skill());
+                squad.morale, canonicalCommanderSkill(policy));
         if (decision.action() == CommanderTactics.Action.NONE) return;
 
         CommandDelegation.Action authority = decision.action() == CommanderTactics.Action.RETREAT
