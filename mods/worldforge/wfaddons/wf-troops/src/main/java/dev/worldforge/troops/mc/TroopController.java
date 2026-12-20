@@ -213,7 +213,16 @@ final class TroopController {
                                 && controlled.contains(member.id()));
                 if (!hasControlledTroops && nonTroopOrder != null
                         && TroopsMod.SQUADS.nonTroopParticipantsComplete(s, nonTroopOrder.kind())) {
+                    ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
+                    long completedOrderGeneration = s.orderGeneration();
+                    boolean tracked = task != null && task.orderGeneration() == completedOrderGeneration;
+                    boolean succeeded = TroopsMod.SQUADS.nonTroopParticipantsSucceeded(s, nonTroopOrder.kind());
                     TroopsMod.SQUADS.completeCurrent(s.id);
+                    if (tracked) TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id, task.generation(),
+                            completedOrderGeneration, succeeded ? ArmyHierarchy.CoordinationStatus.COMPLETED
+                                    : ArmyHierarchy.CoordinationStatus.FAILED,
+                            succeeded ? "Все участники подтвердили выполнение приказа"
+                                    : "Приказ завершён с отказом одного или нескольких участников");
                 }
                 if (s.current() != null) {
                     if (s.executionLoaded > 0) {
@@ -398,14 +407,17 @@ final class TroopController {
                             long taskGeneration = TroopsMod.HIERARCHY.coordinationTask(s.id) == null
                                     ? 0L : TroopsMod.HIERARCHY.coordinationTask(s.id).generation();
                             long completedOrderGeneration = s.orderGeneration();
-                            boolean wasCoordinationOrder = TroopsMod.HIERARCHY.coordinationTask(s.id) != null
-                                    && TroopsMod.HIERARCHY.coordinationTask(s.id).orderGeneration()
-                                    == completedOrderGeneration;
+                            ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
+                            boolean wasCoordinationOrder = task != null
+                                    && task.orderGeneration() == completedOrderGeneration;
+                            boolean succeeded = TroopsMod.SQUADS.nonTroopParticipantsSucceeded(s, o.kind());
                             TroopsMod.SQUADS.completeCurrent(s.id);
                             if (wasCoordinationOrder) TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
                                     taskGeneration, completedOrderGeneration,
-                                    ArmyHierarchy.CoordinationStatus.HOLDING,
-                                    "Все загруженные участники достигли своих слотов; остальные подтверждения получены");
+                                    succeeded ? ArmyHierarchy.CoordinationStatus.HOLDING
+                                            : ArmyHierarchy.CoordinationStatus.FAILED,
+                                    succeeded ? "Все участники подтвердили занятие назначенных позиций"
+                                            : "Формация достигла точки, но часть участников отказала в выполнении");
                         }
                     }
                 }
@@ -442,11 +454,14 @@ final class TroopController {
                             long completedOrderGeneration = s.orderGeneration();
                             ArmyHierarchy.CoordinationTask task = TroopsMod.HIERARCHY.coordinationTask(s.id);
                             boolean tracked = task != null && task.orderGeneration() == completedOrderGeneration;
+                            boolean succeeded = TroopsMod.SQUADS.nonTroopParticipantsSucceeded(s, o.kind());
                             TroopsMod.SQUADS.completeCurrent(s.id);
                             if (tracked) TroopsMod.HIERARCHY.updateCoordinationFeedback(s.id,
                                     taskGeneration, completedOrderGeneration,
-                                    ArmyHierarchy.CoordinationStatus.COMPLETED,
-                                    "Все участники загружены и подтвердили достижение точки сбора");
+                                    succeeded ? ArmyHierarchy.CoordinationStatus.COMPLETED
+                                            : ArmyHierarchy.CoordinationStatus.FAILED,
+                                    succeeded ? "Все участники подтвердили достижение точки сбора"
+                                            : "Отступление завершено с отказом одного или нескольких участников");
                         }
                     }
                 }
