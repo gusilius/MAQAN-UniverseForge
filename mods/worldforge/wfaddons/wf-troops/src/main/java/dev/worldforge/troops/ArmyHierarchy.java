@@ -62,9 +62,11 @@ public final class ArmyHierarchy {
     public enum CoordinationStatus { ASSIGNED, EXECUTING, HOLDING, COMPLETED, BLOCKED, FAILED, RESERVE }
     public record CoordinationTask(String squadId, String role, String echelon, String parentId,
                                    int flankSide, String status, String reason,
-                                   double targetX, double targetZ, double threatX, double threatZ) { }
+                                   double targetX, double targetZ, double threatX, double threatZ,
+                                   long generation, long orderGeneration, int flankRetries) { }
     private static final class CoordinationPlan {
         double threatX, threatZ;
+        long generation;
         boolean reserveActivated;
         final Map<String, CoordinationTask> tasks = new LinkedHashMap<>();
     }
@@ -139,7 +141,9 @@ public final class ArmyHierarchy {
         boolean sameRoster = plan != null && plan.tasks.keySet().equals(ids);
         boolean sameThreat = plan != null && Math.hypot(plan.threatX - threatX, plan.threatZ - threatZ) < 16.0;
         if (!sameRoster || !sameThreat) {
+            long nextGeneration = plan == null ? 1L : Math.incrementExact(plan.generation);
             plan = new CoordinationPlan();
+            plan.generation = nextGeneration;
             plan.threatX = threatX;
             plan.threatZ = threatZ;
             for (CommanderTactics.SquadPosition position : valid) {
@@ -162,7 +166,7 @@ public final class ArmyHierarchy {
                         ? CoordinationStatus.RESERVE.name() : CoordinationStatus.ASSIGNED.name();
                 plan.tasks.put(position.squadId(), new CoordinationTask(position.squadId(),
                         assignment.role().name(), echelon, parentId, side, status, "",
-                        targetX, targetZ, threatX, threatZ));
+                        targetX, targetZ, threatX, threatZ, plan.generation, 0L, 0));
             }
             coordinationPlans.put(army.ref, plan);
         }
@@ -175,22 +179,45 @@ public final class ArmyHierarchy {
         String detail = reason == null ? "" : reason.substring(0, Math.min(256, reason.length()));
         CoordinationTask updated = new CoordinationTask(task.squadId(), task.role(), task.echelon(),
                 task.parentId(), task.flankSide(), status.name(), detail, task.targetX(), task.targetZ(),
-                task.threatX(), task.threatZ());
+                task.threatX(), task.threatZ(), task.generation(), task.orderGeneration(),
+                task.flankRetries());
         if (updated.equals(task)) return false;
         Corps parent = corpsForSquad(squadId);
         coordinationPlans.get(parent.armyRef).tasks.put(squadId, updated);
         return true;
     }
 
+    public boolean recordCoordinationOrder(String squadId, long taskGeneration, long orderGeneration) {
+        CoordinationTask task = coordinationTask(squadId);
+        if (task == null || task.generation() != taskGeneration || orderGeneration < 0) return false;
+        Corps parent = corpsForSquad(squadId);
+        CoordinationPlan plan = parent == null ? null : coordinationPlans.get(parent.armyRef);
+        if (plan == null) return false;
+        plan.tasks.put(squadId, new CoordinationTask(task.squadId(), task.role(), task.echelon(),
+                task.parentId(), task.flankSide(), task.status(), task.reason(), task.targetX(),
+                task.targetZ(), task.threatX(), task.threatZ(), task.generation(),
+                orderGeneration, task.flankRetries()));
+        return true;
+    }
+
+    public boolean updateCoordinationFeedback(String squadId, long taskGeneration,
+                                               long orderGeneration, CoordinationStatus status, String reason) {
+        CoordinationTask task = coordinationTask(squadId);
+        if (task == null || task.generation() != taskGeneration
+                || (task.orderGeneration() != 0L && task.orderGeneration() != orderGeneration)) return false;
+        return updateCoordinationFeedback(squadId, status, reason);
+    }
+
     public boolean reverseFlank(String squadId, double targetX, double targetZ) {
         CoordinationTask task = coordinationTask(squadId);
-        if (task == null || !"FLANK".equals(task.role())
+        if (task == null || !"FLANK".equals(task.role()) || task.flankRetries() >= 1
                 || !Double.isFinite(targetX) || !Double.isFinite(targetZ)) return false;
         Corps parent = corpsForSquad(squadId);
         CoordinationTask updated = new CoordinationTask(task.squadId(), task.role(), task.echelon(),
                 task.parentId(), -task.flankSide(), CoordinationStatus.ASSIGNED.name(),
-                "Фланговый маршрут изменён на противоположную сторону",
-                targetX, targetZ, task.threatX(), task.threatZ());
+                "Однократная смена флангового маршрута",
+                targetX, targetZ, task.threatX(), task.threatZ(), task.generation(),
+                task.orderGeneration(), task.flankRetries() + 1);
         coordinationPlans.get(parent.armyRef).tasks.put(squadId, updated);
         return true;
     }
@@ -208,7 +235,8 @@ public final class ArmyHierarchy {
         CoordinationTask promoted = new CoordinationTask(reserve.squadId(), "HOLD", reserve.echelon(),
                 reserve.parentId(), reserve.flankSide(), CoordinationStatus.ASSIGNED.name(),
                 reason == null ? "Резерв введён в бой" : reason,
-                reserve.threatX(), reserve.threatZ(), reserve.threatX(), reserve.threatZ());
+                reserve.threatX(), reserve.threatZ(), reserve.threatX(), reserve.threatZ(),
+                reserve.generation(), reserve.orderGeneration(), reserve.flankRetries());
         plan.tasks.put(promoted.squadId(), promoted);
         plan.reserveActivated = true;
         return promoted;
@@ -552,11 +580,15 @@ public final class ArmyHierarchy {
                 savedTask.put("z", task.targetZ());
                 savedTask.put("threatX", task.threatX());
                 savedTask.put("threatZ", task.threatZ());
+                savedTask.put("generation", task.generation());
+                savedTask.put("orderGeneration", task.orderGeneration());
+                savedTask.put("flankRetries", task.flankRetries());
                 tasks.add(savedTask);
             }
             savedCoordination.add(Map.of("worldId", entry.getKey().worldId().toString(),
                     "mapId", entry.getKey().mapId(), "army", entry.getKey().armyId(),
                     "threatX", entry.getValue().threatX, "threatZ", entry.getValue().threatZ,
+                    "generation", entry.getValue().generation,
                     "reserveActivated", entry.getValue().reserveActivated, "tasks", tasks));
         }
         return Json.write(Map.of("format", "wf-army-hierarchy/4", "nextCorps", nextCorps,
@@ -682,6 +714,7 @@ public final class ArmyHierarchy {
             CoordinationPlan plan = new CoordinationPlan();
             plan.threatX = decimal(m.get("threatX"), 0);
             plan.threatZ = decimal(m.get("threatZ"), 0);
+            plan.generation = Math.max(1L, longValue(m.get("generation"), 1L));
             plan.reserveActivated = Boolean.TRUE.equals(m.get("reserveActivated"));
             if (m.get("tasks") instanceof List<?> tasks) for (Object raw : tasks) {
                 if (!(raw instanceof Map<?, ?> t)) continue;
@@ -691,7 +724,10 @@ public final class ArmyHierarchy {
                 plan.tasks.put(squadId, new CoordinationTask(squadId, role, string(t.get("echelon")),
                         string(t.get("parent")), integer(t.get("side"), 1), string(t.get("status")),
                         string(t.get("reason")), decimal(t.get("x"), 0), decimal(t.get("z"), 0),
-                        decimal(t.get("threatX"), plan.threatX), decimal(t.get("threatZ"), plan.threatZ)));
+                        decimal(t.get("threatX"), plan.threatX), decimal(t.get("threatZ"), plan.threatZ),
+                        Math.max(1L, longValue(t.get("generation"), plan.generation)),
+                        Math.max(0L, longValue(t.get("orderGeneration"), 0L)),
+                        Math.max(0, Math.min(1, integer(t.get("flankRetries"), 0))));
             }
             if (!plan.tasks.isEmpty()) stagedCoordination.put(ref, plan);
         }
@@ -730,6 +766,9 @@ public final class ArmyHierarchy {
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     private static int integer(Object value, int fallback) { return value instanceof Number n ? n.intValue() : fallback; }
+    private static long longValue(Object value, long fallback) {
+        return value instanceof Number n ? n.longValue() : fallback;
+    }
     private static double decimal(Object value, double fallback) {
         return value instanceof Number n && Double.isFinite(n.doubleValue()) ? n.doubleValue() : fallback;
     }
