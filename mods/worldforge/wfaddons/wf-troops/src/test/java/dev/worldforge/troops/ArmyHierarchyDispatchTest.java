@@ -79,6 +79,77 @@ class ArmyHierarchyDispatchTest {
     }
 
     @Test
+    void coordinationRolesAndExecutionReceiptsSurviveHierarchyReload() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(46, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        ArmyHierarchy.Division division = hierarchy.createDivision(corps.id, "Division");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        Squads.Squad reserve = squads.create("player", "Reserve", List.of("reserve-unit"));
+        assertTrue(hierarchy.assignSquadToDivision(division.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquadToDivision(division.id, flank.id, squads));
+        assertTrue(hierarchy.assignSquadToDivision(division.id, reserve.id, squads));
+
+        var positions = List.of(
+                new CommanderTactics.SquadPosition(hold.id, 4, 0),
+                new CommanderTactics.SquadPosition(flank.id, 12, 0),
+                new CommanderTactics.SquadPosition(reserve.id, 30, 0));
+        var initial = hierarchy.ensureCoordinationPlan(hold.id, positions, 0, 0);
+        assertEquals("HOLD", initial.role());
+        var flankTask = hierarchy.ensureCoordinationPlan(flank.id, positions, 0, 0);
+        assertEquals("FLANK", flankTask.role());
+        assertTrue(hierarchy.updateCoordinationFeedback(flank.id,
+                ArmyHierarchy.CoordinationStatus.BLOCKED, "Путь перекрыт"));
+        var saved = hierarchy.toJson();
+
+        ArmyHierarchy restored = new ArmyHierarchy();
+        restored.fromJson(saved);
+        var restoredHold = restored.coordinationTask(hold.id);
+        var restoredFlank = restored.coordinationTask(flank.id);
+        var restoredReserve = restored.coordinationTask(reserve.id);
+        assertEquals("HOLD", restoredHold.role());
+        assertEquals("DIVISION", restoredFlank.echelon());
+        assertEquals(ArmyHierarchy.CoordinationStatus.BLOCKED.name(), restoredFlank.status());
+        assertEquals("Путь перекрыт", restoredFlank.reason());
+        assertEquals("RESERVE", restoredReserve.role());
+
+        // Same roster and nearby threat must not reshuffle the persisted assignments.
+        var unchanged = restored.ensureCoordinationPlan(flank.id, positions, 3, 0);
+        assertEquals("FLANK", unchanged.role());
+        assertEquals(restoredFlank.flankSide(), unchanged.flankSide());
+        assertEquals(ArmyHierarchy.CoordinationStatus.BLOCKED.name(), unchanged.status());
+    }
+
+    @Test
+    void blockedFlankCanReverseAndReserveCanBePromotedExactlyOnce() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(47, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        Squads.Squad reserve = squads.create("player", "Reserve", List.of("reserve-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, flank.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, reserve.id, squads));
+        var positions = List.of(
+                new CommanderTactics.SquadPosition(hold.id, 4, 0),
+                new CommanderTactics.SquadPosition(flank.id, 12, 0),
+                new CommanderTactics.SquadPosition(reserve.id, 30, 0));
+        hierarchy.ensureCoordinationPlan(hold.id, positions, 0, 0);
+        var flankTask = hierarchy.coordinationTask(flank.id);
+        assertTrue(hierarchy.reverseFlank(flank.id, 10, -10));
+        assertEquals(-flankTask.flankSide(), hierarchy.coordinationTask(flank.id).flankSide());
+        var promoted = hierarchy.activateReserve(hold.id, "Передняя линия перегружена");
+        assertEquals(reserve.id, promoted.squadId());
+        assertEquals("HOLD", promoted.role());
+        assertEquals("Передняя линия перегружена", promoted.reason());
+        assertNull(hierarchy.activateReserve(hold.id, "Повторный вызов"));
+    }
+
+    @Test
     void directDivisionOrderDoesNotLeakIntoSiblingDivision() {
         ArmyHierarchy hierarchy = new ArmyHierarchy();
         Squads squads = new Squads();
