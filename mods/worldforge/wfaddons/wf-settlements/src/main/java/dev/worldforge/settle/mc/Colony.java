@@ -38,6 +38,10 @@ public final class Colony {
         /** Durable per-block material transaction. INTENT is deliberately fail-closed after an interrupted debit. */
         public int materialTxnIndex = -1;
         public String materialTxnStage = "";
+        /** Raw colony-stock debit committed in the same durable colony snapshot as this receipt. */
+        public boolean materialTxnDebited;
+        public String materialTxnResource = "";
+        public double materialTxnAmount;
         /** Runtime-only guard: persisted progress is reconciled against loaded physical blocks once. */
         public transient boolean worldReconciled;
         /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
@@ -295,6 +299,9 @@ public final class Colony {
             o.put("uid", e.getKey()); o.put("def", st.def);
             o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("durablePlaced", st.durablePlaced);
             o.put("materialTxnIndex", st.materialTxnIndex); o.put("materialTxnStage", st.materialTxnStage);
+            o.put("materialTxnDebited", st.materialTxnDebited);
+            o.put("materialTxnResource", st.materialTxnResource);
+            o.put("materialTxnAmount", st.materialTxnAmount);
             o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
             o.put("materialWait",st.materialWait);
@@ -486,6 +493,11 @@ public final class Colony {
                 st.materialTxnStage = e.get("materialTxnStage") instanceof String txnStage
                         && (txnStage.equals("INTENT") || txnStage.equals("PAID")) ? txnStage : "";
                 if (st.materialTxnIndex < 0) st.materialTxnStage = "";
+                st.materialTxnDebited = Boolean.TRUE.equals(e.get("materialTxnDebited"));
+                st.materialTxnResource = e.get("materialTxnResource") instanceof String resource ? resource : "";
+                st.materialTxnAmount = e.get("materialTxnAmount") instanceof Number amount
+                        ? Math.max(0.0D, amount.doubleValue()) : 0.0D;
+                if (!st.materialTxnDebited) { st.materialTxnResource = ""; st.materialTxnAmount = 0.0D; }
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
                 st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
