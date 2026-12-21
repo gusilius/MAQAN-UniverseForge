@@ -6570,7 +6570,8 @@ public final class CommandScreen extends Screen {
                     }
                     worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked));
                 }
-                drawExactBlockTarget(g, pos, clear ? 0xAA66E69A : 0xFFFF5555, w, h);
+                int outlineRgb = blocked ? ghostInvalidRgb : ghostValidRgb;
+                drawExactBlockTarget(g, pos, ((Math.max(32, ghostAlpha) & 255) << 24) | outlineRgb, w, h);
                 visible++;
             }
         }
