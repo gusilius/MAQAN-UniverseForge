@@ -1366,6 +1366,26 @@ public final class Squads {
                 b.append("{\"kind\":").append(jsonString(member.kind().name()))
                         .append(",\"id\":").append(jsonString(member.id())).append('}');
             }
+            b.append("],\"receipts\":[");
+            boolean firstReceipt = true;
+            for (Map.Entry<MemberRef, ParticipantFeedback> receipt : s.participantFeedback.entrySet()) {
+                MemberRef member = receipt.getKey();
+                ParticipantFeedback feedback = receipt.getValue();
+                if (member == null || feedback == null || !s.roster.contains(member)
+                        || feedback.generation() != s.orderGeneration) continue;
+                if (!firstReceipt) b.append(',');
+                firstReceipt = false;
+                b.append("{\"kind\":").append(jsonString(member.kind().name()))
+                        .append(",\"id\":").append(jsonString(member.id()))
+                        .append(",\"state\":").append(jsonString(feedback.state()))
+                        .append(",\"reason\":").append(jsonString(feedback.reason()))
+                        .append(",\"loaded\":").append(feedback.loaded())
+                        .append(",\"moving\":").append(feedback.moving())
+                        .append(",\"blocked\":").append(feedback.blocked())
+                        .append(",\"distance\":").append(Double.isFinite(feedback.distance())
+                                ? feedback.distance() : -1.0D)
+                        .append(",\"generation\":").append(feedback.generation()).append('}');
+            }
             b.append("]}");
         }
         return b.append("]}").toString();
@@ -1468,6 +1488,36 @@ public final class Squads {
                         MemberRef member = new MemberRef(kind, memberId);
                         if (seenRosterMembers.add(member) && s.roster.size() < MAX_SIZE)
                             s.roster.add(member);
+                    } catch (RuntimeException ignored) { }
+                }
+            }
+            // Restore per-participant receipts for the current command generation.
+            // Loaded/moving are runtime facts: after restart, non-terminal execution
+            // resumes as WAITING and adapters will rebind/re-dispatch it.
+            if (e.get("receipts") instanceof List<?> receipts) {
+                for (Object rawReceipt : receipts) {
+                    if (!(rawReceipt instanceof Map<?, ?> data)) continue;
+                    try {
+                        MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
+                        if (kind == MemberKind.PLAYER_BODY) continue;
+                        String memberId = data.get("id") instanceof String value ? value : "";
+                        MemberRef member = new MemberRef(kind, memberId);
+                        if (!s.roster.contains(member)) continue;
+                        long receiptGeneration = data.get("generation") instanceof Number n
+                                ? n.longValue() : -1L;
+                        if (receiptGeneration != s.orderGeneration) continue;
+                        String state = data.get("state") instanceof String value ? value : "WAITING";
+                        String reason = data.get("reason") instanceof String value ? value : "";
+                        boolean terminal = "COMPLETED".equals(state) || "REJECTED".equals(state);
+                        boolean blocked = Boolean.TRUE.equals(data.get("blocked"));
+                        if (!terminal && !"BLOCKED".equals(state)) {
+                            state = "WAITING";
+                            reason = "Выполнение возобновлено после загрузки мира";
+                            blocked = false;
+                        }
+                        double distance = finiteNumber(data.get("distance"), -1.0D);
+                        s.participantFeedback.put(member, new ParticipantFeedback(state, reason,
+                                false, false, blocked, distance, receiptGeneration));
                     } catch (RuntimeException ignored) { }
                 }
             }
