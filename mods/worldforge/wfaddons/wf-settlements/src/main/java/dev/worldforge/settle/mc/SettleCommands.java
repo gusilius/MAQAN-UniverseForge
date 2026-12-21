@@ -30,6 +30,10 @@ public final class SettleCommands {
         return s.getEntity() instanceof net.minecraft.server.level.ServerPlayer p && SettleMod.ownsAny(p.getUUID().toString());
     }
 
+    private static boolean creativeOrOperator(CommandSourceStack source) {
+        return op(source) || source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && player.isCreative();
+    }
+
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         d.register(Commands.literal("wfsettle")
                 .then(Commands.literal("found")
@@ -56,7 +60,7 @@ public final class SettleCommands {
                             c.getSource().sendSuccess(() -> Component.literal("Схем: " + names.size() + (names.isEmpty() ? ". Положите .litematic/.schem/.nbt в " + SchemLibrary.worldDir(c.getSource().getServer()) + " и выполните /wfsettle schem reload" : " " + names)), false);
                             return names.size();
                         }))
-                        .then(Commands.literal("reload").requires(SettleCommands::op).executes(c -> {
+                        .then(Commands.literal("reload").requires(SettleCommands::creativeOrOperator).executes(c -> {
                             var rep = SettleMod.reloadSchematics(c.getSource().getServer());
                             c.getSource().sendSuccess(() -> Component.literal("Схемы перечитаны: " + (rep.isEmpty() ? "файлов нет" : "\n" + String.join("\n", rep))), true);
                             return rep.size();
@@ -80,7 +84,7 @@ public final class SettleCommands {
                                 "Раса=" + colony.identityRace + ", культура=" + colony.identityCulture
                                         + ", правительство=" + colony.governmentId + ", форма=" + colony.polityFormationId
                                         + ", стиль=" + colony.architectureStyleId + ", тип=" + colony.settlementType))))
-                .then(Commands.literal("construction").requires(SettleCommands::op)
+                .then(Commands.literal("construction").requires(SettleCommands::creativeOrOperator)
                         .then(Commands.literal("free").executes(c -> constructionMode(c, true)))
                         .then(Commands.literal("resources").executes(c -> constructionMode(c, false))))
                 .then(Commands.literal("unittemplate").requires(SettleCommands::op)
