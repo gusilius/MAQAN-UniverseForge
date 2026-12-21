@@ -748,6 +748,7 @@ public final class CommandScreen extends Screen {
     private String latestBuildRequestId = "";
     private int expectedPreviewOffset = 0;
     private int previewTotal = 0;
+    private boolean previewAssemblyComplete = false;
     private boolean instantBuild, canInstantBuild;
     private String previewError = "";
     private int ghostAlpha = 92, ghostValidRgb = 0x55E69A, ghostInvalidRgb = 0xFF5555;
@@ -790,7 +791,7 @@ public final class CommandScreen extends Screen {
             // Reject delayed pages from an older selection/rotation and duplicate/out-of-order
             // pages from the current request. Only the exact expected page may mutate the ghost.
             if (latestBuildRequestId.isEmpty() || !latestBuildRequestId.equals(responseRequestId)
-                    || responseOffset != expectedPreviewOffset) return;
+                    || previewAssemblyComplete || responseOffset != expectedPreviewOffset) return;
             if (responseOffset == 0) {
                 defs.clear(); stock.clear(); taken.clear(); constructionGhosts.clear();
             }
@@ -804,6 +805,7 @@ public final class CommandScreen extends Screen {
             constructionProgress=new ArrayList<>();
             if(m.get("constructionProgress") instanceof List<?> rows)for(Object row:rows)
                 if(row instanceof Map<?,?> values){Map<String,Object> copy=new LinkedHashMap<>();for(var entry:values.entrySet())if(entry.getKey() instanceof String key)copy.put(key,entry.getValue());constructionProgress.add(copy);}
+            defs.clear();
             defs.addAll(BuildGhost.parseDefs(m.get("defs")));
             recruitOptions.clear();
             if(m.get("units") instanceof List<?> unitRows)for(Object rawUnit:unitRows){
@@ -821,7 +823,9 @@ public final class CommandScreen extends Screen {
             }
             if(selectedRecruitType.isBlank()&&!recruitOptions.isEmpty())
                 selectedRecruitType=recruitOptions.get(0).id();
+            stock.clear();
             if (m.get("stock") instanceof Map<?, ?> s) for (var e : s.entrySet()) stock.put(String.valueOf(e.getKey()), ((Number) e.getValue()).intValue());
+            taken.clear();
             if (m.get("taken") instanceof List<?> l) for (Object o : l) {
                 Map<String, Object> t = (Map<String, Object>) o;
                 taken.add(new BuildGhost.Rect(((Number) t.get("x")).doubleValue(), ((Number) t.get("z")).doubleValue(), ((Number) t.get("sx")).intValue(), ((Number) t.get("sz")).intValue()));
@@ -857,7 +861,9 @@ public final class CommandScreen extends Screen {
                 expectedPreviewOffset = 0;
                 if (previewTotal > 0 && previewBlocks.size() != previewTotal)
                     previewError = "Получены не все ячейки чертежа: " + previewBlocks.size() + "/" + previewTotal;
+                previewAssemblyComplete = true;
             }
+            constructionGhosts.clear();
             if (m.get("construction") instanceof List<?> blocks) for (Object o : blocks) {
                 if (!(o instanceof Map<?, ?> t)) continue;
                 constructionGhosts.add(new ConstructionGhost(
@@ -873,6 +879,8 @@ public final class CommandScreen extends Screen {
         latestBuildRequestId = java.util.UUID.randomUUID().toString();
         expectedPreviewOffset = 0;
         previewTotal = 0;
+        previewAssemblyComplete = false;
+        previewBlocks.clear();
         sendBuildPreviewPage(0);
         refreshIn = 40;
     }
@@ -898,6 +906,8 @@ public final class CommandScreen extends Screen {
             // Invalidate in-flight responses after the panel closes; a late packet must
             // not repopulate hidden construction state or resurrect the previous ghost.
             latestBuildRequestId = "";
+            previewAssemblyComplete = true;
+            expectedPreviewOffset = 0;
             previewBlocks.clear();
             previewError = "";
             ghostAt = null;
