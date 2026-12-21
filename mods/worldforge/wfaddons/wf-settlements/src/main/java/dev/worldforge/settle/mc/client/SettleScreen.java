@@ -514,7 +514,7 @@ public class SettleScreen extends Screen {
             g.drawString(font, error == null ? (selected ? "Выбрано · кликните карту для площадки" : "Нажмите: выбрать") : error,
                     px + 6, py + 45, error == null ? (selected ? WFUi.GOLD : WFUi.GOOD) : WFUi.BAD);
             final String id = definition.id;
-            final boolean canSelect = error == null || constructionFree;
+            final boolean canSelect = error == null;
             hit(px, py, cardWidth, cardHeight, () -> { if (canSelect) selectedBuildDef = id; }, null, null);
         }
         if (list.isEmpty()) g.drawString(font, "Нет построек в этой категории. Для схем положите .litematic/.schem/.nbt в папку мира/worldforge/schematics.", x + 8, top + 48, WFUi.MUTED);
