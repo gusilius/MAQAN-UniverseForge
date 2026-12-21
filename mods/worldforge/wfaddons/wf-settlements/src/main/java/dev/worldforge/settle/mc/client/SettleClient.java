@@ -33,10 +33,14 @@ public final class SettleClient {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
+                sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
+                sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
                 SettleScreen sc = new SettleScreen(s, ClientViews::command);
                 sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
+                sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
+                sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
                 mc.setScreen(sc);
             }
