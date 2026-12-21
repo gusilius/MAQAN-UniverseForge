@@ -62,7 +62,7 @@ public final class Blueprints {
             for (int i = 0; i < turns; i++) state = state.rotate(Rotation.CLOCKWISE_90);
             rotated.add(new Entry(rx, entry.y(), rz, state));
         }
-        rotated.sort(Comparator.comparingInt(Entry::y).thenComparingInt(e -> fragile(e.state()) ? 1 : 0)
+        rotated.sort(Comparator.comparingInt(Entry::y)
                 .thenComparingInt(Entry::x).thenComparingInt(Entry::z));
         boolean swap = (turns & 1) != 0;
         return new Plan(swap ? plan.sz() : plan.sx(), plan.sy(),
