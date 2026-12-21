@@ -38,6 +38,34 @@ public final class SettleViews {
                     && w.workRole().equals("builder")).count());
             row.put("waiting", site.materialWait == null ? "" : site.materialWait);
             row.put("physical_pending", site.physicalPending);
+            java.util.List<Object> clearance = new java.util.ArrayList<>();
+            for (Map.Entry<Integer, Colony.WorkOrder> work : c.workOrders.entrySet()) {
+                Colony.WorkOrder order = work.getValue();
+                if (!order.constructionAssist || order.constructionSiteUid != building.uid) continue;
+                dev.worldforge.settle.Worker resident = c.s.worker(work.getKey());
+                if (resident == null) continue;
+                Map<String, Object> task = new LinkedHashMap<>();
+                task.put("worker_id", resident.id);
+                task.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
+                task.put("role", resident.workRole());
+                task.put("mode", order.mode == null ? "" : order.mode);
+                task.put("progress", Math.max(0, Math.min(240, order.clearanceProgress)));
+                if (!order.points.isEmpty()) {
+                    Colony.WorkPoint point = order.points.get(0);
+                    task.put("x", point.x()); task.put("y", point.y()); task.put("z", point.z());
+                }
+                clearance.add(task);
+            }
+            row.put("clearance", clearance);
+            java.util.List<Object> crew = new java.util.ArrayList<>();
+            for (dev.worldforge.settle.Worker resident : c.s.workers) {
+                if (resident.building != building.uid || !resident.workRole().equals("builder")) continue;
+                Map<String, Object> member = new LinkedHashMap<>();
+                member.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
+                member.put("status", resident.status == null ? "" : resident.status);
+                crew.add(member);
+            }
+            row.put("crew", crew);
             constructionSites.add(row);
         }
         m.put("construction_sites", constructionSites);
