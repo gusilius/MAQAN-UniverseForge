@@ -34,7 +34,7 @@ public final class Colony {
     /** Состояние стройки одного здания в мире: угол (x, y, z) - минимальный, размеры, сколько блоков чертежа уже поставлено. */
     public static final class Site {
         public String def = "";
-        public int x, y, z, sx, sy, sz, placed;
+        public int x, y, z, sx, sy, sz, placed, durablePlaced;
         /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
         public int rotation;
         /** Blueprint indices placed by the player before the simulated builders reach them. */
@@ -288,7 +288,7 @@ public final class Colony {
             Site st = e.getValue();
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("uid", e.getKey()); o.put("def", st.def);
-            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
+            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("durablePlaced", st.durablePlaced); o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
             o.put("materialWait",st.materialWait);
             List<Object> borrowed = new ArrayList<>();
@@ -472,6 +472,8 @@ public final class Colony {
                 st.sx = ((Number) e.get("sx")).intValue(); st.sy = ((Number) e.get("sy")).intValue(); st.sz = ((Number) e.get("sz")).intValue();
                 st.rotation = e.get("rotation") instanceof Number rotation ? Math.floorMod(rotation.intValue(), 4) : 0;
                 st.placed = ((Number) e.get("placed")).intValue();
+                st.durablePlaced = e.get("durablePlaced") instanceof Number checkpoint
+                        ? Math.max(0, Math.min(st.placed, checkpoint.intValue())) : st.placed;
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
                 st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
