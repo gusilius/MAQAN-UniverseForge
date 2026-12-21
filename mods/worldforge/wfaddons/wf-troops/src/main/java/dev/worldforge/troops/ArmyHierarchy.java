@@ -225,6 +225,15 @@ public final class ArmyHierarchy {
     }
 
     public CoordinationTask activateReserve(String squadId, String reason) {
+        CoordinationTask front = coordinationTask(squadId);
+        if (front == null) return null;
+        return activateReserve(squadId, reason, front.targetX(), front.targetZ());
+    }
+
+    /** Promotes one reserve and assigns the actual front-line position, not the enemy centroid. */
+    public CoordinationTask activateReserve(String squadId, String reason,
+                                               double frontX, double frontZ) {
+        if (!Double.isFinite(frontX) || !Double.isFinite(frontZ)) return null;
         Corps parent = corpsForSquad(squadId);
         ArmyNode army = parent == null ? null : armies.get(parent.armyRef);
         CoordinationPlan plan = army == null ? null : coordinationPlans.get(army.ref);
@@ -237,7 +246,7 @@ public final class ArmyHierarchy {
         CoordinationTask promoted = new CoordinationTask(reserve.squadId(), "HOLD", reserve.echelon(),
                 reserve.parentId(), reserve.flankSide(), CoordinationStatus.ASSIGNED.name(),
                 reason == null ? "Резерв введён в бой" : reason,
-                reserve.threatX(), reserve.threatZ(), reserve.threatX(), reserve.threatZ(),
+                frontX, frontZ, reserve.threatX(), reserve.threatZ(),
                 reserve.generation(), reserve.orderGeneration(), reserve.flankRetries());
         plan.tasks.put(promoted.squadId(), promoted);
         plan.reserveActivated = true;
