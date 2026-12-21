@@ -21,6 +21,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -6536,7 +6537,7 @@ public final class CommandScreen extends Screen {
                 PreviewBlock block = previewBlocks.get(i);
                 int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
                 BlockPos pos = new BlockPos(wx, wy, wz);
-                if (!minecraft.level.hasChunkAt(pos)) continue;
+                if (!isChunkLoaded(minecraft.level, pos)) continue;
                 BlockState existing = minecraft.level.getBlockState(pos);
                 boolean clear = existing.isAir() || existing.canBeReplaced()
                         || existing.is(BlockTags.LEAVES) || existing.is(BlockTags.DIRT)
