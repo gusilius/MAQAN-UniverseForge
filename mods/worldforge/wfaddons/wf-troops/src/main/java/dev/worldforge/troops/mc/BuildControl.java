@@ -38,9 +38,10 @@ final class BuildControl {
 
 
     /** Список зданий ближайшего поселения, склад и занятые места: клиент рисует меню и призрак с проверкой. */
-    static void sendList(ServerPlayer p, double x, double z, String previewId, int rotation) {
+    static void sendList(ServerPlayer p, double x, double z, String previewId, int rotation, String requestId) {
         Colony c = SettleMod.nearest(p.serverLevel(), x, z);
         Map<String, Object> m = new LinkedHashMap<>();
+        m.put("requestId", requestId);
         List<Object> units=new ArrayList<>();
         for(var unitEntry:TroopsMod.DEFS.units.entrySet()){
             var unit=unitEntry.getValue();
