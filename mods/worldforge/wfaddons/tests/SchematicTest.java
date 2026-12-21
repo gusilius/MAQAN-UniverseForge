@@ -112,6 +112,16 @@ public class SchematicTest {
         try { s.withoutBlock(s.sx, 0, 0); } catch (IndexOutOfBoundsException expected) { outside = true; }
         ok(outside, "editor: координаты за пределами схемы отклоняются");
 
+        Schematic range = s.onlyLayers(0, 1);
+        ok(range.solidCount() == 21 && Schematic.isAir(range.stateAt(0, 2, 0)),
+                "editor: диапазон этажей сохраняет выбранные слои");
+        Schematic cleared = s.clearBox(0, 0, 0, 1, 0, 1);
+        ok(Schematic.isAir(cleared.stateAt(0, 0, 0)) && cleared.stateAt(2, 0, 0).equals("minecraft:stone"),
+                "editor: очистка области не затрагивает внешние блоки");
+        Schematic replaced = s.replaceBox(0, 0, 0, 3, 0, 4, "minecraft:stone",
+                "examplemod:cut_stone[axis=y]");
+        ok(replaced.stateAt(3, 0, 4).equals("examplemod:cut_stone[axis=y]"),
+                "editor: массовая замена точного состояния с namespace и properties");
         // стоимость и описание здания
         Defs defs = new Defs();
         defs.add("{\"resources\":{\"wood\":\"Дерево\",\"stone\":\"Камень\",\"food\":\"Еда\"}}");
