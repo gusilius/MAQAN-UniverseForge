@@ -970,8 +970,10 @@ public class WFWorker extends PathfinderMob {
                     ? "stonemason" : (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)
                         ? "lumberjack" : "stonemason");
             double workRate = resident == null ? 1.0D : Math.max(0.65D, resident.productivity(profession));
-            int requiredTicks = Math.max(8, Math.min(240,
+            int calculatedRequiredTicks = Math.max(8, Math.min(240,
                     (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * workRate))));
+            if (order.clearanceRequiredTicks <= 0) order.clearanceRequiredTicks = calculatedRequiredTicks;
+            int requiredTicks = Math.max(8, Math.min(240, order.clearanceRequiredTicks));
             order.clearanceProgress = Math.min(requiredTicks, order.clearanceProgress + 1);
             if (order.clearanceProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
             int crack = Math.min(9, order.clearanceProgress * 10 / requiredTicks);
@@ -987,6 +989,7 @@ public class WFWorker extends PathfinderMob {
             boolean broken = level.destroyBlock(pos, true, worker);
             worker.clearanceTarget = null;
             order.clearanceProgress = 0;
+            order.clearanceRequiredTicks = 0;
             worker.clearanceProgress = 0;
             return broken;
         }
