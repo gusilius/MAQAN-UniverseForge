@@ -59,6 +59,17 @@ public final class SettleViews {
                         ? Math.max(0, Math.min(100, order.clearanceProgress * 100 / required)) : 0);
                 task.put("required_ticks", required);
                 task.put("priority", order.priority);
+                String requiredRole = "wood".equals(order.mode) ? "lumberjack" : "stonemason";
+                java.util.List<Integer> replacementCandidates = new java.util.ArrayList<>();
+                for (dev.worldforge.settle.Worker candidate : c.s.workers) {
+                    if (candidate.id == resident.id || candidate.building != 0 || candidate.manualOrder
+                            || candidate.manualFollow || candidate.manualHauler || c.workOrders.containsKey(candidate.id)
+                            || (candidate.assignedProfession != null && !candidate.assignedProfession.isBlank())
+                            || !candidate.canPerform(requiredRole)) continue;
+                    replacementCandidates.add(candidate.id);
+                    if (replacementCandidates.size() >= 16) break;
+                }
+                task.put("replacement_candidates", replacementCandidates);
                 task.put("profession", resident.assignedProfession == null || resident.assignedProfession.isBlank()
                         ? resident.workRole() : resident.assignedProfession);
                 task.put("status", resident.status == null ? "" : resident.status);
