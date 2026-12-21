@@ -20,6 +20,21 @@ public final class SettleViews {
                 net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
     }
 
+    private static String physicalEntityUuid(String characterId) {
+        if (characterId == null || characterId.isBlank()
+                || !net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) return "";
+        try {
+            var registry = dev.worldforge.people.mc.PeopleMod.authority().registryForGlobal(characterId);
+            if (registry == null) return "";
+            return registry.entityBindingUuidsForGlobal(characterId).values().stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .filter(value -> {
+                        try { java.util.UUID.fromString(value); return true; }
+                        catch (IllegalArgumentException ignored) { return false; }
+                    }).findFirst().orElse("");
+        } catch (RuntimeException ignored) { return ""; }
+    }
+
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
@@ -51,6 +66,7 @@ public final class SettleViews {
                 if (resident == null) continue;
                 Map<String, Object> task = new LinkedHashMap<>();
                 task.put("worker_id", resident.id);
+                task.put("worker_uuid", physicalEntityUuid(resident.person));
                 task.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
                 task.put("role", resident.workRole());
                 task.put("mode", order.mode == null ? "" : order.mode);
@@ -98,6 +114,7 @@ public final class SettleViews {
                 member.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
                 member.put("status", resident.status == null ? "" : resident.status);
                 member.put("worker_id", resident.id);
+                member.put("worker_uuid", physicalEntityUuid(resident.person));
                 member.put("x", c.cx + resident.x);
                 member.put("y", resident.y);
                 member.put("z", c.cz + resident.z);
