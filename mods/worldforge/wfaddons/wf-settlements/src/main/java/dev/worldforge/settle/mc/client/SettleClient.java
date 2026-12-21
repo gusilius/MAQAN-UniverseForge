@@ -67,7 +67,11 @@ public final class SettleClient {
                     int progress = task.get("progress") instanceof Number n ? Math.max(0, Math.min(100, n.intValue())) : 0;
                     String coords = task.get("x") instanceof Number px && task.get("y") instanceof Number py
                             && task.get("z") instanceof Number pz ? " · " + px.intValue() + " " + py.intValue() + " " + pz.intValue() : "";
-                    details.add("Расчистка: " + name + " · " + role + " · " + mode + " · " + progress + "%" + coords);
+                    String taskStatus = task.get("status") instanceof String value ? value : "";
+                    String block = task.get("block") instanceof String value ? value : "блок";
+                    int priority = task.get("priority") instanceof Number n ? n.intValue() : 5;
+                    details.add("Расчистка: " + name + " · " + role + " · " + block + " · " + progress
+                            + "% · приоритет " + priority + (taskStatus.isBlank() ? "" : " · " + taskStatus));
                     if (task.get("x") instanceof Number px && task.get("y") instanceof Number py
                             && task.get("z") instanceof Number pz)
                     {
@@ -75,6 +79,8 @@ public final class SettleClient {
                         marker.put("x", px.intValue()); marker.put("y", py.intValue()); marker.put("z", pz.intValue());
                         marker.put("worker", name); marker.put("role", role); marker.put("mode", mode);
                         marker.put("progress", progress);
+                        marker.put("priority", priority);
+                        marker.put("block", block);
                         marker.put("worker_x", task.get("worker_x"));
                         marker.put("worker_y", task.get("worker_y"));
                         marker.put("worker_z", task.get("worker_z"));
