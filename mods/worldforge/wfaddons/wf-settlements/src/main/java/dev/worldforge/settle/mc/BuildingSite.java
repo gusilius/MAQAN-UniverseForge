@@ -179,24 +179,36 @@ public final class BuildingSite {
                 }
                 releaseConstructionClearance(c, b.uid, pos);
                 site.materialWait = "";
+                int previousPlaced = site.placed;
+                int previousDurablePlaced = site.durablePlaced;
+                int previousTxnIndex = site.materialTxnIndex;
+                String previousTxnStage = site.materialTxnStage;
+                boolean previousTxnDebited = site.materialTxnDebited;
+                String previousTxnResource = site.materialTxnResource;
+                double previousTxnAmount = site.materialTxnAmount;
                 site.placed++;
-                if (site.materialTxnIndex == site.placed - 1) {
+                if (site.materialTxnIndex == previousPlaced) {
                     site.materialTxnIndex = -1;
                     site.materialTxnStage = "";
                     site.materialTxnDebited = false;
                     site.materialTxnResource = "";
                     site.materialTxnAmount = 0.0D;
                 }
-                // Persist the block cursor and clear its debit journal together. If this save
-                // fails, the prior PAID journal plus physical world state lets load recovery
-                // advance without charging the worker a second time.
-                int previousDurablePlaced = site.durablePlaced;
+                // Commit the physical placement cursor and clear its payment journal in one
+                // snapshot. On failure restore the in-memory PAID state: the physical block
+                // remains, so retry observes an exact match and advances without charging.
                 site.durablePlaced = site.placed;
                 if (!SettleMod.saveDurably(lv.getServer())) {
-                    // Do not let an in-memory cursor masquerade as a durable receipt checkpoint.
+                    site.placed = previousPlaced;
                     site.durablePlaced = previousDurablePlaced;
+                    site.materialTxnIndex = previousTxnIndex >= 0 ? previousTxnIndex : previousPlaced;
+                    site.materialTxnStage = previousTxnStage.isBlank() ? "PAID" : previousTxnStage;
+                    site.materialTxnDebited = previousTxnDebited;
+                    site.materialTxnResource = previousTxnResource;
+                    site.materialTxnAmount = previousTxnAmount;
                     site.worldReconciled = false;
                     b.status = "блок установлен; ожидает сохранения подтверждения";
+                    break;
                 }
                 WFWorker contributor = nearestBuilder(lv, c, b, pos);
                 if (contributor != null) contributor.recordConstructionBlocks(1);
