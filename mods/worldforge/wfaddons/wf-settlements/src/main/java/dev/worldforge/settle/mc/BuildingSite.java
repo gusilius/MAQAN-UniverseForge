@@ -474,6 +474,24 @@ public final class BuildingSite {
         return colony.s.id + "/" + building.uid + "/" + blockIndex;
     }
 
+    /** True only after reconciliation has advanced the durable site cursor beyond this paid block. */
+    private static boolean completedMaterialTransaction(Colony colony, String key) {
+        if (colony == null || key == null) return false;
+        String prefix = colony.s.id + "/";
+        if (!key.startsWith(prefix)) return false;
+        String[] parts = key.substring(prefix.length()).split("/", -1);
+        if (parts.length != 2) return false;
+        try {
+            int buildingUid = Integer.parseInt(parts[0]);
+            int blockIndex = Integer.parseInt(parts[1]);
+            Colony.Site site = colony.sites.get(buildingUid);
+            return site != null && site.placed > blockIndex
+                    && (site.materialTxnIndex != blockIndex || !"PAID".equals(site.materialTxnStage));
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
                                                               Building building,BlockState state,
                                                               String transactionKey) {
@@ -487,18 +505,34 @@ public final class BuildingSite {
             MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
                 // Character WAL and inventory are persisted independently from the settlement
                 // snapshot. This durable receipt makes retry after INTENT replay idempotent.
-                Object previousReceipt = person.props.get("settlement.material_txn");
-                if (transactionKey.equals(previousReceipt))
+                Object rawReceipts = person.props.get("settlement.material_txns");
+                java.util.Map<String, Object> receipts = new java.util.LinkedHashMap<>();
+                if (rawReceipts instanceof java.util.Map<?, ?> stored) {
+                    for (java.util.Map.Entry<?, ?> entry : stored.entrySet())
+                        if (entry.getKey() instanceof String key && Boolean.TRUE.equals(entry.getValue()))
+                            receipts.put(key, Boolean.TRUE);
+                }
+                // Read the legacy single receipt as well; old saves remain replay-safe.
+                if (transactionKey.equals(person.props.get("settlement.material_txn"))
+                        || receipts.containsKey(transactionKey))
                     return new MaterialPayment(body,itemId,"",0);
+                // Prune receipts whose site cursor has durably advanced past that block.
+                // A PAID receipt is retained until physical-world reconciliation advances it.
+                receipts.keySet().removeIf(key -> completedMaterialTransaction(colony, key));
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
-                Object oldReceipt = previousReceipt;
+                Object oldReceipts = rawReceipts;
+                Object oldReceipt = person.props.get("settlement.material_txn");
                 java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
                 if(!CharacterInventory.remove(person,itemId,1))return null;
-                person.props.put("settlement.material_txn", transactionKey);
+                receipts.put(transactionKey, Boolean.TRUE);
+                person.props.put("settlement.material_txns", receipts);
+                // Keep the legacy property readable during a rolling upgrade, but never overwrite it.
                 CharacterRegistry.recordCharacterMutation(person);
                 if(!PeopleMod.persistCharacter(person,level.getServer())){
                     CharacterInventory.replaceSnapshot(person,before,equipment);
+                    if (oldReceipts == null) person.props.remove("settlement.material_txns");
+                    else person.props.put("settlement.material_txns", oldReceipts);
                     if (oldReceipt == null) person.props.remove("settlement.material_txn");
                     else person.props.put("settlement.material_txn", oldReceipt);
                     CharacterRegistry.recordCharacterMutation(person);
