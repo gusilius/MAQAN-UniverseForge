@@ -2,6 +2,8 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.mod.Json;
 import dev.worldforge.mod.WFNet;
+import dev.worldforge.settle.Building;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.LinkedHashMap;
@@ -21,6 +23,24 @@ public final class SettleViews {
         m.put("s", c.s.toJson());
         m.put("construction_free", c.constructionFree);
         m.put("schematics", new java.util.ArrayList<>(SchemLibrary.names()));
+        java.util.List<Object> constructionSites = new java.util.ArrayList<>();
+        ServerLevel colonyLevel = c.level(sp.getServer());
+        for (Map.Entry<Integer, Colony.Site> entry : c.sites.entrySet()) {
+            Building building = c.s.building(entry.getKey());
+            if (building == null) continue;
+            Colony.Site site = entry.getValue();
+            Blueprints.Plan plan = colonyLevel == null ? null : Blueprints.get(colonyLevel, building.def);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("uid", entry.getKey());
+            row.put("placed", site.placed);
+            row.put("total", plan == null || !plan.valid() ? 0 : plan.blocks().size());
+            row.put("builders", (int) c.s.workers.stream().filter(w -> w.building == entry.getKey()
+                    && w.workRole().equals("builder")).count());
+            row.put("waiting", site.materialWait == null ? "" : site.materialWait);
+            row.put("physical_pending", site.physicalPending);
+            constructionSites.add(row);
+        }
+        m.put("construction_sites", constructionSites);
         java.util.List<dev.worldforge.settle.CityRow> rows = new java.util.ArrayList<>();
         for (Colony x : SettleMod.COLONIES.values()) rows.add(dev.worldforge.settle.CityRow.of(x.s));
         m.put("cities", dev.worldforge.settle.CityRow.toJson(rows));
