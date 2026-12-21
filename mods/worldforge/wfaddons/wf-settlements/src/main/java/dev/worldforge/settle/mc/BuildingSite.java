@@ -108,40 +108,90 @@ public final class BuildingSite {
                 if (site.assisted.remove(site.placed)) {
                     if (lv.getBlockState(pos) == en.state()) { site.placed++; continue; }
                 }
-                BlockState previous=lv.getBlockState(pos);
-                if (!place(lv, pos, en.state())) {
-                    String clearance = requestClearance(lv, c, b, pos, previous);
-                    int assigned = 0;
-                    // Keep the placement cursor on the first blocked block, but dispatch other
-                    // independent obstructions now so several specialists can clear in parallel.
-                    int scanEnd = Math.min(total, site.placed + 1 + PER_CALL * 4);
-                    for (int scan = site.placed + 1; scan < scanEnd; scan++) {
-                        Blueprints.Entry pending = plan.blocks().get(scan);
-                        BlockPos blockedPos = new BlockPos(site.x + pending.x(), site.y + pending.y(), site.z + pending.z());
-                        if (!isChunkLoaded(lv, blockedPos)) continue;
-                        BlockState existing = lv.getBlockState(blockedPos);
-                        if (existing.equals(pending.state()) || existing.isAir() || existing.canBeReplaced()) continue;
-                        String dispatched = requestClearance(lv, c, b, blockedPos, existing);
-                        if (dispatched.startsWith("расчистка назначена:")) assigned++;
+                BlockState previous = lv.getBlockState(pos);
+                boolean schematicPaymentRequired = b.def.blueprint != null
+                        && b.def.blueprint.startsWith("schem:") && !c.s.creativeConstructionBypass();
+                // A matching physical block is authoritative (including player-assisted work):
+                // never charge again merely because the saved cursor lagged behind the world.
+                if (!previous.equals(en.state())) {
+                    if (schematicPaymentRequired) {
+                        if (site.materialTxnIndex != site.placed) {
+                            if (site.materialTxnIndex >= 0) {
+                                b.status = "ожидает сверку незавершённой оплаты блока #" + site.materialTxnIndex;
+                                break;
+                            }
+                            site.materialTxnIndex = site.placed;
+                            site.materialTxnStage = "INTENT";
+                            if (!SettleMod.saveDurably(lv.getServer())) {
+                                site.materialTxnIndex = -1;
+                                site.materialTxnStage = "";
+                                b.status = "ожидает надёжного сохранения операции оплаты";
+                                break;
+                            }
+                        }
+                        if ("INTENT".equals(site.materialTxnStage)) {
+                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, en.state());
+                            if (payment == null) {
+                                // No payment was confirmed. Clear the intent durably before
+                                // allowing another attempt; on save failure keep it fail-closed.
+                                site.materialTxnIndex = -1;
+                                site.materialTxnStage = "";
+                                if (!SettleMod.saveDurably(lv.getServer())) {
+                                    site.materialTxnIndex = site.placed;
+                                    site.materialTxnStage = "INTENT";
+                                }
+                                site.materialWait = materialName(en.state())
+                                        + " · доставьте блок строителю или пополните склад";
+                                b.status = "ожидает материал: " + site.materialWait;
+                                break;
+                            }
+                            site.materialTxnStage = "PAID";
+                            if (!SettleMod.saveDurably(lv.getServer())) {
+                                b.status = "материал списан; ожидает фиксации оплаты перед укладкой";
+                                break;
+                            }
+                        } else if (!"PAID".equals(site.materialTxnStage)
+                                || site.materialTxnIndex != site.placed) {
+                            b.status = "ошибка журнала оплаты: требуется проверка операции";
+                            break;
+                        }
                     }
-                    b.status = assigned > 0
-                            ? clearance + " · параллельно назначено препятствий: " + assigned
-                            : clearance;
-                    break;
-                }
-                releaseConstructionClearance(c, b.uid, pos);
-                if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")
-                        &&!c.s.creativeConstructionBypass()){
-                    MaterialPayment payment=consumeSchematicMaterial(lv,c,b,en.state());
-                    if(payment==null){
-                        lv.setBlock(pos,previous,3);
-                        site.materialWait=materialName(en.state())+" · доставьте блок строителю или пополните склад";
-                        b.status="ожидает материал: "+site.materialWait;
+                    if (!place(lv, pos, en.state())) {
+                        String clearance = requestClearance(lv, c, b, pos, previous);
+                        int assigned = 0;
+                        // Keep the placement cursor on the first blocked block, but dispatch other
+                        // independent obstructions now so several specialists can clear in parallel.
+                        int scanEnd = Math.min(total, site.placed + 1 + PER_CALL * 4);
+                        for (int scan = site.placed + 1; scan < scanEnd; scan++) {
+                            Blueprints.Entry pending = plan.blocks().get(scan);
+                            BlockPos blockedPos = new BlockPos(site.x + pending.x(), site.y + pending.y(), site.z + pending.z());
+                            if (!isChunkLoaded(lv, blockedPos)) continue;
+                            BlockState existing = lv.getBlockState(blockedPos);
+                            if (existing.equals(pending.state()) || existing.isAir() || existing.canBeReplaced()) continue;
+                            String dispatched = requestClearance(lv, c, b, blockedPos, existing);
+                            if (dispatched.startsWith("расчистка назначена:")) assigned++;
+                        }
+                        b.status = assigned > 0
+                                ? clearance + " · параллельно назначено препятствий: " + assigned
+                                : clearance;
                         break;
                     }
-                    site.materialWait="";
                 }
+                releaseConstructionClearance(c, b.uid, pos);
+                site.materialWait = "";
                 site.placed++;
+                if (site.materialTxnIndex == site.placed - 1) {
+                    site.materialTxnIndex = -1;
+                    site.materialTxnStage = "";
+                }
+                // Persist the block cursor and clear its debit journal together. If this save
+                // fails, the prior PAID journal plus physical world state lets load recovery
+                // advance without charging the worker a second time.
+                site.durablePlaced = site.placed;
+                if (!SettleMod.saveDurably(lv.getServer())) {
+                    site.worldReconciled = false;
+                    b.status = "блок установлен; ожидает сохранения подтверждения";
+                }
                 WFWorker contributor = nearestBuilder(lv, c, b, pos);
                 if (contributor != null) contributor.recordConstructionBlocks(1);
             }
@@ -332,6 +382,16 @@ public final class BuildingSite {
         int previousDurable = site.durablePlaced;
         site.placed = confirmed;
         site.durablePlaced = confirmed;
+        // A paid block that is physically present is already committed. Clear its journal;
+        // if the block is absent, preserve PAID so retrying placement cannot debit twice.
+        if (site.materialTxnIndex >= 0 && site.materialTxnIndex < confirmed) {
+            site.materialTxnIndex = -1;
+            site.materialTxnStage = "";
+        } else if (site.materialTxnIndex >= confirmed
+                && site.materialTxnIndex != confirmed) {
+            site.materialTxnIndex = -1;
+            site.materialTxnStage = "";
+        }
         site.worldReconciled = true;
         if (confirmed != previousPlaced || confirmed != previousDurable) {
             if (!SettleMod.saveDurably(level.getServer())) {
@@ -804,7 +864,7 @@ public final class BuildingSite {
     /** Ставит блок, не трогая чужие постройки: заменяются только воздух, заменяемые блоки, листва и природный грунт в рамке здания. */
     private static boolean place(ServerLevel lv, BlockPos pos, BlockState st) {
         BlockState cur = lv.getBlockState(pos);
-        if (cur == st) return true;
+        if (cur.equals(st)) return true;
         if (cur.isAir() || cur.canBeReplaced() || cur.is(BlockTags.LEAVES) || cur.is(BlockTags.DIRT) || cur.is(BlockTags.SAND)
                 || cur.is(BlockTags.BASE_STONE_OVERWORLD) || cur.is(Blocks.GRAVEL) || cur.is(Blocks.SNOW)) {
             if (!lv.setBlock(pos, st, 3)) return false;
