@@ -108,12 +108,22 @@ public final class CommandMode {
     }
     static Vec3 marker;
     static long markerUntil;
-    record BuildGhostBlock(BlockPos pos, BlockState state) {}
+    record BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed) {
+        BuildGhostBlock(BlockPos pos, BlockState state) { this(pos, state, false); }
+    }
     private static volatile List<BuildGhostBlock> BUILD_GHOST = List.of();
     private static volatile boolean BUILD_GHOST_VALID = true;
+    private static volatile int BUILD_GHOST_ALPHA = 92;
+    private static volatile int BUILD_GHOST_VALID_RGB = 0x55E69A;
+    private static volatile int BUILD_GHOST_INVALID_RGB = 0xFF5555;
     static void setConstructionGhost(List<BuildGhostBlock> blocks, boolean valid) {
         BUILD_GHOST = blocks == null || blocks.isEmpty() ? List.of() : List.copyOf(blocks);
         BUILD_GHOST_VALID = valid;
+    }
+    static void setConstructionAppearance(int alpha, int validRgb, int invalidRgb) {
+        BUILD_GHOST_ALPHA = net.minecraft.util.Mth.clamp(alpha, 16, 224);
+        BUILD_GHOST_VALID_RGB = validRgb & 0xFFFFFF;
+        BUILD_GHOST_INVALID_RGB = invalidRgb & 0xFFFFFF;
     }
     /** Client mirror of active player-issued movement orders, keyed by canonical entity UUID. */
     private static final Map<String, java.util.ArrayDeque<Vec3>> COMMAND_ROUTES = new java.util.HashMap<>();
@@ -1529,10 +1539,7 @@ public final class CommandMode {
             var buffers = mc.renderBuffers().bufferSource();
             RenderType type = RenderType.debugQuads();
             VertexConsumer vertices = buffers.getBuffer(type);
-            float red = BUILD_GHOST_VALID ? 0.30F : 1.0F;
-            float green = BUILD_GHOST_VALID ? 0.95F : 0.22F;
-            float blue = BUILD_GHOST_VALID ? 0.48F : 0.18F;
-            int alpha = BUILD_GHOST_VALID ? 92 : 112;
+            int alpha = BUILD_GHOST_ALPHA;
             pose.pushPose();
             pose.translate(-camera.x, -camera.y, -camera.z);
             int drawn = 0;
@@ -1543,6 +1550,10 @@ public final class CommandMode {
                 pose.translate(pos.getX(), pos.getY(), pos.getZ());
                 // Use the actual block state's collision shape: stairs, slabs, walls,
                 // fences and other non-cubic blocks no longer appear as full cubes.
+                int rgb = ghost.obstructed() ? BUILD_GHOST_INVALID_RGB : BUILD_GHOST_VALID_RGB;
+                float red = ((rgb >> 16) & 255) / 255.0F;
+                float green = ((rgb >> 8) & 255) / 255.0F;
+                float blue = (rgb & 255) / 255.0F;
                 var shape = ghost.state().getShape(mc.level, pos);
                 List<AABB> boxes = shape.toAabbs();
                 if (boxes.isEmpty()) {
