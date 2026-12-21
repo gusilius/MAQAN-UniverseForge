@@ -10,6 +10,7 @@ import dev.worldforge.settle.Settlement;
 import dev.worldforge.settle.mc.Colony;
 import dev.worldforge.settle.mc.Blueprints;
 import dev.worldforge.settle.mc.SettleMod;
+import dev.worldforge.settle.mc.BuildingSite;
 import dev.worldforge.settle.mc.WFWorker;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
@@ -65,6 +66,7 @@ final class BuildControl {
             WFNet.sendView(p, VIEW, Json.write(m));
             return;
         }
+        m.put("canInstant", p.isCreative() || dev.worldforge.mod.WFPerm.trusted(p));
         m.put("colony", c.s.name);
         m.put("cx", c.cx);
         m.put("cz", c.cz);
@@ -144,10 +146,12 @@ final class BuildControl {
 
     /** Закладывает здание с центром в (wx, wz) и отправляет выбранных рабочих его строить. Возвращает сообщение игроку. */
     static ActionResult place(ServerPlayer p, String defId, int wx, int wz,
-                              List<String> workerIds, int rotation, int yOffset) {
+                              List<String> workerIds, int rotation, int yOffset, boolean instant) {
         Colony c = SettleMod.nearest(p.serverLevel(), wx, wz);
         if (c == null) return ActionResult.fail("Рядом нет поселения");
         if (!mayBuild(p, c)) return ActionResult.fail("Это поселение вам не принадлежит");
+        if (instant && !(p.isCreative() || dev.worldforge.mod.WFPerm.trusted(p)))
+            return ActionResult.fail("Мгновенное строительство доступно только администратору или в творческом режиме");
         Building b;
         try {
             b = c.s.place(defId, wx - c.cx, wz - c.cz);
@@ -159,6 +163,14 @@ final class BuildControl {
         if (!dev.worldforge.settle.mc.BuildingSite.initializeSite(p.serverLevel(), c, b, wx, baseY, wz, rotation)) {
             c.s.cancel(b.uid);
             return ActionResult.fail("Площадка недоступна: чанк не загружен, схема повреждена или блоки пересекают препятствие");
+        }
+        if (instant) {
+            if (!BuildingSite.instantComplete(p.serverLevel(), c, b, wx, baseY, wz, rotation)) {
+                c.s.cancel(b.uid);
+                return ActionResult.fail("Мгновенная стройка отменена: обнаружено препятствие или не удалось разместить блоки");
+            }
+            return ActionResult.ok("Администратор мгновенно завершил " + b.def.name + " #" + b.uid
+                    + ". Здание готово для проверки производства и создания NPC.");
         }
         int builders = 0;
         Set<Integer> assigned = new LinkedHashSet<>();
