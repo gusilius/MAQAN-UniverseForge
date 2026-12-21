@@ -762,7 +762,10 @@ public final class BuildingSite {
         if (cur == st) return true;
         if (cur.isAir() || cur.canBeReplaced() || cur.is(BlockTags.LEAVES) || cur.is(BlockTags.DIRT) || cur.is(BlockTags.SAND)
                 || cur.is(BlockTags.BASE_STONE_OVERWORLD) || cur.is(Blocks.GRAVEL) || cur.is(Blocks.SNOW)) {
-            return lv.setBlock(pos, st, 3);
+            if (!lv.setBlock(pos, st, 3)) return false;
+            // Advance the authoritative schematic cursor only after the world reports the exact
+            // requested state; a rejected/rewritten placement must remain pending for retry.
+            return lv.getBlockState(pos).equals(st);
         }
         return false;
     }
