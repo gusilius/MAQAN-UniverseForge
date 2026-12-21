@@ -67,6 +67,15 @@ public class WFWorker extends PathfinderMob {
     private final ArrayDeque<BlockPos> fellingLogs = new ArrayDeque<>();
     private int fellingProgress;
     private double fellingSkillMultiplier = 1.0D;
+    /** Incremental breaking state for construction-site clearance and explicit demolition. */
+    private BlockPos clearanceTarget;
+    private int clearanceProgress;
+    private void clearClearance() {
+        if (level() instanceof net.minecraft.server.level.ServerLevel server && clearanceTarget != null)
+            server.destroyBlockProgress(getId(), clearanceTarget, -1);
+        clearanceTarget = null;
+        clearanceProgress = 0;
+    }
     private void clearFelling() {
         if (level() instanceof net.minecraft.server.level.ServerLevel server && fellingSeed != null)
             server.destroyBlockProgress(getId(), fellingLogs.peekFirst() == null ? fellingSeed : fellingLogs.peekFirst(), -1);
@@ -876,8 +885,11 @@ public class WFWorker extends PathfinderMob {
             if (worker.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 9.0) return false;
             if ("clear".equals(order.mode) || "demolish".equals(order.mode)) {
                 // Never dismantle inventories, machines or protected block entities.
-                if (level.getBlockEntity(pos) != null || state.getDestroySpeed(level, pos) < 0.0F) return false;
-                return level.destroyBlock(pos, false, worker);
+                if (level.getBlockEntity(pos) != null || state.getDestroySpeed(level, pos) < 0.0F) {
+                    worker.clearClearance();
+                    return false;
+                }
+                return workClearanceBlock(worker, level, state, pos, colony);
             }
             if ("wood".equals(order.mode)) return fellWholeTree(worker, colony, level, pos);
             if ("honey".equals(order.mode)) {
@@ -933,6 +945,46 @@ public class WFWorker extends PathfinderMob {
             if (!level.destroyBlock(pos, false, worker)) return false;
             colony.s.receiveResource(resource, 1);
             return true;
+        }
+
+        /** Mine one clearance block over time, showing vanilla crack stages and preserving drops. */
+        private static boolean workClearanceBlock(WFWorker worker, net.minecraft.server.level.ServerLevel level,
+                                                  BlockState state, BlockPos pos, Colony colony) {
+            if (!pos.equals(worker.clearanceTarget)) {
+                worker.clearClearance();
+                worker.clearanceTarget = pos.immutable();
+                worker.clearanceProgress = 0;
+            }
+            float hardness = state.getDestroySpeed(level, pos);
+            if (hardness < 0.0F || level.getBlockEntity(pos) != null) {
+                worker.clearClearance();
+                return false;
+            }
+            net.minecraft.world.item.ItemStack tool = worker.getMainHandItem();
+            double toolSpeed = Math.max(0.5D, tool.getDestroySpeed(state));
+            if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
+            Worker resident = colony.s.worker(worker.workerId);
+            String profession = "demolish".equals(resident == null ? "" : resident.assignedProfession)
+                    ? "stonemason" : "lumberjack";
+            double workRate = resident == null ? 1.0D : Math.max(0.65D, resident.productivity(profession));
+            int requiredTicks = Math.max(8, Math.min(240,
+                    (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * workRate))));
+            worker.clearanceProgress++;
+            if (worker.clearanceProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
+            int crack = Math.min(9, worker.clearanceProgress * 10 / requiredTicks);
+            level.destroyBlockProgress(worker.getId(), pos, crack);
+            if (worker.clearanceProgress < requiredTicks) {
+                if (resident != null && worker.clearanceProgress % 10 == 0)
+                    colony.s.updateWorker(resident, current -> current.status =
+                            "расчищает блок " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+                                    + " · " + Math.min(99, worker.clearanceProgress * 100 / requiredTicks) + "%");
+                return false;
+            }
+            level.destroyBlockProgress(worker.getId(), pos, -1);
+            boolean broken = level.destroyBlock(pos, true, worker);
+            worker.clearanceTarget = null;
+            worker.clearanceProgress = 0;
+            return broken;
         }
 
         /**
