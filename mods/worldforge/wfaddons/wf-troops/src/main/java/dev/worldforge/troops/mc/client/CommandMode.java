@@ -116,6 +116,16 @@ public final class CommandMode {
     private static volatile int BUILD_GHOST_ALPHA = 92;
     private static volatile int BUILD_GHOST_VALID_RGB = 0x55E69A;
     private static volatile int BUILD_GHOST_INVALID_RGB = 0xFF5555;
+    /** Server-authored clearance tasks mirrored into the RTS world overlay. */
+    public record ConstructionClearanceMarker(int x, int y, int z, String worker,
+                                              String role, String mode, int progress) {}
+    private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
+    public static void setConstructionClearanceMarkers(List<ConstructionClearanceMarker> markers) {
+        CONSTRUCTION_CLEARANCE = markers == null ? List.of() : List.copyOf(markers.stream()
+                .filter(marker -> marker != null && Math.abs(marker.x()) <= 30_000_000
+                        && Math.abs(marker.z()) <= 30_000_000 && marker.y() >= -2048 && marker.y() <= 4096)
+                .limit(128).toList());
+    }
     static void setConstructionGhost(List<BuildGhostBlock> blocks, boolean valid) {
         BUILD_GHOST = blocks == null || blocks.isEmpty() ? List.of() : List.copyOf(blocks);
         BUILD_GHOST_VALID = valid;
@@ -1533,7 +1543,9 @@ public final class CommandMode {
         private void renderConstructionGhost(RenderLevelStageEvent event) {
             Minecraft mc = Minecraft.getInstance();
             List<BuildGhostBlock> blocks = BUILD_GHOST;
-            if (!active || mc.level == null || blocks.isEmpty() || !renderedCameraValid) return;
+            List<ConstructionClearanceMarker> clearance = CONSTRUCTION_CLEARANCE;
+            if (!active || mc.level == null || !renderedCameraValid
+                    || (blocks.isEmpty() && clearance.isEmpty())) return;
             PoseStack pose = event.getPoseStack();
             Vec3 camera = event.getCamera().getPosition();
             var buffers = mc.renderBuffers().bufferSource();
@@ -1571,6 +1583,22 @@ public final class CommandMode {
                 }
                 pose.popPose();
                 if (++drawn >= 1024) break;
+            }
+            // Obstruction markers are anchored to the exact world block being cleared.
+            // Red volume marks the obstacle; a green strip shows the worker's persisted progress.
+            int marked = 0;
+            for (ConstructionClearanceMarker task : clearance) {
+                BlockPos pos = new BlockPos(task.x(), task.y(), task.z());
+                if (!isChunkLoaded(mc.level, pos)) continue;
+                pose.pushPose();
+                pose.translate(task.x(), task.y(), task.z());
+                drawGhostBox(vertices, pose.last().pose(), 1.0F, 0.16F, 0.12F, 105,
+                        0.04, 0.04, 0.04, 0.96, 0.96, 0.96);
+                float progress = net.minecraft.util.Mth.clamp(task.progress(), 0, 100) / 100.0F;
+                if (progress > 0.0F) drawGhostBox(vertices, pose.last().pose(), 0.20F, 0.95F, 0.48F, 210,
+                        0.06, 1.02, 0.06, 0.06 + 0.88 * progress, 1.08, 0.94);
+                pose.popPose();
+                if (++marked >= 128) break;
             }
             pose.popPose();
             buffers.endBatch(type);
