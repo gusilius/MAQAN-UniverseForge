@@ -319,8 +319,18 @@ public class SettleScreen extends Screen {
         if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
         String physical = constructionStatus.get(b.uid);
         if (physical != null) {
-            g.drawString(font, font.plainSubstrByWidth("ФИЗИЧЕСКАЯ СТРОЙКА: " + physical, iw), ix, cy, WFUi.INFO);
-            cy += 12;
+            String[] physicalLines = physical.split(" \\| ", -1);
+            if (physicalLines.length > 0) {
+                g.drawString(font, font.plainSubstrByWidth("ФИЗИЧЕСКАЯ СТРОЙКА: " + physicalLines[0], iw), ix, cy, WFUi.INFO);
+                cy += 12;
+            }
+            for (int line = 1; line < physicalLines.length && cy < top + h - 104; line++) {
+                String detail = physicalLines[line];
+                int color = detail.startsWith("Расчистка:") ? WFUi.GOLD
+                        : detail.startsWith("Строитель:") ? WFUi.MUTED : WFUi.INFO;
+                g.drawString(font, font.plainSubstrByWidth(detail, iw), ix + 5, cy, color);
+                cy += 11;
+            }
         }
         for (var e : ch.in.entrySet()) { g.drawString(font, "- " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.BAD); cy += 10; }
         for (var e : ch.out.entrySet()) { g.drawString(font, "+ " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.GOOD); cy += 10; }
