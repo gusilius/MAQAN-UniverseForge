@@ -336,7 +336,11 @@ public class SettleScreen extends Screen {
                 g.drawString(font, font.plainSubstrByWidth(name + " · " + profession + " · " + block, iw - 4), ix + 3, cy, WFUi.TX);
                 cy += 10;
                 WFUi.bar(g, ix + 3, cy, Math.max(30, iw - 6), 4, progress / 100.0, WFUi.GOLD); cy += 7;
-                int controlW = Math.max(30, (iw - 8) / 3);
+                List<Integer> candidates = new ArrayList<>();
+                if (task.get("replacement_candidates") instanceof List<?> rawCandidates)
+                    for (Object candidate : rawCandidates) if (candidate instanceof Number n && n.intValue() > 0)
+                        candidates.add(n.intValue());
+                int controlW = Math.max(24, (iw - 12) / 4);
                 final int siteId = b.uid, workerIdFinal = workerId;
                 btn(g, ix + 3, cy, controlW, "Приор. −", priority > 1, mx, my,
                         () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority - 1)),
@@ -344,7 +348,10 @@ public class SettleScreen extends Screen {
                 btn(g, ix + 5 + controlW, cy, controlW, "Приор. +", priority < 9, mx, my,
                         () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority + 1)),
                         "Повысить приоритет расчистки");
-                btn(g, ix + 7 + controlW * 2, cy, controlW, "Отмена", true, mx, my,
+                btn(g, ix + 7 + controlW * 2, cy, controlW, "Передать", !candidates.isEmpty(), mx, my,
+                        () -> cmd.accept("wfsettle clearance assign " + siteId + " " + workerIdFinal + " " + candidates.get(0)),
+                        candidates.isEmpty() ? "Нет свободного подходящего специалиста" : "Передать задачу доступному специалисту");
+                btn(g, ix + 9 + controlW * 3, cy, controlW, "Отмена", true, mx, my,
                         () -> cmd.accept("wfsettle clearance cancel " + siteId + " " + workerIdFinal),
                         "Отменить только это задание расчистки");
                 cy += 17;
