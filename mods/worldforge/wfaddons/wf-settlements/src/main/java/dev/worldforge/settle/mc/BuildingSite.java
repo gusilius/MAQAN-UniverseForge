@@ -109,7 +109,22 @@ public final class BuildingSite {
                 BlockState previous=lv.getBlockState(pos);
                 if (!place(lv, pos, en.state())) {
                     String clearance = requestClearance(lv, c, b, pos, previous);
-                    b.status = clearance;
+                    int assigned = 0;
+                    // Keep the placement cursor on the first blocked block, but dispatch other
+                    // independent obstructions now so several specialists can clear in parallel.
+                    int scanEnd = Math.min(total, site.placed + 1 + PER_CALL * 4);
+                    for (int scan = site.placed + 1; scan < scanEnd; scan++) {
+                        Blueprints.Entry pending = plan.blocks().get(scan);
+                        BlockPos blockedPos = new BlockPos(site.x + pending.x(), site.y + pending.y(), site.z + pending.z());
+                        if (!isChunkLoaded(lv, blockedPos)) continue;
+                        BlockState existing = lv.getBlockState(blockedPos);
+                        if (existing.equals(pending.state()) || existing.isAir() || existing.canBeReplaced()) continue;
+                        String dispatched = requestClearance(lv, c, b, blockedPos, existing);
+                        if (dispatched.startsWith("расчистка назначена:")) assigned++;
+                    }
+                    b.status = assigned > 0
+                            ? clearance + " · параллельно назначено препятствий: " + assigned
+                            : clearance;
                     break;
                 }
                 releaseConstructionClearance(c, b.uid, pos);
