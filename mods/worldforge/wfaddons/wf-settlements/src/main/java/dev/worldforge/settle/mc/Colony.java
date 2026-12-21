@@ -63,6 +63,8 @@ public final class Colony {
         /** Saved per-block breaking work; survives worker body and chunk reloads. */
         public int clearanceProgress;
         public int clearanceRequiredTicks;
+        /** 1..9; higher values are surfaced first in the construction task controls. */
+        public int priority = 5;
         /** 0=hidden, 1=subtle, 2=strong. */
         public int overlay = 2;
         public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
@@ -313,6 +315,7 @@ public final class Colony {
             row.put("constructionSiteUid", o.constructionSiteUid);
             row.put("clearanceProgress", o.clearanceProgress);
             row.put("clearanceRequiredTicks", o.clearanceRequiredTicks);
+            row.put("priority", o.priority);
             List<Object> points = new ArrayList<>();
             for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
             row.put("points", points);
@@ -401,6 +404,8 @@ public final class Colony {
                 Object clearanceRequiredValue = row.get("clearanceRequiredTicks");
                 o.clearanceRequiredTicks = clearanceRequiredValue instanceof Number n
                         ? Math.max(0, Math.min(240, n.intValue())) : 0;
+                Object taskPriorityValue = row.get("priority");
+                o.priority = taskPriorityValue instanceof Number n ? Math.max(1, Math.min(9, n.intValue())) : 5;
                 if (row.get("shapeType") instanceof String shape
                         && (shape.equals("polygon") || shape.equals("trees") || shape.equals("box")))
                     o.shapeType = shape;
