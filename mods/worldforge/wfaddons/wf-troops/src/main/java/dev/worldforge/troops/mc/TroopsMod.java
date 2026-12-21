@@ -2880,7 +2880,7 @@ public class TroopsMod {
         // BUILD_LIST is the one intentional empty-ID request. All mutations need
         // concrete entity UUIDs so client/server logs cannot confuse an empty UI query
         // with an order that should have moved units.
-        if (o.action() != OrderPacket.BUILD_LIST && (o.ids() == null || o.ids().isEmpty())) {
+        if (o.action() != OrderPacket.BUILD_LIST && o.action() != OrderPacket.BUILD && (o.ids() == null || o.ids().isEmpty())) {
             LOGGER.warn("RTS order rejected before execution: player={}, request={}, action={}, reason=empty-selection",
                     p.getGameProfile().getName(), o.requestId(), o.action());
             sendOrderResult(p, o, false, "Сервер получил пустой список подразделений");
@@ -2892,7 +2892,7 @@ public class TroopsMod {
             // creator. Returning through handleOrderDirect used to do nothing: the
             // client waited forever with an empty recruitOptions list, so the visible
             // "Создать отряды" panel could never submit a valid unit type.
-            BuildControl.sendList(p, o.x(), o.z());
+            BuildControl.sendList(p, o.x(), o.z(), o.target(), o.kind());
             return;
         }
         if (actionPersistenceBlocked) {
@@ -3534,7 +3534,7 @@ public class TroopsMod {
             }
             case OrderPacket.BUILD -> {
                 if (!ModList.get().isLoaded("wf_settle")) return ActionResult.fail("Для строительства нужен мод wf_settle");
-                ActionResult result = BuildControl.place(p, o.target(), (int) Math.floor(o.x()), (int) Math.floor(o.z()), o.ids());
+                ActionResult result = BuildControl.place(p, o.target(), (int) Math.floor(o.x()), (int) Math.floor(o.z()), o.ids(), o.kind(), o.arg());
                 p.displayClientMessage(Component.literal(result.message), true);
                 return result;
             }
