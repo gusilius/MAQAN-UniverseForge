@@ -38,7 +38,7 @@ final class BuildControl {
 
 
     /** Список зданий ближайшего поселения, склад и занятые места: клиент рисует меню и призрак с проверкой. */
-    static void sendList(ServerPlayer p, double x, double z, String previewId, int rotation, String requestId) {
+    static void sendList(ServerPlayer p, double x, double z, String previewId, int rotation, String requestId, int previewOffset) {
         Colony c = SettleMod.nearest(p.serverLevel(), x, z);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("requestId", requestId);
@@ -100,11 +100,16 @@ final class BuildControl {
                     // Send a complete voxel volume, not only solid palette entries: air cells
                     // are explicit so rooms, arches, windows and intentional voids remain visible.
                     long volume = (long) preview.sx() * preview.sy() * preview.sz();
-                    int limit = (int) Math.min(8192L, Math.max(0L, volume));
+                    int total = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, volume));
+                    int offset = Math.max(0, Math.min(previewOffset, total));
+                    int end = (int) Math.min((long) total, (long) offset + 8192L);
                     Map<Long, BlockState> states = new HashMap<>();
                     for (Blueprints.Entry entry : preview.blocks())
                         states.put((((long) entry.y() * preview.sz()) + entry.z()) * preview.sx() + entry.x(), entry.state());
-                    for (int index = 0; index < limit; index++) {
+                    m.put("previewOffset", offset);
+                    m.put("previewTotal", total);
+                    m.put("previewHasMore", end < total);
+                    for (int index = offset; index < end; index++) {
                         int xCell = index % preview.sx();
                         int zCell = (index / preview.sx()) % preview.sz();
                         int yCell = index / (preview.sx() * preview.sz());
@@ -124,7 +129,7 @@ final class BuildControl {
                         ghost.put("properties", properties);
                         previewRows.add(ghost);
                     }
-                    m.put("previewTruncated", volume > limit);
+                    m.put("previewTruncated", false);
                 } else if (preview != null) m.put("previewError", preview.error());
                 m.put("preview", previewRows);
                 m.put("previewSize", preview == null ? List.of(1,1,1) : List.of(preview.sx(),preview.sy(),preview.sz()));
