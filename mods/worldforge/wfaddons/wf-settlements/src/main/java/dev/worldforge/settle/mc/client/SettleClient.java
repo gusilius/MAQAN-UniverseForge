@@ -39,6 +39,24 @@ public final class SettleClient {
                 String waiting = row.get("waiting") instanceof String value ? value : "";
                 String status = (total > 0 ? placed + "/" + total + " блоков" : "физическая схема не загружена")
                         + " · строителей " + builders + (waiting.isBlank() ? "" : " · " + waiting);
+                java.util.List<String> details = new java.util.ArrayList<>();
+                if (row.get("crew") instanceof List<?> crew) for (Object memberRaw : crew) {
+                    if (!(memberRaw instanceof Map<?, ?> member)) continue;
+                    String name = member.get("name") instanceof String value ? value : "Строитель";
+                    String state = member.get("status") instanceof String value ? value : "";
+                    details.add("Строитель: " + name + (state.isBlank() ? "" : " · " + state));
+                }
+                if (row.get("clearance") instanceof List<?> tasks) for (Object taskRaw : tasks) {
+                    if (!(taskRaw instanceof Map<?, ?> task)) continue;
+                    String name = task.get("name") instanceof String value ? value : "Рабочий";
+                    String role = task.get("role") instanceof String value ? value : "специалист";
+                    String mode = task.get("mode") instanceof String value ? value : "расчистка";
+                    int progress = task.get("progress") instanceof Number n ? Math.max(0, Math.min(100, n.intValue())) : 0;
+                    String coords = task.get("x") instanceof Number px && task.get("y") instanceof Number py
+                            && task.get("z") instanceof Number pz ? " · " + px.intValue() + " " + py.intValue() + " " + pz.intValue() : "";
+                    details.add("Расчистка: " + name + " · " + role + " · " + mode + " · " + progress + "%" + coords);
+                }
+                if (!details.isEmpty()) status += " · " + String.join(" | ", details);
                 constructionStatus.put(uid.intValue(), status);
             }
             Minecraft mc = Minecraft.getInstance();
