@@ -350,7 +350,8 @@ public final class SettleCommands {
         String actorId = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player
                 ? player.getUUID().toString() : "console";
         String input = c.getInput();
-        boolean creativeConstructionAdmin = input.startsWith("wfsettle construction ")
+        boolean creativeConstructionAdmin = (input.startsWith("wfsettle construction ")
+                || input.startsWith("/wfsettle construction "))
                 && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer creativePlayer
                 && creativePlayer.isCreative();
         boolean operator = dev.worldforge.mod.WFPerm.trusted(source) || creativeConstructionAdmin;
