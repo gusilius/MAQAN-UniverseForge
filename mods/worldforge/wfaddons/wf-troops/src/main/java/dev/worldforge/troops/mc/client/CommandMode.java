@@ -24,6 +24,11 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.LevelRenderer;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -103,6 +108,13 @@ public final class CommandMode {
     }
     static Vec3 marker;
     static long markerUntil;
+    record BuildGhostBlock(BlockPos pos, BlockState state) {}
+    private static volatile List<BuildGhostBlock> BUILD_GHOST = List.of();
+    private static volatile boolean BUILD_GHOST_VALID = true;
+    static void setConstructionGhost(List<BuildGhostBlock> blocks, boolean valid) {
+        BUILD_GHOST = blocks == null || blocks.isEmpty() ? List.of() : List.copyOf(blocks);
+        BUILD_GHOST_VALID = valid;
+    }
     /** Client mirror of active player-issued movement orders, keyed by canonical entity UUID. */
     private static final Map<String, java.util.ArrayDeque<Vec3>> COMMAND_ROUTES = new java.util.HashMap<>();
     private static final Map<String, Long> COMMAND_ROUTE_ISSUED = new java.util.HashMap<>();
@@ -1504,6 +1516,57 @@ public final class CommandMode {
                     && Double.isFinite(cam.x) && Double.isFinite(cam.y) && Double.isFinite(cam.z)
                     && cameraRightBasis.lengthSqr() > 0.99D && cameraUpBasis.lengthSqr() > 0.99D
                     && cameraForwardBasis.lengthSqr() > 0.99D;
+            renderConstructionGhost(e);
+        }
+
+        /** Render the selected schematic as translucent world-space block volumes, not a 2D map overlay. */
+        private void renderConstructionGhost(RenderLevelStageEvent event) {
+            Minecraft mc = Minecraft.getInstance();
+            List<BuildGhostBlock> blocks = BUILD_GHOST;
+            if (!active || mc.level == null || blocks.isEmpty() || !renderedCameraValid) return;
+            PoseStack pose = event.getPoseStack();
+            Vec3 camera = event.getCamera().getPosition();
+            var buffers = mc.renderBuffers().bufferSource();
+            RenderType type = RenderType.debugQuads();
+            VertexConsumer vertices = buffers.getBuffer(type);
+            float red = BUILD_GHOST_VALID ? 0.30F : 1.0F;
+            float green = BUILD_GHOST_VALID ? 0.95F : 0.22F;
+            float blue = BUILD_GHOST_VALID ? 0.48F : 0.18F;
+            int alpha = BUILD_GHOST_VALID ? 92 : 112;
+            pose.pushPose();
+            pose.translate(-camera.x, -camera.y, -camera.z);
+            int drawn = 0;
+            for (BuildGhostBlock ghost : blocks) {
+                BlockPos pos = ghost.pos();
+                if (!isChunkLoaded(mc.level, pos)) continue;
+                pose.pushPose();
+                pose.translate(pos.getX(), pos.getY(), pos.getZ());
+                drawGhostCube(vertices, pose.last().pose(), red, green, blue, alpha);
+                pose.popPose();
+                if (++drawn >= 1024) break;
+            }
+            pose.popPose();
+            buffers.endBatch(type);
+        }
+
+        private static void drawGhostCube(VertexConsumer out, org.joml.Matrix4f matrix,
+                                          float r, float g, float b, int a) {
+            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 1,0,0, 1,0,1, 0,0,1);
+            ghostQuad(out, matrix, r,g,b,a, 0,1,0, 0,1,1, 1,1,1, 1,1,0);
+            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 0,1,0, 1,1,0, 1,0,0);
+            ghostQuad(out, matrix, r,g,b,a, 0,0,1, 1,0,1, 1,1,1, 0,1,1);
+            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 0,0,1, 0,1,1, 0,1,0);
+            ghostQuad(out, matrix, r,g,b,a, 1,0,0, 1,1,0, 1,1,1, 1,0,1);
+        }
+
+        private static void ghostQuad(VertexConsumer out, org.joml.Matrix4f matrix,
+                                      float r,float g,float b,int a,
+                                      float x1,float y1,float z1,float x2,float y2,float z2,
+                                      float x3,float y3,float z3,float x4,float y4,float z4) {
+            out.vertex(matrix,x1,y1,z1).color(r,g,b,a).endVertex();
+            out.vertex(matrix,x2,y2,z2).color(r,g,b,a).endVertex();
+            out.vertex(matrix,x3,y3,z3).color(r,g,b,a).endVertex();
+            out.vertex(matrix,x4,y4,z4).color(r,g,b,a).endVertex();
         }
 
         @SubscribeEvent
