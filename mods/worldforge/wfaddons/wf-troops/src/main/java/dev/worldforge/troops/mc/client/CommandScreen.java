@@ -6646,7 +6646,7 @@ public final class CommandScreen extends Screen {
                         if (!collision.isEmpty()) {
                             for (AABB localBox : collision.toAabbs()) {
                                 AABB worldBox = localBox.move(pos);
-                                boolean occupied = !minecraft.level.getEntities(null, worldBox,
+                                boolean occupied = !minecraft.level.getEntities((net.minecraft.world.entity.Entity) null, worldBox,
                                         entity -> entity.isAlive() && !entity.isSpectator()).isEmpty();
                                 if (occupied) {
                                     blocked = true;
