@@ -189,7 +189,7 @@ public final class ArmyHierarchy {
 
     public boolean recordCoordinationOrder(String squadId, long taskGeneration, long orderGeneration) {
         CoordinationTask task = coordinationTask(squadId);
-        if (task == null || task.generation() != taskGeneration || orderGeneration < 0) return false;
+        if (task == null || task.generation() != taskGeneration || orderGeneration < task.orderGeneration()) return false;
         Corps parent = corpsForSquad(squadId);
         CoordinationPlan plan = parent == null ? null : coordinationPlans.get(parent.armyRef);
         if (plan == null) return false;
@@ -204,7 +204,7 @@ public final class ArmyHierarchy {
                                                long orderGeneration, CoordinationStatus status, String reason) {
         CoordinationTask task = coordinationTask(squadId);
         if (task == null || task.generation() != taskGeneration
-                || (task.orderGeneration() != 0L && task.orderGeneration() != orderGeneration)) return false;
+                || task.orderGeneration() != orderGeneration) return false;
         return updateCoordinationFeedback(squadId, status, reason);
     }
 
@@ -213,12 +213,14 @@ public final class ArmyHierarchy {
         if (task == null || !"FLANK".equals(task.role()) || task.flankRetries() >= 1
                 || !Double.isFinite(targetX) || !Double.isFinite(targetZ)) return false;
         Corps parent = corpsForSquad(squadId);
+        CoordinationPlan plan = parent == null ? null : coordinationPlans.get(parent.armyRef);
+        if (plan == null) return false;
         CoordinationTask updated = new CoordinationTask(task.squadId(), task.role(), task.echelon(),
                 task.parentId(), -task.flankSide(), CoordinationStatus.ASSIGNED.name(),
                 "Однократная смена флангового маршрута",
                 targetX, targetZ, task.threatX(), task.threatZ(), task.generation(),
                 task.orderGeneration(), task.flankRetries() + 1);
-        coordinationPlans.get(parent.armyRef).tasks.put(squadId, updated);
+        plan.tasks.put(squadId, updated);
         return true;
     }
 
@@ -250,7 +252,15 @@ public final class ArmyHierarchy {
         LinkedHashSet<String> ids = new LinkedHashSet<>();
         for (String corpsId : army.corpsIds) {
             Corps child = corps.get(corpsId);
-            if (child != null && child.armyRef.equals(army.ref)) ids.addAll(child.squadIds);
+            if (child == null || !child.armyRef.equals(army.ref)) continue;
+            ids.addAll(child.squadIds);
+            // Divisional squads are owned by their division, not duplicated in
+            // Corps.squadIds. Include them in the same army-level coordination
+            // roster so corps and division tasks participate in one plan.
+            for (String divisionId : child.divisionIds) {
+                Division division = divisions.get(divisionId);
+                if (division != null && division.corpsId.equals(child.id)) ids.addAll(division.squadIds);
+            }
         }
         List<Squads.Squad> result = new ArrayList<>();
         for (String id : ids) {
