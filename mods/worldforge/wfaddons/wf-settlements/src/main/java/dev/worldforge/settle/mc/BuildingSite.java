@@ -64,6 +64,7 @@ public final class BuildingSite {
             if (!SimulationLod.shouldMaterializeSettlement(lv.dimension().location().toString(), wx, wz)) continue;
             Colony.Site site = c.sites.get(b.uid);
             Blueprints.Plan plan = Blueprints.get(lv, b.def);
+            if (site != null) plan = Blueprints.rotate(plan, site.rotation);
             if (plan == null || !plan.valid()) {
                 b.status = plan == null ? "ошибка: чертёж не загружен" : "ошибка схемы: " + plan.error();
                 continue;
@@ -132,6 +133,59 @@ public final class BuildingSite {
         }
     }
 
+
+    public static Blueprints.Plan orientedPlan(ServerLevel level, Building building, Colony.Site site) {
+        Blueprints.Plan plan = Blueprints.get(level, building.def);
+        return site == null ? plan : Blueprints.rotate(plan, site.rotation);
+    }
+
+    /** Validate and persist the exact physical anchor before the construction tick starts. */
+    public static boolean initializeSite(ServerLevel level, Colony colony, Building building,
+                                         int worldX, int baseY, int worldZ, int rotation) {
+        Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(level, building.def), rotation);
+        if (plan == null || !plan.valid() || plan.blocks().isEmpty()) return false;
+        Colony.Site site = new Colony.Site();
+        site.def = building.def.id;
+        site.sx = plan.sx(); site.sy = plan.sy(); site.sz = plan.sz();
+        site.x = worldX - plan.sx() / 2; site.y = baseY; site.z = worldZ - plan.sz() / 2;
+        site.rotation = Math.floorMod(rotation, 4);
+        for (Blueprints.Entry entry : plan.blocks()) {
+            BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
+            if (!isChunkLoaded(level, pos)) return false;
+            BlockState current = level.getBlockState(pos);
+            if (!(current.isAir() || current.canBeReplaced() || current.is(BlockTags.LEAVES)
+                    || current.is(BlockTags.DIRT) || current.is(BlockTags.SAND)
+                    || current.is(BlockTags.BASE_STONE_OVERWORLD) || current.is(Blocks.GRAVEL)
+                    || current.is(Blocks.SNOW) || current.equals(entry.state()))) return false;
+        }
+        colony.sites.put(building.uid, site);
+        return true;
+    }
+
+    /** Administrator-only instant materialization for validating a completed production building. */
+    public static boolean instantComplete(ServerLevel level, Colony colony, Building building,
+                                          int worldX, int baseY, int worldZ, int rotation) {
+        if (!initializeSite(level, colony, building, worldX, baseY, worldZ, rotation)) return false;
+        Colony.Site site = colony.sites.get(building.uid);
+        Blueprints.Plan plan = orientedPlan(level, building, site);
+        Map<BlockPos, BlockState> before = new LinkedHashMap<>();
+        for (Blueprints.Entry entry : plan.blocks()) {
+            BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
+            before.putIfAbsent(pos, level.getBlockState(pos));
+            if (!place(level, pos, entry.state())) {
+                for (Map.Entry<BlockPos, BlockState> old : before.entrySet())
+                    level.setBlock(old.getKey(), old.getValue(), 3);
+                colony.sites.remove(building.uid);
+                return false;
+            }
+        }
+        site.placed = plan.blocks().size();
+        site.physicalPending = false;
+        building.state = Building.State.DONE;
+        building.progress = building.def.work;
+        building.status = "готово (административное мгновенное строительство)";
+        return true;
+    }
 
     private record MaterialPayment(WFWorker worker,String itemId,String resource,double amount) {}
 
@@ -340,7 +394,7 @@ public final class BuildingSite {
     public static BlockPos builderWorkPoint(ServerLevel level, Colony colony, Building building, WFWorker worker) {
         Colony.Site site = colony.sites.get(building.uid);
         if (site == null) return colony.workPoint(level, building);
-        Blueprints.Plan plan = Blueprints.get(level, building.def);
+        Blueprints.Plan plan = orientedPlan(level, building, site);
         int index = Math.max(0, site.placed);
         while (index < plan.blocks().size() && site.assisted.contains(index)) index++;
         if (index >= plan.blocks().size()) return colony.workPoint(level, building);
@@ -382,7 +436,7 @@ public final class BuildingSite {
     private static double builderWorkCapacity(ServerLevel level, Colony colony, Building building) {
         Colony.Site site = colony.sites.get(building.uid);
         if (site == null) return 0.0D;
-        Blueprints.Plan plan=Blueprints.get(level,building.def);
+        Blueprints.Plan plan=orientedPlan(level, building, site);
         if(plan==null||!plan.valid()||site.placed>=plan.blocks().size())return 0.0D;
         Blueprints.Entry next=plan.blocks().get(site.placed);
         BlockPos target=new BlockPos(site.x+next.x(),site.y+next.y(),site.z+next.z());
@@ -459,7 +513,7 @@ public final class BuildingSite {
                 if (site == null || pos.getX() < site.x || pos.getX() >= site.x + site.sx
                         || pos.getY() < site.y || pos.getY() >= site.y + site.sy
                         || pos.getZ() < site.z || pos.getZ() >= site.z + site.sz) continue;
-                Blueprints.Plan plan = Blueprints.get(level, building.def);
+                Blueprints.Plan plan = orientedPlan(level, building, site);
                 for (int index = Math.max(0, site.placed); index < plan.blocks().size(); index++) {
                     Blueprints.Entry entry = plan.blocks().get(index);
                     if (site.x + entry.x() != pos.getX() || site.y + entry.y() != pos.getY()
@@ -546,7 +600,7 @@ public final class BuildingSite {
     private static void demolish(ServerLevel lv, Colony.Site site) {
         Defs.Building d = SettleMod.DEFS == null ? null : SettleMod.DEFS.buildings.get(site.def);
         if (d == null || site.placed == 0 && site.assisted.isEmpty()) return;
-        Blueprints.Plan plan = Blueprints.get(lv, d);
+        Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(lv, d), site.rotation);
         java.util.Set<Integer> placed = new java.util.HashSet<>(site.assisted);
         for (int i = 0; i < Math.min(site.placed, plan.blocks().size()); i++) placed.add(i);
         for (int i : placed) {
