@@ -120,8 +120,23 @@ public final class CommandMode {
     public record ConstructionClearanceMarker(int x, int y, int z, String worker,
                                               String role, String mode, int progress,
                                               double workerX, double workerY, double workerZ,
-                                              int priority, String block) {}
+                                              int priority, String block, int siteUid) {}
     private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
+    private static volatile BlockPos SELECTED_CLEARANCE = null;
+    public static List<ConstructionClearanceMarker> constructionClearanceMarkers() { return CONSTRUCTION_CLEARANCE; }
+    public static ConstructionClearanceMarker clearanceAt(BlockPos pos) {
+        if (pos == null) return null;
+        for (ConstructionClearanceMarker task : CONSTRUCTION_CLEARANCE)
+            if (task.x() == pos.getX() && task.y() == pos.getY() && task.z() == pos.getZ()) return task;
+        return null;
+    }
+    public static boolean selectConstructionClearance(BlockPos pos) {
+        if (clearanceAt(pos) == null) return false;
+        SELECTED_CLEARANCE = pos.immutable();
+        return true;
+    }
+    public static BlockPos selectedConstructionClearance() { return SELECTED_CLEARANCE; }
+    public static List<ConstructionBuilderMarker> constructionBuilderMarkers() { return CONSTRUCTION_BUILDERS; }
     public static void setConstructionClearanceMarkers(List<?> rawMarkers) {
         if (rawMarkers == null || rawMarkers.isEmpty()) {
             CONSTRUCTION_CLEARANCE = List.of();
@@ -149,7 +164,8 @@ public final class CommandMode {
             int priority = row.get("priority") instanceof Number value
                     ? net.minecraft.util.Mth.clamp(value.intValue(), 1, 9) : 5;
             String block = row.get("block") instanceof String value ? value : "препятствие";
-            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz, priority, block));
+            int siteUid = row.get("site_uid") instanceof Number value ? value.intValue() : 0;
+            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz, priority, block, siteUid));
             if (parsed.size() >= 128) break;
         }
         CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
@@ -1646,7 +1662,10 @@ public final class CommandMode {
             int marked = 0;
             for (ConstructionClearanceMarker task : clearance) {
                 BlockPos pos = new BlockPos(task.x(), task.y(), task.z());
-                if (!isChunkLoaded(mc.level, pos)) continue;
+                if (!isChunkLoaded(mc.level, pos) || mc.level.getBlockState(pos).isAir()) {
+                    if (pos.equals(SELECTED_CLEARANCE)) SELECTED_CLEARANCE = null;
+                    continue;
+                }
                 pose.pushPose();
                 pose.translate(task.x(), task.y(), task.z());
                 drawGhostBox(vertices, pose.last().pose(), 1.0F, 0.16F, 0.12F, 105,
