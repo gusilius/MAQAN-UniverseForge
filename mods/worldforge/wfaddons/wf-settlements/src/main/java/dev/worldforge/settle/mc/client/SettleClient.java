@@ -95,6 +95,7 @@ public final class SettleClient {
                         marker.put("worker_y", task.get("worker_y"));
                         marker.put("worker_z", task.get("worker_z"));
                         marker.put("worker_id", task.get("worker_id"));
+                        marker.put("site_uid", uid.intValue());
                         worldClearance.add(marker);
                     }
                 }
