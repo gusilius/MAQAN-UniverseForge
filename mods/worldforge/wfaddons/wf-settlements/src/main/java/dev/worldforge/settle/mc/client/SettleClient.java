@@ -63,6 +63,10 @@ public final class SettleClient {
                         marker.put("x", px.intValue()); marker.put("y", py.intValue()); marker.put("z", pz.intValue());
                         marker.put("worker", name); marker.put("role", role); marker.put("mode", mode);
                         marker.put("progress", progress);
+                        marker.put("worker_x", task.get("worker_x"));
+                        marker.put("worker_y", task.get("worker_y"));
+                        marker.put("worker_z", task.get("worker_z"));
+                        marker.put("worker_id", task.get("worker_id"));
                         worldClearance.add(marker);
                     }
                 }
