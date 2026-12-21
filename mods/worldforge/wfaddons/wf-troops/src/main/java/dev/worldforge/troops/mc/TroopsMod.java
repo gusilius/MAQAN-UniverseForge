@@ -3534,7 +3534,8 @@ public class TroopsMod {
             }
             case OrderPacket.BUILD -> {
                 if (!ModList.get().isLoaded("wf_settle")) return ActionResult.fail("Для строительства нужен мод wf_settle");
-                ActionResult result = BuildControl.place(p, o.target(), (int) Math.floor(o.x()), (int) Math.floor(o.z()), o.ids(), o.kind(), o.arg());
+                ActionResult result = BuildControl.place(p, o.target(), (int) Math.floor(o.x()), (int) Math.floor(o.z()),
+                        o.ids(), o.kind(), o.arg(), o.queue());
                 p.displayClientMessage(Component.literal(result.message), true);
                 return result;
             }
