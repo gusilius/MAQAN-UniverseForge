@@ -96,14 +96,25 @@ final class BuildControl {
                 Blueprints.Plan preview = Blueprints.rotate(Blueprints.get(p.serverLevel(), previewDef), rotation);
                 List<Object> previewRows = new ArrayList<>();
                 if (preview != null && preview.valid()) {
-                    int limit = Math.min(8192, preview.blocks().size());
-                    for (int i = 0; i < limit; i++) {
-                        Blueprints.Entry entry = preview.blocks().get(i);
+                    // Send a complete voxel volume, not only solid palette entries: air cells
+                    // are explicit so rooms, arches, windows and intentional voids remain visible.
+                    long volume = (long) preview.sx() * preview.sy() * preview.sz();
+                    int limit = (int) Math.min(8192L, Math.max(0L, volume));
+                    Map<Long, BlockState> states = new HashMap<>();
+                    for (Blueprints.Entry entry : preview.blocks())
+                        states.put((((long) entry.y() * preview.sz()) + entry.z()) * preview.sx() + entry.x(), entry.state());
+                    for (int index = 0; index < limit; index++) {
+                        int xCell = index % preview.sx();
+                        int zCell = (index / preview.sx()) % preview.sz();
+                        int yCell = index / (preview.sx() * preview.sz());
+                        BlockState state = states.getOrDefault((long) index, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                        boolean empty = state.isAir();
                         Map<String,Object> ghost = new LinkedHashMap<>();
-                        ghost.put("x", entry.x()); ghost.put("y", entry.y()); ghost.put("z", entry.z());
-                        ghost.put("block", ForgeRegistries.BLOCKS.getKey(entry.state().getBlock()).toString());
+                        ghost.put("x", xCell); ghost.put("y", yCell); ghost.put("z", zCell);
+                        ghost.put("block", ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString());
+                        ghost.put("empty", empty);
                         Map<String, String> properties = new LinkedHashMap<>();
-                        for (var propertyEntry : entry.state().getValues().entrySet()) {
+                        if (!empty) for (var propertyEntry : state.getValues().entrySet()) {
                             net.minecraft.world.level.block.state.properties.Property property =
                                     (net.minecraft.world.level.block.state.properties.Property) propertyEntry.getKey();
                             Comparable value = (Comparable) propertyEntry.getValue();
@@ -112,7 +123,7 @@ final class BuildControl {
                         ghost.put("properties", properties);
                         previewRows.add(ghost);
                     }
-                    m.put("previewTruncated", preview.blocks().size() > limit);
+                    m.put("previewTruncated", volume > limit);
                 } else if (preview != null) m.put("previewError", preview.error());
                 m.put("preview", previewRows);
                 m.put("previewSize", preview == null ? List.of(1,1,1) : List.of(preview.sx(),preview.sy(),preview.sz()));
