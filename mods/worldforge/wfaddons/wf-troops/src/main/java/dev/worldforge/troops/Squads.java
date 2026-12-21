@@ -1532,7 +1532,8 @@ public final class Squads {
                         String reason = data.get("reason") instanceof String receiptReason ? receiptReason : "";
                         boolean lifecycleTerminal = "DEAD".equals(state) || "CAPTURED".equals(state);
                         if (!lifecycleTerminal && receiptGeneration != s.orderGeneration) continue;
-                        boolean terminal = "COMPLETED".equals(state) || "REJECTED".equals(state);
+                        boolean terminal = "COMPLETED".equals(state) || "REJECTED".equals(state)
+                                || lifecycleTerminal;
                         boolean blocked = Boolean.TRUE.equals(data.get("blocked"));
                         if (!terminal && !"BLOCKED".equals(state)) {
                             state = "WAITING";
