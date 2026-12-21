@@ -128,7 +128,7 @@ public final class SettleClient {
                 SettleScreen sc = new SettleScreen(s, ClientViews::command);
                 sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
-                sc.setConstructionStatus(constructionStatus);
+                sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
                 mc.setScreen(sc);
