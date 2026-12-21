@@ -516,12 +516,17 @@ public final class BuildingSite {
                             receipts.put(key, Boolean.TRUE);
                 }
                 // Read the legacy single receipt as well; old saves remain replay-safe.
-                if (transactionKey.equals(person.props.get("settlement.material_txn"))
-                        || receipts.containsKey(transactionKey))
-                    return new MaterialPayment(body,itemId,"",0);
-                // Prune receipts whose site cursor has durably advanced past that block.
-                // A PAID receipt is retained until physical-world reconciliation advances it.
+                // Prune only receipts whose placement checkpoint is durable. Keep the
+                // legacy single receipt until its block is confirmed, then retire it safely.
                 receipts.keySet().removeIf(key -> completedMaterialTransaction(colony, key));
+                Object legacyReceipt = person.props.get("settlement.material_txn");
+                if (transactionKey.equals(legacyReceipt)) {
+                    if (!completedMaterialTransaction(colony, transactionKey))
+                        return new MaterialPayment(body,itemId,"",0);
+                    person.props.remove("settlement.material_txn");
+                }
+                if (receipts.containsKey(transactionKey))
+                    return new MaterialPayment(body,itemId,"",0);
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
                 Object oldReceipts = rawReceipts;
