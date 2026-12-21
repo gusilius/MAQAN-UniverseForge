@@ -69,6 +69,17 @@ public final class SettleViews {
                 Map<String, Object> member = new LinkedHashMap<>();
                 member.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
                 member.put("status", resident.status == null ? "" : resident.status);
+                member.put("worker_id", resident.id);
+                member.put("x", c.cx + resident.x);
+                member.put("y", resident.y);
+                member.put("z", c.cz + resident.z);
+                member.put("profession", resident.workRole());
+                if (plan != null && plan.valid() && site.placed < plan.blocks().size()) {
+                    Blueprints.Entry next = plan.blocks().get(site.placed);
+                    member.put("target_x", site.x + next.x());
+                    member.put("target_y", site.y + next.y());
+                    member.put("target_z", site.z + next.z());
+                }
                 crew.add(member);
             }
             row.put("crew", crew);
