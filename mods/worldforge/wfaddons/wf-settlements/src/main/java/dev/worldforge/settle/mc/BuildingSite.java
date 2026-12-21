@@ -130,7 +130,7 @@ public final class BuildingSite {
                             }
                         }
                         if ("INTENT".equals(site.materialTxnStage)) {
-                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, en.state());
+                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, en.state(), materialTransactionKey(c, b, site.placed));
                             if (payment == null) {
                                 // No payment was confirmed. Clear the intent durably before
                                 // allowing another attempt; on save failure keep it fail-closed.
@@ -470,8 +470,13 @@ public final class BuildingSite {
                 :ForgeRegistries.ITEMS.getKey(item).toString();
     }
 
+    private static String materialTransactionKey(Colony colony, Building building, int blockIndex) {
+        return colony.s.id + "/" + building.uid + "/" + blockIndex;
+    }
+
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
-                                                              Building building,BlockState state) {
+                                                              Building building,BlockState state,
+                                                              String transactionKey) {
         Item item=state.getBlock().asItem();
         String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
@@ -480,13 +485,22 @@ public final class BuildingSite {
             Entity entity=entityId==null?null:level.getEntity(entityId);
             if(!(entity instanceof WFWorker body)||!body.isAlive()||itemId.isBlank())continue;
             MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
+                // Character WAL and inventory are persisted independently from the settlement
+                // snapshot. This durable receipt makes retry after INTENT replay idempotent.
+                Object previousReceipt = person.props.get("settlement.material_txn");
+                if (transactionKey.equals(previousReceipt))
+                    return new MaterialPayment(body,itemId,"",0);
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
+                Object oldReceipt = previousReceipt;
                 java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
                 if(!CharacterInventory.remove(person,itemId,1))return null;
+                person.props.put("settlement.material_txn", transactionKey);
                 CharacterRegistry.recordCharacterMutation(person);
                 if(!PeopleMod.persistCharacter(person,level.getServer())){
                     CharacterInventory.replaceSnapshot(person,before,equipment);
+                    if (oldReceipt == null) person.props.remove("settlement.material_txn");
+                    else person.props.put("settlement.material_txn", oldReceipt);
                     CharacterRegistry.recordCharacterMutation(person);
                     return null;
                 }
