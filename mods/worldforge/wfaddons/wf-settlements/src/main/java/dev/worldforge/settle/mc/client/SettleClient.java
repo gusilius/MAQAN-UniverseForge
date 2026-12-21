@@ -78,6 +78,7 @@ public final class SettleClient {
                     taskView.put("block", block); taskView.put("progress", progress); taskView.put("priority", priority);
                     taskView.put("x", task.get("x")); taskView.put("y", task.get("y")); taskView.put("z", task.get("z"));
                     taskView.put("status", taskStatus);
+                    taskView.put("replacement_candidates", task.get("replacement_candidates"));
                     buildingTasks.add(taskView);
                     details.add("Расчистка: " + name + " · " + role + " · " + block + " · " + progress
                             + "% · приоритет " + priority + (taskStatus.isBlank() ? "" : " · " + taskStatus));
