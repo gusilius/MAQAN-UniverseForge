@@ -32,6 +32,7 @@ public final class SettleClient {
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
             java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
             java.util.List<java.util.Map<String, Object>> worldClearance = new java.util.ArrayList<>();
+            java.util.List<java.util.Map<String, Object>> worldBuilders = new java.util.ArrayList<>();
             if (m.get("construction_sites") instanceof List<?> sites) for (Object raw : sites) {
                 if (!(raw instanceof Map<?, ?> row) || !(row.get("uid") instanceof Number uid)) continue;
                 int placed = row.get("placed") instanceof Number n ? n.intValue() : 0;
@@ -46,6 +47,17 @@ public final class SettleClient {
                     String name = member.get("name") instanceof String value ? value : "Строитель";
                     String state = member.get("status") instanceof String value ? value : "";
                     details.add("Строитель: " + name + (state.isBlank() ? "" : " · " + state));
+                    if (member.get("x") instanceof Number wx && member.get("y") instanceof Number wy
+                            && member.get("z") instanceof Number wz) {
+                        java.util.Map<String, Object> builder = new java.util.LinkedHashMap<>();
+                        builder.put("worker", name);
+                        builder.put("role", member.get("profession"));
+                        builder.put("x", wx); builder.put("y", wy); builder.put("z", wz);
+                        builder.put("target_x", member.get("target_x"));
+                        builder.put("target_y", member.get("target_y"));
+                        builder.put("target_z", member.get("target_z"));
+                        worldBuilders.add(builder);
+                    }
                 }
                 if (row.get("clearance") instanceof List<?> tasks) for (Object taskRaw : tasks) {
                     if (!(taskRaw instanceof Map<?, ?> task)) continue;
@@ -78,6 +90,8 @@ public final class SettleClient {
                 Class<?> commandMode = Class.forName("dev.worldforge.troops.mc.client.CommandMode");
                 commandMode.getMethod("setConstructionClearanceMarkers", java.util.List.class)
                         .invoke(null, worldClearance);
+                commandMode.getMethod("setConstructionBuilderMarkers", java.util.List.class)
+                        .invoke(null, worldBuilders);
             } catch (ReflectiveOperationException | LinkageError ignored) {
                 // The settlement panel remains fully usable when the optional RTS addon is absent.
             }
