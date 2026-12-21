@@ -15,7 +15,7 @@ public final class Schematic {
     public final int[] cells;
     public final String format;
 
-    Schematic(String format, int sx, int sy, int sz, List<String> palette, int[] cells) {
+    public Schematic(String format, int sx, int sy, int sz, List<String> palette, int[] cells) {
         this.format = format; this.sx = sx; this.sy = sy; this.sz = sz; this.palette = palette; this.cells = cells;
     }
 
