@@ -155,6 +155,34 @@ public final class Schematic {
         public boolean missing() { return isAir(actual); }
     }
 
+    /** Difference kind for a full volume audit. EXTRA is diagnostic only and never authorizes demolition. */
+    public enum DifferenceKind { MISSING, WRONG_STATE, EXTRA }
+
+    public record VolumeDifference(int x, int y, int z, DifferenceKind kind,
+                                   String expected, String actual) {}
+
+    /**
+     * Audit every cell, including unexpected blocks in blueprint-air cells.
+     * This is read-only: callers must not translate EXTRA into a demolition order automatically.
+     */
+    public List<VolumeDifference> auditVolume(Schematic placed) {
+        if (placed == null) throw new IllegalArgumentException("Placed schematic is required");
+        if (sx != placed.sx || sy != placed.sy || sz != placed.sz)
+            throw new IllegalArgumentException("Schematic dimensions differ");
+        List<VolumeDifference> differences = new ArrayList<>();
+        for (int y = 0; y < sy; y++) for (int z = 0; z < sz; z++) for (int x = 0; x < sx; x++) {
+            String expected = stateAt(x, y, z);
+            String actual = placed.stateAt(x, y, z);
+            boolean expectedAir = isAir(expected), actualAir = isAir(actual);
+            if (expectedAir && actualAir) continue;
+            if (expectedAir) differences.add(new VolumeDifference(x, y, z, DifferenceKind.EXTRA, expected, actual));
+            else if (actualAir) differences.add(new VolumeDifference(x, y, z, DifferenceKind.MISSING, expected, actual));
+            else if (!expected.equals(actual))
+                differences.add(new VolumeDifference(x, y, z, DifferenceKind.WRONG_STATE, expected, actual));
+        }
+        return List.copyOf(differences);
+    }
+
     /**
      * Compare this blueprint with a captured structure of identical dimensions.
      * Air in the blueprint is transparent: it never requests demolition of existing blocks.
