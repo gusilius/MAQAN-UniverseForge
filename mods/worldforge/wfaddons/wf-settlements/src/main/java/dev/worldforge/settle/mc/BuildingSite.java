@@ -82,6 +82,7 @@ public final class BuildingSite {
                 c.sites.put(b.uid, site);
             }
             int total = plan.blocks().size();
+            reconcileClearedConstructionObstructions(lv, c, b);
             if (done && !site.physicalPending && site.placed < total) {
                 site.physicalPending = true;
                 site.wasPaused = b.paused;
@@ -296,6 +297,27 @@ public final class BuildingSite {
         selected.assignedProfession = roles[selectedRole];
         selected.status = "расчищает площадку под постройку #" + building.uid;
         return "ожидает расчистку: " + label + " · " + selected.name;
+    }
+
+    /**
+     * A specialist may finish breaking a blocker before the placement cursor reaches it.
+     * Release that exact temporary work order as soon as the physical obstruction is gone,
+     * rather than keeping the worker reserved until the builder catches up.
+     */
+    private static void reconcileClearedConstructionObstructions(ServerLevel level, Colony colony,
+                                                                   Building building) {
+        List<BlockPos> cleared = new ArrayList<>();
+        for (Map.Entry<Integer, Colony.WorkOrder> entry : colony.workOrders.entrySet()) {
+            Colony.WorkOrder order = entry.getValue();
+            if (!order.constructionAssist || order.constructionSiteUid != building.uid
+                    || order.points.size() != 1) continue;
+            Colony.WorkPoint point = order.points.get(0);
+            BlockPos pos = new BlockPos(point.x(), point.y(), point.z());
+            if (!isChunkLoaded(level, pos)) continue;
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || state.canBeReplaced()) cleared.add(pos);
+        }
+        for (BlockPos pos : cleared) releaseConstructionClearance(colony, building.uid, pos);
     }
 
     /** Cancel only construction-owned clearance orders whose building/site was removed. */
