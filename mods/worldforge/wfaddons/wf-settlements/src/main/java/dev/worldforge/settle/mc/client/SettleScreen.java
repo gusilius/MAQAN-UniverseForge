@@ -31,6 +31,11 @@ public class SettleScreen extends Screen {
     private List<ResidentRow> residents = new ArrayList<>();
     private List<String> npcTemplates = new ArrayList<>();
     private String selectedResidentId = "";
+    private boolean constructionFree;
+    private String selectedBuildDef = "";
+    private List<String> schematicNames = new ArrayList<>();
+    private double mapOriginX, mapOriginY, mapScale;
+    private int mapAreaX, mapAreaY, mapAreaW, mapAreaH;
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
 
     public SettleScreen(Settlement s, Consumer<String> cmd) {
@@ -44,6 +49,8 @@ public class SettleScreen extends Screen {
         this.s = n;
     }
     public void setMap(SettlementMap map) { this.map = map == null ? new SettlementMap() : map; }
+    public void setConstructionMode(boolean free) { this.constructionFree = free; }
+    public void setSchematics(List<String> names) { this.schematicNames = names == null ? new ArrayList<>() : new ArrayList<>(names); }
 
     private java.util.List<dev.worldforge.settle.CityRow> cities = new ArrayList<>();
     private String citySort = "pop";
@@ -404,57 +411,106 @@ public class SettleScreen extends Screen {
             cy += 16;
             if (cy > top + h - 40) break;
         }
-        if (w.building != 0) { final int id = w.id; btn(g, ix, top + h - 22, iw, "Освободить от работы", true, mx, my, () -> cmd.accept("wfsettle unassign " + id), "Рабочий станет свободным"); }
+        int assignY = top + h - 58;
+        int activeBuilds = 0;
+        for (Building building : s.buildings) {
+            if (building.state != Building.State.BUILDING && building.state != Building.State.PLANNED) continue;
+            if (assignY > top + h - 42) break;
+            final int workerId = w.id, buildingId = building.uid;
+            String label = "Строитель → #" + buildingId + " " + font.plainSubstrByWidth(building.def.name, Math.max(20, iw - 105));
+            btn(g, ix, assignY, iw, label, true, mx, my,
+                    () -> cmd.accept("wfsettle assign " + workerId + " " + buildingId + " builder"),
+                    "Назначить этого NPC строителем. Дополнительные строители увеличивают физическую скорость, если могут добраться до следующего блока.");
+            assignY += 17;
+            activeBuilds++;
+        }
+        if (activeBuilds == 0 && w.building != 0) {
+            final int id = w.id;
+            btn(g, ix, top + h - 22, iw, "Освободить от работы", true, mx, my,
+                    () -> cmd.accept("wfsettle unassign " + id), "Рабочий станет свободным");
+        }
     }
 
     // ------------------------------------------------------------------ Строить
 
     private void build(GuiGraphics g, int x, int top, int cw, int h, int mx, int my) {
+        int bw = Math.min(150, (cw - 12) / 3);
+        btn(g, x, top, bw, constructionFree ? "Материалы: БЕСПЛАТНО" : "Материалы: нужны", true, mx, my,
+                () -> cmd.accept("wfsettle construction " + (constructionFree ? "resources" : "free")),
+                "Переключатель тестирования. Даже в бесплатном режиме NPC физически строят по чертежу.");
+        btn(g, x + bw + 4, top, 104, "Обновить схемы", true, mx, my,
+                () -> cmd.accept("wfsettle schem reload"), "Перечитать .litematic, .schem и .nbt из папок схем.");
+        btn(g, x + bw + 112, top, Math.max(80, cw - bw - 112), "Размещение: " + (selectedBuildDef.isBlank() ? "не выбрано" : selectedBuildDef), !selectedBuildDef.isBlank(), mx, my,
+                () -> { tab = 8; }, "Выбрать точку на карте поселения. Призрак схемы будет показан до подтверждения.");
+        if (!selectedBuildDef.isBlank()) {
+            btn(g, x, top + h - 26, Math.min(190, cw), "Поставить у игрока", true, mx, my,
+                    () -> { cmd.accept("wfsettle build " + selectedBuildDef); selectedBuildDef = ""; },
+                    "Заложить строительную площадку около игрока. Блоки будут устанавливать NPC.");
+        }
+
         int cx = x;
         List<String> cats = new ArrayList<>();
         cats.add("");
-        for (String c : Defs.CATEGORIES) for (Defs.Building d : s.defs.buildings.values()) if (d.category.equals(c) && !cats.contains(c)) cats.add(c);
+        for (String category : Defs.CATEGORIES)
+            for (Defs.Building definition : s.defs.buildings.values())
+                if (definition.category.equals(category) && !cats.contains(category)) cats.add(category);
+        boolean hasSchematics = s.defs.buildings.values().stream().anyMatch(d -> d.blueprint != null && d.blueprint.startsWith("schem:"));
+        if (hasSchematics && !cats.contains("schematic")) cats.add("schematic");
         cat = Math.min(cat, cats.size() - 1);
         for (int i = 0; i < cats.size(); i++) {
-            String lab = cats.get(i).isEmpty() ? "Все" : Defs.categoryName(cats.get(i));
-            int w = font.width(lab) + 14;
-            WFUi.button(g, font, cx, top, w, 14, lab, true, i == cat, WFUi.over(mx, my, cx, top, w, 14));
-            final int t = i;
-            hit(cx, top, w, 14, () -> { cat = t; scroll = 0; }, null, null);
-            cx += w + 3;
+            String category = cats.get(i);
+            String label = category.isEmpty() ? "Все" : category.equals("schematic") ? "Схемы" : Defs.categoryName(category);
+            int width = font.width(label) + 14;
+            WFUi.button(g, font, cx, top + 18, width, 14, label, true, i == cat, WFUi.over(mx, my, cx, top + 18, width, 14));
+            final int selectedCategory = i;
+            hit(cx, top + 18, width, 14, () -> { cat = selectedCategory; scroll = 0; }, null, null);
+            cx += width + 3;
         }
         List<Defs.Building> list = new ArrayList<>();
-        for (Defs.Building d : s.defs.buildings.values()) if (cats.get(cat).isEmpty() || d.category.equals(cats.get(cat))) list.add(d);
-        int cwid = (cw - 8) / 2, chh = 70, per = 2 * ((h - 22) / (chh + 4));
+        for (Defs.Building definition : s.defs.buildings.values()) {
+            boolean schematic = definition.blueprint != null && definition.blueprint.startsWith("schem:");
+            if (cats.get(cat).equals("schematic") ? schematic : cats.get(cat).isEmpty() || definition.category.equals(cats.get(cat)))
+                list.add(definition);
+        }
+        int cardWidth = (cw - 8) / 2, cardHeight = 58, per = 2 * Math.max(1, (h - 62) / (cardHeight + 4));
         scroll = Math.max(0, Math.min(Math.max(0, (list.size() - 1) / 2 * 2), scroll));
+        int rows = Math.max(1, (h - 62) / (cardHeight + 4));
         for (int i = scroll; i < list.size() && i < scroll + per; i++) {
-            Defs.Building d = list.get(i);
-            int k = i - scroll, px = x + (k % 2) * (cwid + 8), py = top + 20 + (k / 2) * (chh + 4);
-            String err = null;
-            for (String rq : d.requires) if (s.count(rq, true) == 0) { err = "Нужно: " + s.defs.buildings.get(rq).name; break; }
-            if (err == null && d.limit > 0 && s.count(d.id, false) >= d.limit) err = "Лимит: " + d.limit;
-            String lack = s.missing(d.cost);
-            if (err == null && lack != null) err = "Не хватает: " + s.resourceName(lack).toLowerCase();
-            boolean hov = WFUi.over(mx, my, px, py, cwid, chh);
-            WFUi.bevel(g, px, py, cwid, chh, !hov);
-            g.drawString(font, d.name, px + 6, py + 5, err == null ? WFUi.GOLD : WFUi.TX);
-            int ccx = px + 6, cyy = py + 18;
-            for (var e : d.cost.entrySet()) {
-                String t = e.getValue() + " " + s.resourceName(e.getKey()).toLowerCase();
-                boolean ok = s.amount(e.getKey()) >= e.getValue();
-                g.drawString(font, t, ccx, cyy, ok ? WFUi.MUTED : WFUi.BAD);
-                ccx += font.width(t) + 8;
+            Defs.Building definition = list.get(i);
+            int k = i - scroll, px = x + (k % 2) * (cardWidth + 8), py = top + 36 + (k / 2) * (cardHeight + 4);
+            String error = null;
+            for (String requirement : definition.requires) {
+                Defs.Building required = s.defs.buildings.get(requirement);
+                if (s.count(requirement, true) == 0) { error = "Нужно: " + (required == null ? requirement : required.name); break; }
             }
-            StringBuilder inf = new StringBuilder();
-            if (d.housing > 0) inf.append("жильё +").append(d.housing).append("  ");
-            if (d.slots() > 0) inf.append("работ ").append(d.slots()).append("  ");
-            for (var e : d.out.entrySet()) inf.append("+").append(s.resourceName(e.getKey()).toLowerCase()).append(' ');
-            g.drawString(font, font.plainSubstrByWidth(inf.toString().trim(), cwid - 12), px + 6, py + 32, WFUi.INFO);
-            if (err != null) g.drawString(font, font.plainSubstrByWidth(err, cwid - 12), px + 6, py + 46, WFUi.BAD);
-            else g.drawString(font, "Нажмите: построить", px + 6, py + 46, hov ? WFUi.GOLD : WFUi.GOOD);
-            g.drawString(font, d.sizeX + "x" + d.sizeZ, px + cwid - 6 - font.width(d.sizeX + "x" + d.sizeZ), py + 5, WFUi.OFF);
-            final String id = d.id; final String fe = err;
-            hit(px, py, cwid, chh, () -> { if (fe == null) cmd.accept("wfsettle build " + id); }, null, null);
+            if (error == null && definition.limit > 0 && s.count(definition.id, false) >= definition.limit) error = "Лимит: " + definition.limit;
+            String lack = constructionFree ? null : s.missing(definition.cost);
+            if (error == null && lack != null) error = "Не хватает: " + s.resourceName(lack).toLowerCase();
+            boolean selected = definition.id.equals(selectedBuildDef);
+            boolean hover = WFUi.over(mx, my, px, py, cardWidth, cardHeight);
+            WFUi.bevel(g, px, py, cardWidth, cardHeight, !hover && !selected);
+            if (selected) g.renderOutline(px, py, cardWidth, cardHeight, WFUi.GOLD);
+            g.drawString(font, font.plainSubstrByWidth(definition.name, cardWidth - 50), px + 6, py + 5, selected ? WFUi.GOLD : WFUi.TX);
+            g.drawString(font, definition.sizeX + "x" + definition.sizeZ, px + cardWidth - 6 - font.width(definition.sizeX + "x" + definition.sizeZ), py + 5, WFUi.OFF);
+            int costX = px + 6, costY = py + 18;
+            for (var cost : definition.cost.entrySet()) {
+                String label = cost.getValue() + " " + s.resourceName(cost.getKey()).toLowerCase();
+                g.drawString(font, label, costX, costY, constructionFree ? WFUi.MUTED
+                        : s.amount(cost.getKey()) >= cost.getValue() ? WFUi.MUTED : WFUi.BAD);
+                costX += font.width(label) + 7;
+            }
+            String detail = definition.blueprint != null && definition.blueprint.startsWith("schem:")
+                    ? "Litematic: NPC укладывают блоки поэтапно" : "Работа: " + (int) definition.work + " · строители: " + definition.builders;
+            g.drawString(font, font.plainSubstrByWidth(detail, cardWidth - 12), px + 6, py + 33, WFUi.INFO);
+            g.drawString(font, error == null ? (selected ? "Выбрано · кликните карту для площадки" : "Нажмите: выбрать") : error,
+                    px + 6, py + 45, error == null ? (selected ? WFUi.GOLD : WFUi.GOOD) : WFUi.BAD);
+            final String id = definition.id;
+            hit(px, py, cardWidth, cardHeight, () -> { if (error == null || constructionFree) selectedBuildDef = id; }, null, null);
+        }
+        if (list.isEmpty()) g.drawString(font, "Нет построек в этой категории. Для схем положите .litematic/.schem/.nbt в папку мира/worldforge/schematics.", x + 8, top + 48, WFUi.MUTED);
+        if (!schematicNames.isEmpty()) {
+            String names = String.join(", ", schematicNames);
+            g.drawString(font, font.plainSubstrByWidth("Загруженные схемы: " + names, cw - 12), x + 4, top + h - 10, WFUi.MUTED);
         }
     }
 
@@ -686,6 +742,18 @@ public class SettleScreen extends Screen {
             minZ = Math.min(minZ, b.z - b.def.sizeZ / 2.0);
             maxZ = Math.max(maxZ, b.z + b.def.sizeZ / 2.0);
         }
+        if (!selectedBuildDef.isBlank() && mx >= x && mx < x + cw && my >= top && my < top + h) {
+            Defs.Building ghost = s.defs.buildings.get(selectedBuildDef);
+            if (ghost != null && scale > 0.0001) {
+                double localX = (mx - originX) / scale, localZ = (my - originY) / scale;
+                int gw = Math.max(5, (int) Math.round(ghost.sizeX * scale));
+                int gh = Math.max(5, (int) Math.round(ghost.sizeZ * scale));
+                int gx = (int) Math.round(originX + localX * scale - gw / 2.0);
+                int gz = (int) Math.round(originY + localZ * scale - gh / 2.0);
+                g.fill(gx, gz, gx + gw, gz + gh, 0x6654D6A2);
+                g.renderOutline(gx, gz, gw, gh, 0xFF8AF0C0);
+            }
+        }
         for (Worker w : s.workers) {
             minX = Math.min(minX, w.x); maxX = Math.max(maxX, w.x);
             minZ = Math.min(minZ, w.z); maxZ = Math.max(maxZ, w.z);
@@ -712,6 +780,8 @@ public class SettleScreen extends Screen {
         double centerScreenX = x + cw / 2.0, centerScreenY = top + h / 2.0;
         double originX = centerScreenX + mapPanX - worldCenterX * scale;
         double originY = centerScreenY + mapPanY - worldCenterZ * scale;
+        mapOriginX = originX; mapOriginY = originY; mapScale = scale;
+        mapAreaX = x; mapAreaY = top; mapAreaW = cw; mapAreaH = h;
 
         WFUi.bevel(g, x, top, cw, h, true);
         g.enableScissor(x + 2, top + 2, x + cw - 2, top + h - 2);
@@ -959,6 +1029,14 @@ public class SettleScreen extends Screen {
             }
         }
         if (tab == 8 && button == 0) {
+            if (!selectedBuildDef.isBlank() && mapScale > 0.0001
+                    && WFUi.over((int) mx, (int) my, mapAreaX, mapAreaY, mapAreaW, mapAreaH)) {
+                int localX = (int) Math.round((mx - mapOriginX) / mapScale);
+                int localZ = (int) Math.round((my - mapOriginY) / mapScale);
+                cmd.accept("wfsettle build " + selectedBuildDef + " " + localX + " " + localZ);
+                selectedBuildDef = "";
+                return true;
+            }
             int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 mapDragging = true;
