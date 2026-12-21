@@ -150,6 +150,34 @@ public final class CommandMode {
         }
         CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
     }
+    public record ConstructionBuilderMarker(String worker, String role,
+                                             double x, double y, double z,
+                                             double targetX, double targetY, double targetZ) {}
+    private static volatile List<ConstructionBuilderMarker> CONSTRUCTION_BUILDERS = List.of();
+    public static void setConstructionBuilderMarkers(List<?> rawBuilders) {
+        if (rawBuilders == null || rawBuilders.isEmpty()) {
+            CONSTRUCTION_BUILDERS = List.of();
+            return;
+        }
+        List<ConstructionBuilderMarker> parsed = new ArrayList<>();
+        for (Object raw : rawBuilders) {
+            if (!(raw instanceof Map<?, ?> row)
+                    || !(row.get("x") instanceof Number x) || !(row.get("y") instanceof Number y)
+                    || !(row.get("z") instanceof Number z)) continue;
+            double tx = row.get("target_x") instanceof Number value ? value.doubleValue() : x.doubleValue();
+            double ty = row.get("target_y") instanceof Number value ? value.doubleValue() : y.doubleValue();
+            double tz = row.get("target_z") instanceof Number value ? value.doubleValue() : z.doubleValue();
+            if (!Double.isFinite(x.doubleValue()) || !Double.isFinite(y.doubleValue()) || !Double.isFinite(z.doubleValue())
+                    || !Double.isFinite(tx) || !Double.isFinite(ty) || !Double.isFinite(tz)
+                    || Math.abs(tx - x.doubleValue()) > 256 || Math.abs(tz - z.doubleValue()) > 256
+                    || Math.abs(ty - y.doubleValue()) > 128) continue;
+            String worker = row.get("worker") instanceof String value ? value : "Строитель";
+            String role = row.get("role") instanceof String value ? value : "builder";
+            parsed.add(new ConstructionBuilderMarker(worker, role, x.doubleValue(), y.doubleValue(), z.doubleValue(), tx, ty, tz));
+            if (parsed.size() >= 64) break;
+        }
+        CONSTRUCTION_BUILDERS = List.copyOf(parsed);
+    }
     static void setConstructionGhost(List<BuildGhostBlock> blocks, boolean valid) {
         BUILD_GHOST = blocks == null || blocks.isEmpty() ? List.of() : List.copyOf(blocks);
         BUILD_GHOST_VALID = valid;
@@ -1568,8 +1596,9 @@ public final class CommandMode {
             Minecraft mc = Minecraft.getInstance();
             List<BuildGhostBlock> blocks = BUILD_GHOST;
             List<ConstructionClearanceMarker> clearance = CONSTRUCTION_CLEARANCE;
+            List<ConstructionBuilderMarker> builders = CONSTRUCTION_BUILDERS;
             if (!active || mc.level == null || !renderedCameraValid
-                    || (blocks.isEmpty() && clearance.isEmpty())) return;
+                    || (blocks.isEmpty() && clearance.isEmpty() && builders.isEmpty())) return;
             PoseStack pose = event.getPoseStack();
             Vec3 camera = event.getCamera().getPosition();
             var buffers = mc.renderBuffers().bufferSource();
@@ -1646,6 +1675,38 @@ public final class CommandMode {
                         -0.22, 0.02, -0.22, 0.22, 1.85, 0.22);
                 pose.popPose();
                 if (++marked >= 128) break;
+            }
+            // Active building crew and their current next blueprint block.
+            int builderCount = 0;
+            for (ConstructionBuilderMarker builder : builders) {
+                BlockPos workerPos = BlockPos.containing(builder.x(), builder.y(), builder.z());
+                BlockPos targetPos = BlockPos.containing(builder.targetX(), builder.targetY(), builder.targetZ());
+                if (!isChunkLoaded(mc.level, workerPos) || !isChunkLoaded(mc.level, targetPos)) continue;
+                double dx = builder.targetX() + 0.5D - builder.x();
+                double dy = builder.targetY() + 0.5D - builder.y();
+                double dz = builder.targetZ() + 0.5D - builder.z();
+                double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                int segments = Math.min(24, Math.max(1, (int) Math.ceil(distance / 1.5D)));
+                for (int segment = 0; segment <= segments; segment += 2) {
+                    double t = segment / (double) segments;
+                    pose.pushPose();
+                    pose.translate(builder.x() + dx * t - camera.x,
+                            builder.y() + dy * t - camera.y, builder.z() + dz * t - camera.z);
+                    drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 185,
+                            -0.055, -0.055, -0.055, 0.055, 0.055, 0.055);
+                    pose.popPose();
+                }
+                pose.pushPose();
+                pose.translate(builder.x() - camera.x, builder.y() - camera.y, builder.z() - camera.z);
+                drawGhostBox(vertices, pose.last().pose(), 0.15F, 0.72F, 1.0F, 220,
+                        -0.20, 0.02, -0.20, 0.20, 1.75, 0.20);
+                pose.popPose();
+                pose.pushPose();
+                pose.translate(builder.targetX() - camera.x, builder.targetY() - camera.y, builder.targetZ() - camera.z);
+                drawGhostBox(vertices, pose.last().pose(), 0.25F, 0.95F, 0.48F, 220,
+                        0.05, 0.05, 0.05, 0.95, 0.95, 0.95);
+                pose.popPose();
+                if (++builderCount >= 64) break;
             }
             pose.popPose();
             buffers.endBatch(type);
