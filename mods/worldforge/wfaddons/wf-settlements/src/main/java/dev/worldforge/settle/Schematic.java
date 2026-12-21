@@ -150,6 +150,30 @@ public final class Schematic {
             throw new IndexOutOfBoundsException("Schematic position " + x + "," + y + "," + z);
     }
 
+    /** A non-air blueprint cell that differs from the inspected physical structure. */
+    public record Difference(int x, int y, int z, String expected, String actual) {
+        public boolean missing() { return isAir(actual); }
+    }
+
+    /**
+     * Compare this blueprint with a captured structure of identical dimensions.
+     * Air in the blueprint is transparent: it never requests demolition of existing blocks.
+     * The method is pure and does not mutate either schematic.
+     */
+    public List<Difference> comparePlaced(Schematic placed) {
+        if (placed == null) throw new IllegalArgumentException("Placed schematic is required");
+        if (sx != placed.sx || sy != placed.sy || sz != placed.sz)
+            throw new IllegalArgumentException("Schematic dimensions differ");
+        List<Difference> differences = new ArrayList<>();
+        for (int y = 0; y < sy; y++) for (int z = 0; z < sz; z++) for (int x = 0; x < sx; x++) {
+            String expected = stateAt(x, y, z);
+            if (isAir(expected)) continue;
+            String actual = placed.stateAt(x, y, z);
+            if (!expected.equals(actual)) differences.add(new Difference(x, y, z, expected, actual));
+        }
+        return List.copyOf(differences);
+    }
+
     /** Число блоков, которые нужно положить (без воздуха). */
     public int solidCount() {
         boolean[] air = airFlags();
