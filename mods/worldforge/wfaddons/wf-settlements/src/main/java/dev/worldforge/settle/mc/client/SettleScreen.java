@@ -81,7 +81,9 @@ public class SettleScreen extends Screen {
 
     @Override
     public void tick() {
-        if (++refresh % 20 == 0 && s != null && s.id != null && !s.id.isBlank())
+        // Match the physical-site reconciliation cadence so clearance completion and
+        // the first placed blocks become visible together in the open building panel.
+        if (++refresh % 10 == 0 && s != null && s.id != null && !s.id.isBlank())
             cmd.accept("wfsettle view panel " + s.id);
     }
 
