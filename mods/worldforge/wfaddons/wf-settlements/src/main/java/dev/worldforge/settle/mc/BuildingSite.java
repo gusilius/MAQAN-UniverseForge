@@ -50,6 +50,7 @@ public final class BuildingSite {
 
     public static void tick(ServerLevel lv, Colony c) {
         cleanupTemporaryScaffolds(lv, c);
+        cleanupOrphanedConstructionClearance(c);
         Iterator<Map.Entry<Integer, Colony.Site>> it = c.sites.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<Integer, Colony.Site> e = it.next();
@@ -247,6 +248,7 @@ public final class BuildingSite {
         for (Worker resident : colony.s.workers) {
             if (resident.building != 0 || resident.manualOrder || resident.manualFollow || resident.manualHauler
                     || resident.formationHold || !resident.lifeAction.isBlank()
+                    || (resident.assignedProfession != null && !resident.assignedProfession.isBlank())
                     || colony.workOrders.containsKey(resident.id)) continue;
             for (int roleIndex = 0; roleIndex < roles.length; roleIndex++) {
                 if (!resident.canPerform(roles[roleIndex])) continue;
@@ -279,6 +281,24 @@ public final class BuildingSite {
         selected.assignedProfession = roles[selectedRole];
         selected.status = "расчищает площадку под постройку #" + building.uid;
         return "ожидает расчистку: " + label + " · " + selected.name;
+    }
+
+    /** Cancel only construction-owned clearance orders whose building/site was removed. */
+    private static void cleanupOrphanedConstructionClearance(Colony colony) {
+        Iterator<Map.Entry<Integer, Colony.WorkOrder>> orders = colony.workOrders.entrySet().iterator();
+        while (orders.hasNext()) {
+            Map.Entry<Integer, Colony.WorkOrder> entry = orders.next();
+            Colony.WorkOrder order = entry.getValue();
+            if (!order.constructionAssist) continue;
+            Building building = colony.s.building(order.constructionSiteUid);
+            if (building != null && colony.sites.containsKey(order.constructionSiteUid)) continue;
+            Worker resident = colony.s.worker(entry.getKey());
+            orders.remove();
+            if (resident != null && resident.building == 0) {
+                resident.assignedProfession = "";
+                resident.status = "задача расчистки отменена; свободен";
+            }
+        }
     }
 
     /** Release only our own exact-cell assist order after the obstruction has disappeared. */
