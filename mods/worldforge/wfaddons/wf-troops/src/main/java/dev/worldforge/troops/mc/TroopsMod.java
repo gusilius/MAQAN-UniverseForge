@@ -1240,6 +1240,8 @@ public class TroopsMod {
             throw new IllegalStateException("Captive receipts and battle outcomes could not be persisted");
         }
         for (TroopEntity body : bodies) {
+            SQUADS.recordTroopTerminalReceipt(body.getUUID().toString(), "CAPTURED",
+                    "Участник захвачен и исключён из активного состава");
             SQUADS.remove(body.getUUID().toString());
             body.setInvulnerable(true);
             removeLive(body.getUUID().toString());
@@ -1467,6 +1469,7 @@ public class TroopsMod {
         String entityId = troop.getUUID().toString();
         if (!ModList.get().isLoaded("wf_people")) {
             removeDeadFortGarrisonMember(troop);
+            SQUADS.recordTroopTerminalReceipt(entityId, "DEAD", "Участник погиб");
             removeLive(entityId);
             SQUADS.remove(entityId);
             return true;
@@ -1637,6 +1640,8 @@ public class TroopsMod {
                 return false;
             }
 
+            SQUADS.recordTroopTerminalReceipt(pending.troopEntityId(), "DEAD",
+                    "Каноническая смерть персонажа подтверждена");
             removeLive(pending.troopEntityId());
             SQUADS.remove(pending.troopEntityId());
             if (discardPhysicalBody) discardPendingPhysicalBody(pending.troopEntityId());
