@@ -646,7 +646,13 @@ public final class Squads {
     /** Clears adapter results when a different order becomes active. */
     private static void invalidateParticipantExecution(Squad squad) {
         if (squad == null) return;
-        squad.participantFeedback.clear();
+        // Lifecycle receipts belong to the participant identity, not to the active
+        // order epoch. Keep death/capture history when a surviving squad gets a new order.
+        squad.participantFeedback.entrySet().removeIf(entry -> {
+            ParticipantFeedback feedback = entry.getValue();
+            return feedback == null || (!"DEAD".equals(feedback.state())
+                    && !"CAPTURED".equals(feedback.state()));
+        });
         squad.dispatchedParticipantOrders.clear();
     }
 
@@ -1386,7 +1392,7 @@ public final class Squads {
                         && ("DEAD".equals(feedback.state()) || "CAPTURED".equals(feedback.state()));
                 if (member == null || feedback == null
                         || !s.roster.contains(member) && !retainedTerminal
-                        || feedback.generation() != s.orderGeneration) continue;
+                        || !retainedTerminal && feedback.generation() != s.orderGeneration) continue;
                 if (!firstReceipt) b.append(',');
                 firstReceipt = false;
                 b.append("{\"kind\":").append(jsonString(member.kind().name()))
@@ -1521,9 +1527,11 @@ public final class Squads {
                         if (!s.roster.contains(member) && !retainedTerminal) continue;
                         long receiptGeneration = data.get("generation") instanceof Number n
                                 ? n.longValue() : -1L;
-                        if (receiptGeneration != s.orderGeneration) continue;
+                        if (receiptGeneration < 0L || receiptGeneration > s.orderGeneration) continue;
                         String state = data.get("state") instanceof String receiptState ? receiptState : "WAITING";
                         String reason = data.get("reason") instanceof String receiptReason ? receiptReason : "";
+                        boolean lifecycleTerminal = "DEAD".equals(state) || "CAPTURED".equals(state);
+                        if (!lifecycleTerminal && receiptGeneration != s.orderGeneration) continue;
                         boolean terminal = "COMPLETED".equals(state) || "REJECTED".equals(state);
                         boolean blocked = Boolean.TRUE.equals(data.get("blocked"));
                         if (!terminal && !"BLOCKED".equals(state)) {
