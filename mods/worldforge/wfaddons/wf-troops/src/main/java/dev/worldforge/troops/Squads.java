@@ -703,6 +703,17 @@ public final class Squads {
         }
     }
 
+    /** Preserve a terminal lifecycle receipt before the physical member leaves its canonical roster. */
+    public boolean recordTroopTerminalReceipt(String troopId, String state, String reason) {
+        Squad squad = squadOf(troopId);
+        if (squad == null || state == null
+                || !("DEAD".equals(state) || "CAPTURED".equals(state))) return false;
+        MemberRef member = new MemberRef(MemberKind.TROOP, troopId);
+        squad.participantFeedback.put(member, new ParticipantFeedback(state,
+                reason == null ? "" : reason, false, false, false, -1.0D, squad.orderGeneration));
+        return true;
+    }
+
     /** Убирает солдата из его отряда (смерть, роспуск). Пустой отряд исчезает. */
     public void remove(String unit) {
         String overlayId = transientByMember.remove(unit);
