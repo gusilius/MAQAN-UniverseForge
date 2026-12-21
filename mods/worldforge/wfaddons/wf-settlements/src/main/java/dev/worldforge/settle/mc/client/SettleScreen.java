@@ -449,12 +449,13 @@ public class SettleScreen extends Screen {
                 "Переключатель тестирования. Даже в бесплатном режиме NPC физически строят по чертежу.");
         btn(g, x + bw + 4, top, 104, "Обновить схемы", true, mx, my,
                 () -> cmd.accept("wfsettle schem reload"), "Перечитать .litematic, .schem и .nbt из папок схем.");
-        btn(g, x + bw + 112, top, Math.max(80, cw - bw - 112), "Размещение: " + (selectedBuildDef.isBlank() ? "не выбрано" : selectedBuildDef), !selectedBuildDef.isBlank(), mx, my,
-                () -> { tab = 8; }, "Выбрать точку на карте поселения. Призрак схемы будет показан до подтверждения.");
+        btn(g, x + bw + 112, top, Math.max(80, cw - bw - 112), "Размещение: физический мир", false, mx, my,
+                () -> {}, "Карта поселения служит обзором. Для свободного размещения используйте молоток на нижней панели: призрак перемещается по реальному рельефу Minecraft под лучом активной камеры.");
         if (!selectedBuildDef.isBlank()) {
-            btn(g, x, top + h - 26, Math.min(190, cw), "Поставить у игрока", true, mx, my,
-                    () -> { cmd.accept("wfsettle build " + selectedBuildDef); selectedBuildDef = ""; },
-                    "Заложить строительную площадку около игрока. Блоки будут устанавливать NPC.");
+            g.drawString(font, "Выбрано: " + font.plainSubstrByWidth(selectedBuildDef, Math.max(40, cw - 72)),
+                    x + 4, top + h - 18, WFUi.GOLD);
+            g.drawString(font, "Размещайте в мире через молоток RTS; здесь карта только для обзора.",
+                    x + 4, top + h - 8, WFUi.MUTED);
         }
 
         int cx = x;
@@ -511,7 +512,7 @@ public class SettleScreen extends Screen {
             String detail = definition.blueprint != null && definition.blueprint.startsWith("schem:")
                     ? "Litematic: NPC укладывают блоки поэтапно" : "Работа: " + (int) definition.work + " · строители: " + definition.builders;
             g.drawString(font, font.plainSubstrByWidth(detail, cardWidth - 12), px + 6, py + 33, WFUi.INFO);
-            g.drawString(font, error == null ? (selected ? "Выбрано · кликните карту для площадки" : "Нажмите: выбрать") : error,
+            g.drawString(font, error == null ? (selected ? "Выбрано · размещение через молоток в 3D-мире" : "Нажмите: выбрать") : error,
                     px + 6, py + 45, error == null ? (selected ? WFUi.GOLD : WFUi.GOOD) : WFUi.BAD);
             final String id = definition.id;
             final boolean canSelect = error == null;
@@ -866,21 +867,8 @@ public class SettleScreen extends Screen {
         g.fill(axisX, top + 2, axisX + 1, top + h - 2, 0x665D8D78);
         g.fill(x + 2, axisY, x + cw - 2, axisY + 1, 0x665D8D78);
 
-        // Placement ghost is drawn only after map transform (origin/scale) has been calculated.
-        if (!selectedBuildDef.isBlank() && mx >= x + 2 && mx < x + cw - 2
-                && my >= top + 2 && my < top + h - 2 && scale > 0.0001) {
-            Defs.Building ghost = s.defs.buildings.get(selectedBuildDef);
-            if (ghost != null) {
-                double worldX = Math.floor((mx - originX) / scale + 0.5);
-                double worldZ = Math.floor((my - originY) / scale + 0.5);
-                int gw = Math.max(5, (int) Math.round(ghost.sizeX * scale));
-                int gh = Math.max(5, (int) Math.round(ghost.sizeZ * scale));
-                int gx = (int) Math.round(originX + worldX * scale - gw / 2.0);
-                int gz = (int) Math.round(originY + worldZ * scale - gh / 2.0);
-                g.fill(gx, gz, gx + gw, gz + gh, 0x6654D6A2);
-                g.renderOutline(gx, gz, gw, gh, 0xFF8AF0C0);
-            }
-        }
+        // Settlement map is an overview only. Physical placement/ghost lives in the 3D Minecraft world
+        // and is driven by the RTS camera ray; never draw or commit a building footprint on this 2D map.
 
         for (Building b : s.buildings) {
             int bw = Math.max(6, (int) Math.round(b.def.sizeX * scale));
@@ -1043,14 +1031,7 @@ public class SettleScreen extends Screen {
             }
         }
         if (tab == 8 && button == 0) {
-            if (!selectedBuildDef.isBlank() && mapScale > 0.0001
-                    && WFUi.over((int) mx, (int) my, mapAreaX, mapAreaY, mapAreaW, mapAreaH)) {
-                int localX = (int) Math.round((mx - mapOriginX) / mapScale);
-                int localZ = (int) Math.round((my - mapOriginY) / mapScale);
-                cmd.accept("wfsettle build " + selectedBuildDef + " " + localX + " " + localZ);
-                selectedBuildDef = "";
-                return true;
-            }
+            // Map clicks pan/select the overview only; they are never world placement coordinates.
             int x = 10, top = 44, cw = W - 20, h = H - 54;
             if (WFUi.over((int) mx, (int) my, x, top, cw, h)) {
                 mapDragging = true;
