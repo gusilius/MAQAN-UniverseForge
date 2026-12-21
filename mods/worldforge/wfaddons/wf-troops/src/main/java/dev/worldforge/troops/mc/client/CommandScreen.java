@@ -6551,25 +6551,49 @@ public final class CommandScreen extends Screen {
                 PreviewBlock block = previewBlocks.get(i);
                 int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
                 BlockPos pos = new BlockPos(wx, wy, wz);
-                if (!isChunkLoaded(minecraft.level, pos)) continue;
-                BlockState existing = minecraft.level.getBlockState(pos);
-                boolean clear = existing.isAir() || existing.canBeReplaced()
-                        || existing.is(BlockTags.LEAVES) || existing.is(BlockTags.DIRT)
-                        || existing.is(BlockTags.SAND) || existing.is(BlockTags.BASE_STONE_OVERWORLD)
-                        || existing.is(Blocks.GRAVEL) || existing.is(Blocks.SNOW);
-                boolean sameBlock = ForgeRegistries.BLOCKS.getKey(existing.getBlock()).toString().equals(block.block());
-                boolean blocked = !clear && !sameBlock;
-                if (blocked) obstruction++;
                 Block blockType = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(block.block()));
-                if (blockType != null) {
-                    BlockState ghostState = blockType.defaultBlockState();
-                    for (var property : block.properties().entrySet()) {
-                        net.minecraft.world.level.block.state.properties.Property<?> stateProperty =
-                                ghostState.getBlock().getStateDefinition().getProperty(property.getKey());
-                        if (stateProperty != null) ghostState = applyGhostProperty(ghostState, stateProperty, property.getValue());
-                    }
-                    worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked));
+                if (blockType == null) {
+                    obstruction++;
+                    continue; // Missing mod/block definition: cannot validate or construct this cell.
                 }
+                BlockState ghostState = blockType.defaultBlockState();
+                for (var property : block.properties().entrySet()) {
+                    net.minecraft.world.level.block.state.properties.Property<?> stateProperty =
+                            ghostState.getBlock().getStateDefinition().getProperty(property.getKey());
+                    if (stateProperty != null)
+                        ghostState = applyGhostProperty(ghostState, stateProperty, property.getValue());
+                }
+
+                boolean loaded = isChunkLoaded(minecraft.level, pos);
+                boolean blocked = !loaded;
+                if (loaded) {
+                    BlockState existing = minecraft.level.getBlockState(pos);
+                    boolean exactMatch = existing.equals(ghostState);
+                    boolean clear = existing.isAir() || existing.canBeReplaced()
+                            || existing.is(BlockTags.LEAVES) || existing.is(BlockTags.DIRT)
+                            || existing.is(BlockTags.SAND) || existing.is(BlockTags.BASE_STONE_OVERWORLD)
+                            || existing.is(Blocks.GRAVEL) || existing.is(Blocks.SNOW);
+                    // Same registry ID is not enough: facing, half, axis, waterlogged and every
+                    // other BlockState property must match before the cell is considered complete.
+                    blocked = !exactMatch && !clear;
+
+                    if (!blocked && !exactMatch) {
+                        var collision = ghostState.getCollisionShape(minecraft.level, pos);
+                        if (!collision.isEmpty()) {
+                            for (AABB localBox : collision.toAabbs()) {
+                                AABB worldBox = localBox.move(pos);
+                                boolean occupied = !minecraft.level.getEntities(null, worldBox,
+                                        entity -> entity.isAlive() && !entity.isSpectator()).isEmpty();
+                                if (occupied) {
+                                    blocked = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (blocked) obstruction++;
+                worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked));
                 int outlineRgb = blocked ? ghostInvalidRgb : ghostValidRgb;
                 drawExactBlockTarget(g, pos, ((Math.max(32, ghostAlpha) & 255) << 24) | outlineRgb, w, h);
                 visible++;
