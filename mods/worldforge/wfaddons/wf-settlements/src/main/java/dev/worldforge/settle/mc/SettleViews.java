@@ -15,6 +15,11 @@ public final class SettleViews {
 
     private SettleViews() {}
 
+    private static boolean loaded(ServerLevel level, net.minecraft.core.BlockPos pos) {
+        return level != null && level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
@@ -57,7 +62,7 @@ public final class SettleViews {
                 task.put("profession", resident.assignedProfession == null || resident.assignedProfession.isBlank()
                         ? resident.workRole() : resident.assignedProfession);
                 task.put("status", resident.status == null ? "" : resident.status);
-                task.put("block", colonyLevel == null || !isChunkLoaded(colonyLevel,
+                task.put("block", colonyLevel == null || !loaded(colonyLevel,
                         new net.minecraft.core.BlockPos(order.points.isEmpty() ? 0 : order.points.get(0).x(),
                                 order.points.isEmpty() ? 0 : order.points.get(0).y(),
                                 order.points.isEmpty() ? 0 : order.points.get(0).z()))
