@@ -805,4 +805,30 @@ class SquadRosterTest {
         assertEquals(squad.roster.size(), new java.util.HashSet<>(squad.formationSlots.values()).size(),
                 "all surviving roster identities must own unique canonical slots");
     }
+
+    @Test
+    void terminalDeathReceiptSurvivesLaterOrdersAndWorldReload() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "Front", java.util.List.of("fallen", "survivor"));
+        squads.command(squad.id, Squads.Order.move(10, 20), false);
+        assertTrue(squads.recordTroopTerminalReceipt("fallen", "DEAD", "Погиб на позиции"));
+        squads.remove("fallen");
+
+        // A later order advances the active command generation but must not erase
+        // the historical death receipt for a member no longer in the live roster.
+        squads.command(squad.id, Squads.Order.move(30, 40), false);
+        String saved = squads.toJson();
+        Squads restored = new Squads();
+        restored.fromJson(saved);
+
+        Squads.Squad loaded = restored.get(squad.id);
+        assertNotNull(loaded);
+        assertFalse(loaded.members.contains("fallen"));
+        Squads.MemberRef fallen = new Squads.MemberRef(Squads.MemberKind.TROOP, "fallen");
+        Squads.ParticipantFeedback receipt = loaded.participantFeedback.get(fallen);
+        assertNotNull(receipt);
+        assertEquals("DEAD", receipt.state());
+        assertEquals("Погиб на позиции", receipt.reason());
+        assertEquals(loaded.orderGeneration(), receipt.generation());
+    }
 }
