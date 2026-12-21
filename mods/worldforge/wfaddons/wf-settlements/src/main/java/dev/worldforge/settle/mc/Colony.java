@@ -129,6 +129,8 @@ public final class Colony {
     public transient boolean genesisProvisioningRuntimeBlocked;
     /** Runtime-only freeze after a settlement action changed state but could not persist its receipt-side snapshot. */
     public transient boolean actionPersistenceBlocked;
+    /** Persisted administrator construction test mode: true skips all construction material debits. */
+    public boolean constructionFree;
 
     public Colony(Settlement s, String dim, int cx, int cz) {
         this.s = s;
@@ -251,6 +253,7 @@ public final class Colony {
         m.put("cx", cx);
         m.put("cz", cz);
         m.put("owner", owner);
+        m.put("constructionFree", constructionFree);
         m.put("realmId", realmId);
         m.put("sourceMapId", sourceMapId);
         m.put("blueprintSettlementId", blueprintSettlementId);
@@ -329,6 +332,8 @@ public final class Colony {
         Colony c = new Colony(s, (String) m.get("dim"), ((Number) m.get("cx")).intValue(), ((Number) m.get("cz")).intValue());
         if (m.get("map") instanceof Map<?, ?> mapData) c.map = SettlementMap.fromJson(Json.write(mapData));
         if (m.get("owner") instanceof String ow) c.owner = ow;
+        c.constructionFree = Boolean.TRUE.equals(m.get("constructionFree"));
+        c.s.setCreativeConstructionBypass(c.constructionFree);
         if (m.get("realmId") instanceof String realm) c.realmId = realm;
         if (m.get("sourceMapId") instanceof String value) c.sourceMapId = value;
         if (m.get("blueprintSettlementId") instanceof String value) c.blueprintSettlementId = value;
