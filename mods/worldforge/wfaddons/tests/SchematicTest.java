@@ -99,6 +99,19 @@ public class SchematicTest {
         try { Schematic.parse(new byte[]{1, 2, 3, 4}, "junk.bin"); } catch (IOException e) { bad = true; }
         ok(bad, "мусор -> IOException");
         ok(Schematic.isAir("minecraft:cave_air") && !Schematic.isAir("minecraft:stone[x=1]"), "isAir");
+        Schematic edited = s.withoutBlock(0, 0, 0);
+        ok(Schematic.isAir(edited.stateAt(0, 0, 0)), "editor: удалить один блок, не меняя схему-источник");
+        ok(s.stateAt(0, 0, 0).equals("minecraft:stone"), "editor: исходная схема неизменна");
+        Schematic modded = s.withBlockState(2, 1, 1, "examplemod:reinforced_brick[axis=y]");
+        ok(modded.stateAt(2, 1, 1).equals("examplemod:reinforced_brick[axis=y]"),
+                "editor: сохраняет mod namespace и свойства BlockState");
+        Schematic layer = s.onlyLayer(0);
+        ok(layer.solidCount() == 20 && Schematic.isAir(layer.stateAt(1, 1, 0)),
+                "editor: изоляция одного уровня без изменения размеров");
+        boolean outside = false;
+        try { s.withoutBlock(s.sx, 0, 0); } catch (IndexOutOfBoundsException expected) { outside = true; }
+        ok(outside, "editor: координаты за пределами схемы отклоняются");
+
         // стоимость и описание здания
         Defs defs = new Defs();
         defs.add("{\"resources\":{\"wood\":\"Дерево\",\"stone\":\"Камень\",\"food\":\"Еда\"}}");
