@@ -745,6 +745,7 @@ public final class CommandScreen extends Screen {
     private final List<PreviewBlock> previewBlocks = new ArrayList<>();
     private int previewSx = 1, previewSy = 1, previewSz = 1;
     private int ghostRotation, ghostHeight;
+    private String latestBuildRequestId = "";
     private boolean instantBuild, canInstantBuild;
     private String previewError = "";
     private int ghostAlpha = 92, ghostValidRgb = 0x55E69A, ghostInvalidRgb = 0xFF5555;
@@ -780,10 +781,14 @@ public final class CommandScreen extends Screen {
     // ---------- данные стройки ----------
     @SuppressWarnings("unchecked")
     void setBuilds(String json) {
-        defs.clear(); stock.clear(); taken.clear(); constructionGhosts.clear();
-        buildError = "";
         try {
             Map<String, Object> m = (Map<String, Object>) Json.parse(json);
+            String responseRequestId = String.valueOf(m.getOrDefault("requestId", ""));
+            // A delayed response for an older selection/rotation must never overwrite the
+            // currently requested preview or its catalogue snapshot.
+            if (latestBuildRequestId.isEmpty() || !latestBuildRequestId.equals(responseRequestId)) return;
+            defs.clear(); stock.clear(); taken.clear(); constructionGhosts.clear();
+            buildError = "";
             if (m.get("error") != null) buildError = String.valueOf(m.get("error"));
             colName = String.valueOf(m.getOrDefault("colony", ""));
             colX = ((Number) m.getOrDefault("cx", 0)).intValue();
@@ -847,8 +852,10 @@ public final class CommandScreen extends Screen {
     }
 
     private void requestBuilds() {
+        latestBuildRequestId = java.util.UUID.randomUUID().toString();
         CommandMode.send(new OrderPacket(OrderPacket.BUILD_LIST, List.of(), ghostRotation,
-                CommandMode.RIG.fx, CommandMode.RIG.fz, picked == null ? "" : picked.id(), false, 0));
+                CommandMode.RIG.fx, CommandMode.RIG.fz, picked == null ? "" : picked.id(), false, 0,
+                latestBuildRequestId));
         refreshIn = 40;
     }
 
