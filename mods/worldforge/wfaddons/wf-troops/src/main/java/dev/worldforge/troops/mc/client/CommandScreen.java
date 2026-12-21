@@ -4176,6 +4176,11 @@ public final class CommandScreen extends Screen {
             if (minecraft != null && minecraft.level != null && minecraft.player != null) {
                 CommandMode.CursorDebug clickPick =
                         CommandMode.cursorDebugAt(minecraft, worldX(x), worldY(y));
+                if (clickPick != null && clickPick.target() instanceof net.minecraft.world.phys.BlockHitResult clearanceHit
+                        && clearanceHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                        && CommandMode.selectConstructionClearance(clearanceHit.getBlockPos())) {
+                    return true;
+                }
                 setSelectedSquad("");
                 boolean selected = CommandMode.selectTarget(minecraft,
                         clickPick == null ? null : clickPick.target(), shift);
@@ -5349,6 +5354,8 @@ public final class CommandScreen extends Screen {
         CommandMode.CursorDebug cursorDebug = !overPanel(mxi, myi)
                 ? CommandMode.cursorDebugAt(mc, worldX(mxi), worldY(myi)) : null;
         net.minecraft.world.phys.HitResult cursorHit = cursorDebug == null ? null : cursorDebug.target();
+        if (CommandMode.vp != null && !overPanel(mxi, myi))
+            drawConstructionTaskHover(g, cursorHit, mxi, myi, w, h);
         if (CommandMode.vp != null) {
             // Only explicitly selected entities receive the RTS ground ring and name label.
             if (CommandMode.marker != null && System.currentTimeMillis() < CommandMode.markerUntil) {
@@ -6083,6 +6090,62 @@ public final class CommandScreen extends Screen {
     private void drawTaken(GuiGraphics g, int w, int h) {
         if (!buildOpen || picked == null) return;
         for (BuildGhost.Rect r : taken) outline(g, (int) Math.floor(r.cx()), (int) Math.floor(r.cz()), r.sx(), r.sz(), groundYFor(r.cx(), r.cz()), 0x88BBBBBB, w, h);
+    }
+
+    private void drawConstructionTaskHover(GuiGraphics g, net.minecraft.world.phys.HitResult hit,
+                                          int mouseX, int mouseY, int screenW, int screenH) {
+        CommandMode.ConstructionClearanceMarker task = null;
+        String title = null, subtitle = null;
+        if (hit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            task = CommandMode.clearanceAt(blockHit.getBlockPos());
+            if (task != null) {
+                title = task.block() + " · препятствие";
+                subtitle = task.worker() + " · " + task.role() + " · " + task.progress() + "% · приоритет " + task.priority();
+                drawExactBlockTarget(g, blockHit.getBlockPos(), 0xAAFF5148, screenW, screenH);
+            }
+        } else if (hit instanceof net.minecraft.world.phys.EntityHitResult entityHit
+                && entityHit.getEntity() instanceof LivingEntity entity) {
+            double best = 2.25D;
+            for (CommandMode.ConstructionClearanceMarker candidate : CommandMode.constructionClearanceMarkers()) {
+                double distance = entity.distanceToSqr(candidate.workerX(), candidate.workerY(), candidate.workerZ());
+                if (distance <= best) { best = distance; task = candidate; }
+            }
+            if (task != null) {
+                title = task.worker() + " · " + task.role();
+                subtitle = "Сейчас: " + task.mode() + " · " + task.block() + " · " + task.progress() + "%";
+            } else {
+                for (CommandMode.ConstructionBuilderMarker builder : CommandMode.constructionBuilderMarkers()) {
+                    double dx = entity.getX() - builder.x(), dy = entity.getY() - builder.y(), dz = entity.getZ() - builder.z();
+                    if (dx * dx + dy * dy + dz * dz <= 2.25D) {
+                        title = builder.worker() + " · " + builder.role();
+                        subtitle = "Строит · следующий блок: " + (int) builder.targetX() + " "
+                                + (int) builder.targetY() + " " + (int) builder.targetZ();
+                        break;
+                    }
+                }
+            }
+        }
+        BlockPos selected = CommandMode.selectedConstructionClearance();
+        if (task == null && selected != null) task = CommandMode.clearanceAt(selected);
+        if (task != null && title == null) {
+            title = task.block() + " · выбранное препятствие";
+            subtitle = task.worker() + " · " + task.role() + " · " + task.progress() + "%";
+        }
+        if (title == null) return;
+        int width = Math.min(screenW - 16, Math.max(font.width(title), font.width(subtitle)) + 16);
+        int x = Math.max(8, Math.min(screenW - width - 8, mouseX + 14));
+        int y = Math.max(28, Math.min(screenH - 42, mouseY + 12));
+        g.fill(x, y, x + width, y + 34, 0xE5101720);
+        g.renderOutline(x, y, width, 34, 0xCC78D6A5);
+        g.drawString(font, font.plainSubstrByWidth(title, width - 12), x + 6, y + 5, 0xFFFFE2A0, false);
+        g.drawString(font, font.plainSubstrByWidth(subtitle, width - 12), x + 6, y + 19, 0xFFE6EDF4, false);
+        if (task != null) {
+            int barW = Math.max(1, width - 12);
+            g.fill(x + 6, y + 30, x + 6 + barW, y + 32, 0xFF34404A);
+            g.fill(x + 6, y + 30, x + 6 + barW * Mth.clamp(task.progress(), 0, 100) / 100,
+                    y + 32, 0xFF55D98A);
+        }
     }
 
     private void drawConstructionGhosts(GuiGraphics g, int w, int h, int mouseX, int mouseY) {
