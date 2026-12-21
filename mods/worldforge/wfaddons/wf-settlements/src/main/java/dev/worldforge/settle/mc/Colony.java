@@ -60,6 +60,8 @@ public final class Colony {
         /** Temporary, automatically assigned clearance task created by a physical building site. */
         public boolean constructionAssist;
         public int constructionSiteUid;
+        /** Saved per-block breaking work; survives worker body and chunk reloads. */
+        public int clearanceProgress;
         /** 0=hidden, 1=subtle, 2=strong. */
         public int overlay = 2;
         public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
@@ -308,6 +310,7 @@ public final class Colony {
             row.put("shapeType", o.shapeType); row.put("minY", o.minY); row.put("maxY", o.maxY);
             row.put("constructionAssist", o.constructionAssist);
             row.put("constructionSiteUid", o.constructionSiteUid);
+            row.put("clearanceProgress", o.clearanceProgress);
             List<Object> points = new ArrayList<>();
             for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
             row.put("points", points);
@@ -390,6 +393,9 @@ public final class Colony {
                 o.constructionSiteUid = constructionSiteValue instanceof Number n
                         ? Math.max(0, n.intValue()) : 0;
                 if (!o.constructionAssist) o.constructionSiteUid = 0;
+                Object clearanceProgressValue = row.get("clearanceProgress");
+                o.clearanceProgress = clearanceProgressValue instanceof Number n
+                        ? Math.max(0, Math.min(240, n.intValue())) : 0;
                 if (row.get("shapeType") instanceof String shape
                         && (shape.equals("polygon") || shape.equals("trees") || shape.equals("box")))
                     o.shapeType = shape;
