@@ -134,6 +134,15 @@ public class SchematicTest {
         try { s.comparePlaced(new Schematic("test", 1, 1, 1, List.of("minecraft:air"), new int[1])); }
         catch (IllegalArgumentException expected) { mismatch = true; }
         ok(mismatch, "audit: mismatched dimensions rejected");
+        Schematic extraPlaced = s.withBlockState(0, 2, 0, "minecraft:oak_planks");
+        List<Schematic.VolumeDifference> volume = s.auditVolume(extraPlaced);
+        ok(volume.size() == 1 && volume.get(0).kind() == Schematic.DifferenceKind.EXTRA
+                        && volume.get(0).x() == 0 && volume.get(0).y() == 2,
+                "audit: detects unexpected blocks in blueprint-air cells without demolition");
+        List<Schematic.VolumeDifference> fullAudit = s.auditVolume(placed);
+        ok(fullAudit.stream().anyMatch(d -> d.kind() == Schematic.DifferenceKind.MISSING)
+                        && fullAudit.stream().anyMatch(d -> d.kind() == Schematic.DifferenceKind.WRONG_STATE),
+                "audit: classifies missing and wrong-state cells");
         // стоимость и описание здания
         Defs defs = new Defs();
         defs.add("{\"resources\":{\"wood\":\"Дерево\",\"stone\":\"Камень\",\"food\":\"Еда\"}}");
