@@ -35,6 +35,8 @@ public final class Colony {
     public static final class Site {
         public String def = "";
         public int x, y, z, sx, sy, sz, placed;
+        /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
+        public int rotation;
         /** Blueprint indices placed by the player before the simulated builders reach them. */
         public final Set<Integer> assisted = new LinkedHashSet<>();
         /** Physical block placement phase after the economic work simulation reaches completion. */
@@ -278,7 +280,7 @@ public final class Colony {
             Site st = e.getValue();
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("uid", e.getKey()); o.put("def", st.def);
-            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("assisted", new ArrayList<>(st.assisted));
+            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
             o.put("materialWait",st.materialWait);
             List<Object> borrowed = new ArrayList<>();
@@ -442,6 +444,7 @@ public final class Colony {
                 st.def = (String) e.get("def");
                 st.x = ((Number) e.get("x")).intValue(); st.y = ((Number) e.get("y")).intValue(); st.z = ((Number) e.get("z")).intValue();
                 st.sx = ((Number) e.get("sx")).intValue(); st.sy = ((Number) e.get("sy")).intValue(); st.sz = ((Number) e.get("sz")).intValue();
+                st.rotation = e.get("rotation") instanceof Number rotation ? Math.floorMod(rotation.intValue(), 4) : 0;
                 st.placed = ((Number) e.get("placed")).intValue();
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
