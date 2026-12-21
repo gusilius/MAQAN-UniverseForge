@@ -861,8 +861,24 @@ public final class CommandScreen extends Screen {
 
     private void toggleBuild() {
         buildOpen = !buildOpen;
-        if (buildOpen) { recruitOpen = false; npcCreateOpen = false; conceptRightPanel = 3; requestBuilds(); }
+        // Reset selection before issuing the first request. Previously requestBuilds()
+        // captured the previous panel's picked definition and only then cleared it,
+        // so the accepted response could render a stale building ghost.
         picked = null;
+        if (buildOpen) {
+            recruitOpen = false;
+            npcCreateOpen = false;
+            conceptRightPanel = 3;
+            requestBuilds();
+        } else {
+            // Invalidate in-flight responses after the panel closes; a late packet must
+            // not repopulate hidden construction state or resurrect the previous ghost.
+            latestBuildRequestId = "";
+            previewBlocks.clear();
+            previewError = "";
+            ghostAt = null;
+            ghostMsg = "";
+        }
     }
     private static final String[] WORK_LABELS = {"целые деревья", "камень", "руда", "расчистка", "выравнивание", "урожай", "мёд", "лекарственные растения", "снести указанный блок"};
     private void toggleWorkPalette() {
