@@ -215,6 +215,47 @@ class ArmyHierarchyDispatchTest {
     }
 
     @Test
+    void coordinationGroupIncludesDivisionalSquadsWithoutDuplicates() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(50, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        ArmyHierarchy.Division division = hierarchy.createDivision(corps.id, "Division");
+        Squads.Squad corpsSquad = squads.create("player", "Corps squad", List.of("corps-unit"));
+        Squads.Squad divisionSquad = squads.create("player", "Division squad", List.of("division-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, corpsSquad.id, squads));
+        assertTrue(hierarchy.assignSquadToDivision(division.id, divisionSquad.id, squads));
+
+        var group = hierarchy.coordinationGroup(corpsSquad.id, squads);
+        assertEquals(2, group.size());
+        assertTrue(group.stream().anyMatch(squad -> squad.id.equals(corpsSquad.id)));
+        assertTrue(group.stream().anyMatch(squad -> squad.id.equals(divisionSquad.id)));
+    }
+
+    @Test
+    void staleOrderCannotOverwriteNewerGenerationOrCompleteItsTask() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(51, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, flank.id, squads));
+        var positions = List.of(new CommanderTactics.SquadPosition(hold.id, 1, 0),
+                new CommanderTactics.SquadPosition(flank.id, 8, 0));
+        var task = hierarchy.ensureCoordinationPlan(hold.id, positions, 0, 0);
+        assertTrue(hierarchy.recordCoordinationOrder(hold.id, task.generation(), 12));
+        assertFalse(hierarchy.recordCoordinationOrder(hold.id, task.generation(), 11));
+        assertFalse(hierarchy.updateCoordinationFeedback(hold.id, task.generation(), 11,
+                ArmyHierarchy.CoordinationStatus.COMPLETED, "old completion"));
+        assertTrue(hierarchy.updateCoordinationFeedback(hold.id, task.generation(), 12,
+                ArmyHierarchy.CoordinationStatus.EXECUTING, "current order"));
+        assertEquals("EXECUTING", hierarchy.coordinationTask(hold.id).status());
+        assertEquals(12, hierarchy.coordinationTask(hold.id).orderGeneration());
+    }
+
+    @Test
     void directDivisionOrderDoesNotLeakIntoSiblingDivision() {
         ArmyHierarchy hierarchy = new ArmyHierarchy();
         Squads squads = new Squads();
