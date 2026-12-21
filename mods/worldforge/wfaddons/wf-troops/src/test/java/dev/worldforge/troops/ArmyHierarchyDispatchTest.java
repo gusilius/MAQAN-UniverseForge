@@ -256,6 +256,77 @@ class ArmyHierarchyDispatchTest {
     }
 
     @Test
+    void reserveReceivesFrontLineCoordinatesAndKeepsThreatCentroid() {
+        ArmyHierarchy hierarchy = new ArmyHierarchy();
+        Squads squads = new Squads();
+        ArmyHierarchy.ArmyNode army = hierarchy.ensureArmy(52, "Army", "player", "realm");
+        ArmyHierarchy.Corps corps = hierarchy.createCorps(army.ref, "Corps");
+        Squads.Squad hold = squads.create("player", "Hold", List.of("hold-unit"));
+        Squads.Squad flank = squads.create("player", "Flank", List.of("flank-unit"));
+        Squads.Squad reserve = squads.create("player", "Reserve", List.of("reserve-unit"));
+        assertTrue(hierarchy.assignSquad(corps.id, hold.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, flank.id, squads));
+        assertTrue(hierarchy.assignSquad(corps.id, reserve.id, squads));
+        var positions = List.of(new CommanderTactics.SquadPosition(hold.id, 4, 2),
+                new CommanderTactics.SquadPosition(flank.id, 12, 2),
+                new CommanderTactics.SquadPosition(reserve.id, 30, 2));
+        hierarchy.ensureCoordinationPlan(hold.id, positions, 18, 9);
+        var promoted = hierarchy.activateReserve(hold.id, "Линия перегружена", 7, 3);
+        assertNotNull(promoted);
+        assertEquals(7, promoted.targetX());
+        assertEquals(3, promoted.targetZ());
+        assertEquals(18, promoted.threatX());
+        assertEquals(9, promoted.threatZ());
+    }
+
+    @Test
+    void participantReceiptsSurviveSquadSaveAndRestore() {
+        Squads squads = new Squads();
+        Squads.MemberRef external = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB,
+                "external:guard-1");
+        Squads.Squad squad = squads.createMixed("player", "Mixed", List.of("troop-1"), List.of(external));
+        squads.command(squad.id, Squads.Order.move(20, 25), false);
+        long generation = squad.orderGeneration();
+        squads.setParticipantFeedback(squad.id, external, generation,
+                new Squads.ParticipantFeedback("COMPLETED", "Позиция занята",
+                        true, false, false, 0.25, generation));
+
+        String saved = squads.toJson();
+        Squads restored = new Squads();
+        restored.fromJson(saved);
+        Squads.Squad restoredSquad = restored.get(squad.id);
+        assertNotNull(restoredSquad);
+        var receipt = restoredSquad.participantFeedback.get(external);
+        assertNotNull(receipt);
+        assertEquals("COMPLETED", receipt.state());
+        assertEquals("Позиция занята", receipt.reason());
+        assertEquals(generation, receipt.generation());
+        assertTrue(restored.nonTroopParticipantsComplete(restoredSquad, Squads.Kind.MOVE));
+        assertTrue(restored.nonTroopParticipantsSucceeded(restoredSquad, Squads.Kind.MOVE));
+    }
+
+    @Test
+    void nonTerminalParticipantReceiptRestartsAsWaitingForAdapterRebind() {
+        Squads squads = new Squads();
+        Squads.MemberRef worker = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker:mill-1");
+        Squads.Squad squad = squads.createMixed("player", "Workers", List.of("troop-2"), List.of(worker));
+        squads.command(squad.id, Squads.Order.move(30, 35), false);
+        long generation = squad.orderGeneration();
+        squads.setParticipantFeedback(squad.id, worker, generation,
+                new Squads.ParticipantFeedback("EXECUTING", "Маршрут построен",
+                        true, true, false, 5.0, generation));
+
+        Squads restored = new Squads();
+        restored.fromJson(squads.toJson());
+        var receipt = restored.get(squad.id).participantFeedback.get(worker);
+        assertNotNull(receipt);
+        assertEquals("WAITING", receipt.state());
+        assertFalse(receipt.loaded());
+        assertEquals(generation, receipt.generation());
+        assertFalse(restored.nonTroopParticipantsComplete(restored.get(squad.id), Squads.Kind.MOVE));
+    }
+
+    @Test
     void directDivisionOrderDoesNotLeakIntoSiblingDivision() {
         ArmyHierarchy hierarchy = new ArmyHierarchy();
         Squads squads = new Squads();
