@@ -30,10 +30,22 @@ public final class SettleClient {
             dev.worldforge.settle.SettlementMap map = m.get("map") instanceof String json ? dev.worldforge.settle.SettlementMap.fromJson(json) : new dev.worldforge.settle.SettlementMap();
             List<dev.worldforge.settle.ResidentRow> residents = m.get("residents") instanceof String json
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
+            java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
+            if (m.get("construction_sites") instanceof List<?> sites) for (Object raw : sites) {
+                if (!(raw instanceof Map<?, ?> row) || !(row.get("uid") instanceof Number uid)) continue;
+                int placed = row.get("placed") instanceof Number n ? n.intValue() : 0;
+                int total = row.get("total") instanceof Number n ? n.intValue() : 0;
+                int builders = row.get("builders") instanceof Number n ? n.intValue() : 0;
+                String waiting = row.get("waiting") instanceof String value ? value : "";
+                String status = (total > 0 ? placed + "/" + total + " блоков" : "физическая схема не загружена")
+                        + " · строителей " + builders + (waiting.isBlank() ? "" : " · " + waiting);
+                constructionStatus.put(uid.intValue(), status);
+            }
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
+                sc.setConstructionStatus(constructionStatus);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
