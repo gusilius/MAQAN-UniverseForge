@@ -119,7 +119,8 @@ public final class CommandMode {
     /** Server-authored clearance tasks mirrored into the RTS world overlay. */
     public record ConstructionClearanceMarker(int x, int y, int z, String worker,
                                               String role, String mode, int progress,
-                                              double workerX, double workerY, double workerZ) {}
+                                              double workerX, double workerY, double workerZ,
+                                              int priority, String block) {}
     private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
     public static void setConstructionClearanceMarkers(List<?> rawMarkers) {
         if (rawMarkers == null || rawMarkers.isEmpty()) {
@@ -145,7 +146,10 @@ public final class CommandMode {
                     || Math.abs(wx - bx) > 256 || Math.abs(wz - bz) > 256 || Math.abs(wy - by) > 128) {
                 wx = bx + 0.5D; wy = by; wz = bz + 0.5D;
             }
-            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz));
+            int priority = row.get("priority") instanceof Number value
+                    ? net.minecraft.util.Mth.clamp(value.intValue(), 1, 9) : 5;
+            String block = row.get("block") instanceof String value ? value : "препятствие";
+            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz, priority, block));
             if (parsed.size() >= 128) break;
         }
         CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
