@@ -120,11 +120,27 @@ public final class CommandMode {
     public record ConstructionClearanceMarker(int x, int y, int z, String worker,
                                               String role, String mode, int progress) {}
     private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
-    public static void setConstructionClearanceMarkers(List<ConstructionClearanceMarker> markers) {
-        CONSTRUCTION_CLEARANCE = markers == null ? List.of() : List.copyOf(markers.stream()
-                .filter(marker -> marker != null && Math.abs(marker.x()) <= 30_000_000
-                        && Math.abs(marker.z()) <= 30_000_000 && marker.y() >= -2048 && marker.y() <= 4096)
-                .limit(128).toList());
+    public static void setConstructionClearanceMarkers(List<?> rawMarkers) {
+        if (rawMarkers == null || rawMarkers.isEmpty()) {
+            CONSTRUCTION_CLEARANCE = List.of();
+            return;
+        }
+        List<ConstructionClearanceMarker> parsed = new ArrayList<>();
+        for (Object raw : rawMarkers) {
+            if (!(raw instanceof Map<?, ?> row)
+                    || !(row.get("x") instanceof Number x) || !(row.get("y") instanceof Number y)
+                    || !(row.get("z") instanceof Number z)) continue;
+            int bx = x.intValue(), by = y.intValue(), bz = z.intValue();
+            if (Math.abs(bx) > 30_000_000 || Math.abs(bz) > 30_000_000 || by < -2048 || by > 4096) continue;
+            String worker = row.get("worker") instanceof String value ? value : "Рабочий";
+            String role = row.get("role") instanceof String value ? value : "специалист";
+            String mode = row.get("mode") instanceof String value ? value : "расчистка";
+            int progress = row.get("progress") instanceof Number value
+                    ? net.minecraft.util.Mth.clamp(value.intValue(), 0, 100) : 0;
+            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress));
+            if (parsed.size() >= 128) break;
+        }
+        CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
     }
     static void setConstructionGhost(List<BuildGhostBlock> blocks, boolean valid) {
         BUILD_GHOST = blocks == null || blocks.isEmpty() ? List.of() : List.copyOf(blocks);
