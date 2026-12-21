@@ -1541,7 +1541,23 @@ public final class CommandMode {
                 if (!isChunkLoaded(mc.level, pos)) continue;
                 pose.pushPose();
                 pose.translate(pos.getX(), pos.getY(), pos.getZ());
-                drawGhostCube(vertices, pose.last().pose(), red, green, blue, alpha);
+                // Use the actual block state's collision shape: stairs, slabs, walls,
+                // fences and other non-cubic blocks no longer appear as full cubes.
+                var shape = ghost.state().getShape(mc.level, pos);
+                List<AABB> boxes = shape.toAabbs();
+                if (boxes.isEmpty()) {
+                    // Non-colliding blocks (plants, torches, etc.) retain a readable
+                    // placement volume rather than disappearing from the preview.
+                    drawGhostBox(vertices, pose.last().pose(), red, green, blue, alpha,
+                            0, 0, 0, 1, 1, 1);
+                } else {
+                    int shapeParts = Math.min(12, boxes.size());
+                    for (int part = 0; part < shapeParts; part++) {
+                        AABB box = boxes.get(part);
+                        drawGhostBox(vertices, pose.last().pose(), red, green, blue, alpha,
+                                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+                    }
+                }
                 pose.popPose();
                 if (++drawn >= 1024) break;
             }
@@ -1549,14 +1565,18 @@ public final class CommandMode {
             buffers.endBatch(type);
         }
 
-        private static void drawGhostCube(VertexConsumer out, org.joml.Matrix4f matrix,
-                                          float r, float g, float b, int a) {
-            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 1,0,0, 1,0,1, 0,0,1);
-            ghostQuad(out, matrix, r,g,b,a, 0,1,0, 0,1,1, 1,1,1, 1,1,0);
-            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 0,1,0, 1,1,0, 1,0,0);
-            ghostQuad(out, matrix, r,g,b,a, 0,0,1, 1,0,1, 1,1,1, 0,1,1);
-            ghostQuad(out, matrix, r,g,b,a, 0,0,0, 0,0,1, 0,1,1, 0,1,0);
-            ghostQuad(out, matrix, r,g,b,a, 1,0,0, 1,1,0, 1,1,1, 1,0,1);
+        private static void drawGhostBox(VertexConsumer out, org.joml.Matrix4f matrix,
+                                          float r, float g, float b, int a,
+                                          double minX, double minY, double minZ,
+                                          double maxX, double maxY, double maxZ) {
+            float x0=(float)minX, y0=(float)minY, z0=(float)minZ;
+            float x1=(float)maxX, y1=(float)maxY, z1=(float)maxZ;
+            ghostQuad(out, matrix, r,g,b,a, x0,y0,z0, x1,y0,z0, x1,y0,z1, x0,y0,z1);
+            ghostQuad(out, matrix, r,g,b,a, x0,y1,z0, x0,y1,z1, x1,y1,z1, x1,y1,z0);
+            ghostQuad(out, matrix, r,g,b,a, x0,y0,z0, x0,y1,z0, x1,y1,z0, x1,y0,z0);
+            ghostQuad(out, matrix, r,g,b,a, x0,y0,z1, x1,y0,z1, x1,y1,z1, x0,y1,z1);
+            ghostQuad(out, matrix, r,g,b,a, x0,y0,z0, x0,y0,z1, x0,y1,z1, x0,y1,z0);
+            ghostQuad(out, matrix, r,g,b,a, x1,y0,z0, x1,y1,z0, x1,y1,z1, x1,y0,z1);
         }
 
         private static void ghostQuad(VertexConsumer out, org.joml.Matrix4f matrix,
