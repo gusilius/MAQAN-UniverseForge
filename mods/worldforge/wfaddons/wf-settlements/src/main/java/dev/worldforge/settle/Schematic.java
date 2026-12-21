@@ -27,6 +27,70 @@ public final class Schematic {
 
     public int index(int x, int y, int z) { return x + z * sx + y * sx * sz; }
 
+    /** Returns the exact palette state at a local coordinate, including mod namespace and properties. */
+    public String stateAt(int x, int y, int z) {
+        checkPosition(x, y, z);
+        return palette.get(cells[index(x, y, z)]);
+    }
+
+    /** Immutable editor operation: place/replace one exact registry state in the schematic. */
+    public Schematic withBlockState(int x, int y, int z, String state) {
+        checkPosition(x, y, z);
+        if (state == null || state.isBlank()) throw new IllegalArgumentException("Block state is empty");
+        List<String> nextPalette = new ArrayList<>(palette);
+        int paletteIndex = nextPalette.indexOf(state);
+        if (paletteIndex < 0) {
+            paletteIndex = nextPalette.size();
+            nextPalette.add(state);
+        }
+        int[] nextCells = cells.clone();
+        nextCells[index(x, y, z)] = paletteIndex;
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Immutable editor operation: erase one cell to air without shifting other coordinates. */
+    public Schematic withoutBlock(int x, int y, int z) {
+        checkPosition(x, y, z);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = -1;
+        for (int i = 0; i < nextPalette.size(); i++) {
+            if (isAir(nextPalette.get(i))) { air = i; break; }
+        }
+        if (air < 0) {
+            air = nextPalette.size();
+            nextPalette.add("minecraft:air");
+        }
+        int[] nextCells = cells.clone();
+        nextCells[index(x, y, z)] = air;
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Returns a copy containing only the selected vertical layer; all other cells become air. */
+    public Schematic onlyLayer(int y) {
+        if (y < 0 || y >= sy) throw new IndexOutOfBoundsException("Layer y=" + y);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = -1;
+        for (int i = 0; i < nextPalette.size(); i++) {
+            if (isAir(nextPalette.get(i))) { air = i; break; }
+        }
+        if (air < 0) {
+            air = nextPalette.size();
+            nextPalette.add("minecraft:air");
+        }
+        int[] nextCells = cells.clone();
+        int layerSize = sx * sz;
+        for (int layer = 0; layer < sy; layer++) {
+            if (layer == y) continue;
+            Arrays.fill(nextCells, layer * layerSize, (layer + 1) * layerSize, air);
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    private void checkPosition(int x, int y, int z) {
+        if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz)
+            throw new IndexOutOfBoundsException("Schematic position " + x + "," + y + "," + z);
+    }
+
     /** Число блоков, которые нужно положить (без воздуха). */
     public int solidCount() {
         boolean[] air = airFlags();
