@@ -65,6 +65,65 @@ public final class Schematic {
         return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
     }
 
+    /** Returns a copy containing only the inclusive vertical layer range [fromY, toY]. */
+    public Schematic onlyLayers(int fromY, int toY) {
+        if (fromY < 0 || toY < fromY || toY >= sy)
+            throw new IndexOutOfBoundsException("Schematic layer range " + fromY + ".." + toY);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = airIndex(nextPalette);
+        int[] nextCells = cells.clone();
+        int layerSize = sx * sz;
+        for (int y = 0; y < sy; y++) {
+            if (y >= fromY && y <= toY) continue;
+            Arrays.fill(nextCells, y * layerSize, (y + 1) * layerSize, air);
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Replace every exact matching block state in a cuboid (inclusive coordinates). */
+    public Schematic replaceBox(int x1, int y1, int z1, int x2, int y2, int z2,
+                                String expectedState, String replacementState) {
+        checkBox(x1, y1, z1, x2, y2, z2);
+        if (expectedState == null || replacementState == null || replacementState.isBlank())
+            throw new IllegalArgumentException("Block states must be provided");
+        List<String> nextPalette = new ArrayList<>(palette);
+        int replacement = nextPalette.indexOf(replacementState);
+        if (replacement < 0) {
+            replacement = nextPalette.size();
+            nextPalette.add(replacementState);
+        }
+        int[] nextCells = cells.clone();
+        for (int y = y1; y <= y2; y++) for (int z = z1; z <= z2; z++) for (int x = x1; x <= x2; x++) {
+            int at = index(x, y, z);
+            if (palette.get(cells[at]).equals(expectedState)) nextCells[at] = replacement;
+        }
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    /** Clear an inclusive cuboid while preserving dimensions and all cells outside it. */
+    public Schematic clearBox(int x1, int y1, int z1, int x2, int y2, int z2) {
+        checkBox(x1, y1, z1, x2, y2, z2);
+        List<String> nextPalette = new ArrayList<>(palette);
+        int air = airIndex(nextPalette);
+        int[] nextCells = cells.clone();
+        for (int y = y1; y <= y2; y++) for (int z = z1; z <= z2; z++)
+            Arrays.fill(nextCells, index(x1, y, z), index(x2, y, z) + 1, air);
+        return new Schematic(format, sx, sy, sz, nextPalette, nextCells);
+    }
+
+    private static int airIndex(List<String> palette) {
+        for (int i = 0; i < palette.size(); i++) if (isAir(palette.get(i))) return i;
+        int air = palette.size();
+        palette.add("minecraft:air");
+        return air;
+    }
+
+    private void checkBox(int x1, int y1, int z1, int x2, int y2, int z2) {
+        checkPosition(x1, y1, z1);
+        checkPosition(x2, y2, z2);
+        if (x2 < x1 || y2 < y1 || z2 < z1) throw new IllegalArgumentException("Invalid schematic cuboid");
+    }
+
     /** Returns a copy containing only the selected vertical layer; all other cells become air. */
     public Schematic onlyLayer(int y) {
         if (y < 0 || y >= sy) throw new IndexOutOfBoundsException("Layer y=" + y);
