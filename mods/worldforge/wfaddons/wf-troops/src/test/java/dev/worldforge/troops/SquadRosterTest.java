@@ -812,6 +812,7 @@ class SquadRosterTest {
         Squads.Squad squad = squads.create("owner", "Front", java.util.List.of("fallen", "survivor"));
         squads.command(squad.id, Squads.Order.move(10, 20), false);
         assertTrue(squads.recordTroopTerminalReceipt("fallen", "DEAD", "Погиб на позиции"));
+        long deathGeneration = squad.orderGeneration();
         squads.remove("fallen");
 
         // A later order advances the active command generation but must not erase
@@ -829,6 +830,8 @@ class SquadRosterTest {
         assertNotNull(receipt);
         assertEquals("DEAD", receipt.state());
         assertEquals("Погиб на позиции", receipt.reason());
-        assertEquals(loaded.orderGeneration(), receipt.generation());
+        assertEquals(deathGeneration, receipt.generation());
+        assertTrue(receipt.generation() < loaded.orderGeneration(),
+                "historical death receipt must retain the command generation in which death occurred");
     }
 }
