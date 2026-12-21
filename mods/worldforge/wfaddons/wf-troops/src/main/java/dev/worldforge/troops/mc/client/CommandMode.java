@@ -108,8 +108,9 @@ public final class CommandMode {
     }
     static Vec3 marker;
     static long markerUntil;
-    record BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed) {
-        BuildGhostBlock(BlockPos pos, BlockState state) { this(pos, state, false); }
+    record BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed, boolean empty) {
+        BuildGhostBlock(BlockPos pos, BlockState state) { this(pos, state, false, false); }
+        BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed) { this(pos, state, obstructed, false); }
     }
     private static volatile List<BuildGhostBlock> BUILD_GHOST = List.of();
     private static volatile boolean BUILD_GHOST_VALID = true;
@@ -1626,6 +1627,7 @@ public final class CommandMode {
             var buffers = mc.renderBuffers().bufferSource();
             RenderType type = RenderType.debugQuads();
             VertexConsumer vertices = buffers.getBuffer(type);
+            VertexConsumer lineVertices = buffers.getBuffer(RenderType.lines());
             int alpha = BUILD_GHOST_ALPHA;
             pose.pushPose();
             pose.translate(-camera.x, -camera.y, -camera.z);
@@ -1641,19 +1643,23 @@ public final class CommandMode {
                 float red = ((rgb >> 16) & 255) / 255.0F;
                 float green = ((rgb >> 8) & 255) / 255.0F;
                 float blue = (rgb & 255) / 255.0F;
-                var shape = ghost.state().getShape(mc.level, pos);
-                List<AABB> boxes = shape.toAabbs();
-                if (boxes.isEmpty()) {
-                    // Non-colliding blocks (plants, torches, etc.) retain a readable
-                    // placement volume rather than disappearing from the preview.
-                    drawGhostBox(vertices, pose.last().pose(), red, green, blue, alpha,
-                            0, 0, 0, 1, 1, 1);
+                if (ghost.empty()) {
+                    // Empty voxel is a wireframe volume, not a fake solid block.
+                    drawGhostWireBox(lineVertices, pose.last().pose(), 0.25F, 0.82F, 1.0F,
+                            Math.max(48, alpha / 2), 0.03, 0.03, 0.03, 0.97, 0.97, 0.97);
                 } else {
-                    int shapeParts = Math.min(12, boxes.size());
-                    for (int part = 0; part < shapeParts; part++) {
-                        AABB box = boxes.get(part);
+                    var shape = ghost.state().getShape(mc.level, pos);
+                    List<AABB> boxes = shape.toAabbs();
+                    if (boxes.isEmpty()) {
                         drawGhostBox(vertices, pose.last().pose(), red, green, blue, alpha,
-                                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+                                0, 0, 0, 1, 1, 1);
+                    } else {
+                        int shapeParts = Math.min(12, boxes.size());
+                        for (int part = 0; part < shapeParts; part++) {
+                            AABB box = boxes.get(part);
+                            drawGhostBox(vertices, pose.last().pose(), red, green, blue, alpha,
+                                    box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+                        }
                     }
                 }
                 pose.popPose();
@@ -1734,6 +1740,28 @@ public final class CommandMode {
             }
             pose.popPose();
             buffers.endBatch(type);
+            buffers.endBatch(RenderType.lines());
+        }
+
+        private static void drawGhostWireBox(VertexConsumer out, org.joml.Matrix4f matrix,
+                                                float r, float g, float b, int a,
+                                                double minX, double minY, double minZ,
+                                                double maxX, double maxY, double maxZ) {
+            float x0=(float)minX, y0=(float)minY, z0=(float)minZ;
+            float x1=(float)maxX, y1=(float)maxY, z1=(float)maxZ;
+            ghostLine(out,matrix,r,g,b,a,x0,y0,z0,x1,y0,z0); ghostLine(out,matrix,r,g,b,a,x1,y0,z0,x1,y0,z1);
+            ghostLine(out,matrix,r,g,b,a,x1,y0,z1,x0,y0,z1); ghostLine(out,matrix,r,g,b,a,x0,y0,z1,x0,y0,z0);
+            ghostLine(out,matrix,r,g,b,a,x0,y1,z0,x1,y1,z0); ghostLine(out,matrix,r,g,b,a,x1,y1,z0,x1,y1,z1);
+            ghostLine(out,matrix,r,g,b,a,x1,y1,z1,x0,y1,z1); ghostLine(out,matrix,r,g,b,a,x0,y1,z1,x0,y1,z0);
+            ghostLine(out,matrix,r,g,b,a,x0,y0,z0,x0,y1,z0); ghostLine(out,matrix,r,g,b,a,x1,y0,z0,x1,y1,z0);
+            ghostLine(out,matrix,r,g,b,a,x1,y0,z1,x1,y1,z1); ghostLine(out,matrix,r,g,b,a,x0,y0,z1,x0,y1,z1);
+        }
+
+        private static void ghostLine(VertexConsumer out, org.joml.Matrix4f matrix,
+                                      float r,float g,float b,int a,
+                                      float x1,float y1,float z1,float x2,float y2,float z2) {
+            out.vertex(matrix,x1,y1,z1).color(r,g,b,a).normal(0.0F,1.0F,0.0F).endVertex();
+            out.vertex(matrix,x2,y2,z2).color(r,g,b,a).normal(0.0F,1.0F,0.0F).endVertex();
         }
 
         private static void drawGhostBox(VertexConsumer out, org.joml.Matrix4f matrix,
