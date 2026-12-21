@@ -120,7 +120,7 @@ public final class CommandMode {
     public record ConstructionClearanceMarker(int x, int y, int z, String worker,
                                               String role, String mode, int progress,
                                               double workerX, double workerY, double workerZ,
-                                              int priority, String block, int siteUid) {}
+                                              int priority, String block, int siteUid, String workerUuid) {}
     private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
     private static volatile BlockPos SELECTED_CLEARANCE = null;
     public static List<ConstructionClearanceMarker> constructionClearanceMarkers() { return CONSTRUCTION_CLEARANCE; }
@@ -165,14 +165,15 @@ public final class CommandMode {
                     ? net.minecraft.util.Mth.clamp(value.intValue(), 1, 9) : 5;
             String block = row.get("block") instanceof String value ? value : "препятствие";
             int siteUid = row.get("site_uid") instanceof Number value ? value.intValue() : 0;
-            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz, priority, block, siteUid));
+            String workerUuid = row.get("worker_uuid") instanceof String value ? value : "";
+            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz, priority, block, siteUid, workerUuid));
             if (parsed.size() >= 128) break;
         }
         CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
     }
     public record ConstructionBuilderMarker(String worker, String role,
                                              double x, double y, double z,
-                                             double targetX, double targetY, double targetZ) {}
+                                             double targetX, double targetY, double targetZ, String workerUuid) {}
     private static volatile List<ConstructionBuilderMarker> CONSTRUCTION_BUILDERS = List.of();
     public static void setConstructionBuilderMarkers(List<?> rawBuilders) {
         if (rawBuilders == null || rawBuilders.isEmpty()) {
@@ -193,7 +194,8 @@ public final class CommandMode {
                     || Math.abs(ty - y.doubleValue()) > 128) continue;
             String worker = row.get("worker") instanceof String value ? value : "Строитель";
             String role = row.get("role") instanceof String value ? value : "builder";
-            parsed.add(new ConstructionBuilderMarker(worker, role, x.doubleValue(), y.doubleValue(), z.doubleValue(), tx, ty, tz));
+            String workerUuid = row.get("worker_uuid") instanceof String value ? value : "";
+            parsed.add(new ConstructionBuilderMarker(worker, role, x.doubleValue(), y.doubleValue(), z.doubleValue(), tx, ty, tz, workerUuid));
             if (parsed.size() >= 64) break;
         }
         CONSTRUCTION_BUILDERS = List.copyOf(parsed);
