@@ -829,6 +829,7 @@ class SquadRosterTest {
         Squads.ParticipantFeedback receipt = loaded.participantFeedback.get(fallen);
         assertNotNull(receipt);
         assertEquals("DEAD", receipt.state());
+        assertTrue(receipt.terminal(), "death is a terminal lifecycle receipt");
         assertEquals("Погиб на позиции", receipt.reason());
         assertEquals(deathGeneration, receipt.generation());
         assertTrue(receipt.generation() < loaded.orderGeneration(),
