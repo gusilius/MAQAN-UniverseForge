@@ -972,7 +972,7 @@ public final class Settlement {
             if (!"builder".equals(requestedRole)) return "";
             int occupied = assignedWith(building.uid, "builder")
                     - (worker.building == building.uid && worker.workRole().equals("builder") ? 1 : 0);
-            return occupied < building.def.builders ? "builder" : "";
+            return occupied < 32 ? "builder" : "";
         }
         if (building.state != Building.State.DONE || !building.def.jobs.containsKey(requestedRole)) return "";
         int occupied = assignedWith(building.uid, requestedRole)
