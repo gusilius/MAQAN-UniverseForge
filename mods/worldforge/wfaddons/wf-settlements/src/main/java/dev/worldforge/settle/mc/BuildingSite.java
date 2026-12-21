@@ -206,18 +206,27 @@ public final class BuildingSite {
             mode = "wood";
             roles = new String[]{"lumberjack"};
             label = "лесоруб";
-        } else if (obstruction.is(BlockTags.LEAVES) || obstruction.is(BlockTags.REPLACEABLE)) {
+        } else if (obstruction.is(BlockTags.LEAVES) || obstruction.is(BlockTags.FLOWERS)
+                || obstruction.is(BlockTags.SAPLINGS) || obstruction.is(BlockTags.CROPS)
+                || obstruction.is(Blocks.GRASS) || obstruction.is(Blocks.TALL_GRASS)
+                || obstruction.is(Blocks.FERN) || obstruction.is(Blocks.LARGE_FERN)
+                || obstruction.is(Blocks.DEAD_BUSH) || obstruction.is(Blocks.VINE)) {
             mode = "clear";
             roles = new String[]{"lumberjack", "builder"};
             label = "лесоруб или универсальный рабочий";
-        } else if (obstruction.is(BlockTags.BASE_STONE_OVERWORLD)
-                || obstruction.is(BlockTags.STONE_ORE_REPLACEABLES)
-                || obstruction.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES)
-                || obstruction.is(BlockTags.COAL_ORES) || obstruction.is(BlockTags.IRON_ORES)
+        } else if (obstruction.is(BlockTags.COAL_ORES) || obstruction.is(BlockTags.IRON_ORES)
                 || obstruction.is(BlockTags.COPPER_ORES) || obstruction.is(BlockTags.GOLD_ORES)
                 || obstruction.is(BlockTags.REDSTONE_ORES) || obstruction.is(BlockTags.LAPIS_ORES)
                 || obstruction.is(BlockTags.DIAMOND_ORES) || obstruction.is(BlockTags.EMERALD_ORES)) {
-            mode = "demolish";
+            mode = "ore";
+            roles = new String[]{"miner"};
+            label = "шахтёр";
+        } else if (obstruction.is(BlockTags.BASE_STONE_OVERWORLD)
+                || obstruction.is(Blocks.STONE) || obstruction.is(Blocks.DEEPSLATE)
+                || obstruction.is(Blocks.COBBLESTONE) || obstruction.is(Blocks.COBBLED_DEEPSLATE)
+                || obstruction.is(Blocks.ANDESITE) || obstruction.is(Blocks.DIORITE)
+                || obstruction.is(Blocks.GRANITE) || obstruction.is(Blocks.TUFF)) {
+            mode = "stone";
             roles = new String[]{"stonemason", "miner"};
             label = "каменщик или шахтёр";
         } else {
