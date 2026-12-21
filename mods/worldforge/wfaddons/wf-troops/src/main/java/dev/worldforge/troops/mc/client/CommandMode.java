@@ -1663,7 +1663,9 @@ public final class CommandMode {
                     }
                 }
                 pose.popPose();
-                if (++drawn >= 1024) break;
+                // Match the server's bounded preview payload. The old 1024 cap silently
+                // hid most of a valid 8192-voxel blueprint even when the client had received it.
+                if (++drawn >= 8192) break;
             }
             // Obstruction markers are anchored to the exact world block being cleared.
             // Red volume marks the obstacle; a green strip shows the worker's persisted progress.
