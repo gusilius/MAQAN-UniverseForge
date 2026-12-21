@@ -107,9 +107,11 @@ public final class BuildingSite {
                 }
                 BlockState previous=lv.getBlockState(pos);
                 if (!place(lv, pos, en.state())) {
-                    b.status = "препятствие на чертеже: расчистите блоки";
+                    String clearance = requestClearance(lv, c, b, pos, previous);
+                    b.status = clearance;
                     break;
                 }
+                releaseConstructionClearance(c, b.uid, pos);
                 if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")
                         &&!c.s.creativeConstructionBypass()){
                     MaterialPayment payment=consumeSchematicMaterial(lv,c,b,en.state());
@@ -186,6 +188,99 @@ public final class BuildingSite {
         building.progress = building.def.work;
         building.status = "готово (административное мгновенное строительство)";
         return true;
+    }
+
+    /**
+     * Route a blocking physical-world cell to an idle resident with the matching trade.
+     * The existing WFWorker executor performs pathing, tool checks, timed breaking and drops.
+     * Unknown/protected blocks are deliberately left for player review.
+     */
+    private static String requestClearance(ServerLevel level, Colony colony, Building building,
+                                           BlockPos pos, BlockState obstruction) {
+        if (level.getBlockEntity(pos) != null || obstruction.getDestroySpeed(level, pos) < 0.0F)
+            return "требуется решение игрока: защищённый или неразрушаемый блок";
+        String mode;
+        String[] roles;
+        String label;
+        if (obstruction.is(BlockTags.LOGS)) {
+            mode = "wood";
+            roles = new String[]{"lumberjack"};
+            label = "лесоруб";
+        } else if (obstruction.is(BlockTags.LEAVES) || obstruction.is(BlockTags.REPLACEABLE)) {
+            mode = "clear";
+            roles = new String[]{"lumberjack", "builder"};
+            label = "лесоруб или универсальный рабочий";
+        } else if (obstruction.is(BlockTags.BASE_STONE_OVERWORLD)
+                || obstruction.is(BlockTags.STONE_ORE_REPLACEABLES)
+                || obstruction.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES)
+                || obstruction.is(BlockTags.COAL_ORES) || obstruction.is(BlockTags.IRON_ORES)
+                || obstruction.is(BlockTags.COPPER_ORES) || obstruction.is(BlockTags.GOLD_ORES)
+                || obstruction.is(BlockTags.REDSTONE_ORES) || obstruction.is(BlockTags.LAPIS_ORES)
+                || obstruction.is(BlockTags.DIAMOND_ORES) || obstruction.is(BlockTags.EMERALD_ORES)) {
+            mode = "demolish";
+            roles = new String[]{"stonemason", "miner"};
+            label = "каменщик или шахтёр";
+        } else {
+            return "препятствие требует решения игрока: " + ForgeRegistries.BLOCKS.getKey(obstruction.getBlock());
+        }
+
+        int selectedRole = -1;
+        Worker selected = null;
+        double best = Double.MAX_VALUE;
+        for (Worker resident : colony.s.workers) {
+            if (resident.building != 0 || resident.manualOrder || resident.manualFollow || resident.manualHauler
+                    || resident.formationHold || !resident.lifeAction.isBlank()
+                    || colony.workOrders.containsKey(resident.id)) continue;
+            for (int roleIndex = 0; roleIndex < roles.length; roleIndex++) {
+                if (!resident.canPerform(roles[roleIndex])) continue;
+                double dx = colony.cx + resident.x - (pos.getX() + 0.5D);
+                double dz = colony.cz + resident.z - (pos.getZ() + 0.5D);
+                double distance = dx * dx + dz * dz;
+                if (distance < best) {
+                    best = distance;
+                    selected = resident;
+                    selectedRole = roleIndex;
+                }
+                break;
+            }
+        }
+        if (selected == null)
+            return "ожидает " + label + ": нет свободного специалиста; назначьте рабочего вручную";
+
+        Colony.WorkOrder order = new Colony.WorkOrder();
+        order.mode = mode;
+        order.x = pos.getX();
+        order.z = pos.getZ();
+        order.level = pos.getY();
+        order.radius = 0;
+        order.halfX = 0;
+        order.halfZ = 0;
+        order.constructionAssist = true;
+        order.constructionSiteUid = building.uid;
+        order.points.add(new Colony.WorkPoint(pos.getX(), pos.getY(), pos.getZ()));
+        colony.workOrders.put(selected.id, order);
+        selected.assignedProfession = roles[selectedRole];
+        selected.status = "расчищает площадку под постройку #" + building.uid;
+        return "ожидает расчистку: " + label + " · " + selected.name;
+    }
+
+    /** Release only our own exact-cell assist order after the obstruction has disappeared. */
+    private static void releaseConstructionClearance(Colony colony, int siteUid, BlockPos cleared) {
+        Iterator<Map.Entry<Integer, Colony.WorkOrder>> orders = colony.workOrders.entrySet().iterator();
+        while (orders.hasNext()) {
+            Map.Entry<Integer, Colony.WorkOrder> entry = orders.next();
+            Colony.WorkOrder order = entry.getValue();
+            if (!order.constructionAssist || order.constructionSiteUid != siteUid
+                    || order.points.size() != 1) continue;
+            Colony.WorkPoint point = order.points.get(0);
+            if (point.x() != cleared.getX() || point.y() != cleared.getY() || point.z() != cleared.getZ()) continue;
+            Worker resident = colony.s.worker(entry.getKey());
+            orders.remove();
+            if (resident != null && resident.building == 0) {
+                resident.assignedProfession = "";
+                resident.status = "расчистка завершена; возвращается к обычной работе";
+            }
+        }
     }
 
     private record MaterialPayment(WFWorker worker,String itemId,String resource,double amount) {}
