@@ -746,6 +746,8 @@ public final class CommandScreen extends Screen {
     private int previewSx = 1, previewSy = 1, previewSz = 1;
     private int ghostRotation, ghostHeight;
     private String latestBuildRequestId = "";
+    private int expectedPreviewOffset = 0;
+    private int previewTotal = 0;
     private boolean instantBuild, canInstantBuild;
     private String previewError = "";
     private int ghostAlpha = 92, ghostValidRgb = 0x55E69A, ghostInvalidRgb = 0xFF5555;
@@ -784,10 +786,14 @@ public final class CommandScreen extends Screen {
         try {
             Map<String, Object> m = (Map<String, Object>) Json.parse(json);
             String responseRequestId = String.valueOf(m.getOrDefault("requestId", ""));
-            // A delayed response for an older selection/rotation must never overwrite the
-            // currently requested preview or its catalogue snapshot.
-            if (latestBuildRequestId.isEmpty() || !latestBuildRequestId.equals(responseRequestId)) return;
-            defs.clear(); stock.clear(); taken.clear(); constructionGhosts.clear();
+            int responseOffset = m.get("previewOffset") instanceof Number n ? n.intValue() : 0;
+            // Reject delayed pages from an older selection/rotation and duplicate/out-of-order
+            // pages from the current request. Only the exact expected page may mutate the ghost.
+            if (latestBuildRequestId.isEmpty() || !latestBuildRequestId.equals(responseRequestId)
+                    || responseOffset != expectedPreviewOffset) return;
+            if (responseOffset == 0) {
+                defs.clear(); stock.clear(); taken.clear(); constructionGhosts.clear();
+            }
             buildError = "";
             if (m.get("error") != null) buildError = String.valueOf(m.get("error"));
             colName = String.valueOf(m.getOrDefault("colony", ""));
@@ -820,7 +826,10 @@ public final class CommandScreen extends Screen {
                 Map<String, Object> t = (Map<String, Object>) o;
                 taken.add(new BuildGhost.Rect(((Number) t.get("x")).doubleValue(), ((Number) t.get("z")).doubleValue(), ((Number) t.get("sx")).intValue(), ((Number) t.get("sz")).intValue()));
             }
-            previewBlocks.clear();
+            if (responseOffset == 0) {
+                previewBlocks.clear();
+                previewTotal = m.get("previewTotal") instanceof Number total ? Math.max(0, total.intValue()) : 0;
+            }
             previewError = m.get("previewError") == null ? "" : String.valueOf(m.get("previewError"));
             canInstantBuild = Boolean.TRUE.equals(m.get("canInstant"));
             if (m.get("previewSize") instanceof List<?> size && size.size() >= 3) {
@@ -839,7 +848,16 @@ public final class CommandScreen extends Screen {
                         ((Number) row.get("z")).intValue(), String.valueOf(row.get("block")), Map.copyOf(properties),
                         Boolean.TRUE.equals(row.get("empty"))));
             }
-            if (Boolean.TRUE.equals(m.get("previewTruncated"))) previewError = "Показаны первые 8192 блока схемы";
+            if (Boolean.TRUE.equals(m.get("previewTruncated"))) previewError = "Схема передана не полностью";
+            int nextOffset = responseOffset + (m.get("preview") instanceof List<?> page ? page.size() : 0);
+            if (Boolean.TRUE.equals(m.get("previewHasMore")) && nextOffset > responseOffset) {
+                expectedPreviewOffset = nextOffset;
+                sendBuildPreviewPage(nextOffset);
+            } else {
+                expectedPreviewOffset = 0;
+                if (previewTotal > 0 && previewBlocks.size() != previewTotal)
+                    previewError = "Получены не все ячейки чертежа: " + previewBlocks.size() + "/" + previewTotal;
+            }
             if (m.get("construction") instanceof List<?> blocks) for (Object o : blocks) {
                 if (!(o instanceof Map<?, ?> t)) continue;
                 constructionGhosts.add(new ConstructionGhost(
@@ -853,10 +871,16 @@ public final class CommandScreen extends Screen {
 
     private void requestBuilds() {
         latestBuildRequestId = java.util.UUID.randomUUID().toString();
-        CommandMode.send(new OrderPacket(OrderPacket.BUILD_LIST, List.of(), ghostRotation,
-                CommandMode.RIG.fx, CommandMode.RIG.fz, picked == null ? "" : picked.id(), false, 0,
-                latestBuildRequestId));
+        expectedPreviewOffset = 0;
+        previewTotal = 0;
+        sendBuildPreviewPage(0);
         refreshIn = 40;
+    }
+
+    private void sendBuildPreviewPage(int offset) {
+        CommandMode.send(new OrderPacket(OrderPacket.BUILD_LIST, List.of(), ghostRotation,
+                CommandMode.RIG.fx, CommandMode.RIG.fz, picked == null ? "" : picked.id(), false,
+                Math.max(0, offset), latestBuildRequestId));
     }
 
     private void toggleBuild() {
