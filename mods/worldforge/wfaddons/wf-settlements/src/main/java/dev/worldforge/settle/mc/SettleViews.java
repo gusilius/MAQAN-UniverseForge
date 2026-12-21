@@ -35,6 +35,28 @@ public final class SettleViews {
         } catch (RuntimeException ignored) { return ""; }
     }
 
+    /** Prefer the live canonical entity position; use the saved settlement projection only as a fallback. */
+    private static net.minecraft.world.phys.Vec3 workerPosition(ServerLevel level, Colony colony,
+                                                                 dev.worldforge.settle.Worker worker) {
+        if (level != null) {
+            String entityId = physicalEntityUuid(worker.person);
+            if (!entityId.isBlank()) {
+                try {
+                    net.minecraft.world.entity.Entity entity = level.getEntity(java.util.UUID.fromString(entityId));
+                    if (entity != null && entity.isAlive()) return entity.position();
+                } catch (IllegalArgumentException ignored) { }
+            }
+            int x = net.minecraft.util.Mth.floor(colony.cx + worker.x);
+            int z = net.minecraft.util.Mth.floor(colony.cz + worker.z);
+            net.minecraft.core.BlockPos probe = new net.minecraft.core.BlockPos(x, level.getMinBuildHeight(), z);
+            if (loaded(level, probe)) {
+                int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                return new net.minecraft.world.phys.Vec3(x + 0.5D, y, z + 0.5D);
+            }
+        }
+        return new net.minecraft.world.phys.Vec3(colony.cx + worker.x, 64.0D, colony.cz + worker.z);
+    }
+
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
@@ -97,9 +119,10 @@ public final class SettleViews {
                                 order.points.isEmpty() ? 0 : order.points.get(0).x(),
                                 order.points.isEmpty() ? 0 : order.points.get(0).y(),
                                 order.points.isEmpty() ? 0 : order.points.get(0).z())).getBlock().getName().getString());
-                task.put("worker_x", c.cx + resident.x);
-                task.put("worker_y", resident.y);
-                task.put("worker_z", c.cz + resident.z);
+                net.minecraft.world.phys.Vec3 workerPosition = workerPosition(colonyLevel, c, resident);
+                task.put("worker_x", workerPosition.x);
+                task.put("worker_y", workerPosition.y);
+                task.put("worker_z", workerPosition.z);
                 if (!order.points.isEmpty()) {
                     Colony.WorkPoint point = order.points.get(0);
                     task.put("x", point.x()); task.put("y", point.y()); task.put("z", point.z());
@@ -115,9 +138,10 @@ public final class SettleViews {
                 member.put("status", resident.status == null ? "" : resident.status);
                 member.put("worker_id", resident.id);
                 member.put("worker_uuid", physicalEntityUuid(resident.person));
-                member.put("x", c.cx + resident.x);
-                member.put("y", resident.y);
-                member.put("z", c.cz + resident.z);
+                net.minecraft.world.phys.Vec3 workerPosition = workerPosition(colonyLevel, c, resident);
+                member.put("x", workerPosition.x);
+                member.put("y", workerPosition.y);
+                member.put("z", workerPosition.z);
                 member.put("profession", resident.workRole());
                 if (plan != null && plan.valid() && site.placed < plan.blocks().size()) {
                     Blueprints.Entry next = plan.blocks().get(site.placed);
