@@ -102,6 +102,14 @@ final class BuildControl {
                         Map<String,Object> ghost = new LinkedHashMap<>();
                         ghost.put("x", entry.x()); ghost.put("y", entry.y()); ghost.put("z", entry.z());
                         ghost.put("block", ForgeRegistries.BLOCKS.getKey(entry.state().getBlock()).toString());
+                        Map<String, String> properties = new LinkedHashMap<>();
+                        for (var propertyEntry : entry.state().getValues().entrySet()) {
+                            net.minecraft.world.level.block.state.properties.Property property =
+                                    (net.minecraft.world.level.block.state.properties.Property) propertyEntry.getKey();
+                            Comparable value = (Comparable) propertyEntry.getValue();
+                            properties.put(property.getName(), property.getName(value));
+                        }
+                        ghost.put("properties", properties);
                         previewRows.add(ghost);
                     }
                     m.put("previewTruncated", preview.blocks().size() > limit);
