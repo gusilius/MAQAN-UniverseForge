@@ -35,6 +35,9 @@ public final class Colony {
     public static final class Site {
         public String def = "";
         public int x, y, z, sx, sy, sz, placed, durablePlaced;
+        /** Durable per-block material transaction. INTENT is deliberately fail-closed after an interrupted debit. */
+        public int materialTxnIndex = -1;
+        public String materialTxnStage = "";
         /** Runtime-only guard: persisted progress is reconciled against loaded physical blocks once. */
         public transient boolean worldReconciled;
         /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
@@ -290,7 +293,9 @@ public final class Colony {
             Site st = e.getValue();
             Map<String, Object> o = new LinkedHashMap<>();
             o.put("uid", e.getKey()); o.put("def", st.def);
-            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("durablePlaced", st.durablePlaced); o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
+            o.put("x", st.x); o.put("y", st.y); o.put("z", st.z); o.put("sx", st.sx); o.put("sy", st.sy); o.put("sz", st.sz); o.put("placed", st.placed); o.put("durablePlaced", st.durablePlaced);
+            o.put("materialTxnIndex", st.materialTxnIndex); o.put("materialTxnStage", st.materialTxnStage);
+            o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
             o.put("materialWait",st.materialWait);
             List<Object> borrowed = new ArrayList<>();
@@ -476,6 +481,11 @@ public final class Colony {
                 st.placed = ((Number) e.get("placed")).intValue();
                 st.durablePlaced = e.get("durablePlaced") instanceof Number checkpoint
                         ? Math.max(0, Math.min(st.placed, checkpoint.intValue())) : st.placed;
+                st.materialTxnIndex = e.get("materialTxnIndex") instanceof Number txnIndex
+                        ? Math.max(-1, txnIndex.intValue()) : -1;
+                st.materialTxnStage = e.get("materialTxnStage") instanceof String txnStage
+                        && (txnStage.equals("INTENT") || txnStage.equals("PAID")) ? txnStage : "";
+                if (st.materialTxnIndex < 0) st.materialTxnStage = "";
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
                 st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
