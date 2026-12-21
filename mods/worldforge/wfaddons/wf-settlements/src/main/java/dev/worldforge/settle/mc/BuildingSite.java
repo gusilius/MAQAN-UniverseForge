@@ -144,6 +144,14 @@ public final class BuildingSite {
                 WFWorker contributor = nearestBuilder(lv, c, b, pos);
                 if (contributor != null) contributor.recordConstructionBlocks(1);
             }
+            // Checkpoint bounded batches of confirmed world placements. This avoids losing
+            // several minutes of physical work while avoiding a disk write for every block.
+            if (site.placed - site.durablePlaced >= 8
+                    || (site.physicalPending && site.placed >= total)) {
+                int previousCheckpoint = site.durablePlaced;
+                site.durablePlaced = site.placed;
+                if (!SettleMod.saveDurably(lv.getServer())) site.durablePlaced = previousCheckpoint;
+            }
             if (site.physicalPending && site.placed >= total) {
                 b.paused = site.wasPaused;
                 b.status = b.paused ? "пауза" : (b.def.produces() ? "работает" : "готово");
@@ -306,6 +314,7 @@ public final class BuildingSite {
      */
     private static void reconcileClearedConstructionObstructions(ServerLevel level, Colony colony,
                                                                    Building building) {
+        int ordersBefore = colony.workOrders.size();
         List<BlockPos> cleared = new ArrayList<>();
         for (Map.Entry<Integer, Colony.WorkOrder> entry : colony.workOrders.entrySet()) {
             Colony.WorkOrder order = entry.getValue();
@@ -318,6 +327,7 @@ public final class BuildingSite {
             if (state.isAir() || state.canBeReplaced()) cleared.add(pos);
         }
         for (BlockPos pos : cleared) releaseConstructionClearance(colony, building.uid, pos);
+        if (colony.workOrders.size() != ordersBefore) SettleMod.saveDurably(level.getServer());
     }
 
     /** Cancel only construction-owned clearance orders whose building/site was removed. */
