@@ -21,6 +21,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import net.minecraft.resources.ResourceLocation;
@@ -5282,7 +5283,6 @@ public final class CommandScreen extends Screen {
         if (!ghostMsg.isEmpty()) { minecraft.player.displayClientMessage(Component.literal("Здесь нельзя: " + ghostMsg), true); return; }
         CommandMode.send(new OrderPacket(OrderPacket.BUILD, selectedWorkerIds(),
                 ghostRotation, ghostAt[0], ghostAt[1], picked.id(), instantBuild, ghostHeight));
-        requestBuilds();
         if (!keep) { picked = null; instantBuild = false; ghostHeight = 0; ghostRotation = 0; }
         requestBuilds();
     }
