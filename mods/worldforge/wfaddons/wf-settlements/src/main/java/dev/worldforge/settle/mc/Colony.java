@@ -35,6 +35,8 @@ public final class Colony {
     public static final class Site {
         public String def = "";
         public int x, y, z, sx, sy, sz, placed, durablePlaced;
+        /** Runtime-only guard: persisted progress is reconciled against loaded physical blocks once. */
+        public transient boolean worldReconciled;
         /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
         public int rotation;
         /** Blueprint indices placed by the player before the simulated builders reach them. */
