@@ -49,7 +49,10 @@ public final class SettleViews {
                 task.put("name", resident.name == null ? "Рабочий #" + resident.id : resident.name);
                 task.put("role", resident.workRole());
                 task.put("mode", order.mode == null ? "" : order.mode);
-                task.put("progress", Math.max(0, Math.min(240, order.clearanceProgress)));
+                int required = Math.max(0, Math.min(240, order.clearanceRequiredTicks));
+                task.put("progress", required > 0
+                        ? Math.max(0, Math.min(100, order.clearanceProgress * 100 / required)) : 0);
+                task.put("required_ticks", required);
                 if (!order.points.isEmpty()) {
                     Colony.WorkPoint point = order.points.get(0);
                     task.put("x", point.x()); task.put("y", point.y()); task.put("z", point.z());
