@@ -81,7 +81,8 @@ public class SettleScreen extends Screen {
 
     @Override
     public void tick() {
-        if (++refresh % 20 == 0) cmd.accept("wfsettle view panel");
+        if (++refresh % 20 == 0 && s != null && s.id != null && !s.id.isBlank())
+            cmd.accept("wfsettle view panel " + s.id);
     }
 
     @Override
