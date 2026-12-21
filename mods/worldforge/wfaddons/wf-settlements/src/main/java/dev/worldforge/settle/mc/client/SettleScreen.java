@@ -752,18 +752,6 @@ public class SettleScreen extends Screen {
             minZ = Math.min(minZ, b.z - b.def.sizeZ / 2.0);
             maxZ = Math.max(maxZ, b.z + b.def.sizeZ / 2.0);
         }
-        if (!selectedBuildDef.isBlank() && mx >= x && mx < x + cw && my >= top && my < top + h) {
-            Defs.Building ghost = s.defs.buildings.get(selectedBuildDef);
-            if (ghost != null && scale > 0.0001) {
-                double localX = (mx - originX) / scale, localZ = (my - originY) / scale;
-                int gw = Math.max(5, (int) Math.round(ghost.sizeX * scale));
-                int gh = Math.max(5, (int) Math.round(ghost.sizeZ * scale));
-                int gx = (int) Math.round(originX + localX * scale - gw / 2.0);
-                int gz = (int) Math.round(originY + localZ * scale - gh / 2.0);
-                g.fill(gx, gz, gx + gw, gz + gh, 0x6654D6A2);
-                g.renderOutline(gx, gz, gw, gh, 0xFF8AF0C0);
-            }
-        }
         for (Worker w : s.workers) {
             minX = Math.min(minX, w.x); maxX = Math.max(maxX, w.x);
             minZ = Math.min(minZ, w.z); maxZ = Math.max(maxZ, w.z);
@@ -877,6 +865,22 @@ public class SettleScreen extends Screen {
         int axisX = (int) Math.round(originX), axisY = (int) Math.round(originY);
         g.fill(axisX, top + 2, axisX + 1, top + h - 2, 0x665D8D78);
         g.fill(x + 2, axisY, x + cw - 2, axisY + 1, 0x665D8D78);
+
+        // Placement ghost is drawn only after map transform (origin/scale) has been calculated.
+        if (!selectedBuildDef.isBlank() && mx >= x + 2 && mx < x + cw - 2
+                && my >= top + 2 && my < top + h - 2 && scale > 0.0001) {
+            Defs.Building ghost = s.defs.buildings.get(selectedBuildDef);
+            if (ghost != null) {
+                double worldX = Math.floor((mx - originX) / scale + 0.5);
+                double worldZ = Math.floor((my - originY) / scale + 0.5);
+                int gw = Math.max(5, (int) Math.round(ghost.sizeX * scale));
+                int gh = Math.max(5, (int) Math.round(ghost.sizeZ * scale));
+                int gx = (int) Math.round(originX + worldX * scale - gw / 2.0);
+                int gz = (int) Math.round(originY + worldZ * scale - gh / 2.0);
+                g.fill(gx, gz, gx + gw, gz + gh, 0x6654D6A2);
+                g.renderOutline(gx, gz, gw, gh, 0xFF8AF0C0);
+            }
+        }
 
         for (Building b : s.buildings) {
             int bw = Math.max(6, (int) Math.round(b.def.sizeX * scale));
