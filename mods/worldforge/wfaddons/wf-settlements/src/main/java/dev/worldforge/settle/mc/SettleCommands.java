@@ -186,6 +186,70 @@ public final class SettleCommands {
                                             col.s.setProfession(w, p);
                                             return "Рабочий #" + w + " теперь " + col.s.defs.professionName(p);
                                         })))))
+                .then(Commands.literal("clearance").requires(SettleCommands::op)
+                        .then(Commands.literal("cancel")
+                                .then(Commands.argument("site", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                                .executes(c -> order(c, colony -> {
+                                                    int site = IntegerArgumentType.getInteger(c, "site");
+                                                    int workerId = IntegerArgumentType.getInteger(c, "worker");
+                                                    Colony.WorkOrder task = colony.workOrders.get(workerId);
+                                                    if (task == null || !task.constructionAssist || task.constructionSiteUid != site)
+                                                        throw new Settlement.OrderException("Задача расчистки не найдена или уже завершена");
+                                                    colony.workOrders.remove(workerId);
+                                                    Worker worker = colony.s.worker(workerId);
+                                                    if (worker != null && worker.building == 0) {
+                                                        worker.assignedProfession = "";
+                                                        worker.status = "расчистка отменена; ожидает назначения";
+                                                    }
+                                                    return "Расчистка здания #" + site + " отменена для " + (worker == null ? ("рабочего #" + workerId) : worker.name);
+                                                })))))
+                        .then(Commands.literal("priority")
+                                .then(Commands.argument("site", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("value", IntegerArgumentType.integer(1, 9))
+                                                        .executes(c -> order(c, colony -> {
+                                                            int site = IntegerArgumentType.getInteger(c, "site");
+                                                            int workerId = IntegerArgumentType.getInteger(c, "worker");
+                                                            int value = IntegerArgumentType.getInteger(c, "value");
+                                                            Colony.WorkOrder task = colony.workOrders.get(workerId);
+                                                            if (task == null || !task.constructionAssist || task.constructionSiteUid != site)
+                                                                throw new Settlement.OrderException("Задача расчистки не найдена или уже завершена");
+                                                            task.priority = value;
+                                                            return "Приоритет расчистки для рабочего #" + workerId + ": " + value;
+                                                        }))))))
+                        .then(Commands.literal("assign")
+                                .then(Commands.argument("site", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("from", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("to", IntegerArgumentType.integer(1))
+                                                        .executes(c -> order(c, colony -> {
+                                                            int site = IntegerArgumentType.getInteger(c, "site");
+                                                            int from = IntegerArgumentType.getInteger(c, "from");
+                                                            int to = IntegerArgumentType.getInteger(c, "to");
+                                                            Colony.WorkOrder task = colony.workOrders.get(from);
+                                                            Worker previous = colony.s.worker(from), replacement = colony.s.worker(to);
+                                                            if (task == null || !task.constructionAssist || task.constructionSiteUid != site)
+                                                                throw new Settlement.OrderException("Исходная задача расчистки не найдена");
+                                                            if (replacement == null || replacement.id == from)
+                                                                throw new Settlement.OrderException("Новый исполнитель не найден");
+                                                            if (replacement.building != 0 || replacement.manualOrder || replacement.manualFollow
+                                                                    || replacement.manualHauler || colony.workOrders.containsKey(to)
+                                                                    || (replacement.assignedProfession != null && !replacement.assignedProfession.isBlank()))
+                                                                throw new Settlement.OrderException("Новый исполнитель занят или уже имеет задание");
+                                                            String requiredRole = task.mode.equals("wood") ? "lumberjack" : "stonemason";
+                                                            if (!replacement.canPerform(requiredRole))
+                                                                throw new Settlement.OrderException("Рабочему не подходит профессия: требуется " + requiredRole);
+                                                            colony.workOrders.remove(from);
+                                                            colony.workOrders.put(to, task);
+                                                            replacement.assignedProfession = requiredRole;
+                                                            replacement.status = "расчищает площадку под постройку #" + site;
+                                                            if (previous != null && previous.building == 0) {
+                                                                previous.assignedProfession = "";
+                                                                previous.status = "расчистка передана другому специалисту";
+                                                            }
+                                                            return "Расчистка здания #" + site + " передана рабочему " + replacement.name
+                                                                    + "; сохранён прогресс " + task.clearanceProgress + "/" + task.clearanceRequiredTicks;
+                                                        })))))))
                 .then(Commands.literal("priority").requires(SettleCommands::op)
                         .then(Commands.argument("uid", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("n", IntegerArgumentType.integer(1, 9)).executes(c -> order(c, col -> {
