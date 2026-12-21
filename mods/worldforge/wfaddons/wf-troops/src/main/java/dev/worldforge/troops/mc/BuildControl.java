@@ -30,8 +30,14 @@ final class BuildControl {
 
     private BuildControl() {}
 
+    private static boolean mayBuild(ServerPlayer player, Colony colony) {
+        return WorkerControl.mayControl(player, colony) || player.isCreative()
+                || dev.worldforge.mod.WFPerm.trusted(player);
+    }
+
+
     /** Список зданий ближайшего поселения, склад и занятые места: клиент рисует меню и призрак с проверкой. */
-    static void sendList(ServerPlayer p, double x, double z) {
+    static void sendList(ServerPlayer p, double x, double z, String previewId, int rotation) {
         Colony c = SettleMod.nearest(p.serverLevel(), x, z);
         Map<String, Object> m = new LinkedHashMap<>();
         List<Object> units=new ArrayList<>();
@@ -54,7 +60,7 @@ final class BuildControl {
             WFNet.sendView(p, VIEW, Json.write(m));
             return;
         }
-        if (!WorkerControl.mayControl(p, c)) {
+        if (!mayBuild(p, c)) {
             m.put("error", "Это поселение вам не принадлежит");
             WFNet.sendView(p, VIEW, Json.write(m));
             return;
@@ -82,12 +88,32 @@ final class BuildControl {
         List<Object> taken = new ArrayList<>();
         for (Building b : c.s.buildings) taken.add(Map.of("x", c.worldX(b), "z", c.worldZ(b), "sx", b.def.sizeX, "sz", b.def.sizeZ));
         m.put("taken", taken);
+        if (previewId != null && !previewId.isBlank()) {
+            Defs.Building previewDef = SettleMod.DEFS.buildings.get(previewId);
+            if (previewDef != null) {
+                Blueprints.Plan preview = Blueprints.rotate(Blueprints.get(p.serverLevel(), previewDef), rotation);
+                List<Object> previewRows = new ArrayList<>();
+                if (preview != null && preview.valid()) {
+                    int limit = Math.min(8192, preview.blocks().size());
+                    for (int i = 0; i < limit; i++) {
+                        Blueprints.Entry entry = preview.blocks().get(i);
+                        Map<String,Object> ghost = new LinkedHashMap<>();
+                        ghost.put("x", entry.x()); ghost.put("y", entry.y()); ghost.put("z", entry.z());
+                        ghost.put("block", ForgeRegistries.BLOCKS.getKey(entry.state().getBlock()).toString());
+                        previewRows.add(ghost);
+                    }
+                    m.put("previewTruncated", preview.blocks().size() > limit);
+                } else if (preview != null) m.put("previewError", preview.error());
+                m.put("preview", previewRows);
+                m.put("previewSize", preview == null ? List.of(1,1,1) : List.of(preview.sx(),preview.sy(),preview.sz()));
+            }
+        }
         List<Object> construction = new ArrayList<>();
         List<Object> constructionProgress = new ArrayList<>();
         for (Building building : c.s.buildings) {
             Colony.Site site = c.sites.get(building.uid);
             if (site == null || (building.state != Building.State.BUILDING && !site.physicalPending)) continue;
-            Blueprints.Plan plan = Blueprints.get(p.serverLevel(), building.def);
+            Blueprints.Plan plan = BuildingSite.orientedPlan(p.serverLevel(), building, site);
             if (!plan.valid() || plan.blocks().isEmpty()) {
                 m.put("constructionError", plan.error() == null || plan.error().isBlank()
                         ? "Чертёж не содержит доступных блоков" : plan.error());
@@ -117,15 +143,22 @@ final class BuildControl {
     }
 
     /** Закладывает здание с центром в (wx, wz) и отправляет выбранных рабочих его строить. Возвращает сообщение игроку. */
-    static ActionResult place(ServerPlayer p, String defId, int wx, int wz, List<String> workerIds) {
+    static ActionResult place(ServerPlayer p, String defId, int wx, int wz,
+                              List<String> workerIds, int rotation, int yOffset) {
         Colony c = SettleMod.nearest(p.serverLevel(), wx, wz);
         if (c == null) return ActionResult.fail("Рядом нет поселения");
-        if (!WorkerControl.mayControl(p, c)) return ActionResult.fail("Это поселение вам не принадлежит");
+        if (!mayBuild(p, c)) return ActionResult.fail("Это поселение вам не принадлежит");
         Building b;
         try {
             b = c.s.place(defId, wx - c.cx, wz - c.cz);
         } catch (Settlement.OrderException ex) {
             return ActionResult.fail(ex.getMessage());
+        }
+        int ground = p.serverLevel().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
+        int baseY = Math.max(p.serverLevel().getMinBuildHeight() + 1, ground - 1 + Math.max(-64, Math.min(64, yOffset)));
+        if (!dev.worldforge.settle.mc.BuildingSite.initializeSite(p.serverLevel(), c, b, wx, baseY, wz, rotation)) {
+            c.s.cancel(b.uid);
+            return ActionResult.fail("Площадка недоступна: чанк не загружен, схема повреждена или блоки пересекают препятствие");
         }
         int builders = 0;
         Set<Integer> assigned = new LinkedHashSet<>();
