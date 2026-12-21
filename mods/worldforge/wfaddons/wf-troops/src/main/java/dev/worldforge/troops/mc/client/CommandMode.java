@@ -1664,13 +1664,13 @@ public final class CommandMode {
                     double ry = task.workerY() + dy * t - camera.y;
                     double rz = task.workerZ() + dz * t - camera.z;
                     pose.pushPose();
-                    pose.translate(rx, ry, rz);
+                    pose.translate(task.workerX() + dx * t, task.workerY() + dy * t, task.workerZ() + dz * t);
                     drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 190,
                             -0.07, -0.07, -0.07, 0.07, 0.07, 0.07);
                     pose.popPose();
                 }
                 pose.pushPose();
-                pose.translate(task.workerX() - camera.x, task.workerY() - camera.y, task.workerZ() - camera.z);
+                pose.translate(task.workerX(), task.workerY(), task.workerZ());
                 drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 210,
                         -0.22, 0.02, -0.22, 0.22, 1.85, 0.22);
                 pose.popPose();
@@ -1690,19 +1690,18 @@ public final class CommandMode {
                 for (int segment = 0; segment <= segments; segment += 2) {
                     double t = segment / (double) segments;
                     pose.pushPose();
-                    pose.translate(builder.x() + dx * t - camera.x,
-                            builder.y() + dy * t - camera.y, builder.z() + dz * t - camera.z);
+                    pose.translate(builder.x() + dx * t, builder.y() + dy * t, builder.z() + dz * t);
                     drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 185,
                             -0.055, -0.055, -0.055, 0.055, 0.055, 0.055);
                     pose.popPose();
                 }
                 pose.pushPose();
-                pose.translate(builder.x() - camera.x, builder.y() - camera.y, builder.z() - camera.z);
+                pose.translate(builder.x(), builder.y(), builder.z());
                 drawGhostBox(vertices, pose.last().pose(), 0.15F, 0.72F, 1.0F, 220,
                         -0.20, 0.02, -0.20, 0.20, 1.75, 0.20);
                 pose.popPose();
                 pose.pushPose();
-                pose.translate(builder.targetX() - camera.x, builder.targetY() - camera.y, builder.targetZ() - camera.z);
+                pose.translate(builder.targetX(), builder.targetY(), builder.targetZ());
                 drawGhostBox(vertices, pose.last().pose(), 0.25F, 0.95F, 0.48F, 220,
                         0.05, 0.05, 0.05, 0.95, 0.95, 0.95);
                 pose.popPose();
