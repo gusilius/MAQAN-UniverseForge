@@ -31,6 +31,7 @@ public final class SettleClient {
             List<dev.worldforge.settle.ResidentRow> residents = m.get("residents") instanceof String json
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
             java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
+            java.util.List<dev.worldforge.troops.mc.client.CommandMode.ConstructionClearanceMarker> worldClearance = new java.util.ArrayList<>();
             if (m.get("construction_sites") instanceof List<?> sites) for (Object raw : sites) {
                 if (!(raw instanceof Map<?, ?> row) || !(row.get("uid") instanceof Number uid)) continue;
                 int placed = row.get("placed") instanceof Number n ? n.intValue() : 0;
@@ -55,10 +56,15 @@ public final class SettleClient {
                     String coords = task.get("x") instanceof Number px && task.get("y") instanceof Number py
                             && task.get("z") instanceof Number pz ? " · " + px.intValue() + " " + py.intValue() + " " + pz.intValue() : "";
                     details.add("Расчистка: " + name + " · " + role + " · " + mode + " · " + progress + "%" + coords);
+                    if (task.get("x") instanceof Number px && task.get("y") instanceof Number py
+                            && task.get("z") instanceof Number pz)
+                        worldClearance.add(new dev.worldforge.troops.mc.client.CommandMode.ConstructionClearanceMarker(
+                                px.intValue(), py.intValue(), pz.intValue(), name, role, mode, progress));
                 }
                 if (!details.isEmpty()) status += " · " + String.join(" | ", details);
                 constructionStatus.put(uid.intValue(), status);
             }
+            dev.worldforge.troops.mc.client.CommandMode.setConstructionClearanceMarkers(worldClearance);
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
