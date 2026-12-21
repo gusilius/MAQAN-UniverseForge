@@ -80,6 +80,9 @@ public final class SettleCommands {
                                 "Раса=" + colony.identityRace + ", культура=" + colony.identityCulture
                                         + ", правительство=" + colony.governmentId + ", форма=" + colony.polityFormationId
                                         + ", стиль=" + colony.architectureStyleId + ", тип=" + colony.settlementType))))
+                .then(Commands.literal("construction").requires(SettleCommands::op)
+                        .then(Commands.literal("free").executes(c -> constructionMode(c, true)))
+                        .then(Commands.literal("resources").executes(c -> constructionMode(c, false))))
                 .then(Commands.literal("unittemplate").requires(SettleCommands::op)
                         .then(Commands.argument("uid", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("template", StringArgumentType.word())
@@ -315,6 +318,24 @@ public final class SettleCommands {
         source.sendSuccess(() -> Component.literal("Нанят юнит по шаблону " + templateId + " из здания " + site.building().def.name), true);
         return 1;
     }
+    /** Persisted admin/creative switch for testing the same construction pipeline with or without material costs. */
+    private static int constructionMode(CommandContext<CommandSourceStack> context, boolean free) {
+        CommandSourceStack source = context.getSource();
+        boolean trusted = dev.worldforge.mod.WFPerm.trusted(source);
+        boolean creative = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && player.isCreative();
+        if (!trusted && !creative) {
+            source.sendFailure(Component.literal("Переключатель стройки доступен только в творческом режиме или администратору."));
+            return 0;
+        }
+        return order(context, colony -> {
+            colony.constructionFree = free;
+            colony.s.setCreativeConstructionBypass(free);
+            return free
+                    ? "Тестовый режим стройки включён: материалы не расходуются. Физическая стройка, рабочие, прогресс и этапы сохранены."
+                    : "Ресурсный режим стройки включён: материалы снова требуются и проходят через штатное снабжение строителей.";
+        });
+    }
+
     private static int order(CommandContext<CommandSourceStack> c, Order o) {
         CommandSourceStack source = c.getSource();
         Colony colony = SettleMod.nearest(source.getLevel(), source.getPosition().x, source.getPosition().z);
