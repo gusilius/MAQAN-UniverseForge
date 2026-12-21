@@ -730,6 +730,7 @@ public final class CommandScreen extends Screen {
     private static final Map<Integer, CommandSelection.Snapshot> CONTROL_GROUPS = new HashMap<>();
     private final List<BuildGhost.Def> defs = new ArrayList<>();
     private record ConstructionGhost(int x, int y, int z, String block) {}
+    private record PreviewBlock(int x, int y, int z, String block, Map<String, String> properties) {}
     private final List<ConstructionGhost> constructionGhosts = new ArrayList<>();
     private final Map<String, Integer> stock = new HashMap<>();
     private final List<BuildGhost.Rect> taken = new ArrayList<>();
@@ -740,7 +741,7 @@ public final class CommandScreen extends Screen {
     private BuildGhost.Def picked;
     private int[] ghostAt;
     private String ghostMsg = "";
-    private final List<ConstructionGhost> previewBlocks = new ArrayList<>();
+    private final List<PreviewBlock> previewBlocks = new ArrayList<>();
     private int previewSx = 1, previewSy = 1, previewSz = 1;
     private int ghostRotation, ghostHeight;
     private boolean instantBuild, canInstantBuild;
@@ -821,9 +822,13 @@ public final class CommandScreen extends Screen {
             }
             if (m.get("preview") instanceof List<?> preview) for (Object raw : preview) {
                 if (!(raw instanceof Map<?, ?> row)) continue;
-                previewBlocks.add(new ConstructionGhost(
+                Map<String, String> properties = new LinkedHashMap<>();
+                if (row.get("properties") instanceof Map<?, ?> rawProperties)
+                    for (var entry : rawProperties.entrySet())
+                        properties.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+                previewBlocks.add(new PreviewBlock(
                         ((Number) row.get("x")).intValue(), ((Number) row.get("y")).intValue(),
-                        ((Number) row.get("z")).intValue(), String.valueOf(row.get("block"))));
+                        ((Number) row.get("z")).intValue(), String.valueOf(row.get("block")), Map.copyOf(properties)));
             }
             if (Boolean.TRUE.equals(m.get("previewTruncated"))) previewError = "Показаны первые 8192 блока схемы";
             if (m.get("construction") instanceof List<?> blocks) for (Object o : blocks) {
@@ -6498,8 +6503,16 @@ public final class CommandScreen extends Screen {
         for (int i = 0; i < 4; i++) line(g, pr[i][0], pr[i][1], pr[(i + 1) % 4][0], pr[(i + 1) % 4][1], color);
     }
 
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static BlockState applyGhostProperty(BlockState state,
+            net.minecraft.world.level.block.state.properties.Property property, String value) {
+        java.util.Optional parsed = property.getValue(value);
+        return parsed.isPresent() ? state.setValue(property, (Comparable) parsed.get()) : state;
+    }
+
     private void drawGhost(GuiGraphics g, int mxi, int myi, int w, int h) {
         ghostAt = null;
+        CommandMode.setConstructionGhost(List.of(), true);
         if (picked == null || overPanel(mxi, myi)) return;
         Vec3 gp = CommandMode.groundAt(minecraft, worldX(mxi), worldY(myi));
         if (gp == null) return;
@@ -6510,14 +6523,17 @@ public final class CommandScreen extends Screen {
                 picked.cost(), picked.desc()), ghostAt[0], ghostAt[1], colX, colZ, taken, stock);
         String miss = BuildGhost.missing(picked, stock);
         int color = !ghostMsg.isEmpty() ? 0xFFFF5555 : miss.isEmpty() ? 0xFF55FF55 : 0xFFFFDD55;
-        double baseY = gp.y + ghostHeight;
-        outline(g, ghostAt[0], ghostAt[1], sx, sz, baseY + 0.05D, color, w, h);
+        // Ray hits the top face (first air Y); blueprint origin is the supporting block below it,
+        // exactly matching server-side heightmap anchoring.
+        double baseY = gp.y - 1.0D + ghostHeight;
+        outline(g, ghostAt[0], ghostAt[1], sx, sz, baseY + 1.02D, color, w, h);
         int originX = ghostAt[0] - sx / 2, originZ = ghostAt[1] - sz / 2;
         int visible = 0, obstruction = 0;
+        List<CommandMode.BuildGhostBlock> worldGhost = new ArrayList<>();
         if (!previewBlocks.isEmpty() && minecraft.level != null) {
-            int budget = Math.min(768, previewBlocks.size());
+            int budget = Math.min(1024, previewBlocks.size());
             for (int i = 0; i < budget; i++) {
-                ConstructionGhost block = previewBlocks.get(i);
+                PreviewBlock block = previewBlocks.get(i);
                 int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
                 BlockPos pos = new BlockPos(wx, wy, wz);
                 if (!minecraft.level.hasChunkAt(pos)) continue;
@@ -6527,11 +6543,23 @@ public final class CommandScreen extends Screen {
                         || existing.is(BlockTags.SAND) || existing.is(BlockTags.BASE_STONE_OVERWORLD)
                         || existing.is(Blocks.GRAVEL) || existing.is(Blocks.SNOW);
                 if (!clear && !ForgeRegistries.BLOCKS.getKey(existing.getBlock()).toString().equals(block.block())) obstruction++;
+                Block blockType = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(block.block()));
+                if (blockType != null) {
+                    BlockState ghostState = blockType.defaultBlockState();
+                    for (var property : block.properties().entrySet()) {
+                        net.minecraft.world.level.block.state.properties.Property<?> stateProperty =
+                                ghostState.getBlock().getStateDefinition().getProperty(property.getKey());
+                        if (stateProperty != null) ghostState = applyGhostProperty(ghostState, stateProperty, property.getValue());
+                    }
+                    worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState));
+                }
                 drawExactBlockTarget(g, pos, clear ? 0xAA66E69A : 0xFFFF5555, w, h);
                 visible++;
             }
         }
+        CommandMode.setConstructionGhost(worldGhost, obstruction == 0 && ghostMsg.isEmpty());
         if (obstruction > 0) ghostMsg = "Препятствий в видимой части схемы: " + obstruction;
+        if (previewBlocks.size() > 1024) previewError = "В 3D-призраке показаны первые 1024 блока";
         if (ghostMsg.isEmpty() && !miss.isEmpty()) ghostMsg = "Не хватает ресурсов: " + miss;
         String label = picked.name() + " " + sx + "×" + sz + "×" + previewSy;
         String sub = !ghostMsg.isEmpty() ? ghostMsg
