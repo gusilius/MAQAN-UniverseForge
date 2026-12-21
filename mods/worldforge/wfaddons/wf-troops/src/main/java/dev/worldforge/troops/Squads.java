@@ -41,7 +41,7 @@ public final class Squads {
         public final List<String> members = new ArrayList<>();
         /** Physical UUIDs for typed roster entries; used only for live selection/feedback. */
         public final Map<MemberRef, String> recipientEntities = new LinkedHashMap<>();
-        /** Per-member server feedback; ephemeral and never persisted in the canonical roster. */
+        /** Generation-scoped per-member execution receipts; physical UUID bindings remain runtime-only. */
         public final Map<MemberRef, ParticipantFeedback> participantFeedback = new LinkedHashMap<>();
         /** Last adapter-dispatched order; prevents identical commands from resetting live navigation. */
         public final Map<MemberRef, String> dispatchedParticipantOrders = new HashMap<>();
@@ -1371,7 +1371,10 @@ public final class Squads {
             for (Map.Entry<MemberRef, ParticipantFeedback> receipt : s.participantFeedback.entrySet()) {
                 MemberRef member = receipt.getKey();
                 ParticipantFeedback feedback = receipt.getValue();
-                if (member == null || feedback == null || !s.roster.contains(member)
+                boolean retainedTerminal = feedback != null
+                        && ("DEAD".equals(feedback.state()) || "CAPTURED".equals(feedback.state()));
+                if (member == null || feedback == null
+                        || !s.roster.contains(member) && !retainedTerminal
                         || feedback.generation() != s.orderGeneration) continue;
                 if (!firstReceipt) b.append(',');
                 firstReceipt = false;
@@ -1502,7 +1505,9 @@ public final class Squads {
                         if (kind == MemberKind.PLAYER_BODY) continue;
                         String memberId = data.get("id") instanceof String value ? value : "";
                         MemberRef member = new MemberRef(kind, memberId);
-                        if (!s.roster.contains(member)) continue;
+                        String savedState = data.get("state") instanceof String stateValue ? stateValue : "WAITING";
+                        boolean retainedTerminal = "DEAD".equals(savedState) || "CAPTURED".equals(savedState);
+                        if (!s.roster.contains(member) && !retainedTerminal) continue;
                         long receiptGeneration = data.get("generation") instanceof Number n
                                 ? n.longValue() : -1L;
                         if (receiptGeneration != s.orderGeneration) continue;
