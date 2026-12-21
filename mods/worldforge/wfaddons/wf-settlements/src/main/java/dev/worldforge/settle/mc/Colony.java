@@ -57,6 +57,9 @@ public final class Colony {
         public final List<List<WorkPoint>> treeLogs = new ArrayList<>();
         public int x, z, radius = 8, level, cursor, soil, halfX = -1, halfZ = -1;
         public boolean complete;
+        /** Temporary, automatically assigned clearance task created by a physical building site. */
+        public boolean constructionAssist;
+        public int constructionSiteUid;
         /** 0=hidden, 1=subtle, 2=strong. */
         public int overlay = 2;
         public int minY = Integer.MIN_VALUE, maxY = Integer.MAX_VALUE;
@@ -303,6 +306,8 @@ public final class Colony {
             row.put("worker", e.getKey()); row.put("mode", o.mode); row.put("x", o.x); row.put("z", o.z);
             row.put("radius", o.radius); row.put("halfX", o.halfX); row.put("halfZ", o.halfZ); row.put("level", o.level); row.put("overlay", o.overlay); row.put("cursor", o.cursor); row.put("soil", o.soil); row.put("complete", o.complete);
             row.put("shapeType", o.shapeType); row.put("minY", o.minY); row.put("maxY", o.maxY);
+            row.put("constructionAssist", o.constructionAssist);
+            row.put("constructionSiteUid", o.constructionSiteUid);
             List<Object> points = new ArrayList<>();
             for (WorkPoint point : o.points) points.add(List.of(point.x(), point.y(), point.z()));
             row.put("points", points);
@@ -380,6 +385,11 @@ public final class Colony {
                 Object soilValue = row.get("soil");
                 o.soil = soilValue instanceof Number n ? Math.max(0, n.intValue()) : 0;
                 o.complete = Boolean.TRUE.equals(row.get("complete"));
+                o.constructionAssist = Boolean.TRUE.equals(row.get("constructionAssist"));
+                Object constructionSiteValue = row.get("constructionSiteUid");
+                o.constructionSiteUid = constructionSiteValue instanceof Number n
+                        ? Math.max(0, n.intValue()) : 0;
+                if (!o.constructionAssist) o.constructionSiteUid = 0;
                 if (row.get("shapeType") instanceof String shape
                         && (shape.equals("polygon") || shape.equals("trees") || shape.equals("box")))
                     o.shapeType = shape;
