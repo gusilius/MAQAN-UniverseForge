@@ -197,10 +197,22 @@ final class TroopController {
                     if (moving) s.executionMoving++;
                 } else {
                     s.executionWaiting++;
-                    state = "WAITING";
-                    reason = "Физическая сущность участника сейчас не загружена";
-                    blocked = false;
-                    moving = false;
+                    // Chunk unload is not a participant failure and must not erase
+                    // a durable terminal receipt from the same order generation.
+                    boolean terminalReceipt = previous != null
+                            && ("COMPLETED".equals(previous.state()) || "REJECTED".equals(previous.state()));
+                    if (!terminalReceipt) {
+                        state = "WAITING";
+                        reason = "Физическая сущность участника сейчас не загружена";
+                        blocked = false;
+                        moving = false;
+                    } else {
+                        state = previous.state();
+                        reason = previous.reason();
+                        blocked = previous.blocked();
+                        moving = false;
+                        distance = previous.distance();
+                    }
                 }
                 if (blocked) s.executionBlocked++;
                 TroopsMod.SQUADS.setParticipantFeedback(s.id, member, generation,
@@ -625,7 +637,7 @@ final class TroopController {
             String reason = squad.routed ? "Передняя линия разгромлена"
                     : squad.morale <= 0.45 ? "Низкий боевой дух передней линии"
                     : "Передняя линия заблокирована";
-            TroopsMod.HIERARCHY.activateReserve(squad.id, reason);
+            TroopsMod.HIERARCHY.activateReserve(squad.id, reason, centerX, centerZ);
         }
         // A blocked flank can retry from the persisted threat centroid even
         // after the enemy leaves the local scan. This retry is bounded to one
@@ -681,7 +693,7 @@ final class TroopController {
             String reason = squad.routed ? "Передняя линия разгромлена"
                     : squad.morale <= 0.45 ? "Низкий боевой дух передней линии"
                     : "Передняя линия заблокирована или перегружена";
-            TroopsMod.HIERARCHY.activateReserve(squad.id, reason);
+            TroopsMod.HIERARCHY.activateReserve(squad.id, reason, centerX, centerZ);
         }
         // Existing local orders remain authoritative; their status is reported
         // without replacing the order or advancing its generation.
