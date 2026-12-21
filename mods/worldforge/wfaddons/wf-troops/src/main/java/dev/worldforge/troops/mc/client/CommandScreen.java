@@ -731,7 +731,7 @@ public final class CommandScreen extends Screen {
     private static final Map<Integer, CommandSelection.Snapshot> CONTROL_GROUPS = new HashMap<>();
     private final List<BuildGhost.Def> defs = new ArrayList<>();
     private record ConstructionGhost(int x, int y, int z, String block) {}
-    private record PreviewBlock(int x, int y, int z, String block, Map<String, String> properties) {}
+    private record PreviewBlock(int x, int y, int z, String block, Map<String, String> properties, boolean empty) {}
     private final List<ConstructionGhost> constructionGhosts = new ArrayList<>();
     private final Map<String, Integer> stock = new HashMap<>();
     private final List<BuildGhost.Rect> taken = new ArrayList<>();
@@ -831,7 +831,8 @@ public final class CommandScreen extends Screen {
                         properties.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
                 previewBlocks.add(new PreviewBlock(
                         ((Number) row.get("x")).intValue(), ((Number) row.get("y")).intValue(),
-                        ((Number) row.get("z")).intValue(), String.valueOf(row.get("block")), Map.copyOf(properties)));
+                        ((Number) row.get("z")).intValue(), String.valueOf(row.get("block")), Map.copyOf(properties),
+                        Boolean.TRUE.equals(row.get("empty"))));
             }
             if (Boolean.TRUE.equals(m.get("previewTruncated"))) previewError = "Показаны первые 8192 блока схемы";
             if (m.get("construction") instanceof List<?> blocks) for (Object o : blocks) {
@@ -6610,7 +6611,7 @@ public final class CommandScreen extends Screen {
         int visible = 0, obstruction = 0;
         List<CommandMode.BuildGhostBlock> worldGhost = new ArrayList<>();
         if (!previewBlocks.isEmpty() && minecraft.level != null) {
-            int budget = Math.min(1024, previewBlocks.size());
+            int budget = previewBlocks.size();
             for (int i = 0; i < budget; i++) {
                 PreviewBlock block = previewBlocks.get(i);
                 int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
@@ -6629,8 +6630,10 @@ public final class CommandScreen extends Screen {
                 }
 
                 boolean loaded = isChunkLoaded(minecraft.level, pos);
-                boolean blocked = !loaded;
-                if (loaded) {
+                // Empty voxels visualize intentional room/arch/window voids; they are not
+                // placement instructions and never count as terrain obstructions.
+                boolean blocked = !loaded && !block.empty();
+                if (loaded && !block.empty()) {
                     BlockState existing = minecraft.level.getBlockState(pos);
                     boolean exactMatch = existing.equals(ghostState);
                     boolean clear = existing.isAir() || existing.canBeReplaced()
@@ -6666,7 +6669,7 @@ public final class CommandScreen extends Screen {
         CommandMode.setConstructionAppearance(ghostAlpha, ghostValidRgb, ghostInvalidRgb);
         CommandMode.setConstructionGhost(worldGhost, obstruction == 0 && ghostMsg.isEmpty());
         if (obstruction > 0) ghostMsg = "Препятствий в видимой части схемы: " + obstruction;
-        if (previewBlocks.size() > 1024) previewError = "В 3D-призраке показаны первые 1024 блока";
+        if (previewBlocks.size() > 8192) previewError = "Объём предпросмотра ограничен транспортным лимитом";
         if (ghostMsg.isEmpty() && !miss.isEmpty()) ghostMsg = "Не хватает ресурсов: " + miss;
         String label = picked.name() + " " + sx + "×" + sz + "×" + previewSy;
         String sub = !ghostMsg.isEmpty() ? ghostMsg
