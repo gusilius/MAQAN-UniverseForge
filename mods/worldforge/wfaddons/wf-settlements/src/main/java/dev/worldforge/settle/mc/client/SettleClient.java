@@ -31,7 +31,7 @@ public final class SettleClient {
             List<dev.worldforge.settle.ResidentRow> residents = m.get("residents") instanceof String json
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
             java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
-            java.util.List<dev.worldforge.troops.mc.client.CommandMode.ConstructionClearanceMarker> worldClearance = new java.util.ArrayList<>();
+            java.util.List<java.util.Map<String, Object>> worldClearance = new java.util.ArrayList<>();
             if (m.get("construction_sites") instanceof List<?> sites) for (Object raw : sites) {
                 if (!(raw instanceof Map<?, ?> row) || !(row.get("uid") instanceof Number uid)) continue;
                 int placed = row.get("placed") instanceof Number n ? n.intValue() : 0;
@@ -58,13 +58,25 @@ public final class SettleClient {
                     details.add("Расчистка: " + name + " · " + role + " · " + mode + " · " + progress + "%" + coords);
                     if (task.get("x") instanceof Number px && task.get("y") instanceof Number py
                             && task.get("z") instanceof Number pz)
-                        worldClearance.add(new dev.worldforge.troops.mc.client.CommandMode.ConstructionClearanceMarker(
-                                px.intValue(), py.intValue(), pz.intValue(), name, role, mode, progress));
+                    {
+                        java.util.Map<String, Object> marker = new java.util.LinkedHashMap<>();
+                        marker.put("x", px.intValue()); marker.put("y", py.intValue()); marker.put("z", pz.intValue());
+                        marker.put("worker", name); marker.put("role", role); marker.put("mode", mode);
+                        marker.put("progress", progress);
+                        worldClearance.add(marker);
+                    }
                 }
                 if (!details.isEmpty()) status += " · " + String.join(" | ", details);
                 constructionStatus.put(uid.intValue(), status);
             }
-            dev.worldforge.troops.mc.client.CommandMode.setConstructionClearanceMarkers(worldClearance);
+            // Optional RTS bridge: settlements must remain loadable without wf-troops installed.
+            try {
+                Class<?> commandMode = Class.forName("dev.worldforge.troops.mc.client.CommandMode");
+                commandMode.getMethod("setConstructionClearanceMarkers", java.util.List.class)
+                        .invoke(null, worldClearance);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // The settlement panel remains fully usable when the optional RTS addon is absent.
+            }
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
