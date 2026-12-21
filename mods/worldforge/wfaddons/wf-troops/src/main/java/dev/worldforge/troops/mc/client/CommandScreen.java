@@ -747,6 +747,8 @@ public final class CommandScreen extends Screen {
     private int ghostRotation, ghostHeight;
     private boolean instantBuild, canInstantBuild;
     private String previewError = "";
+    private int ghostAlpha = 92, ghostValidRgb = 0x55E69A, ghostInvalidRgb = 0xFF5555;
+    private int ghostPalette;
 
     public CommandScreen() { super(Component.literal("Командный режим")); }
 
@@ -4907,6 +4909,18 @@ public final class CommandScreen extends Screen {
         if (picked != null && key == GLFW.GLFW_KEY_R) { ghostRotation = (ghostRotation + 1) & 3; requestBuilds(); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_Z) { ghostHeight = Math.max(-64, ghostHeight - 1); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_X) { ghostHeight = Math.min(64, ghostHeight + 1); return true; }
+        if (picked != null && key == GLFW.GLFW_KEY_O) {
+            ghostAlpha = ghostAlpha >= 208 ? 32 : ghostAlpha + 32;
+            return true;
+        }
+        if (picked != null && key == GLFW.GLFW_KEY_C) {
+            ghostPalette = (ghostPalette + 1) % 4;
+            int[][] palettes = {{0x55E69A,0xFF5555},{0x65C8FF,0xFFB34D},
+                    {0xA8E66B,0xFF6BCB},{0xE6D36B,0xE66B6B}};
+            ghostValidRgb = palettes[ghostPalette][0];
+            ghostInvalidRgb = palettes[ghostPalette][1];
+            return true;
+        }
         if(embeddedInMaqan && key==GLFW.GLFW_KEY_F8) {
             layoutEditorOpen=!layoutEditorOpen;
             layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorSelected="";
@@ -6543,7 +6557,9 @@ public final class CommandScreen extends Screen {
                         || existing.is(BlockTags.LEAVES) || existing.is(BlockTags.DIRT)
                         || existing.is(BlockTags.SAND) || existing.is(BlockTags.BASE_STONE_OVERWORLD)
                         || existing.is(Blocks.GRAVEL) || existing.is(Blocks.SNOW);
-                if (!clear && !ForgeRegistries.BLOCKS.getKey(existing.getBlock()).toString().equals(block.block())) obstruction++;
+                boolean sameBlock = ForgeRegistries.BLOCKS.getKey(existing.getBlock()).toString().equals(block.block());
+                boolean blocked = !clear && !sameBlock;
+                if (blocked) obstruction++;
                 Block blockType = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(block.block()));
                 if (blockType != null) {
                     BlockState ghostState = blockType.defaultBlockState();
@@ -6552,12 +6568,13 @@ public final class CommandScreen extends Screen {
                                 ghostState.getBlock().getStateDefinition().getProperty(property.getKey());
                         if (stateProperty != null) ghostState = applyGhostProperty(ghostState, stateProperty, property.getValue());
                     }
-                    worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState));
+                    worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked));
                 }
                 drawExactBlockTarget(g, pos, clear ? 0xAA66E69A : 0xFFFF5555, w, h);
                 visible++;
             }
         }
+        CommandMode.setConstructionAppearance(ghostAlpha, ghostValidRgb, ghostInvalidRgb);
         CommandMode.setConstructionGhost(worldGhost, obstruction == 0 && ghostMsg.isEmpty());
         if (obstruction > 0) ghostMsg = "Препятствий в видимой части схемы: " + obstruction;
         if (previewBlocks.size() > 1024) previewError = "В 3D-призраке показаны первые 1024 блока";
@@ -6678,6 +6695,8 @@ public final class CommandScreen extends Screen {
             String rotation = "Поворот " + (ghostRotation * 90) + "°";
             g.drawString(font, rotation, x + 8, y + 39, 0xFFE6C875, false);
             g.drawString(font, "Высота " + (ghostHeight >= 0 ? "+" : "") + ghostHeight, x + 92, y + 39, 0xFF9DB7C8, false);
+            String appearance = "Прозр. " + ghostAlpha + " · O смена · C цвет " + (ghostPalette + 1);
+            g.drawString(font, font.plainSubstrByWidth(appearance, pw - 16), x + 8, y + 51, 0xFF9DB7C8, false);
             if (canInstantBuild) {
                 String mode = instantBuild ? "Мгновенно: ВКЛ" : "Мгновенно: выкл";
                 g.fill(x + pw - 116, y + 27, x + pw - 8, y + 40, instantBuild ? 0xFF7A3C28 : 0xFF263C2E);
