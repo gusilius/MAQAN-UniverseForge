@@ -187,8 +187,11 @@ public final class BuildingSite {
                 // Persist the block cursor and clear its debit journal together. If this save
                 // fails, the prior PAID journal plus physical world state lets load recovery
                 // advance without charging the worker a second time.
+                int previousDurablePlaced = site.durablePlaced;
                 site.durablePlaced = site.placed;
                 if (!SettleMod.saveDurably(lv.getServer())) {
+                    // Do not let an in-memory cursor masquerade as a durable receipt checkpoint.
+                    site.durablePlaced = previousDurablePlaced;
                     site.worldReconciled = false;
                     b.status = "блок установлен; ожидает сохранения подтверждения";
                 }
@@ -485,7 +488,7 @@ public final class BuildingSite {
             int buildingUid = Integer.parseInt(parts[0]);
             int blockIndex = Integer.parseInt(parts[1]);
             Colony.Site site = colony.sites.get(buildingUid);
-            return site != null && site.placed > blockIndex
+            return site != null && site.durablePlaced > blockIndex
                     && (site.materialTxnIndex != blockIndex || !"PAID".equals(site.materialTxnStage));
         } catch (NumberFormatException ignored) {
             return false;
