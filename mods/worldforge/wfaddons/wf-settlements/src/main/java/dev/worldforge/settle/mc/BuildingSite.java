@@ -82,6 +82,7 @@ public final class BuildingSite {
                 c.sites.put(b.uid, site);
             }
             int total = plan.blocks().size();
+            if (!site.worldReconciled) reconcilePhysicalProgress(lv, c, b, site, plan);
             reconcileClearedConstructionObstructions(lv, c, b);
             if (done && !site.physicalPending && site.placed < total) {
                 site.physicalPending = true;
@@ -305,6 +306,40 @@ public final class BuildingSite {
         selected.assignedProfession = roles[selectedRole];
         selected.status = "расчищает площадку под постройку #" + building.uid;
         return "ожидает расчистку: " + label + " · " + selected.name;
+    }
+
+    /**
+     * Reconcile the saved schematic cursor against the actual Minecraft world after load.
+     * Only inspect already-loaded chunks; an unavailable chunk postpones reconciliation instead
+     * of forcing chunk generation or guessing that its blocks are present.
+     */
+    private static void reconcilePhysicalProgress(ServerLevel level, Colony colony, Building building,
+                                                   Colony.Site site, Blueprints.Plan plan) {
+        int savedPlaced = Math.max(0, Math.min(plan.blocks().size(), site.placed));
+        int scanLimit = Math.min(plan.blocks().size(), Math.max(savedPlaced, site.durablePlaced) + 8);
+        int confirmed = 0;
+        for (int index = 0; index < scanLimit; index++) {
+            Blueprints.Entry entry = plan.blocks().get(index);
+            BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
+            if (!isChunkLoaded(level, pos)) return;
+            if (!level.getBlockState(pos).equals(entry.state())) break;
+            confirmed++;
+        }
+        // A missing block inside the saved prefix means the world is authoritative: rewind to
+        // the first mismatch. Matching blocks after the last durable checkpoint recover work
+        // that reached the world immediately before an interrupted save.
+        int previousPlaced = site.placed;
+        int previousDurable = site.durablePlaced;
+        site.placed = confirmed;
+        site.durablePlaced = confirmed;
+        site.worldReconciled = true;
+        if (confirmed != previousPlaced || confirmed != previousDurable) {
+            if (!SettleMod.saveDurably(level.getServer())) {
+                site.placed = previousPlaced;
+                site.durablePlaced = previousDurable;
+                site.worldReconciled = false;
+            }
+        }
     }
 
     /**
