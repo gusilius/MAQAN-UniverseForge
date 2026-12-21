@@ -52,6 +52,7 @@ public final class SettleClient {
                             && member.get("z") instanceof Number wz) {
                         java.util.Map<String, Object> builder = new java.util.LinkedHashMap<>();
                         builder.put("worker", name);
+                        builder.put("worker_uuid", member.get("worker_uuid"));
                         builder.put("role", member.get("profession"));
                         builder.put("x", wx); builder.put("y", wy); builder.put("z", wz);
                         builder.put("target_x", member.get("target_x"));
@@ -73,7 +74,7 @@ public final class SettleClient {
                     String block = task.get("block") instanceof String value ? value : "блок";
                     int priority = task.get("priority") instanceof Number n ? n.intValue() : 5;
                     java.util.Map<String, Object> taskView = new java.util.LinkedHashMap<>();
-                    taskView.put("worker_id", task.get("worker_id")); taskView.put("name", name);
+                    taskView.put("worker_id", task.get("worker_id")); taskView.put("worker_uuid", task.get("worker_uuid")); taskView.put("name", name);
                     taskView.put("profession", task.get("profession") instanceof String value ? value : role);
                     taskView.put("block", block); taskView.put("progress", progress); taskView.put("priority", priority);
                     taskView.put("x", task.get("x")); taskView.put("y", task.get("y")); taskView.put("z", task.get("z"));
@@ -95,6 +96,7 @@ public final class SettleClient {
                         marker.put("worker_y", task.get("worker_y"));
                         marker.put("worker_z", task.get("worker_z"));
                         marker.put("worker_id", task.get("worker_id"));
+                        marker.put("worker_uuid", task.get("worker_uuid"));
                         marker.put("site_uid", uid.intValue());
                         worldClearance.add(marker);
                     }
