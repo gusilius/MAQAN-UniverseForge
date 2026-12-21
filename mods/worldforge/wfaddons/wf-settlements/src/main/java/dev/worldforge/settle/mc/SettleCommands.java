@@ -345,13 +345,16 @@ public final class SettleCommands {
         }
         String actorId = source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player
                 ? player.getUUID().toString() : "console";
-        boolean operator = dev.worldforge.mod.WFPerm.trusted(source);
+        String input = c.getInput();
+        boolean creativeConstructionAdmin = input.startsWith("wfsettle construction ")
+                && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer creativePlayer
+                && creativePlayer.isCreative();
+        boolean operator = dev.worldforge.mod.WFPerm.trusted(source) || creativeConstructionAdmin;
         if (!operator && !actorId.equals(colony.owner)) {
             source.sendFailure(Component.literal("Это поселение не ваше: приказы отдаёт его правитель"));
             return 0;
         }
 
-        String input = c.getInput();
         String requestId = "settlement:" + java.util.UUID.randomUUID();
         long minute = dev.worldforge.mod.api.WorldForgeApi.clock().worldMinute();
         var request = new dev.worldforge.mod.api.ActionExecutionService.Request(
