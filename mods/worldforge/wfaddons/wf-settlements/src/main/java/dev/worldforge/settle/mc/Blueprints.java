@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
@@ -42,6 +43,32 @@ public final class Blueprints {
     private static final Map<String, Plan> CACHE = new ConcurrentHashMap<>();
 
     public static void clearCache() { CACHE.clear(); }
+
+    /** Applies the persisted quarter-turn to both block coordinates and directional block states. */
+    public static Plan rotate(Plan plan, int quarterTurns) {
+        if (plan == null || !plan.valid()) return plan;
+        int turns = Math.floorMod(quarterTurns, 4);
+        if (turns == 0) return plan;
+        List<Entry> rotated = new ArrayList<>(plan.blocks().size());
+        for (Entry entry : plan.blocks()) {
+            int x = entry.x(), z = entry.z();
+            int rx, rz;
+            switch (turns) {
+                case 1 -> { rx = plan.sz() - 1 - z; rz = x; }
+                case 2 -> { rx = plan.sx() - 1 - x; rz = plan.sz() - 1 - z; }
+                default -> { rx = z; rz = plan.sx() - 1 - x; }
+            }
+            BlockState state = entry.state();
+            for (int i = 0; i < turns; i++) state = state.rotate(Rotation.CLOCKWISE_90);
+            rotated.add(new Entry(rx, entry.y(), rz, state));
+        }
+        rotated.sort(Comparator.comparingInt(Entry::y).thenComparingInt(e -> fragile(e.state()) ? 1 : 0)
+                .thenComparingInt(Entry::x).thenComparingInt(Entry::z));
+        boolean swap = (turns & 1) != 0;
+        return new Plan(swap ? plan.sz() : plan.sx(), plan.sy(),
+                swap ? plan.sx() : plan.sz(), rotated, plan.fromNbt(), plan.error());
+    }
+
 
 
     public static Plan get(ServerLevel level, Defs.Building d) {
