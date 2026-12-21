@@ -106,7 +106,7 @@ public final class BuildingSite {
                 if (builderCapacity > 0.0D && buildersNearBlock(lv, c, b, pos) == 0
                         && !site.assisted.contains(site.placed)) break;                               // не строить через всю площадку из одной точки
                 if (site.assisted.remove(site.placed)) {
-                    if (lv.getBlockState(pos) == en.state()) { site.placed++; continue; }
+                    if (lv.getBlockState(pos).equals(en.state())) { site.placed++; continue; }
                 }
                 BlockState previous = lv.getBlockState(pos);
                 boolean schematicPaymentRequired = b.def.blueprint != null
@@ -900,7 +900,7 @@ public final class BuildingSite {
             Blueprints.Entry en = plan.blocks().get(i);
             if (en.y() == 0) continue;                                                                // пол остаётся фундаментом
             BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
-            if (isChunkLoaded(lv, pos) && lv.getBlockState(pos) == en.state()) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            if (isChunkLoaded(lv, pos) && lv.getBlockState(pos).equals(en.state())) lv.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         }
     }
 }
