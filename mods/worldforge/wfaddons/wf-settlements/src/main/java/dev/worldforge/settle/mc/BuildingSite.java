@@ -509,6 +509,7 @@ public final class BuildingSite {
                 // Character WAL and inventory are persisted independently from the settlement
                 // snapshot. This durable receipt makes retry after INTENT replay idempotent.
                 Object rawReceipts = person.props.get("settlement.material_txns");
+                Object oldReceipt = person.props.get("settlement.material_txn");
                 java.util.Map<String, Object> receipts = new java.util.LinkedHashMap<>();
                 if (rawReceipts instanceof java.util.Map<?, ?> stored) {
                     for (java.util.Map.Entry<?, ?> entry : stored.entrySet())
@@ -530,7 +531,6 @@ public final class BuildingSite {
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
                 Object oldReceipts = rawReceipts;
-                Object oldReceipt = person.props.get("settlement.material_txn");
                 java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
                 if(!CharacterInventory.remove(person,itemId,1))return null;
                 receipts.put(transactionKey, Boolean.TRUE);
