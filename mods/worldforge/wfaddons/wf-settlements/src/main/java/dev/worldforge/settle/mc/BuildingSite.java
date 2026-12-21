@@ -130,7 +130,7 @@ public final class BuildingSite {
                             }
                         }
                         if ("INTENT".equals(site.materialTxnStage)) {
-                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, en.state(), materialTransactionKey(c, b, site.placed));
+                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, site, en.state(), materialTransactionKey(c, b, site.placed));
                             if (payment == null) {
                                 // No payment was confirmed. Clear the intent durably before
                                 // allowing another attempt; on save failure keep it fail-closed.
@@ -183,6 +183,9 @@ public final class BuildingSite {
                 if (site.materialTxnIndex == site.placed - 1) {
                     site.materialTxnIndex = -1;
                     site.materialTxnStage = "";
+                    site.materialTxnDebited = false;
+                    site.materialTxnResource = "";
+                    site.materialTxnAmount = 0.0D;
                 }
                 // Persist the block cursor and clear its debit journal together. If this save
                 // fails, the prior PAID journal plus physical world state lets load recovery
@@ -390,10 +393,16 @@ public final class BuildingSite {
         if (site.materialTxnIndex >= 0 && site.materialTxnIndex < confirmed) {
             site.materialTxnIndex = -1;
             site.materialTxnStage = "";
+            site.materialTxnDebited = false;
+            site.materialTxnResource = "";
+            site.materialTxnAmount = 0.0D;
         } else if (site.materialTxnIndex >= confirmed
                 && site.materialTxnIndex != confirmed) {
             site.materialTxnIndex = -1;
             site.materialTxnStage = "";
+            site.materialTxnDebited = false;
+            site.materialTxnResource = "";
+            site.materialTxnAmount = 0.0D;
         }
         site.worldReconciled = true;
         if (confirmed != previousPlaced || confirmed != previousDurable) {
@@ -478,8 +487,8 @@ public final class BuildingSite {
     }
 
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
-                                                              Building building,BlockState state,
-                                                              String transactionKey) {
+                                                              Building building,Colony.Site site,
+                                                              BlockState state,String transactionKey) {
         Item item=state.getBlock().asItem();
         String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
@@ -535,8 +544,26 @@ public final class BuildingSite {
         String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
         String resource=SchemCost.resourceForBlock(blockId);
         double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
-        if(colony.s.consumeResource(resource,amount))return new MaterialPayment(null,"",resource,amount);
-        return null;
+        // Raw stock and its receipt are committed by the same durable Colony snapshot.
+        // INTENT replay sees this receipt and must never debit the stock a second time.
+        if (site.materialTxnDebited && site.materialTxnIndex == site.placed
+                && "INTENT".equals(site.materialTxnStage)
+                && resource.equals(site.materialTxnResource)
+                && Math.abs(site.materialTxnAmount - amount) < 1.0E-9D)
+            return new MaterialPayment(null,"",resource,amount);
+        if (site.materialTxnDebited) return null;
+        if (!colony.s.consumeResource(resource,amount)) return null;
+        site.materialTxnDebited = true;
+        site.materialTxnResource = resource;
+        site.materialTxnAmount = amount;
+        if (!SettleMod.saveDurably(level.getServer())) {
+            colony.s.receiveResource(resource,amount);
+            site.materialTxnDebited = false;
+            site.materialTxnResource = "";
+            site.materialTxnAmount = 0.0D;
+            return null;
+        }
+        return new MaterialPayment(null,"",resource,amount);
     }
 
     /** Clean persisted worker scaffolds after the last worker has left the access area. */
