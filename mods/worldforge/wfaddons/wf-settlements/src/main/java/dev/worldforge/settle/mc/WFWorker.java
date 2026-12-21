@@ -889,7 +889,7 @@ public class WFWorker extends PathfinderMob {
                     worker.clearClearance();
                     return false;
                 }
-                return workClearanceBlock(worker, level, state, pos, colony);
+                return workClearanceBlock(worker, level, state, pos, colony, order);
             }
             if ("wood".equals(order.mode)) return fellWholeTree(worker, colony, level, pos);
             if ("honey".equals(order.mode)) {
@@ -949,11 +949,13 @@ public class WFWorker extends PathfinderMob {
 
         /** Mine one clearance block over time, showing vanilla crack stages and preserving drops. */
         private static boolean workClearanceBlock(WFWorker worker, net.minecraft.server.level.ServerLevel level,
-                                                  BlockState state, BlockPos pos, Colony colony) {
+                                                  BlockState state, BlockPos pos, Colony colony,
+                                                  Colony.WorkOrder order) {
             if (!pos.equals(worker.clearanceTarget)) {
                 worker.clearClearance();
                 worker.clearanceTarget = pos.immutable();
-                worker.clearanceProgress = 0;
+                // The authoritative progress lives in the persisted WorkOrder, not the transient entity.
+                order.clearanceProgress = Math.max(0, order.clearanceProgress);
             }
             float hardness = state.getDestroySpeed(level, pos);
             if (hardness < 0.0F || level.getBlockEntity(pos) != null) {
@@ -965,24 +967,26 @@ public class WFWorker extends PathfinderMob {
             if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
             Worker resident = colony.s.worker(worker.workerId);
             String profession = "demolish".equals(resident == null ? "" : resident.assignedProfession)
-                    ? "stonemason" : "lumberjack";
+                    ? "stonemason" : (state.is(BlockTags.LOGS) || state.is(BlockTags.LEAVES)
+                        ? "lumberjack" : "stonemason");
             double workRate = resident == null ? 1.0D : Math.max(0.65D, resident.productivity(profession));
             int requiredTicks = Math.max(8, Math.min(240,
                     (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * workRate))));
-            worker.clearanceProgress++;
-            if (worker.clearanceProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
-            int crack = Math.min(9, worker.clearanceProgress * 10 / requiredTicks);
+            order.clearanceProgress = Math.min(requiredTicks, order.clearanceProgress + 1);
+            if (order.clearanceProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
+            int crack = Math.min(9, order.clearanceProgress * 10 / requiredTicks);
             level.destroyBlockProgress(worker.getId(), pos, crack);
-            if (worker.clearanceProgress < requiredTicks) {
-                if (resident != null && worker.clearanceProgress % 10 == 0)
+            if (order.clearanceProgress < requiredTicks) {
+                if (resident != null && order.clearanceProgress % 10 == 0)
                     colony.s.updateWorker(resident, current -> current.status =
                             "расчищает блок " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
-                                    + " · " + Math.min(99, worker.clearanceProgress * 100 / requiredTicks) + "%");
+                                    + " · " + Math.min(99, order.clearanceProgress * 100 / requiredTicks) + "%");
                 return false;
             }
             level.destroyBlockProgress(worker.getId(), pos, -1);
             boolean broken = level.destroyBlock(pos, true, worker);
             worker.clearanceTarget = null;
+            order.clearanceProgress = 0;
             worker.clearanceProgress = 0;
             return broken;
         }
