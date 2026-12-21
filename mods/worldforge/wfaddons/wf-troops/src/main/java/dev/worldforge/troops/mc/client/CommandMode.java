@@ -118,7 +118,8 @@ public final class CommandMode {
     private static volatile int BUILD_GHOST_INVALID_RGB = 0xFF5555;
     /** Server-authored clearance tasks mirrored into the RTS world overlay. */
     public record ConstructionClearanceMarker(int x, int y, int z, String worker,
-                                              String role, String mode, int progress) {}
+                                              String role, String mode, int progress,
+                                              double workerX, double workerY, double workerZ) {}
     private static volatile List<ConstructionClearanceMarker> CONSTRUCTION_CLEARANCE = List.of();
     public static void setConstructionClearanceMarkers(List<?> rawMarkers) {
         if (rawMarkers == null || rawMarkers.isEmpty()) {
@@ -137,7 +138,14 @@ public final class CommandMode {
             String mode = row.get("mode") instanceof String value ? value : "расчистка";
             int progress = row.get("progress") instanceof Number value
                     ? net.minecraft.util.Mth.clamp(value.intValue(), 0, 100) : 0;
-            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress));
+            double wx = row.get("worker_x") instanceof Number value ? value.doubleValue() : bx + 0.5D;
+            double wy = row.get("worker_y") instanceof Number value ? value.doubleValue() : by;
+            double wz = row.get("worker_z") instanceof Number value ? value.doubleValue() : bz + 0.5D;
+            if (!Double.isFinite(wx) || !Double.isFinite(wy) || !Double.isFinite(wz)
+                    || Math.abs(wx - bx) > 256 || Math.abs(wz - bz) > 256 || Math.abs(wy - by) > 128) {
+                wx = bx + 0.5D; wy = by; wz = bz + 0.5D;
+            }
+            parsed.add(new ConstructionClearanceMarker(bx, by, bz, worker, role, mode, progress, wx, wy, wz));
             if (parsed.size() >= 128) break;
         }
         CONSTRUCTION_CLEARANCE = List.copyOf(parsed);
@@ -1613,6 +1621,29 @@ public final class CommandMode {
                 float progress = net.minecraft.util.Mth.clamp(task.progress(), 0, 100) / 100.0F;
                 if (progress > 0.0F) drawGhostBox(vertices, pose.last().pose(), 0.20F, 0.95F, 0.48F, 210,
                         0.06, 1.02, 0.06, 0.06 + 0.88 * progress, 1.08, 0.94);
+                pose.popPose();
+
+                // Worker-to-obstacle route hint: a lightweight dotted world-space guide.
+                double dx = task.x() + 0.5D - task.workerX();
+                double dy = task.y() + 0.5D - task.workerY();
+                double dz = task.z() + 0.5D - task.workerZ();
+                double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                int segments = Math.min(32, Math.max(1, (int) Math.ceil(distance / 1.5D)));
+                for (int segment = 0; segment <= segments; segment += 2) {
+                    double t = segment / (double) segments;
+                    double rx = task.workerX() + dx * t - camera.x;
+                    double ry = task.workerY() + dy * t - camera.y;
+                    double rz = task.workerZ() + dz * t - camera.z;
+                    pose.pushPose();
+                    pose.translate(rx, ry, rz);
+                    drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 190,
+                            -0.07, -0.07, -0.07, 0.07, 0.07, 0.07);
+                    pose.popPose();
+                }
+                pose.pushPose();
+                pose.translate(task.workerX() - camera.x, task.workerY() - camera.y, task.workerZ() - camera.z);
+                drawGhostBox(vertices, pose.last().pose(), 0.24F, 0.82F, 1.0F, 210,
+                        -0.22, 0.02, -0.22, 0.22, 1.85, 0.22);
                 pose.popPose();
                 if (++marked >= 128) break;
             }
