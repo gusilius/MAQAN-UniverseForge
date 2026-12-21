@@ -31,6 +31,7 @@ public final class SettleClient {
             List<dev.worldforge.settle.ResidentRow> residents = m.get("residents") instanceof String json
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
             java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
+            java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> clearanceTasks = new java.util.LinkedHashMap<>();
             java.util.List<java.util.Map<String, Object>> worldClearance = new java.util.ArrayList<>();
             java.util.List<java.util.Map<String, Object>> worldBuilders = new java.util.ArrayList<>();
             if (m.get("construction_sites") instanceof List<?> sites) for (Object raw : sites) {
@@ -59,6 +60,7 @@ public final class SettleClient {
                         worldBuilders.add(builder);
                     }
                 }
+                java.util.List<java.util.Map<String, Object>> buildingTasks = new java.util.ArrayList<>();
                 if (row.get("clearance") instanceof List<?> tasks) for (Object taskRaw : tasks) {
                     if (!(taskRaw instanceof Map<?, ?> task)) continue;
                     String name = task.get("name") instanceof String value ? value : "Рабочий";
@@ -70,6 +72,13 @@ public final class SettleClient {
                     String taskStatus = task.get("status") instanceof String value ? value : "";
                     String block = task.get("block") instanceof String value ? value : "блок";
                     int priority = task.get("priority") instanceof Number n ? n.intValue() : 5;
+                    java.util.Map<String, Object> taskView = new java.util.LinkedHashMap<>();
+                    taskView.put("worker_id", task.get("worker_id")); taskView.put("name", name);
+                    taskView.put("profession", task.get("profession") instanceof String value ? value : role);
+                    taskView.put("block", block); taskView.put("progress", progress); taskView.put("priority", priority);
+                    taskView.put("x", task.get("x")); taskView.put("y", task.get("y")); taskView.put("z", task.get("z"));
+                    taskView.put("status", taskStatus);
+                    buildingTasks.add(taskView);
                     details.add("Расчистка: " + name + " · " + role + " · " + block + " · " + progress
                             + "% · приоритет " + priority + (taskStatus.isBlank() ? "" : " · " + taskStatus));
                     if (task.get("x") instanceof Number px && task.get("y") instanceof Number py
@@ -88,6 +97,9 @@ public final class SettleClient {
                         worldClearance.add(marker);
                     }
                 }
+                buildingTasks.sort(java.util.Comparator.comparingInt((java.util.Map<String, Object> task) ->
+                        task.get("priority") instanceof Number n ? n.intValue() : 5).reversed());
+                clearanceTasks.put(uid.intValue(), java.util.List.copyOf(buildingTasks));
                 if (!details.isEmpty()) status += " · " + String.join(" | ", details);
                 constructionStatus.put(uid.intValue(), status);
             }
@@ -105,7 +117,7 @@ public final class SettleClient {
             if (mc.screen instanceof SettleScreen sc) {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
-                sc.setConstructionStatus(constructionStatus);
+                sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
