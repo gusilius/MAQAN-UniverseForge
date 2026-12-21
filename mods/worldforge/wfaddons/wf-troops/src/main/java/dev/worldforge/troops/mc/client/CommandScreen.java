@@ -6106,18 +6106,19 @@ public final class CommandScreen extends Screen {
             }
         } else if (hit instanceof net.minecraft.world.phys.EntityHitResult entityHit
                 && entityHit.getEntity() instanceof LivingEntity entity) {
-            double best = 2.25D;
+            String physicalUuid = entity.getUUID().toString();
             for (CommandMode.ConstructionClearanceMarker candidate : CommandMode.constructionClearanceMarkers()) {
-                double distance = entity.distanceToSqr(candidate.workerX(), candidate.workerY(), candidate.workerZ());
-                if (distance <= best) { best = distance; task = candidate; }
+                if (!candidate.workerUuid().isBlank() && candidate.workerUuid().equals(physicalUuid)) {
+                    task = candidate;
+                    break;
+                }
             }
             if (task != null) {
                 title = task.worker() + " · " + task.role();
                 subtitle = "Сейчас: " + task.mode() + " · " + task.block() + " · " + task.progress() + "%";
             } else {
                 for (CommandMode.ConstructionBuilderMarker builder : CommandMode.constructionBuilderMarkers()) {
-                    double dx = entity.getX() - builder.x(), dy = entity.getY() - builder.y(), dz = entity.getZ() - builder.z();
-                    if (dx * dx + dy * dy + dz * dz <= 2.25D) {
+                    if (!builder.workerUuid().isBlank() && builder.workerUuid().equals(entity.getUUID().toString())) {
                         title = builder.worker() + " · " + builder.role();
                         subtitle = "Строит · следующий блок: " + (int) builder.targetX() + " "
                                 + (int) builder.targetY() + " " + (int) builder.targetZ();
