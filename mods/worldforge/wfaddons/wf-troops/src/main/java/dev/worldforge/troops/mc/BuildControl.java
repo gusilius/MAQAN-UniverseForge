@@ -152,6 +152,16 @@ final class BuildControl {
         if (!mayBuild(p, c)) return ActionResult.fail("Это поселение вам не принадлежит");
         if (instant && !(p.isCreative() || dev.worldforge.mod.WFPerm.trusted(p)))
             return ActionResult.fail("Мгновенное строительство доступно только администратору или в творческом режиме");
+        Defs.Building definition = SettleMod.DEFS.buildings.get(defId);
+        if (definition == null) return ActionResult.fail("Неизвестное здание: " + defId);
+        try {
+            if (!c.map.cells().isEmpty())
+                c.map.validatePlacement(definition.category, wx - c.cx, wz - c.cz,
+                        (rotation & 1) == 0 ? definition.sizeX : definition.sizeZ,
+                        (rotation & 1) == 0 ? definition.sizeZ : definition.sizeX);
+        } catch (Settlement.OrderException ex) {
+            return ActionResult.fail(ex.getMessage());
+        }
         Building b;
         try {
             b = c.s.place(defId, wx - c.cx, wz - c.cz);
