@@ -2892,7 +2892,7 @@ public class TroopsMod {
             // creator. Returning through handleOrderDirect used to do nothing: the
             // client waited forever with an empty recruitOptions list, so the visible
             // "Создать отряды" panel could never submit a valid unit type.
-            BuildControl.sendList(p, o.x(), o.z(), o.target(), o.kind());
+            BuildControl.sendList(p, o.x(), o.z(), o.target(), o.kind(), o.requestId());
             return;
         }
         if (actionPersistenceBlocked) {
