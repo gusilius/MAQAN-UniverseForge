@@ -221,8 +221,7 @@ public final class BuildingSite {
             mode = "ore";
             roles = new String[]{"miner"};
             label = "шахтёр";
-        } else if (obstruction.is(BlockTags.BASE_STONE_OVERWORLD)
-                || obstruction.is(Blocks.STONE) || obstruction.is(Blocks.DEEPSLATE)
+        } else if (obstruction.is(Blocks.STONE) || obstruction.is(Blocks.DEEPSLATE)
                 || obstruction.is(Blocks.COBBLESTONE) || obstruction.is(Blocks.COBBLED_DEEPSLATE)
                 || obstruction.is(Blocks.ANDESITE) || obstruction.is(Blocks.DIORITE)
                 || obstruction.is(Blocks.GRANITE) || obstruction.is(Blocks.TUFF)) {
@@ -231,6 +230,15 @@ public final class BuildingSite {
             label = "каменщик или шахтёр";
         } else {
             return "препятствие требует решения игрока: " + ForgeRegistries.BLOCKS.getKey(obstruction.getBlock());
+        }
+
+        for (Map.Entry<Integer, Colony.WorkOrder> active : colony.workOrders.entrySet()) {
+            Colony.WorkOrder order = active.getValue();
+            if (!order.constructionAssist || order.constructionSiteUid != building.uid
+                    || order.points.size() != 1) continue;
+            Colony.WorkPoint point = order.points.get(0);
+            if (point.x() == pos.getX() && point.y() == pos.getY() && point.z() == pos.getZ())
+                return "расчистка назначена: " + mode + " · рабочий #" + active.getKey();
         }
 
         int selectedRole = -1;
