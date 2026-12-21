@@ -1514,7 +1514,7 @@ public final class Squads {
                     try {
                         MemberKind kind = MemberKind.valueOf(String.valueOf(data.get("kind")));
                         if (kind == MemberKind.PLAYER_BODY) continue;
-                        String memberId = data.get("id") instanceof String value ? value : "";
+                        String memberId = data.get("id") instanceof String receiptMemberId ? receiptMemberId : "";
                         MemberRef member = new MemberRef(kind, memberId);
                         String savedState = data.get("state") instanceof String stateValue ? stateValue : "WAITING";
                         boolean retainedTerminal = "DEAD".equals(savedState) || "CAPTURED".equals(savedState);
@@ -1522,8 +1522,8 @@ public final class Squads {
                         long receiptGeneration = data.get("generation") instanceof Number n
                                 ? n.longValue() : -1L;
                         if (receiptGeneration != s.orderGeneration) continue;
-                        String state = data.get("state") instanceof String value ? value : "WAITING";
-                        String reason = data.get("reason") instanceof String value ? value : "";
+                        String state = data.get("state") instanceof String receiptState ? receiptState : "WAITING";
+                        String reason = data.get("reason") instanceof String receiptReason ? receiptReason : "";
                         boolean terminal = "COMPLETED".equals(state) || "REJECTED".equals(state);
                         boolean blocked = Boolean.TRUE.equals(data.get("blocked"));
                         if (!terminal && !"BLOCKED".equals(state)) {
