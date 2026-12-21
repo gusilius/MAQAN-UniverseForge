@@ -477,24 +477,6 @@ public final class BuildingSite {
         return colony.s.id + "/" + building.uid + "/" + blockIndex;
     }
 
-    /** True only after reconciliation has advanced the durable site cursor beyond this paid block. */
-    private static boolean completedMaterialTransaction(Colony colony, String key) {
-        if (colony == null || key == null) return false;
-        String prefix = colony.s.id + "/";
-        if (!key.startsWith(prefix)) return false;
-        String[] parts = key.substring(prefix.length()).split("/", -1);
-        if (parts.length != 2) return false;
-        try {
-            int buildingUid = Integer.parseInt(parts[0]);
-            int blockIndex = Integer.parseInt(parts[1]);
-            Colony.Site site = colony.sites.get(buildingUid);
-            return site != null && site.durablePlaced > blockIndex
-                    && (site.materialTxnIndex != blockIndex || !"PAID".equals(site.materialTxnStage));
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
-    }
-
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
                                                               Building building,BlockState state,
                                                               String transactionKey) {
@@ -517,15 +499,12 @@ public final class BuildingSite {
                             receipts.put(key, Boolean.TRUE);
                 }
                 // Read the legacy single receipt as well; old saves remain replay-safe.
-                // Prune only receipts whose placement checkpoint is durable. Keep the
-                // legacy single receipt until its block is confirmed, then retire it safely.
-                receipts.keySet().removeIf(key -> completedMaterialTransaction(colony, key));
+                // Receipts are retained for the lifetime of the canonical character. A
+                // later missing-block repair must not charge again, even if the site cursor
+                // was rewound after a physical-world audit.
                 Object legacyReceipt = person.props.get("settlement.material_txn");
-                if (transactionKey.equals(legacyReceipt)) {
-                    if (!completedMaterialTransaction(colony, transactionKey))
-                        return new MaterialPayment(body,itemId,"",0);
-                    person.props.remove("settlement.material_txn");
-                }
+                if (transactionKey.equals(legacyReceipt))
+                    return new MaterialPayment(body,itemId,"",0);
                 if (receipts.containsKey(transactionKey))
                     return new MaterialPayment(body,itemId,"",0);
                 if(CharacterInventory.count(person,itemId)<1)return null;
