@@ -34,6 +34,7 @@ public class SettleScreen extends Screen {
     private boolean constructionFree;
     private String selectedBuildDef = "";
     private List<String> schematicNames = new ArrayList<>();
+    private java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
     private double mapOriginX, mapOriginY, mapScale;
     private int mapAreaX, mapAreaY, mapAreaW, mapAreaH;
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
@@ -51,6 +52,9 @@ public class SettleScreen extends Screen {
     public void setMap(SettlementMap map) { this.map = map == null ? new SettlementMap() : map; }
     public void setConstructionMode(boolean free) { this.constructionFree = free; }
     public void setSchematics(List<String> names) { this.schematicNames = names == null ? new ArrayList<>() : new ArrayList<>(names); }
+    public void setConstructionStatus(java.util.Map<Integer, String> status) {
+        this.constructionStatus = status == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(status);
+    }
 
     private java.util.List<dev.worldforge.settle.CityRow> cities = new ArrayList<>();
     private String citySort = "pop";
@@ -313,6 +317,11 @@ public class SettleScreen extends Screen {
         g.drawString(font, b.def.name, ix, cy, WFUi.GOLD);
         cy += 13;
         if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
+        String physical = constructionStatus.get(b.uid);
+        if (physical != null) {
+            g.drawString(font, font.plainSubstrByWidth("ФИЗИЧЕСКАЯ СТРОЙКА: " + physical, iw), ix, cy, WFUi.INFO);
+            cy += 12;
+        }
         for (var e : ch.in.entrySet()) { g.drawString(font, "- " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.BAD); cy += 10; }
         for (var e : ch.out.entrySet()) { g.drawString(font, "+ " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.GOOD); cy += 10; }
         cy += 3;
