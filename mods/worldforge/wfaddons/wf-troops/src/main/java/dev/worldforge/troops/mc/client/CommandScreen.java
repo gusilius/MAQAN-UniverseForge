@@ -739,6 +739,11 @@ public final class CommandScreen extends Screen {
     private BuildGhost.Def picked;
     private int[] ghostAt;
     private String ghostMsg = "";
+    private final List<ConstructionGhost> previewBlocks = new ArrayList<>();
+    private int previewSx = 1, previewSy = 1, previewSz = 1;
+    private int ghostRotation, ghostHeight;
+    private boolean instantBuild, canInstantBuild;
+    private String previewError = "";
 
     public CommandScreen() { super(Component.literal("Командный режим")); }
 
@@ -805,6 +810,21 @@ public final class CommandScreen extends Screen {
                 Map<String, Object> t = (Map<String, Object>) o;
                 taken.add(new BuildGhost.Rect(((Number) t.get("x")).doubleValue(), ((Number) t.get("z")).doubleValue(), ((Number) t.get("sx")).intValue(), ((Number) t.get("sz")).intValue()));
             }
+            previewBlocks.clear();
+            previewError = m.get("previewError") == null ? "" : String.valueOf(m.get("previewError"));
+            canInstantBuild = Boolean.TRUE.equals(m.get("canInstant"));
+            if (m.get("previewSize") instanceof List<?> size && size.size() >= 3) {
+                previewSx = ((Number) size.get(0)).intValue();
+                previewSy = ((Number) size.get(1)).intValue();
+                previewSz = ((Number) size.get(2)).intValue();
+            }
+            if (m.get("preview") instanceof List<?> preview) for (Object raw : preview) {
+                if (!(raw instanceof Map<?, ?> row)) continue;
+                previewBlocks.add(new ConstructionGhost(
+                        ((Number) row.get("x")).intValue(), ((Number) row.get("y")).intValue(),
+                        ((Number) row.get("z")).intValue(), String.valueOf(row.get("block"))));
+            }
+            if (Boolean.TRUE.equals(m.get("previewTruncated"))) previewError = "Показаны первые 8192 блока схемы";
             if (m.get("construction") instanceof List<?> blocks) for (Object o : blocks) {
                 if (!(o instanceof Map<?, ?> t)) continue;
                 constructionGhosts.add(new ConstructionGhost(
@@ -817,7 +837,8 @@ public final class CommandScreen extends Screen {
     }
 
     private void requestBuilds() {
-        CommandMode.send(new OrderPacket(OrderPacket.BUILD_LIST, List.of(), 0, CommandMode.RIG.fx, CommandMode.RIG.fz, "", false, 0));
+        CommandMode.send(new OrderPacket(OrderPacket.BUILD_LIST, List.of(), ghostRotation,
+                CommandMode.RIG.fx, CommandMode.RIG.fz, picked == null ? "" : picked.id(), false, 0));
         refreshIn = 40;
     }
 
@@ -4351,6 +4372,12 @@ public final class CommandScreen extends Screen {
     }
     private void panelClick(double x, double y) {
         int px = panelX() + 6, cy = panelY() + 40;
+        if (picked != null && y >= panelY() + 27 && y < panelY() + 41) {
+            if (x >= panelX() + 8 && x < panelX() + 88) { ghostRotation = (ghostRotation + 1) & 3; requestBuilds(); return; }
+            if (x >= panelX() + 92 && x < panelX() + 164) { ghostHeight = Math.min(64, ghostHeight + 1); return; }
+            if (x >= panelX() + 164 && x < panelX() + 220) { ghostHeight = Math.max(-64, ghostHeight - 1); return; }
+            if (canInstantBuild && x >= panelX() + panelW() - 116) { instantBuild = !instantBuild; return; }
+        }
         List<String> cats = categories();
         int cx = px;
         int row = 0;
@@ -4840,6 +4867,10 @@ public final class CommandScreen extends Screen {
                     recruitScroll+(delta<0?1:-1)));
             return true;
         }
+        if (picked != null && !overPanel(x, y) && !overHeightWidget(x, y)) {
+            ghostHeight = Math.max(-64, Math.min(64, ghostHeight + (delta > 0 ? 1 : -1)));
+            return true;
+        }
         if (buildOpen && inBuildPanel(x, y)) {
             int max = Math.max(0, visibleDefs().size() - rowsFit());
             scroll = Math.max(0, Math.min(max, scroll + (delta < 0 ? 1 : -1)));
@@ -4866,6 +4897,9 @@ public final class CommandScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        if (picked != null && key == GLFW.GLFW_KEY_R) { ghostRotation = (ghostRotation + 1) & 3; requestBuilds(); return true; }
+        if (picked != null && key == GLFW.GLFW_KEY_Z) { ghostHeight = Math.max(-64, ghostHeight - 1); return true; }
+        if (picked != null && key == GLFW.GLFW_KEY_X) { ghostHeight = Math.min(64, ghostHeight + 1); return true; }
         if(embeddedInMaqan && key==GLFW.GLFW_KEY_F8) {
             layoutEditorOpen=!layoutEditorOpen;
             layoutEditorDragging=false;layoutEditorResizing=false;layoutEditorSelected="";
@@ -5246,9 +5280,11 @@ public final class CommandScreen extends Screen {
     private void place(boolean keep) {
         if (ghostAt == null) return;
         if (!ghostMsg.isEmpty()) { minecraft.player.displayClientMessage(Component.literal("Здесь нельзя: " + ghostMsg), true); return; }
-        CommandMode.send(new OrderPacket(OrderPacket.BUILD, CommandMode.selected(), 0, ghostAt[0], ghostAt[1], picked.id(), false, 0));
+        CommandMode.send(new OrderPacket(OrderPacket.BUILD, selectedWorkerIds(),
+                ghostRotation, ghostAt[0], ghostAt[1], picked.id(), instantBuild, ghostHeight));
         requestBuilds();
-        if (!keep) picked = null;
+        if (!keep) { picked = null; instantBuild = false; ghostHeight = 0; ghostRotation = 0; }
+        requestBuilds();
     }
 
     @Override
@@ -6467,22 +6503,44 @@ public final class CommandScreen extends Screen {
         if (picked == null || overPanel(mxi, myi)) return;
         Vec3 gp = CommandMode.groundAt(minecraft, worldX(mxi), worldY(myi));
         if (gp == null) return;
+        int sx = (ghostRotation & 1) == 0 ? picked.sx() : picked.sz();
+        int sz = (ghostRotation & 1) == 0 ? picked.sz() : picked.sx();
         ghostAt = BuildGhost.snap(gp.x, gp.z);
-        ghostMsg = BuildGhost.check(picked, ghostAt[0], ghostAt[1], colX, colZ, taken, stock);
+        ghostMsg = BuildGhost.check(new BuildGhost.Def(picked.id(), picked.name(), picked.category(), sx, sz,
+                picked.cost(), picked.desc()), ghostAt[0], ghostAt[1], colX, colZ, taken, stock);
         String miss = BuildGhost.missing(picked, stock);
-        int col = !ghostMsg.isEmpty() ? 0xFFFF5555 : miss.isEmpty() ? 0xFF55FF55 : 0xFFFFDD55;
-        double y = gp.y + 0.1;
-        outline(g, ghostAt[0], ghostAt[1], picked.sx(), picked.sz(), y, col, w, h);
-        double[][] cs = BuildGhost.corners(ghostAt[0], ghostAt[1], picked.sx(), picked.sz());
-        double[] a = projectWorld( cs[0][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[0][1] - CommandMode.cam.z, w, h);
-        double[] b = projectWorld( cs[2][0] - CommandMode.cam.x, y - CommandMode.cam.y, cs[2][1] - CommandMode.cam.z, w, h);
-        if (a[2] > 0 && b[2] > 0) { line(g, a[0], a[1], b[0], b[1], col & 0x88FFFFFF); line(g, a[0], b[1], b[0], a[1], col & 0x88FFFFFF); }
-        String label = picked.name() + " " + picked.sx() + "×" + picked.sz();
-        String sub = !ghostMsg.isEmpty() ? ghostMsg : miss.isEmpty() ? "Можно строить" : "Не хватает: " + miss + " (стройка будет ждать)";
-        int tx = mxi + 14, ty = myi + 10;
+        int color = !ghostMsg.isEmpty() ? 0xFFFF5555 : miss.isEmpty() ? 0xFF55FF55 : 0xFFFFDD55;
+        double baseY = gp.y + ghostHeight;
+        outline(g, ghostAt[0], ghostAt[1], sx, sz, baseY + 0.05D, color, w, h);
+        int originX = ghostAt[0] - sx / 2, originZ = ghostAt[1] - sz / 2;
+        int visible = 0, obstruction = 0;
+        if (!previewBlocks.isEmpty() && minecraft.level != null) {
+            int budget = Math.min(768, previewBlocks.size());
+            for (int i = 0; i < budget; i++) {
+                ConstructionGhost block = previewBlocks.get(i);
+                int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
+                BlockPos pos = new BlockPos(wx, wy, wz);
+                if (!minecraft.level.hasChunkAt(pos)) continue;
+                BlockState existing = minecraft.level.getBlockState(pos);
+                boolean clear = existing.isAir() || existing.canBeReplaced()
+                        || existing.is(BlockTags.LEAVES) || existing.is(BlockTags.DIRT)
+                        || existing.is(BlockTags.SAND) || existing.is(BlockTags.BASE_STONE_OVERWORLD)
+                        || existing.is(Blocks.GRAVEL) || existing.is(Blocks.SNOW);
+                if (!clear && !ForgeRegistries.BLOCKS.getKey(existing.getBlock()).toString().equals(block.block())) obstruction++;
+                drawExactBlockTarget(g, pos, clear ? 0xAA66E69A : 0xFFFF5555, w, h);
+                visible++;
+            }
+        }
+        if (obstruction > 0) ghostMsg = "Препятствий в видимой части схемы: " + obstruction;
+        if (ghostMsg.isEmpty() && !miss.isEmpty()) ghostMsg = "Не хватает ресурсов: " + miss;
+        String label = picked.name() + " " + sx + "×" + sz + "×" + previewSy;
+        String sub = !ghostMsg.isEmpty() ? ghostMsg
+                : instantBuild ? "МГНОВЕННО (админ)" : "NPC построят физически · " + visible + " блоков в предпросмотре";
+        int tx = Math.min(w - font.width(label) - 8, mxi + 14), ty = Math.max(24, myi + 10);
         g.fill(tx - 3, ty - 2, tx + Math.max(font.width(label), font.width(sub)) + 4, ty + 21, 0xCC101018);
         g.drawString(font, label, tx, ty, 0xFFFFFFFF, false);
-        g.drawString(font, sub, tx, ty + 10, col, false);
+        g.drawString(font, sub, tx, ty + 10, color, false);
+        if (!previewError.isBlank()) g.drawString(font, font.plainSubstrByWidth(previewError, w - 16), 8, h - 44, 0xFFFFAA55, false);
     }
 
     /** Compact bottom unit frames share the exact canonical UUID selection used by world picking and orders. */
@@ -6586,7 +6644,17 @@ public final class CommandScreen extends Screen {
         }
         g.enableScissor(x + 8, y + 26, x + pw - 8, y + ph - 8);
         g.drawString(font, buildError.isEmpty() ? "Стройка: " + (colName.isEmpty() ? "…" : colName) : buildError, x + 6, y + 5, buildError.isEmpty() ? 0xFFE6C875 : 0xFFFF8888, false);
-        if(buildError.isEmpty())g.drawString(font,"B: открыть · выбери чертёж → наведи на землю → ЛКМ",x+6,y+26,0xFF9DB7C8,false);
+        if(buildError.isEmpty())g.drawString(font,"ЛКМ — площадка · R — поворот · колесо — высота",x+6,y+26,0xFF9DB7C8,false);
+        if (picked != null) {
+            String rotation = "Поворот " + (ghostRotation * 90) + "°";
+            g.drawString(font, rotation, x + 8, y + 39, 0xFFE6C875, false);
+            g.drawString(font, "Высота " + (ghostHeight >= 0 ? "+" : "") + ghostHeight, x + 92, y + 39, 0xFF9DB7C8, false);
+            if (canInstantBuild) {
+                String mode = instantBuild ? "Мгновенно: ВКЛ" : "Мгновенно: выкл";
+                g.fill(x + pw - 116, y + 27, x + pw - 8, y + 40, instantBuild ? 0xFF7A3C28 : 0xFF263C2E);
+                g.drawString(font, mode, x + pw - 112, y + 29, 0xFFFFFFFF, false);
+            }
+        }
         if (!buildError.isEmpty()) { g.disableScissor(); return; }
         StringBuilder st = new StringBuilder();
         for (var e : new TreeMap<>(stock).entrySet()) if (e.getValue() > 0 && st.length() < 60) st.append(st.length() > 0 ? " " : "").append(RES.getOrDefault(e.getKey(), e.getKey())).append(' ').append(e.getValue());
