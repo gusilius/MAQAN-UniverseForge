@@ -122,6 +122,18 @@ public class SchematicTest {
                 "examplemod:cut_stone[axis=y]");
         ok(replaced.stateAt(3, 0, 4).equals("examplemod:cut_stone[axis=y]"),
                 "editor: массовая замена точного состояния с namespace и properties");
+        Schematic placed = s.withoutBlock(0, 0, 0).withBlockState(1, 0, 0, "minecraft:dirt");
+        List<Schematic.Difference> diff = s.comparePlaced(placed);
+        ok(diff.size() == 2 && diff.stream().anyMatch(d -> d.x() == 0 && d.missing())
+                        && diff.stream().anyMatch(d -> d.x() == 1 && !d.missing()),
+                "audit: detects missing and wrong blocks without changing placed schematic");
+        Schematic airOnly = new Schematic("test", s.sx, s.sy, s.sz,
+                List.of("minecraft:air"), new int[s.cells.length]);
+        ok(airOnly.comparePlaced(s).isEmpty(), "audit: air in target blueprint never requests demolition");
+        boolean mismatch = false;
+        try { s.comparePlaced(new Schematic("test", 1, 1, 1, List.of("minecraft:air"), new int[1])); }
+        catch (IllegalArgumentException expected) { mismatch = true; }
+        ok(mismatch, "audit: mismatched dimensions rejected");
         // стоимость и описание здания
         Defs defs = new Defs();
         defs.add("{\"resources\":{\"wood\":\"Дерево\",\"stone\":\"Камень\",\"food\":\"Еда\"}}");
