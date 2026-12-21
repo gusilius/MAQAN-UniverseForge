@@ -35,6 +35,7 @@ public class SettleScreen extends Screen {
     private String selectedBuildDef = "";
     private List<String> schematicNames = new ArrayList<>();
     private java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
+    private java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> clearanceTasks = new java.util.LinkedHashMap<>();
     private double mapOriginX, mapOriginY, mapScale;
     private int mapAreaX, mapAreaY, mapAreaW, mapAreaH;
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
@@ -54,6 +55,9 @@ public class SettleScreen extends Screen {
     public void setSchematics(List<String> names) { this.schematicNames = names == null ? new ArrayList<>() : new ArrayList<>(names); }
     public void setConstructionStatus(java.util.Map<Integer, String> status) {
         this.constructionStatus = status == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(status);
+    }
+    public void setClearanceTasks(java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> tasks) {
+        this.clearanceTasks = tasks == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(tasks);
     }
 
     private java.util.List<dev.worldforge.settle.CityRow> cities = new ArrayList<>();
@@ -317,6 +321,35 @@ public class SettleScreen extends Screen {
         g.drawString(font, b.def.name, ix, cy, WFUi.GOLD);
         cy += 13;
         if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
+        List<java.util.Map<String, Object>> tasks = clearanceTasks.getOrDefault(b.uid, List.of());
+        if (!tasks.isEmpty()) {
+            g.drawString(font, "РАСЧИСТКА ПЛОЩАДКИ", ix, cy, WFUi.GOLD_DIM); cy += 12;
+            int shown = 0;
+            for (java.util.Map<String, Object> task : tasks) {
+                if (shown++ >= 3 || cy > top + h - 132) break;
+                int workerId = task.get("worker_id") instanceof Number n ? n.intValue() : 0;
+                int progress = task.get("progress") instanceof Number n ? Math.max(0, Math.min(100, n.intValue())) : 0;
+                int priority = task.get("priority") instanceof Number n ? Math.max(1, Math.min(9, n.intValue())) : 5;
+                String name = task.get("name") instanceof String value ? value : "Рабочий #" + workerId;
+                String profession = task.get("profession") instanceof String value ? value : "специалист";
+                String block = task.get("block") instanceof String value ? value : "препятствие";
+                g.drawString(font, font.plainSubstrByWidth(name + " · " + profession + " · " + block, iw - 4), ix + 3, cy, WFUi.TX);
+                cy += 10;
+                WFUi.bar(g, ix + 3, cy, Math.max(30, iw - 6), 4, progress / 100.0, WFUi.GOLD); cy += 7;
+                int controlW = Math.max(30, (iw - 8) / 3);
+                final int siteId = b.uid, workerIdFinal = workerId;
+                btn(g, ix + 3, cy, controlW, "Приор. −", priority > 1, mx, my,
+                        () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority - 1)),
+                        "Понизить приоритет расчистки");
+                btn(g, ix + 5 + controlW, cy, controlW, "Приор. +", priority < 9, mx, my,
+                        () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority + 1)),
+                        "Повысить приоритет расчистки");
+                btn(g, ix + 7 + controlW * 2, cy, controlW, "Отмена", true, mx, my,
+                        () -> cmd.accept("wfsettle clearance cancel " + siteId + " " + workerIdFinal),
+                        "Отменить только это задание расчистки");
+                cy += 17;
+            }
+        }
         String physical = constructionStatus.get(b.uid);
         if (physical != null) {
             String[] physicalLines = physical.split(" \\| ", -1);
