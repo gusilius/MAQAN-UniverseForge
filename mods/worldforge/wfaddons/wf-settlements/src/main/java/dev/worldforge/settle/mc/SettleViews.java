@@ -53,6 +53,9 @@ public final class SettleViews {
                 task.put("progress", required > 0
                         ? Math.max(0, Math.min(100, order.clearanceProgress * 100 / required)) : 0);
                 task.put("required_ticks", required);
+                task.put("worker_x", c.cx + resident.x);
+                task.put("worker_y", resident.y);
+                task.put("worker_z", c.cz + resident.z);
                 if (!order.points.isEmpty()) {
                     Colony.WorkPoint point = order.points.get(0);
                     task.put("x", point.x()); task.put("y", point.y()); task.put("z", point.z());
