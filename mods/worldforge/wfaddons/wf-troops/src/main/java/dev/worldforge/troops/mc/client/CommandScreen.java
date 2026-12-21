@@ -6617,11 +6617,12 @@ public final class CommandScreen extends Screen {
                 int wx = originX + block.x(), wy = (int) Math.floor(baseY) + block.y(), wz = originZ + block.z();
                 BlockPos pos = new BlockPos(wx, wy, wz);
                 Block blockType = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(block.block()));
-                if (blockType == null) {
-                    obstruction++;
-                    continue; // Missing mod/block definition: cannot validate or construct this cell.
-                }
-                BlockState ghostState = blockType.defaultBlockState();
+                String missingBlockId = blockType == null && !block.empty() ? block.block() : "";
+                // A missing optional mod must remain visible in the preview. Barrier is used
+                // only as a local wireframe carrier; the unresolved registry ID is retained
+                // separately and is never sent to the server as a placement state.
+                BlockState ghostState = blockType == null
+                        ? Blocks.BARRIER.defaultBlockState() : blockType.defaultBlockState();
                 for (var property : block.properties().entrySet()) {
                     net.minecraft.world.level.block.state.properties.Property<?> stateProperty =
                             ghostState.getBlock().getStateDefinition().getProperty(property.getKey());
@@ -6660,7 +6661,7 @@ public final class CommandScreen extends Screen {
                     }
                 }
                 if (blocked) obstruction++;
-                worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked, block.empty()));
+                worldGhost.add(new CommandMode.BuildGhostBlock(pos.immutable(), ghostState, blocked || !missingBlockId.isEmpty(), block.empty(), missingBlockId));
                 int outlineRgb = blocked ? ghostInvalidRgb : ghostValidRgb;
                 drawExactBlockTarget(g, pos, ((Math.max(32, ghostAlpha) & 255) << 24) | outlineRgb, w, h);
                 visible++;
