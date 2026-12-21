@@ -108,9 +108,13 @@ public final class CommandMode {
     }
     static Vec3 marker;
     static long markerUntil;
-    record BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed, boolean empty) {
-        BuildGhostBlock(BlockPos pos, BlockState state) { this(pos, state, false, false); }
-        BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed) { this(pos, state, obstructed, false); }
+    record BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed, boolean empty,
+                          String missingBlockId) {
+        BuildGhostBlock(BlockPos pos, BlockState state) { this(pos, state, false, false, ""); }
+        BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed) { this(pos, state, obstructed, false, ""); }
+        BuildGhostBlock(BlockPos pos, BlockState state, boolean obstructed, boolean empty) {
+            this(pos, state, obstructed, empty, "");
+        }
     }
     private static volatile List<BuildGhostBlock> BUILD_GHOST = List.of();
     private static volatile boolean BUILD_GHOST_VALID = true;
@@ -1647,6 +1651,10 @@ public final class CommandMode {
                     // Empty voxel is a wireframe volume, not a fake solid block.
                     drawGhostWireBox(lineVertices, pose.last().pose(), 0.25F, 0.82F, 1.0F,
                             Math.max(48, alpha / 2), 0.03, 0.03, 0.03, 0.97, 0.97, 0.97);
+                } else if (!ghost.missingBlockId().isEmpty()) {
+                    // Preserve the missing registry ID and make the unresolved cell obvious.
+                    drawGhostWireBox(lineVertices, pose.last().pose(), 1.0F, 0.12F, 0.82F,
+                            Math.max(96, alpha), 0.02, 0.02, 0.02, 0.98, 0.98, 0.98);
                 } else {
                     var shape = ghost.state().getShape(mc.level, pos);
                     List<AABB> boxes = shape.toAabbs();
