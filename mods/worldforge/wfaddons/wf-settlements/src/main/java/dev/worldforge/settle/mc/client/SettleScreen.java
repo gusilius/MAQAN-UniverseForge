@@ -1140,7 +1140,7 @@ public class SettleScreen extends Screen {
             String[][] defaults = {{"ID", "custom_building"}, {"Название", "Моё здание"}, {"Эпоха (ID; пусто — любая)", ""}};
             for (String[] entry : defaults) {
                 addRenderableWidget(new StringWidget(left, y - 10, 360, 9, Component.literal(entry[0]), font));
-                net.minecraft.client.gui.components.EditBox box = new EditBox(font, left, y, 360, 16, Component.literal(entry[0]));
+                EditBox box = new EditBox(font, left, y, 360, 16, Component.literal(entry[0]));
                 box.setMaxLength(entry[0].equals("Название") ? 80 : 128); box.setValue(entry[1]);
                 addRenderableWidget(box); fields.add(box); y += 27;
             }
@@ -1148,19 +1148,19 @@ public class SettleScreen extends Screen {
                     .withValues(raceOptions).withInitialValue(selectedRace)
                     .create(left, y, 360, 19, Component.literal("Совместимая раса"), (button, value) -> selectedRace = value));
             y += 23;
-            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(v -> Component.literal(v.isBlank() ? "Любая культура" : v))
+            addRenderableWidget(CycleButton.<String>builder(v -> Component.literal(v.isBlank() ? "Любая культура" : v))
                     .withValues(cultureOptions).withInitialValue(selectedCulture)
                     .create(left, y, 360, 19, Component.literal("Совместимая культура"), (button, value) -> selectedCulture = value));
             y += 23;
-            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(v -> Component.literal(Defs.categoryName(v)))
+            addRenderableWidget(CycleButton.<String>builder(v -> Component.literal(Defs.categoryName(v)))
                     .withValues(Defs.CATEGORIES).withInitialValue(selectedCategory)
                     .create(left, y, 360, 19, Component.literal("Категория"), (button, value) -> selectedCategory = value));
             y += 23;
             if (availableSchematics.isEmpty()) {
-                addRenderableWidget(Button.builder(Component.literal("Схемы не найдены — перечитайте библиотеку"))
+                addRenderableWidget(Button.builder(Component.literal("Схемы не найдены — перечитайте библиотеку"), button -> {})
                         .bounds(left, y, 360, 19).build());
             } else {
-                addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(Component::literal)
+                addRenderableWidget(CycleButton.<String>builder(Component::literal)
                         .withValues(availableSchematics).withInitialValue(selectedSchematic)
                         .create(left, y, 360, 19, Component.literal("Схема"), (button, value) -> selectedSchematic = value));
             }
@@ -1170,13 +1170,13 @@ public class SettleScreen extends Screen {
                     .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
             if (!classes.contains("custom")) classes.add(0, "custom");
             if (!classes.contains(selectedStructureClass)) selectedStructureClass = classes.get(0);
-            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(Component::literal)
+            addRenderableWidget(CycleButton.<String>builder(Component::literal)
                     .withValues(classes).withInitialValue(selectedStructureClass)
                     .create(left, y, 360, 19, Component.literal("Тип сооружения"), (button, value) -> selectedStructureClass = value));
             y += 25;
-            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Сохранить в мир и добавить в каталог"),
+            addRenderableWidget(Button.builder(Component.literal("Сохранить в мир и добавить в каталог"),
                     button -> save()).bounds(left, y, 360, 20).build());
-            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Назад"),
+            addRenderableWidget(Button.builder(Component.literal("Назад"),
                     button -> minecraft.setScreen(parent)).bounds(left, y + 24, 360, 18).build());
             setInitialFocus(fields.get(0));
         }
