@@ -1913,6 +1913,17 @@ public class SettleMod {
                 throw new IllegalStateException("Не удалось прочитать реестр рас wf-origins", error);
             }
         }
+        if (!races && net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
+            try {
+                Class<?> type = Class.forName("dev.worldforge.people.mc.PeopleMod");
+                Object bank = type.getField("NAMES").get(null);
+                Object snapshot = bank.getClass().getMethod("catalogSnapshot").invoke(bank);
+                if (snapshot instanceof Map<?, ?> root && root.get("cultures") instanceof Map<?, ?> cultures)
+                    for (Object key : cultures.keySet()) allowed.add(String.valueOf(key));
+            } catch (ReflectiveOperationException | LinkageError error) {
+                throw new IllegalStateException("Не удалось прочитать реестр культур wf-people", error);
+            }
+        }
         if (DEFS != null) for (Defs.Building building : DEFS.buildings.values()) {
             if (races) allowed.addAll(building.raceAllow);
             else { allowed.addAll(building.cultureAllow); allowed.addAll(building.cultureTags); }

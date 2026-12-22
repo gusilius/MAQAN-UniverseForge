@@ -30,6 +30,15 @@ public final class SettleViews {
                 if (map instanceof Map<?, ?> entries) for (Object key : entries.keySet()) values.add(String.valueOf(key));
             } catch (ReflectiveOperationException | LinkageError ignored) { }
         }
+        if (!races && net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
+            try {
+                Class<?> type = Class.forName("dev.worldforge.people.mc.PeopleMod");
+                Object bank = type.getField("NAMES").get(null);
+                Object snapshot = bank.getClass().getMethod("catalogSnapshot").invoke(bank);
+                if (snapshot instanceof Map<?, ?> root && root.get("cultures") instanceof Map<?, ?> cultures)
+                    for (Object key : cultures.keySet()) values.add(String.valueOf(key));
+            } catch (ReflectiveOperationException | LinkageError ignored) { }
+        }
         if (SettleMod.DEFS != null) for (Building building : SettleMod.DEFS.buildings.values()) {
             if (races) values.addAll(building.raceAllow);
             else { values.addAll(building.cultureAllow); values.addAll(building.cultureTags); }
