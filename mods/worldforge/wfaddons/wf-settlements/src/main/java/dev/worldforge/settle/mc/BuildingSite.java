@@ -512,6 +512,9 @@ public final class BuildingSite {
         // The payer identity is persisted before touching Character WAL. This lets recovery
         // find the receipt even after the worker is removed from this settlement's roster.
         if (!site.materialTxnWorker.isBlank()) {
+            // Unavailable canonical Character is not proof of non-payment. Fail closed rather
+            // than charging a replacement worker while the pinned payer's WAL cannot be read.
+            MaterialPayment unavailable = new MaterialPayment(null, "", "", 0);
             MaterialPayment recovered = SettleMod.withCanonicalCharacter(colony, site.materialTxnWorker, person -> {
                 Object raw = person.props.get("settlement.material_txns");
                 Object legacy = person.props.get("settlement.material_txn");
@@ -519,7 +522,8 @@ public final class BuildingSite {
                         || raw instanceof java.util.Map<?, ?> map
                         && Boolean.TRUE.equals(map.get(transactionKey));
                 return paid ? new MaterialPayment(null, "", "", 0) : null;
-            }, null);
+            }, unavailable);
+            if (recovered == unavailable) return null;
             if (recovered != null) {
                 site.materialReceipts.add(transactionKey);
                 if (!SettleMod.saveDurably(level.getServer())) site.materialReceipts.remove(transactionKey);
