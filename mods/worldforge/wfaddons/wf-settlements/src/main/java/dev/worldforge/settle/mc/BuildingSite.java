@@ -867,6 +867,33 @@ public final class BuildingSite {
         return capacity;
     }
 
+    /**
+     * Conservative live estimate for the physical placement phase. It uses the same
+     * nearby canonical worker bodies and per-tick cap as tick(), so the UI never
+     * advertises speed from assigned-but-absent workers.
+     */
+    public static double estimatedPhysicalBlocksPerSecond(ServerLevel level, Colony colony, Building building) {
+        Colony.Site site = colony.sites.get(building.uid);
+        if (site == null) return 0.0D;
+        Blueprints.Plan plan = orientedPlan(level, building, site);
+        if (plan == null || !plan.valid() || site.placed >= plan.blocks().size()) return 0.0D;
+        Blueprints.Entry next = plan.blocks().get(site.placed);
+        BlockPos target = new BlockPos(site.x + next.x(), site.y + next.y(), site.z + next.z());
+        if (!isChunkLoaded(level, target)) return 0.0D;
+        double capacity = 0.0D;
+        for (Worker worker : colony.s.workers) {
+            if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
+            java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
+            Entity entity = id == null ? null : level.getEntity(id);
+            if (entity instanceof WFWorker body && body.isAlive()
+                    && body.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) <= 36.0D)
+                capacity += body.constructionWorkRate();
+        }
+        if (capacity <= 0.0D) return 0.0D;
+        int blocksPerTick = Math.min(PER_CALL, Math.max(1, (int) Math.ceil(capacity * 4.0D)));
+        return blocksPerTick * 20.0D;
+    }
+
     /** Attribute a placed blueprint block to the nearest builder actually working beside it. */
     private static WFWorker nearestBuilder(ServerLevel level, Colony colony, Building building, BlockPos block) {
         WFWorker nearest = null;
