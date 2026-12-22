@@ -57,6 +57,12 @@ public final class SettleViews {
         return new net.minecraft.world.phys.Vec3(colony.cx + worker.x, 64.0D, colony.cz + worker.z);
     }
 
+    private static net.minecraft.world.entity.Entity entityForWorker(ServerLevel level, Colony colony,
+                                                                          dev.worldforge.settle.Worker worker) {
+        java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
+        return id == null ? null : level.getEntity(id);
+    }
+
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
@@ -80,6 +86,19 @@ public final class SettleViews {
                     && w.workRole().equals("builder")).count());
             row.put("waiting", site.materialWait == null ? "" : site.materialWait);
             row.put("physical_pending", site.physicalPending);
+            double blocksPerSecond = colonyLevel == null ? 0.0D
+                    : BuildingSite.estimatedPhysicalBlocksPerSecond(colonyLevel, c, building);
+            int remainingBlocks = Math.max(0, (plan == null || !plan.valid() ? 0 : plan.blocks().size()) - site.placed);
+            row.put("blocks_per_second", blocksPerSecond);
+            row.put("remaining_blocks", remainingBlocks);
+            row.put("eta_seconds", blocksPerSecond > 0.0D
+                    ? Math.ceil(remainingBlocks / blocksPerSecond) : -1.0D);
+            row.put("phase", site.physicalPending ? "physical_placement"
+                    : building.state == Building.State.BUILDING ? "work_progress"
+                    : building.state == Building.State.PLANNED ? "waiting" : "complete");
+            row.put("blocked_reason", !site.materialWait.isBlank() ? site.materialWait
+                    : blocksPerSecond <= 0.0D && remainingBlocks > 0
+                    ? "нет живого строителя рядом со следующим блоком или чанк не загружен" : "");
             java.util.List<Object> clearance = new java.util.ArrayList<>();
             for (Map.Entry<Integer, Colony.WorkOrder> work : c.workOrders.entrySet()) {
                 Colony.WorkOrder order = work.getValue();
@@ -143,6 +162,14 @@ public final class SettleViews {
                 member.put("y", workerPosition.y);
                 member.put("z", workerPosition.z);
                 member.put("profession", resident.workRole());
+                member.put("assigned", true);
+                if (colonyLevel != null && entityForWorker(colonyLevel, c, resident) instanceof WFWorker body) {
+                    member.put("work_rate", body.constructionWorkRate());
+                    member.put("alive", body.isAlive());
+                } else {
+                    member.put("work_rate", 0.0D);
+                    member.put("alive", false);
+                }
                 if (plan != null && plan.valid() && site.placed < plan.blocks().size()) {
                     Blueprints.Entry next = plan.blocks().get(site.placed);
                     member.put("target_x", site.x + next.x());
