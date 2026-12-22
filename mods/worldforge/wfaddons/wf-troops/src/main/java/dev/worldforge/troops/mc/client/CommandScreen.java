@@ -5362,7 +5362,16 @@ public final class CommandScreen extends Screen {
     }
 
     private void place(boolean keep) {
-        if (ghostAt == null) return;
+        if (ghostAt == null || picked == null) return;
+        // Never submit a placement while the server is still streaming the voxel
+        // preview, or after a page/registry error. A partial client ghost must not
+        // be mistaken for an authoritative, fully inspected building volume.
+        if (!previewAssemblyComplete || !previewError.isBlank()
+                || (previewTotal > 0 && previewBlocks.size() != previewTotal)) {
+            minecraft.player.displayClientMessage(Component.literal(
+                    "Размещение заблокировано: чертёж ещё загружается или получен не полностью"), true);
+            return;
+        }
         if (!ghostMsg.isEmpty()) { minecraft.player.displayClientMessage(Component.literal("Здесь нельзя: " + ghostMsg), true); return; }
         CommandMode.send(new OrderPacket(OrderPacket.BUILD, selectedWorkerIds(),
                 ghostRotation, ghostAt[0], ghostAt[1], picked.id(), instantBuild, ghostHeight));
