@@ -506,6 +506,9 @@ public final class BuildingSite {
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
                                                               Building building,Colony.Site site,
                                                               BlockState state,String transactionKey) {
+        // Permanent receipt survives cursor reconciliation and physical block loss.
+        if (site.materialReceipts.contains(transactionKey))
+            return new MaterialPayment(null,"","",0);
         Item item=state.getBlock().asItem();
         String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
@@ -575,12 +578,14 @@ public final class BuildingSite {
         site.materialTxnResource = resource;
         site.materialTxnAmount = amount;
         site.materialTxnStage = "DEBITED";
+        site.materialReceipts.add(transactionKey);
         if (!SettleMod.saveDurably(level.getServer())) {
             colony.s.receiveResource(resource,amount);
             site.materialTxnDebited = false;
             site.materialTxnResource = "";
             site.materialTxnAmount = 0.0D;
             site.materialTxnStage = "INTENT";
+            site.materialReceipts.remove(transactionKey);
             return null;
         }
         return new MaterialPayment(null,"",resource,amount);
