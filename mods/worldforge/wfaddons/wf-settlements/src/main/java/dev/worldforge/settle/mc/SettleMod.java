@@ -121,6 +121,15 @@ public class SettleMod {
         if (DEFS == null) return java.util.List.of("Поселения ещё не загружены");
         java.util.List<String> raw = new java.util.ArrayList<>(BASE_RAW);
         java.util.List<String> rep = SchemLibrary.loadAll(server, DEFS, raw);
+        Path customFile = customBuildingFile(server);
+        if (Files.isRegularFile(customFile)) {
+            try {
+                String customJson = Files.readString(customFile, StandardCharsets.UTF_8);
+                raw.add(customJson);
+            } catch (Exception error) {
+                rep.add("Пользовательские здания не перечитаны: " + error.getMessage());
+            }
+        }
         // The same in-game admin reload refreshes catalogue metadata as well as schematic
         // assets, so new structures can be added without restarting the world.
         var catalogueFiles = new java.util.TreeMap<ResourceLocation, Resource>(
