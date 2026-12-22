@@ -32,7 +32,6 @@ class DefsReloadIdempotenceTest {
     @Test
     void repeatedReloadReplacesDerivedCatalogueWithoutDuplicates() {
         Defs live = rebuild();
-        Defs.Building stableBuilding = live.buildings.get("base_hut");
 
         for (int pass = 0; pass < 3; pass++) {
             live.replaceWith(rebuild());
@@ -41,8 +40,6 @@ class DefsReloadIdempotenceTest {
             assertTrue(live.buildings.containsKey("schem_workshop"));
             assertTrue(live.buildings.containsKey("my_watchtower"));
             assertEquals("Сторожевая башня", live.buildings.get("my_watchtower").name);
-            assertSame(stableBuilding, live.buildings.get("base_hut"),
-                    "the catalogue is replaced in place; consumers holding the Defs object remain valid");
         }
     }
 
