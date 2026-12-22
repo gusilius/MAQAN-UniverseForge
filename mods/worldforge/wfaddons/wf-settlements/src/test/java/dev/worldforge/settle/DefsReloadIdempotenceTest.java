@@ -44,6 +44,44 @@ class DefsReloadIdempotenceTest {
     }
 
     @Test
+    void replacementRefreshesEveryDefinitionIndexAndDropsStaleEntries() {
+        Defs live = new Defs();
+        live.add("""
+                {"resources":{"old_resource":"Old"},"prices":{"old_resource":2},
+                 "comfort":{"old_resource":{"bonus":1,"rate":0.01}},
+                 "food_kinds":["old_resource"],
+                 "professions":{"old_job":{"name":"Old job"}},
+                 "buildings":{"old_building":{"name":"Old","blueprint":"minecraft:stone","category":"other"}}}
+                """);
+
+        Defs fresh = new Defs();
+        fresh.add("""
+                {"resources":{"new_resource":"New"},"prices":{"new_resource":5},
+                 "comfort":{"new_resource":{"bonus":4,"rate":0.02}},
+                 "food_kinds":["new_resource"],
+                 "professions":{"new_job":{"name":"New job"}},
+                 "buildings":{"new_building":{"name":"New","blueprint":"minecraft:oak_planks","category":"housing"}}}
+                """);
+
+        live.replaceWith(fresh);
+
+        assertFalse(live.buildings.containsKey("old_building"));
+        assertTrue(live.buildings.containsKey("new_building"));
+        assertFalse(live.resourceNames.containsKey("old_resource"));
+        assertEquals("New", live.resourceNames.get("new_resource"));
+        assertFalse(live.prices.containsKey("old_resource"));
+        assertEquals(5.0, live.prices.get("new_resource"));
+        assertFalse(live.comfort.containsKey("old_resource"));
+        assertTrue(live.comfort.containsKey("new_resource"));
+        assertFalse(live.foodKinds.contains("old_resource"));
+        assertTrue(live.foodKinds.contains("new_resource"));
+        assertFalse(live.professions.containsKey("old_job"));
+        assertTrue(live.professions.containsKey("new_job"));
+        assertTrue(live.professions.containsKey("laborer"));
+        assertTrue(live.professions.containsKey("builder"));
+    }
+
+    @Test
     void removedCustomDefinitionDoesNotSurviveNextReload() {
         Defs live = rebuild();
         Defs fresh = new Defs();

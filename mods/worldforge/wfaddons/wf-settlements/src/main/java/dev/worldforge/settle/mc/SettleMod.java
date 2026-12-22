@@ -117,14 +117,14 @@ public class SettleMod {
     static volatile java.util.List<String> BASE_RAW = java.util.List.of();
 
     /** Перечитать папки со схемами без перезапуска: новые схемы появляются в меню стройки. */
-    public static java.util.List<String> reloadSchematics(MinecraftServer server) {
+    public static synchronized java.util.List<String> reloadSchematics(MinecraftServer server) {
         if (DEFS == null) return java.util.List.of("Поселения ещё не загружены");
-        // Rebuild the derived catalogue from its immutable sources. Schematic-generated
-        // definitions are not appended to the live catalogue repeatedly on reload.
+        // Parse the world-local source before SchemLibrary mutates its caches. A damaged
+        // custom file must never publish a partial catalogue or silently hide saved buildings.
         Defs refreshed = new Defs();
         java.util.List<String> raw = new java.util.ArrayList<>(BASE_RAW);
         for (String source : BASE_RAW) refreshed.add(source);
-        java.util.List<String> rep = SchemLibrary.loadAll(server, refreshed, raw);
+        java.util.List<String> rep = new java.util.ArrayList<>();
         Path customFile = customBuildingFile(server);
         if (Files.isRegularFile(customFile)) {
             try {
@@ -132,9 +132,11 @@ public class SettleMod {
                 refreshed.add(customJson);
                 raw.add(customJson);
             } catch (Exception error) {
-                rep.add("Пользовательские здания не перечитаны: " + error.getMessage());
+                rep.add("Пользовательские здания не перечитаны; прежний каталог сохранён: " + error.getMessage());
+                return rep;
             }
         }
+        rep.addAll(SchemLibrary.loadAll(server, refreshed, raw));
         DEFS.replaceWith(refreshed);
         syncCanonicalProfessions();
         // The same in-game admin reload refreshes catalogue metadata as well as schematic
@@ -1996,10 +1998,10 @@ public class SettleMod {
 
         Files.createDirectories(destination.getParent());
         Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
-        Files.writeString(temporary, durableJson, StandardCharsets.UTF_8,
-                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-                java.nio.file.StandardOpenOption.WRITE);
         try {
+            Files.writeString(temporary, durableJson, StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                    java.nio.file.StandardOpenOption.WRITE);
             try { Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
             catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
@@ -2010,8 +2012,9 @@ public class SettleMod {
             throw failure;
         }
         DEFS.add(durableJson);
-        DEFS_RAW = new java.util.ArrayList<>(DEFS_RAW);
-        ((java.util.ArrayList<String>) DEFS_RAW).add(durableJson);
+        java.util.List<String> updatedRaw = new java.util.ArrayList<>(DEFS_RAW);
+        updatedRaw.add(durableJson);
+        DEFS_RAW = updatedRaw;
         Blueprints.clearCache();
         return "Создано здание «" + title + "» (" + id + "), схема " + scheme
                 + ". Определение сохранено в worldforge/custom_buildings.json и добавлено в каталог молота.";
