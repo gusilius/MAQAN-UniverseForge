@@ -1978,17 +1978,20 @@ public class SettleMod {
         Path destination = customBuildingFile(server);
         String durableJson = WorldBuildingStore.merge(destination, id, definition);
 
+        // DEFS_RAW already contains the currently loaded world-local custom file.
+        // Validate only the newly submitted single-definition payload here; durableJson
+        // is the merged on-disk snapshot and must never be appended to the live catalogue.
         Defs candidate = new Defs();
         for (String source : DEFS_RAW) candidate.add(source);
-        candidate.add(durableJson);
+        candidate.add(json);
         List<String> errors = candidate.validate().stream()
                 .filter(problem -> !problem.startsWith("Предупреждение:")).toList();
         if (!errors.isEmpty()) throw new IllegalArgumentException("Проверка определения: " + String.join("; ", errors));
 
         WorldBuildingStore.writeAtomically(destination, durableJson);
-        DEFS.add(durableJson);
+        DEFS.add(json);
         java.util.List<String> updatedRaw = new java.util.ArrayList<>(DEFS_RAW);
-        updatedRaw.add(durableJson);
+        updatedRaw.add(json);
         DEFS_RAW = updatedRaw;
         Blueprints.clearCache();
         return "Создано здание «" + title + "» (" + id + "), схема " + scheme
