@@ -491,7 +491,7 @@ public final class Colony {
                 st.materialTxnIndex = e.get("materialTxnIndex") instanceof Number txnIndex
                         ? Math.max(-1, txnIndex.intValue()) : -1;
                 st.materialTxnStage = e.get("materialTxnStage") instanceof String txnStage
-                        && (txnStage.equals("INTENT") || txnStage.equals("PAID")) ? txnStage : "";
+                        && (txnStage.equals("INTENT") || txnStage.equals("DEBITED") || txnStage.equals("PAID")) ? txnStage : "";
                 if (st.materialTxnIndex < 0) st.materialTxnStage = "";
                 st.materialTxnDebited = Boolean.TRUE.equals(e.get("materialTxnDebited"));
                 st.materialTxnResource = e.get("materialTxnResource") instanceof String resource ? resource : "";
