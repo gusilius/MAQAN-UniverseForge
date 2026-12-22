@@ -29,7 +29,9 @@ public final class SettleViews {
                 Object defs = type.getField("DEFS").get(null);
                 Object map = defs.getClass().getField("races").get(defs);
                 if (map instanceof Map<?, ?> entries) for (Object key : entries.keySet()) values.add(String.valueOf(key));
-            } catch (ReflectiveOperationException | LinkageError ignored) { }
+            } catch (ReflectiveOperationException | LinkageError error) {
+                SettleMod.LOGGER.warn("wf_settle: cannot load identity options: {}", error.toString());
+            }
         }
         if (!races && net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
             try {
@@ -39,10 +41,6 @@ public final class SettleViews {
                 if (snapshot instanceof Map<?, ?> root && root.get("cultures") instanceof Map<?, ?> cultures)
                     for (Object key : cultures.keySet()) values.add(String.valueOf(key));
             } catch (ReflectiveOperationException | LinkageError ignored) { }
-        }
-        if (SettleMod.DEFS != null) for (Defs.Building building : SettleMod.DEFS.buildings.values()) {
-            if (races) values.addAll(building.raceAllow);
-            else { values.addAll(building.cultureAllow); values.addAll(building.cultureTags); }
         }
         return java.util.List.copyOf(values);
     }

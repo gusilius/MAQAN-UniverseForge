@@ -1912,7 +1912,11 @@ public class SettleMod {
         if (raw == null) return;
         if (!(raw instanceof List<?> values)) throw new IllegalArgumentException("Совместимость должна быть списком ID");
         java.util.Set<String> allowed = new java.util.TreeSet<>();
-        if (races && net.minecraftforge.fml.ModList.get().isLoaded("wf_origins")) {
+        if (races && !net.minecraftforge.fml.ModList.get().isLoaded("wf_origins"))
+            throw new IllegalStateException("Для проверки рас требуется установленный и загруженный wf-origins");
+        if (!races && !net.minecraftforge.fml.ModList.get().isLoaded("wf_people"))
+            throw new IllegalStateException("Для проверки культур требуется установленный и загруженный wf-people");
+        if (races) {
             try {
                 Class<?> type = Class.forName("dev.worldforge.origins.mc.OriginsMod");
                 Object definitions = type.getField("DEFS").get(null);
@@ -1922,7 +1926,7 @@ public class SettleMod {
                 throw new IllegalStateException("Не удалось прочитать реестр рас wf-origins", error);
             }
         }
-        if (!races && net.minecraftforge.fml.ModList.get().isLoaded("wf_people")) {
+        if (!races) {
             try {
                 Class<?> type = Class.forName("dev.worldforge.people.mc.PeopleMod");
                 Object bank = type.getField("NAMES").get(null);
@@ -1932,10 +1936,6 @@ public class SettleMod {
             } catch (ReflectiveOperationException | LinkageError error) {
                 throw new IllegalStateException("Не удалось прочитать реестр культур wf-people", error);
             }
-        }
-        if (DEFS != null) for (Defs.Building building : DEFS.buildings.values()) {
-            if (races) allowed.addAll(building.raceAllow);
-            else { allowed.addAll(building.cultureAllow); allowed.addAll(building.cultureTags); }
         }
         for (Object value : values) {
             if (!(value instanceof String id) || id.isBlank() || !allowed.contains(id))
