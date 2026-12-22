@@ -1092,86 +1092,140 @@ public class SettleScreen extends Screen {
         WFUi.scrollbar(g, x + cw - 5, top + 4, h - 8, lines.size() * 11, scroll * 11);
     }
 
-    /** Small in-game form for authoring one world-local building definition. */
+    /** In-game authoring form for one world-local building definition. */
     private static final class CustomBuildingScreen extends Screen {
         private final SettleScreen parent;
         private final Consumer<String> command;
         private final List<String> availableSchematics;
         private final List<net.minecraft.client.gui.components.EditBox> fields = new ArrayList<>();
+        private String selectedCategory = "other";
+        private String selectedSchematic = "";
+        private String selectedStructureClass = "custom";
+        private String status = "";
 
         private CustomBuildingScreen(SettleScreen parent, Consumer<String> command, List<String> schematics) {
             super(Component.literal("Редактор пользовательского здания"));
             this.parent = parent;
             this.command = command;
-            this.availableSchematics = schematics == null ? List.of() : List.copyOf(schematics);
+            this.availableSchematics = schematics == null ? List.of() : schematics.stream()
+                    .filter(value -> value != null && !value.isBlank()).distinct().sorted().toList();
+            if (!this.availableSchematics.isEmpty()) selectedSchematic = this.availableSchematics.get(0);
         }
 
         @Override
         protected void init() {
             fields.clear();
             int left = Math.max(12, (width - 360) / 2);
-            int y = 44;
+            int y = 42;
             String[][] defaults = {
                     {"ID", "custom_building"},
-                    {"Название (пробелы заменяйте _)", "Моё_здание"},
-                    {"Категория: " + String.join("/", Defs.CATEGORIES), "other"},
-                    {"Схема (имя из каталога)", availableSchematics.isEmpty() ? "" : availableSchematics.get(0)},
-                    {"Раса (или -)", "-"},
-                    {"Культура (или -)", "-"},
-                    {"Эпоха (или -)", "-"},
-                    {"Тип сооружения (например barracks/stable)", "custom"}
+                    {"Название", "Моё здание"},
+                    {"Раса (ID из мира; пусто — любая)", ""},
+                    {"Культура (ID из мира; пусто — любая)", ""},
+                    {"Эпоха (ID; пусто — любая)", ""}
             };
             for (String[] entry : defaults) {
                 addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 10, 360, 9,
                         Component.literal(entry[0]), font));
                 net.minecraft.client.gui.components.EditBox box = new net.minecraft.client.gui.components.EditBox(
                         font, left, y, 360, 16, Component.literal(entry[0]));
-                box.setMaxLength(128);
+                box.setMaxLength(entry[0].equals("Название") ? 80 : 128);
                 box.setValue(entry[1]);
                 addRenderableWidget(box);
                 fields.add(box);
-                y += 32;
+                y += 30;
             }
-            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Сохранить в мир и добавить в каталог"),
-                    button -> save()).bounds(left, y + 1, 360, 20).build());
+
+            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(
+                            value -> Component.literal(Defs.categoryName(value)))
+                    .withValues(Defs.CATEGORIES)
+                    .withInitialValue(selectedCategory)
+                    .create(left, y + 2, 360, 20, Component.literal("Категория"),
+                            (button, value) -> selectedCategory = value));
+            y += 26;
+
+            if (availableSchematics.isEmpty()) {
+                addRenderableWidget(net.minecraft.client.gui.components.Button.builder(
+                                Component.literal("Схемы не найдены — добавьте файл и перечитайте библиотеку"))
+                        .bounds(left, y + 2, 360, 20).build());
+            } else {
+                addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(
+                                value -> Component.literal(value))
+                        .withValues(availableSchematics)
+                        .withInitialValue(selectedSchematic)
+                        .create(left, y + 2, 360, 20, Component.literal("Схема"),
+                                (button, value) -> selectedSchematic = value));
+            }
+            y += 26;
+
+            List<String> structureClasses = parent.s.defs.buildings.values().stream()
+                    .map(definition -> definition.structureClass)
+                    .filter(value -> value != null && !value.isBlank())
+                    .distinct().sorted().collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            if (!structureClasses.contains("custom")) structureClasses.add(0, "custom");
+            if (!structureClasses.contains(selectedStructureClass)) selectedStructureClass = structureClasses.get(0);
+            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(
+                            value -> Component.literal(value))
+                    .withValues(structureClasses)
+                    .withInitialValue(selectedStructureClass)
+                    .create(left, y + 2, 360, 20, Component.literal("Тип сооружения"),
+                            (button, value) -> selectedStructureClass = value));
+            y += 28;
+
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(
+                            Component.literal("Сохранить в мир и добавить в каталог"),
+                            button -> save()).bounds(left, y + 2, 360, 20).build());
             addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Назад"),
-                    button -> minecraft.setScreen(parent)).bounds(left, y + 24, 174, 18).build());
-            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Список схем"),
-                    button -> {
-                        String hint = availableSchematics.isEmpty() ? "Схемы не найдены"
-                                : String.join(", ", availableSchematics.subList(0, Math.min(8, availableSchematics.size())));
-                        if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal("Схемы: " + hint));
-                    }).bounds(left + 186, y + 24, 174, 18).build());
+                            button -> minecraft.setScreen(parent)).bounds(left, y + 26, 360, 18).build());
             setInitialFocus(fields.get(0));
         }
 
         private void save() {
             String id = fields.get(0).getValue().trim();
-            String name = fields.get(1).getValue().trim().replace(' ', '_');
-            String category = fields.get(2).getValue().trim();
-            String blueprint = fields.get(3).getValue().trim();
-            if (!blueprint.startsWith("schem:")) blueprint = "schem:" + blueprint;
-            String race = fields.get(4).getValue().trim().isEmpty() ? "-" : fields.get(4).getValue().trim();
-            String culture = fields.get(5).getValue().trim().isEmpty() ? "-" : fields.get(5).getValue().trim();
-            String era = fields.get(6).getValue().trim().isEmpty() ? "-" : fields.get(6).getValue().trim();
-            String type = fields.get(7).getValue().trim().isEmpty() ? "custom" : fields.get(7).getValue().trim();
-            if (id.isBlank() || name.isBlank() || blueprint.equals("schem:")) {
-                if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal(
-                        "Заполните ID, название и существующую схему."));
+            String name = fields.get(1).getValue().trim();
+            String race = fields.get(2).getValue().trim();
+            String culture = fields.get(3).getValue().trim();
+            String era = fields.get(4).getValue().trim();
+            if (!id.matches("[a-z0-9][a-z0-9_.-]{1,63}")) {
+                status = "Ошибка: ID должен содержать 2–64 символа a-z, 0-9, _, . или -.";
                 return;
             }
-            command.accept("wfsettle custombuilding " + id + " " + name + " " + category + " "
-                    + blueprint + " " + race + " " + culture + " " + era + " " + type);
-            if (minecraft != null) minecraft.setScreen(parent);
+            if (name.isBlank() || name.length() > 80) {
+                status = "Ошибка: название должно содержать от 1 до 80 символов.";
+                return;
+            }
+            if (availableSchematics.isEmpty() || selectedSchematic.isBlank()) {
+                status = "Ошибка: в библиотеке нет доступной схемы.";
+                return;
+            }
+
+            Map<String, Object> definition = new java.util.LinkedHashMap<>();
+            definition.put("name", name);
+            definition.put("category", selectedCategory);
+            definition.put("structure_class", selectedStructureClass);
+            definition.put("blueprint", "schem:" + selectedSchematic);
+            if (!race.isBlank()) definition.put("race_compatibility", List.of(race));
+            if (!culture.isBlank()) definition.put("culture_compatibility", List.of(culture));
+            if (!era.isBlank()) definition.put("era_compatibility", List.of(era));
+            Map<String, Object> root = new java.util.LinkedHashMap<>();
+            root.put("buildings", Map.of(id, definition));
+            String payload = dev.worldforge.mod.Json.write(root);
+            command.accept("wfsettle custombuilding_json " + payload);
+            status = "Запрос отправлен серверу. Результат проверки сохранения появится в чате.";
         }
 
         @Override
         public void render(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             renderBackground(graphics);
             super.render(graphics, mouseX, mouseY, partialTick);
-            graphics.drawCenteredString(font, title, width / 2, 24, 0xFFFFFF);
-            graphics.drawCenteredString(font, Component.literal("Определение сохранится отдельно от датапаков в текущем мире."),
-                    width / 2, height - 22, 0xA0A0A0);
+            graphics.drawCenteredString(font, title, width / 2, 22, 0xFFFFFF);
+            if (!status.isBlank()) {
+                int color = status.startsWith("Ошибка:") ? 0xFF5555 : 0xA0A0A0;
+                graphics.drawCenteredString(font, Component.literal(status), width / 2, height - 36, color);
+            }
+            graphics.drawCenteredString(font,
+                    Component.literal("Определение сохраняется отдельно от датапаков в папке текущего мира."),
+                    width / 2, height - 20, 0xA0A0A0);
         }
 
         @Override public boolean isPauseScreen() { return false; }

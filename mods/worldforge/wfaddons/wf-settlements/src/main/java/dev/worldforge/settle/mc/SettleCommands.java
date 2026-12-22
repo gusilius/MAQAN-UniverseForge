@@ -54,6 +54,19 @@ public final class SettleCommands {
                                             for (int i = 0; i < count; i++) colony.s.addWorker(null);
                                             return "Добавлено жителей: " + count + ". Канонические Character и физические тела будут материализованы штатной синхронизацией.";
                                         })))))
+                .then(Commands.literal("custombuilding_json").requires(SettleCommands::creativeOrOperator)
+                        .then(Commands.argument("payload", StringArgumentType.greedyString()).executes(context -> {
+                            CommandSourceStack source = context.getSource();
+                            String payload = StringArgumentType.getString(context, "payload");
+                            try {
+                                String result = SettleMod.saveCustomBuilding(source.getServer(), payload);
+                                source.sendSuccess(() -> Component.literal(result), true);
+                                return 1;
+                            } catch (Exception error) {
+                                source.sendFailure(Component.literal("Здание не сохранено: " + error.getMessage()));
+                                return 0;
+                            }
+                        })))
                 .then(Commands.literal("custombuilding").requires(SettleCommands::creativeOrOperator)
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .then(Commands.argument("name", StringArgumentType.word())
@@ -392,7 +405,7 @@ public final class SettleCommands {
                 .then(Commands.literal("disband").requires(SettleCommands::op).executes(c -> order(c, col -> {
                     SettleMod.COLONIES.remove(col.s.id);
                     return "Поселение " + col.s.name + " распущено";
-                }))));
+                })))));
     }
 
     /** Recruits one user-authored NPC from a completed, owned, staffed production building. */
