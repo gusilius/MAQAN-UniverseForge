@@ -69,6 +69,29 @@ class DefsReloadIdempotenceTest {
     }
 
     @Test
+    void reloadRejectsInvalidCustomDefinitionWithoutPublishingCandidate() throws Exception {
+        java.nio.file.Path file = temporaryDirectory.resolve("worldforge/custom_buildings.json");
+        String persisted = WorldBuildingStore.merge(file, "broken_house", java.util.Map.of(
+                "name", "Broken house",
+                "blueprint", "schem:missing",
+                "category", "not_a_real_category"));
+        WorldBuildingStore.writeAtomically(file, persisted);
+
+        Defs live = rebuild();
+        assertThrows(IllegalArgumentException.class,
+                () -> WorldBuildingStore.load(List.of(BASE, SCHEMATIC), file));
+        assertEquals(3, live.buildings.size());
+        assertTrue(live.buildings.containsKey("my_watchtower"));
+    }
+
+    @Test
+    void mergeRejectsInvalidIncomingIds() {
+        assertThrows(IllegalArgumentException.class, () -> WorldBuildingStore.merge(
+                temporaryDirectory.resolve("custom_buildings.json"), "../escape",
+                java.util.Map.of("name", "Invalid")));
+    }
+
+    @Test
     void worldFileRejectsShadowingDatapackBuildingIds() throws Exception {
         java.nio.file.Path file = temporaryDirectory.resolve("worldforge/custom_buildings.json");
         String persisted = WorldBuildingStore.merge(file, "base_hut", java.util.Map.of(

@@ -43,12 +43,19 @@ public final class WorldBuildingStore {
                     throw new IllegalArgumentException("Пользовательское здание конфликтует с базовым определением: " + id);
             }
             candidate.add(customJson);
+            List<String> errors = candidate.validate().stream()
+                    .filter(problem -> !problem.startsWith("Предупреждение:")).toList();
+            if (!errors.isEmpty())
+                throw new IllegalArgumentException("Некорректные пользовательские здания: " + String.join("; ", errors));
             sources.add(customJson);
         }
         return new Snapshot(candidate, List.copyOf(sources));
     }
 
     public static String merge(Path destination, String id, Map<?, ?> definition) throws IOException {
+        if (id == null || !id.matches("[a-z0-9][a-z0-9_.-]{1,63}"))
+            throw new IllegalArgumentException("Некорректный ID пользовательского здания: " + id);
+        if (definition == null) throw new IllegalArgumentException("Определение здания отсутствует");
         Map<String, Object> buildings = new LinkedHashMap<>();
         if (Files.isRegularFile(destination)) {
             String existingJson = Files.readString(destination, StandardCharsets.UTF_8);
