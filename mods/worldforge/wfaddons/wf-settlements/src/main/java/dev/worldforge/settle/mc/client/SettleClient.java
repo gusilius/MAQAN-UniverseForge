@@ -16,6 +16,20 @@ public final class SettleClient {
 
     public static void register() {
         ClientViews.register(SettleViews.PANEL, SettleClient::open);
+        ClientViews.register(SettleViews.EDITOR_RESULT, SettleClient::editorResult);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void editorResult(String payload) {
+        try {
+            Map<String, Object> result = (Map<String, Object>) Json.parse(payload);
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen instanceof SettleScreen) SettleScreen.applyCustomBuildingResult(
+                    String.valueOf(result.get("request")), Boolean.TRUE.equals(result.get("success")),
+                    String.valueOf(result.getOrDefault("message", "Ответ сервера получен.")));
+        } catch (RuntimeException error) {
+            dev.worldforge.settle.mc.SettleMod.LOGGER.warn("wf_settle: invalid editor response: {}", error.toString());
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -142,6 +156,8 @@ public final class SettleClient {
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
                 sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
+                sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
+                sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
                 SettleScreen sc = new SettleScreen(s, ClientViews::command);

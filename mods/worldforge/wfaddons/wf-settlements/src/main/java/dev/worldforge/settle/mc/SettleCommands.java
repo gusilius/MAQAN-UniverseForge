@@ -55,18 +55,19 @@ public final class SettleCommands {
                                             return "Добавлено жителей: " + count + ". Канонические Character и физические тела будут материализованы штатной синхронизацией.";
                                         })))))
                 .then(Commands.literal("custombuilding_json").requires(SettleCommands::creativeOrOperator)
-                        .then(Commands.argument("payload", StringArgumentType.greedyString()).executes(context -> {
-                            CommandSourceStack source = context.getSource();
-                            String payload = StringArgumentType.getString(context, "payload");
-                            try {
-                                String result = SettleMod.saveCustomBuilding(source.getServer(), payload);
-                                source.sendSuccess(() -> Component.literal(result), true);
-                                return 1;
-                            } catch (Exception error) {
-                                source.sendFailure(Component.literal("Здание не сохранено: " + error.getMessage()));
-                                return 0;
-                            }
-                        })))
+                        .then(Commands.argument("request", StringArgumentType.word())
+                                .then(Commands.argument("payload", StringArgumentType.greedyString()).executes(context -> {
+                                    CommandSourceStack source = context.getSource();
+                                    String request = StringArgumentType.getString(context, "request");
+                                    try {
+                                        String result = SettleMod.saveCustomBuilding(source.getServer(), StringArgumentType.getString(context, "payload"));
+                                        SettleViews.sendEditorResult(source.getPlayerOrException(), request, true, result);
+                                        return 1;
+                                    } catch (Exception error) {
+                                        SettleViews.sendEditorResult(source.getPlayerOrException(), request, false, error.getMessage());
+                                        return 0;
+                                    }
+                                }))))
                 .then(Commands.literal("custombuilding").requires(SettleCommands::creativeOrOperator)
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .then(Commands.argument("name", StringArgumentType.word())

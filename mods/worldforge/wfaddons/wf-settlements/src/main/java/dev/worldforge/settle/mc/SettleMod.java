@@ -119,17 +119,23 @@ public class SettleMod {
     /** Перечитать папки со схемами без перезапуска: новые схемы появляются в меню стройки. */
     public static java.util.List<String> reloadSchematics(MinecraftServer server) {
         if (DEFS == null) return java.util.List.of("Поселения ещё не загружены");
+        // Rebuild from immutable datapack inputs each time. Reusing the live Defs object
+        // made reload order-dependent and could retain removed schematic definitions.
+        Defs refreshedDefs = new Defs();
         java.util.List<String> raw = new java.util.ArrayList<>(BASE_RAW);
-        java.util.List<String> rep = SchemLibrary.loadAll(server, DEFS, raw);
+        for (String source : BASE_RAW) refreshedDefs.add(source);
+        java.util.List<String> rep = SchemLibrary.loadAll(server, refreshedDefs, raw);
         Path customFile = customBuildingFile(server);
         if (Files.isRegularFile(customFile)) {
             try {
                 String customJson = Files.readString(customFile, StandardCharsets.UTF_8);
+                refreshedDefs.add(customJson);
                 raw.add(customJson);
             } catch (Exception error) {
                 rep.add("Пользовательские здания не перечитаны: " + error.getMessage());
             }
         }
+        DEFS = refreshedDefs;
         // The same in-game admin reload refreshes catalogue metadata as well as schematic
         // assets, so new structures can be added without restarting the world.
         var catalogueFiles = new java.util.TreeMap<ResourceLocation, Resource>(

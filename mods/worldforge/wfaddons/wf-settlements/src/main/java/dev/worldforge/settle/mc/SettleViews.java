@@ -11,7 +11,31 @@ import java.util.Map;
 
 /** Сервер -> клиент: состояние поселения и описания зданий для окон wf_settle:panel и wf_settle:hud. */
 public final class SettleViews {
-    public static final String PANEL = "wf_settle:panel", HUD = "wf_settle:hud";
+    public static final String PANEL = "wf_settle:panel", HUD = "wf_settle:hud", EDITOR_RESULT = "wf_settle:editor_result";
+
+    public static void sendEditorResult(ServerPlayer player, String request, boolean success, String message) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("request", request); result.put("success", success);
+        result.put("message", message == null || message.isBlank() ? (success ? "Сохранено." : "Неизвестная ошибка.") : message);
+        WFNet.sendView(player, EDITOR_RESULT, Json.write(result));
+    }
+
+    private static java.util.List<String> identityOptions(ServerPlayer player, boolean races) {
+        java.util.Set<String> values = new java.util.TreeSet<>();
+        if (races && net.minecraftforge.fml.ModList.get().isLoaded("wf_origins")) {
+            try {
+                Class<?> type = Class.forName("dev.worldforge.origins.mc.OriginsMod");
+                Object defs = type.getField("DEFS").get(null);
+                Object map = defs.getClass().getField("races").get(defs);
+                if (map instanceof Map<?, ?> entries) for (Object key : entries.keySet()) values.add(String.valueOf(key));
+            } catch (ReflectiveOperationException | LinkageError ignored) { }
+        }
+        if (SettleMod.DEFS != null) for (Building building : SettleMod.DEFS.buildings.values()) {
+            if (races) values.addAll(building.raceAllow);
+            else { values.addAll(building.cultureAllow); values.addAll(building.cultureTags); }
+        }
+        return java.util.List.copyOf(values);
+    }
 
     private SettleViews() {}
 
@@ -71,6 +95,8 @@ public final class SettleViews {
         m.put("s", c.s.toJson());
         m.put("construction_free", c.constructionFree);
         m.put("schematics", new java.util.ArrayList<>(SchemLibrary.names()));
+        m.put("race_options", identityOptions(sp, true));
+        m.put("culture_options", identityOptions(sp, false));
         java.util.List<Object> constructionSites = new java.util.ArrayList<>();
         ServerLevel colonyLevel = c.level(sp.getServer());
         for (Map.Entry<Integer, Colony.Site> entry : c.sites.entrySet()) {
