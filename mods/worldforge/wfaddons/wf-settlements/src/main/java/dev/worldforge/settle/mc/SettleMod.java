@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.worldforge.mod.Json;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Defs;
+import dev.worldforge.settle.WorldBuildingStore;
 import dev.worldforge.settle.Settlement;
 import dev.worldforge.settle.Worker;
 import dev.worldforge.settle.SettlementSpacing;
