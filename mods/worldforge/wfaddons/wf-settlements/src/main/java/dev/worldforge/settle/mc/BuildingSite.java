@@ -307,16 +307,21 @@ public final class BuildingSite {
         String label;
         if (obstruction.is(BlockTags.LOGS)) {
             mode = "wood";
-            roles = new String[]{"lumberjack"};
-            label = "лесоруб";
+            // Prefer a lumberjack, but allow a general worker/builder to clear
+            // trees when no specialist is available. WFWorker retains tool/path checks.
+            roles = new String[]{"lumberjack", "builder"};
+            label = "лесоруб или универсальный рабочий";
         } else if (obstruction.is(BlockTags.LEAVES) || obstruction.is(BlockTags.FLOWERS)
                 || obstruction.is(BlockTags.SAPLINGS) || obstruction.is(BlockTags.CROPS)
                 || obstruction.is(Blocks.GRASS) || obstruction.is(Blocks.TALL_GRASS)
                 || obstruction.is(Blocks.FERN) || obstruction.is(Blocks.LARGE_FERN)
-                || obstruction.is(Blocks.DEAD_BUSH) || obstruction.is(Blocks.VINE)) {
+                || obstruction.is(Blocks.DEAD_BUSH) || obstruction.is(Blocks.VINE)
+                || obstruction.is(BlockTags.DIRT) || obstruction.is(BlockTags.SAND)
+                || obstruction.is(Blocks.GRAVEL) || obstruction.is(Blocks.SNOW)
+                || obstruction.is(Blocks.CLAY) || obstruction.is(Blocks.MUD)) {
             mode = "clear";
-            roles = new String[]{"lumberjack", "builder"};
-            label = "лесоруб или универсальный рабочий";
+            roles = new String[]{"builder"};
+            label = "универсальный рабочий";
         } else if (obstruction.is(BlockTags.COAL_ORES) || obstruction.is(BlockTags.IRON_ORES)
                 || obstruction.is(BlockTags.COPPER_ORES) || obstruction.is(BlockTags.GOLD_ORES)
                 || obstruction.is(BlockTags.REDSTONE_ORES) || obstruction.is(BlockTags.LAPIS_ORES)
@@ -329,8 +334,8 @@ public final class BuildingSite {
                 || obstruction.is(Blocks.ANDESITE) || obstruction.is(Blocks.DIORITE)
                 || obstruction.is(Blocks.GRANITE) || obstruction.is(Blocks.TUFF)) {
             mode = "stone";
-            roles = new String[]{"stonemason", "miner"};
-            label = "каменщик или шахтёр";
+            roles = new String[]{"stonemason", "miner", "builder"};
+            label = "каменщик, шахтёр или универсальный рабочий";
         } else {
             return "препятствие требует решения игрока: " + ForgeRegistries.BLOCKS.getKey(obstruction.getBlock());
         }
