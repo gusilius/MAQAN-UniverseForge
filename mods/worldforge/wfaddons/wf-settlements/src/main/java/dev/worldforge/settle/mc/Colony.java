@@ -42,6 +42,8 @@ public final class Colony {
         public boolean materialTxnDebited;
         public String materialTxnResource = "";
         public double materialTxnAmount;
+        /** Character UUID durably pinned before an inventory debit, for WAL recovery after reassignment. */
+        public String materialTxnWorker = "";
         /** Permanent warehouse debit receipts; retained after placement so repairs never charge twice. */
         public final Set<String> materialReceipts = new LinkedHashSet<>();
         /** Runtime-only guard: persisted progress is reconciled against loaded physical blocks once. */
@@ -304,6 +306,7 @@ public final class Colony {
             o.put("materialTxnDebited", st.materialTxnDebited);
             o.put("materialTxnResource", st.materialTxnResource);
             o.put("materialTxnAmount", st.materialTxnAmount);
+            o.put("materialTxnWorker", st.materialTxnWorker);
             o.put("materialReceipts", new ArrayList<>(st.materialReceipts));
             o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
@@ -500,6 +503,8 @@ public final class Colony {
                 st.materialTxnResource = e.get("materialTxnResource") instanceof String resource ? resource : "";
                 st.materialTxnAmount = e.get("materialTxnAmount") instanceof Number amount
                         ? Math.max(0.0D, amount.doubleValue()) : 0.0D;
+                st.materialTxnWorker = e.get("materialTxnWorker") instanceof String worker
+                        ? worker : "";
                 if (!st.materialTxnDebited) { st.materialTxnResource = ""; st.materialTxnAmount = 0.0D; }
                 if (e.get("materialReceipts") instanceof List<?> receipts) {
                     for (Object receipt : receipts)
