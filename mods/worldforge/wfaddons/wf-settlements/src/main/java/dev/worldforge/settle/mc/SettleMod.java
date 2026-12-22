@@ -135,7 +135,7 @@ public class SettleMod {
                 rep.add("Пользовательские здания не перечитаны: " + error.getMessage());
             }
         }
-        DEFS = refreshed;
+        DEFS.replaceWith(refreshed);
         syncCanonicalProfessions();
         // The same in-game admin reload refreshes catalogue metadata as well as schematic
         // assets, so new structures can be added without restarting the world.

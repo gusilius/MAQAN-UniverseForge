@@ -100,6 +100,20 @@ public final class Defs {
         professions.put("builder", new Profession("builder", "Строитель"));
     }
 
+    /**
+     * Replace catalogue contents without replacing this Defs instance. Settlements and
+     * their buildings retain this object as their canonical definition owner across reloads.
+     */
+    public synchronized void replaceWith(Defs source) {
+        if (source == null || source == this) return;
+        professions.clear(); professions.putAll(source.professions);
+        buildings.clear(); buildings.putAll(source.buildings);
+        resourceNames.clear(); resourceNames.putAll(source.resourceNames);
+        prices.clear(); prices.putAll(source.prices);
+        comfort.clear(); comfort.putAll(source.comfort);
+        foodKinds.clear(); foodKinds.addAll(source.foodKinds);
+    }
+
     /** Register a canonical wf-people profession as a valid settlement Worker assignment. */
     public void registerCanonicalProfession(String id, String name) {
         if (id == null || id.isBlank()) return;
