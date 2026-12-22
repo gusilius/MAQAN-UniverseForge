@@ -6669,9 +6669,21 @@ public final class CommandScreen extends Screen {
                 picked.cost(), picked.desc()), ghostAt[0], ghostAt[1], colX, colZ, taken, stock);
         String miss = BuildGhost.missing(picked, stock);
         int color = !ghostMsg.isEmpty() ? 0xFFFF5555 : miss.isEmpty() ? 0xFF55FF55 : 0xFFFFDD55;
-        // Ray hits the top face (first air Y); blueprint origin is the supporting block below it,
-        // exactly matching server-side heightmap anchoring.
-        double baseY = gp.y - 1.0D + ghostHeight;
+        // The ray supplies the horizontal anchor only. The authoritative construction
+        // anchor is the heightmap at the footprint centre (BuildControl.place uses the
+        // same rule); using the hit Y here made previews drift on slopes and in tilted
+        // camera modes, then the server placed the building at a different elevation.
+        BlockPos anchorProbe = new BlockPos(ghostAt[0], 64, ghostAt[1]);
+        if (!isChunkLoaded(minecraft.level, anchorProbe)) {
+            ghostMsg = "Чанк площадки ещё не загружен";
+            CommandMode.setConstructionGhost(List.of(), false);
+            return;
+        }
+        int groundY = minecraft.level.getHeight(
+                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                ghostAt[0], ghostAt[1]);
+        int baseY = Math.max(minecraft.level.getMinBuildHeight() + 1,
+                groundY - 1 + Math.max(-64, Math.min(64, ghostHeight)));
         outline(g, ghostAt[0], ghostAt[1], sx, sz, baseY + 1.02D, color, w, h);
         int originX = ghostAt[0] - sx / 2, originZ = ghostAt[1] - sz / 2;
         int visible = 0, obstruction = 0;
