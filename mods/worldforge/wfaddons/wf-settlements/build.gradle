@@ -48,6 +48,8 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
+    // Defs.add delegates JSON parsing to the core Json class; tests execute it at runtime.
+    testRuntimeOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
     // Optional identity bridge: settlements reuse wf-people characters when that addon is installed.
     compileOnly fileTree(dir: 'libs', include: ['wf_people-*.jar'])
     compileOnly fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
