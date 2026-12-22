@@ -9,11 +9,16 @@ import dev.worldforge.settle.SettlementMap;
 import dev.worldforge.settle.ResidentRow;
 import dev.worldforge.settle.Worker;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -1100,7 +1105,7 @@ public class SettleScreen extends Screen {
         private final SettleScreen parent;
         private final Consumer<String> command;
         private final List<String> availableSchematics, raceOptions, cultureOptions;
-        private final List<net.minecraft.client.gui.components.EditBox> fields = new ArrayList<>();
+        private final List<EditBox> fields = new ArrayList<>();
         private String selectedCategory = "other", selectedSchematic = "", selectedStructureClass = "custom";
         private String selectedRace = "", selectedCulture = "", status = "";
         private String pendingRequest = "";
@@ -1134,12 +1139,12 @@ public class SettleScreen extends Screen {
             int left = Math.max(12, (width - 360) / 2), y = 38;
             String[][] defaults = {{"ID", "custom_building"}, {"Название", "Моё здание"}, {"Эпоха (ID; пусто — любая)", ""}};
             for (String[] entry : defaults) {
-                addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 10, 360, 9, Component.literal(entry[0]), font));
-                net.minecraft.client.gui.components.EditBox box = new net.minecraft.client.gui.components.EditBox(font, left, y, 360, 16, Component.literal(entry[0]));
+                addRenderableWidget(new StringWidget(left, y - 10, 360, 9, Component.literal(entry[0]), font));
+                net.minecraft.client.gui.components.EditBox box = new EditBox(font, left, y, 360, 16, Component.literal(entry[0]));
                 box.setMaxLength(entry[0].equals("Название") ? 80 : 128); box.setValue(entry[1]);
                 addRenderableWidget(box); fields.add(box); y += 27;
             }
-            addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(v -> Component.literal(v.isBlank() ? "Любая раса" : v))
+            addRenderableWidget(CycleButton.<String>builder(v -> Component.literal(v.isBlank() ? "Любая раса" : v))
                     .withValues(raceOptions).withInitialValue(selectedRace)
                     .create(left, y, 360, 19, Component.literal("Совместимая раса"), (button, value) -> selectedRace = value));
             y += 23;
@@ -1152,7 +1157,7 @@ public class SettleScreen extends Screen {
                     .create(left, y, 360, 19, Component.literal("Категория"), (button, value) -> selectedCategory = value));
             y += 23;
             if (availableSchematics.isEmpty()) {
-                addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Схемы не найдены — перечитайте библиотеку"))
+                addRenderableWidget(Button.builder(Component.literal("Схемы не найдены — перечитайте библиотеку"))
                         .bounds(left, y, 360, 19).build());
             } else {
                 addRenderableWidget(net.minecraft.client.gui.components.CycleButton.<String>builder(Component::literal)
@@ -1194,7 +1199,7 @@ public class SettleScreen extends Screen {
             status = "Отправлено на серверную проверку…";
         }
 
-        @Override public void render(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             renderBackground(graphics); super.render(graphics, mouseX, mouseY, partialTick);
             graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFF);
             if (!status.isBlank()) graphics.drawCenteredString(font, Component.literal(status), width / 2, height - 36,

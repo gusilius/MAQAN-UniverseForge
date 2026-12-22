@@ -2,7 +2,7 @@ package dev.worldforge.settle.mc;
 
 import dev.worldforge.mod.Json;
 import dev.worldforge.mod.WFNet;
-import dev.worldforge.settle.Building;
+import dev.worldforge.settle.Defs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -39,7 +39,7 @@ public final class SettleViews {
                     for (Object key : cultures.keySet()) values.add(String.valueOf(key));
             } catch (ReflectiveOperationException | LinkageError ignored) { }
         }
-        if (SettleMod.DEFS != null) for (Building building : SettleMod.DEFS.buildings.values()) {
+        if (SettleMod.DEFS != null) for (Defs.Building building : SettleMod.DEFS.buildings.values()) {
             if (races) values.addAll(building.raceAllow);
             else { values.addAll(building.cultureAllow); values.addAll(building.cultureTags); }
         }

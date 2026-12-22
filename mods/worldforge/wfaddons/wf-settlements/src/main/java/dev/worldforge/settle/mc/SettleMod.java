@@ -144,17 +144,17 @@ public class SettleMod {
                         location -> location.getPath().endsWith("structure_catalog.json")));
         for (Map.Entry<ResourceLocation, Resource> entry : catalogueFiles.entrySet()) {
             try (InputStream input = entry.getValue().open()) {
-                dev.worldforge.settle.StructureCatalog refreshed =
+                dev.worldforge.settle.StructureCatalog refreshedCatalog =
                         dev.worldforge.settle.StructureCatalog.load(
                                 new String(input.readAllBytes(), StandardCharsets.UTF_8));
-                List<String> problems = refreshed.validate(DEFS);
+                List<String> problems = refreshedCatalog.validate(DEFS);
                 if (!problems.isEmpty()) {
                     rep.addAll(problems.stream().map(problem -> "Каталог: " + problem).toList());
                     continue;
                 }
-                STRUCTURE_CATALOG = refreshed;
-                rep.add("Каталог структур обновлён: " + refreshed.structureClasses().size()
-                        + " классов, " + refreshed.identityDimensions().size() + " измерений совместимости");
+                STRUCTURE_CATALOG = refreshedCatalog;
+                rep.add("Каталог структур обновлён: " + refreshedCatalog.structureClasses().size()
+                        + " классов, " + refreshedCatalog.identityDimensions().size() + " измерений совместимости");
             } catch (Exception error) {
                 rep.add("Каталог структур не обновлён: " + entry.getKey() + " — " + error.getMessage());
             }
