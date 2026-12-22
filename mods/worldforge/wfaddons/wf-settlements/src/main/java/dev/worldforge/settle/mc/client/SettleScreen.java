@@ -1118,7 +1118,8 @@ public class SettleScreen extends Screen {
                     {"Схема (имя из каталога)", availableSchematics.isEmpty() ? "" : availableSchematics.get(0)},
                     {"Раса (или -)", "-"},
                     {"Культура (или -)", "-"},
-                    {"Эпоха (или -)", "-"}
+                    {"Эпоха (или -)", "-"},
+                    {"Тип сооружения (например barracks/stable)", "custom"}
             };
             for (String[] entry : defaults) {
                 addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 12, 360, 10,
@@ -1153,13 +1154,14 @@ public class SettleScreen extends Screen {
             String race = fields.get(4).getValue().trim().isEmpty() ? "-" : fields.get(4).getValue().trim();
             String culture = fields.get(5).getValue().trim().isEmpty() ? "-" : fields.get(5).getValue().trim();
             String era = fields.get(6).getValue().trim().isEmpty() ? "-" : fields.get(6).getValue().trim();
+            String type = fields.get(7).getValue().trim().isEmpty() ? "custom" : fields.get(7).getValue().trim();
             if (id.isBlank() || name.isBlank() || blueprint.equals("schem:")) {
                 if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal(
                         "Заполните ID, название и существующую схему."));
                 return;
             }
             command.accept("wfsettle custombuilding " + id + " " + name + " " + category + " "
-                    + blueprint + " " + race + " " + culture + " " + era);
+                    + blueprint + " " + race + " " + culture + " " + era + " " + type);
             if (minecraft != null) minecraft.setScreen(parent);
         }
 
