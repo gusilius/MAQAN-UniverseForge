@@ -524,6 +524,10 @@ public class SettleScreen extends Screen {
                 "Переключатель тестирования. Даже в бесплатном режиме NPC физически строят по чертежу.");
         btn(g, x + bw + 4, top, 104, "Обновить схемы", true, mx, my,
                 () -> cmd.accept("wfsettle schem reload"), "Перечитать .litematic, .schem и .nbt из папок схем.");
+        btn(g, x + bw + 112, top + 17, Math.max(80, cw - bw - 112), "＋ Создать своё здание",
+                true, mx, my, () -> {
+                    if (minecraft != null) minecraft.setScreen(new CustomBuildingScreen(this, cmd, schematicNames));
+                }, "Открыть редактор пользовательского здания. Сохранение выполняется в папку текущего мира.");
         btn(g, x + bw + 112, top, Math.max(80, cw - bw - 112), "Размещение: физический мир", false, mx, my,
                 () -> {}, "Карта поселения служит обзором. Для свободного размещения используйте молоток на нижней панели: призрак перемещается по реальному рельефу Minecraft под лучом активной камеры.");
         if (!selectedBuildDef.isBlank()) {
@@ -1086,6 +1090,89 @@ public class SettleScreen extends Screen {
         for (int i = scroll; i < lines.size() && i < scroll + room; i++) { g.drawString(font, font.plainSubstrByWidth(lines.get(i), cw - 24), x + 8, y, WFUi.MUTED); y += 11; }
         if (lines.isEmpty()) g.drawString(font, "Журнал пуст.", x + 8, top + 8, WFUi.MUTED);
         WFUi.scrollbar(g, x + cw - 5, top + 4, h - 8, lines.size() * 11, scroll * 11);
+    }
+
+    /** Small in-game form for authoring one world-local building definition. */
+    private static final class CustomBuildingScreen extends Screen {
+        private final SettleScreen parent;
+        private final Consumer<String> command;
+        private final List<String> availableSchematics;
+        private final List<net.minecraft.client.gui.components.EditBox> fields = new ArrayList<>();
+
+        private CustomBuildingScreen(SettleScreen parent, Consumer<String> command, List<String> schematics) {
+            super(Component.literal("Редактор пользовательского здания"));
+            this.parent = parent;
+            this.command = command;
+            this.availableSchematics = schematics == null ? List.of() : List.copyOf(schematics);
+        }
+
+        @Override
+        protected void init() {
+            fields.clear();
+            int left = Math.max(12, (width - 360) / 2);
+            int y = 54;
+            String[][] defaults = {
+                    {"ID", "custom_building"},
+                    {"Название (пробелы заменяйте _)", "Моё_здание"},
+                    {"Категория: " + String.join("/", Defs.CATEGORIES), "other"},
+                    {"Схема (имя из каталога)", availableSchematics.isEmpty() ? "" : availableSchematics.get(0)},
+                    {"Раса (или -)", "-"},
+                    {"Культура (или -)", "-"},
+                    {"Эпоха (или -)", "-"}
+            };
+            for (String[] entry : defaults) {
+                addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 12, 360, 10,
+                        Component.literal(entry[0]), font));
+                net.minecraft.client.gui.components.EditBox box = new net.minecraft.client.gui.components.EditBox(
+                        font, left, y, 360, 18, Component.literal(entry[0]));
+                box.setMaxLength(128);
+                box.setValue(entry[1]);
+                addRenderableWidget(box);
+                fields.add(box);
+                y += 43;
+            }
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Сохранить в мир и добавить в каталог"),
+                    button -> save()).bounds(left, y + 2, 360, 22).build());
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Назад"),
+                    button -> minecraft.setScreen(parent)).bounds(left, y + 28, 174, 20).build());
+            addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Список схем"),
+                    button -> {
+                        String hint = availableSchematics.isEmpty() ? "Схемы не найдены"
+                                : String.join(", ", availableSchematics.subList(0, Math.min(8, availableSchematics.size())));
+                        if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal("Схемы: " + hint));
+                    }).bounds(left + 186, y + 28, 174, 20).build());
+            setInitialFocus(fields.get(0));
+        }
+
+        private void save() {
+            String id = fields.get(0).getValue().trim();
+            String name = fields.get(1).getValue().trim().replace(' ', '_');
+            String category = fields.get(2).getValue().trim();
+            String blueprint = fields.get(3).getValue().trim();
+            if (!blueprint.startsWith("schem:")) blueprint = "schem:" + blueprint;
+            String race = fields.get(4).getValue().trim().isEmpty() ? "-" : fields.get(4).getValue().trim();
+            String culture = fields.get(5).getValue().trim().isEmpty() ? "-" : fields.get(5).getValue().trim();
+            String era = fields.get(6).getValue().trim().isEmpty() ? "-" : fields.get(6).getValue().trim();
+            if (id.isBlank() || name.isBlank() || blueprint.equals("schem:")) {
+                if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal(
+                        "Заполните ID, название и существующую схему."));
+                return;
+            }
+            command.accept("wfsettle custombuilding " + id + " " + name + " " + category + " "
+                    + blueprint + " " + race + " " + culture + " " + era);
+            if (minecraft != null) minecraft.setScreen(parent);
+        }
+
+        @Override
+        public void render(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            renderBackground(graphics);
+            super.render(graphics, mouseX, mouseY, partialTick);
+            graphics.drawCenteredString(font, title, width / 2, 24, 0xFFFFFF);
+            graphics.drawCenteredString(font, Component.literal("Определение сохранится отдельно от датапаков в текущем мире."),
+                    width / 2, height - 22, 0xA0A0A0);
+        }
+
+        @Override public boolean isPauseScreen() { return false; }
     }
 
     @Override
