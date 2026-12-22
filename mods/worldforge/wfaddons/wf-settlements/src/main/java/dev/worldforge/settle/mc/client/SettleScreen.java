@@ -1110,7 +1110,7 @@ public class SettleScreen extends Screen {
         protected void init() {
             fields.clear();
             int left = Math.max(12, (width - 360) / 2);
-            int y = 54;
+            int y = 44;
             String[][] defaults = {
                     {"ID", "custom_building"},
                     {"Название (пробелы заменяйте _)", "Моё_здание"},
@@ -1122,26 +1122,26 @@ public class SettleScreen extends Screen {
                     {"Тип сооружения (например barracks/stable)", "custom"}
             };
             for (String[] entry : defaults) {
-                addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 12, 360, 10,
+                addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(left, y - 10, 360, 9,
                         Component.literal(entry[0]), font));
                 net.minecraft.client.gui.components.EditBox box = new net.minecraft.client.gui.components.EditBox(
-                        font, left, y, 360, 18, Component.literal(entry[0]));
+                        font, left, y, 360, 16, Component.literal(entry[0]));
                 box.setMaxLength(128);
                 box.setValue(entry[1]);
                 addRenderableWidget(box);
                 fields.add(box);
-                y += 43;
+                y += 32;
             }
             addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Сохранить в мир и добавить в каталог"),
-                    button -> save()).bounds(left, y + 2, 360, 22).build());
+                    button -> save()).bounds(left, y + 1, 360, 20).build());
             addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Назад"),
-                    button -> minecraft.setScreen(parent)).bounds(left, y + 28, 174, 20).build());
+                    button -> minecraft.setScreen(parent)).bounds(left, y + 24, 174, 18).build());
             addRenderableWidget(net.minecraft.client.gui.components.Button.builder(Component.literal("Список схем"),
                     button -> {
                         String hint = availableSchematics.isEmpty() ? "Схемы не найдены"
                                 : String.join(", ", availableSchematics.subList(0, Math.min(8, availableSchematics.size())));
                         if (minecraft != null) minecraft.gui.getChat().addMessage(Component.literal("Схемы: " + hint));
-                    }).bounds(left + 186, y + 28, 174, 20).build());
+                    }).bounds(left + 186, y + 24, 174, 18).build());
             setInitialFocus(fields.get(0));
         }
 
