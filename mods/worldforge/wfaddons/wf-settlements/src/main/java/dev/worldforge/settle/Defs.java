@@ -34,7 +34,7 @@ public final class Defs {
         /** Procedural palette key; unknown values preserve legacy oak palette. */
         public String architectureMaterial = "oak";
         public final Set<String> raceAllow = new LinkedHashSet<>(), raceDeny = new LinkedHashSet<>();
-        public final Set<String> subraceAllow = new LinkedHashSet<>(), cultureAllow = new LinkedHashSet<>(), cultureTags = new LinkedHashSet<>();
+        public final Set<String> subraceAllow = new LinkedHashSet<>(), cultureAllow = new LinkedHashSet<>(), cultureTags = new LinkedHashSet<>(), eraAllow = new LinkedHashSet<>();
         public final Set<String> architectureTags = new LinkedHashSet<>(), governmentAllow = new LinkedHashSet<>(), settlementTypeAllow = new LinkedHashSet<>();
         public final Set<String> governmentTags = new LinkedHashSet<>(), formationAllow = new LinkedHashSet<>(), architectureStyleAllow = new LinkedHashSet<>();
         public final Map<String, Double> effects = new LinkedHashMap<>();
@@ -146,6 +146,7 @@ public final class Defs {
                 strings(b.subraceAllow, m.get("subrace_compatibility"));
                 strings(b.cultureAllow, m.get("culture_compatibility"));
                 strings(b.cultureTags, m.get("culture_tags"));
+                strings(b.eraAllow, m.get("era_compatibility"));
                 strings(b.architectureTags, m.get("architecture_tags"));
                 strings(b.governmentAllow, m.get("government_compatibility"));
                 strings(b.governmentAllow, m.get("government_tags"));
