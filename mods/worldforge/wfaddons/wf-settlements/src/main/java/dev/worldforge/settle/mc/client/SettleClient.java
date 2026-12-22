@@ -157,7 +157,6 @@ public final class SettleClient {
                 sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
-                sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
             } else {
                 SettleScreen sc = new SettleScreen(s, ClientViews::command);
@@ -165,6 +164,7 @@ public final class SettleClient {
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
                 sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
+                sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
                 mc.setScreen(sc);
             }
