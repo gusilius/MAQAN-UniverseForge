@@ -401,13 +401,35 @@ public class SettleScreen extends Screen {
         btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
                 () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
         int workerY = cycleY + 20;
-        g.drawString(font, "РАБОТНИКИ", ix, workerY, WFUi.GOLD_DIM);
+        g.drawString(font, "РАБОЧАЯ БРИГАДА · " + s.assigned(selectedBuildingId).size(), ix, workerY, WFUi.GOLD_DIM);
         workerY += 12;
         for (Worker w : s.assigned(selectedBuildingId)) {
-            if (workerY > top + h - 60) break;
-            g.drawString(font, font.plainSubstrByWidth(w.name, iw - 60), ix, workerY, WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 56), ix + iw - 56, workerY, WFUi.INFO);
-            workerY += 10;
+            if (workerY > top + h - 82) break;
+            String liveStatus = w.status == null || w.status.isBlank() ? "ожидает" : w.status;
+            String rowText = "#" + w.id + " " + w.name + " · " + s.defs.professionName(w.workRole());
+            g.drawString(font, font.plainSubstrByWidth(rowText, Math.max(40, iw - 54)), ix, workerY, WFUi.TX);
+            g.drawString(font, font.plainSubstrByWidth(liveStatus, 54), ix + iw - 54, workerY, WFUi.MUTED);
+            final int workerId = w.id;
+            btn(g, ix + iw - 48, workerY - 2, 46, "Снять", true, mx, my,
+                    () -> cmd.accept("wfsettle unassign " + workerId),
+                    "Снять именно этого работника с данного здания");
+            workerY += 14;
+        }
+        int helpersShown = 0;
+        for (Worker candidate : s.workers) {
+            if (candidate.building != 0 || !candidate.canPerform("builder")) continue;
+            if (workerY > top + h - 82 || helpersShown >= 3) break;
+            final int workerId = candidate.id;
+            String label = "+ #" + workerId + " " + font.plainSubstrByWidth(candidate.name, Math.max(30, iw - 110));
+            btn(g, ix, workerY - 2, iw, label + " → Строить",
+                    true, mx, my, () -> cmd.accept("wfsettle assign " + workerId + " " + selectedBuildingId + " builder"),
+                    "Назначить этого свободного жителя дополнительным строителем. Скорость зависит от фактической доступности и близости к следующему блоку.");
+            workerY += 14;
+            helpersShown++;
+        }
+        if (helpersShown == 0 && s.assigned(selectedBuildingId).isEmpty()) {
+            g.drawString(font, "Нет свободных рабочих для назначения.", ix, workerY, WFUi.MUTED);
+            workerY += 12;
         }
         int by = top + h - 40;
 
