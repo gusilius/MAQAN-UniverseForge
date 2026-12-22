@@ -1865,6 +1865,18 @@ public class SettleMod {
         }
         BASE_RAW = new java.util.ArrayList<>(raw);
         for (String line : SchemLibrary.loadAll(server, d, raw)) LOGGER.info("wf_settle: схема {}", line);
+        Path customFile = customBuildingFile(server);
+        if (Files.isRegularFile(customFile)) {
+            try {
+                String customJson = Files.readString(customFile, StandardCharsets.UTF_8);
+                d.add(customJson);
+                raw.add(customJson);
+                LOGGER.info("wf_settle: пользовательские определения зданий загружены из {}", customFile);
+            } catch (Exception error) {
+                LOGGER.error("wf_settle: пользовательские определения зданий не загружены из {}: {}",
+                        customFile, error.toString(), error);
+            }
+        }
         DEFS_RAW = raw;
         for (String p : types.validate(d)) LOGGER.warn("wf_settle: {}", p);
         for (String p : structureCatalog.validate(d)) LOGGER.warn("wf_settle: каталог структур: {}", p);
@@ -1875,6 +1887,80 @@ public class SettleMod {
                 d.buildings.size(), d.professions.size(), types.types.size(),
                 structureCatalog.structureClasses().size(), structureCatalog.identityDimensions().size());
         return d;
+    }
+
+    /** User-authored building definitions live in the world save, never in datapack resources. */
+    private static Path customBuildingFile(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("worldforge").resolve("custom_buildings.json");
+    }
+
+    /**
+     * Validate and atomically persist one building definition. The live Defs index is changed
+     * only after the complete merged file is durable, so a failed write cannot expose a
+     * definition that disappears on restart.
+     */
+    public static synchronized String saveCustomBuilding(MinecraftServer server, String json) throws Exception {
+        if (server == null || DEFS == null) throw new IllegalStateException("Каталог зданий ещё не загружен");
+        Object parsed = Json.parse(json);
+        if (!(parsed instanceof Map<?, ?> root) || !(root.get("buildings") instanceof Map<?, ?> incoming)
+                || incoming.size() != 1) throw new IllegalArgumentException("Нужно передать ровно одно определение в поле buildings");
+        Object rawEntry = incoming.values().iterator().next();
+        if (!(rawEntry instanceof Map<?, ?> definition)) throw new IllegalArgumentException("Определение здания должно быть объектом");
+        Object rawId = incoming.keySet().iterator().next();
+        if (!(rawId instanceof String id) || !id.matches("[a-z0-9][a-z0-9_.-]{1,63}"))
+            throw new IllegalArgumentException("ID: используйте 2–64 символа a-z, 0-9, _, . или -");
+        if (DEFS.buildings.containsKey(id)) throw new IllegalArgumentException("ID уже занят: " + id);
+        Object name = definition.get("name"), blueprint = definition.get("blueprint"), category = definition.get("category");
+        if (!(name instanceof String title) || title.isBlank() || title.length() > 80)
+            throw new IllegalArgumentException("Название должно содержать от 1 до 80 символов");
+        if (!(blueprint instanceof String scheme) || !scheme.startsWith("schem:") || scheme.length() <= 6)
+            throw new IllegalArgumentException("Укажите blueprint вида schem:имя_схемы");
+        if (!SchemLibrary.names().contains(scheme.substring(6)))
+            throw new IllegalArgumentException("Схема не найдена: " + scheme.substring(6));
+        if (!(category instanceof String cat) || !Defs.CATEGORIES.contains(cat))
+            throw new IllegalArgumentException("Неизвестная категория: " + category);
+
+        Path destination = customBuildingFile(server);
+        Map<String, Object> merged = new java.util.LinkedHashMap<>();
+        Map<String, Object> buildings = new java.util.LinkedHashMap<>();
+        if (Files.isRegularFile(destination)) {
+            Object existing = Json.parse(Files.readString(destination, StandardCharsets.UTF_8));
+            if (existing instanceof Map<?, ?> object && object.get("buildings") instanceof Map<?, ?> prior)
+                for (Map.Entry<?, ?> entry : prior.entrySet())
+                    if (entry.getKey() instanceof String key) buildings.put(key, entry.getValue());
+        }
+        buildings.put(id, definition);
+        merged.put("buildings", buildings);
+        String durableJson = Json.write(merged);
+
+        Defs candidate = new Defs();
+        for (String source : DEFS_RAW) candidate.add(source);
+        candidate.add(durableJson);
+        List<String> errors = candidate.validate().stream()
+                .filter(problem -> !problem.startsWith("Предупреждение:")).toList();
+        if (!errors.isEmpty()) throw new IllegalArgumentException("Проверка определения: " + String.join("; ", errors));
+
+        Files.createDirectories(destination.getParent());
+        Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
+        Files.writeString(temporary, durableJson, StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                java.nio.file.StandardOpenOption.WRITE);
+        try {
+            try { Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+            catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception failure) {
+            Files.deleteIfExists(temporary);
+            throw failure;
+        }
+        DEFS.add(durableJson);
+        DEFS_RAW = new java.util.ArrayList<>(DEFS_RAW);
+        ((java.util.ArrayList<String>) DEFS_RAW).add(durableJson);
+        Blueprints.clearCache();
+        return "Создано здание «" + title + "» (" + id + "), схема " + scheme
+                + ". Определение сохранено в worldforge/custom_buildings.json и добавлено в каталог молота.";
     }
 
     private static Path file(MinecraftServer server) { return server.getWorldPath(LevelResource.ROOT).resolve("wf_settle.json"); }
