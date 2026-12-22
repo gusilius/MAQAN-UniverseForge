@@ -42,6 +42,8 @@ public final class Colony {
         public boolean materialTxnDebited;
         public String materialTxnResource = "";
         public double materialTxnAmount;
+        /** Permanent warehouse debit receipts; retained after placement so repairs never charge twice. */
+        public final Set<String> materialReceipts = new LinkedHashSet<>();
         /** Runtime-only guard: persisted progress is reconciled against loaded physical blocks once. */
         public transient boolean worldReconciled;
         /** Quarter-turn rotation applied to the authored blueprint before physical placement. */
@@ -302,6 +304,7 @@ public final class Colony {
             o.put("materialTxnDebited", st.materialTxnDebited);
             o.put("materialTxnResource", st.materialTxnResource);
             o.put("materialTxnAmount", st.materialTxnAmount);
+            o.put("materialReceipts", new ArrayList<>(st.materialReceipts));
             o.put("rotation", st.rotation); o.put("assisted", new ArrayList<>(st.assisted));
             o.put("physicalPending", st.physicalPending); o.put("wasPaused", st.wasPaused);
             o.put("materialWait",st.materialWait);
@@ -498,6 +501,10 @@ public final class Colony {
                 st.materialTxnAmount = e.get("materialTxnAmount") instanceof Number amount
                         ? Math.max(0.0D, amount.doubleValue()) : 0.0D;
                 if (!st.materialTxnDebited) { st.materialTxnResource = ""; st.materialTxnAmount = 0.0D; }
+                if (e.get("materialReceipts") instanceof List<?> receipts) {
+                    for (Object receipt : receipts)
+                        if (receipt instanceof String key && !key.isBlank()) st.materialReceipts.add(key);
+                }
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
                 st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
