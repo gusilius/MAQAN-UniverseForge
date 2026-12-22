@@ -131,7 +131,7 @@ public final class BuildingSite {
                         }
                         if ("INTENT".equals(site.materialTxnStage)
                                 || "DEBITED".equals(site.materialTxnStage)) {
-                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, site, en.state(), materialTransactionKey(c, b, site, site.placed));
+                            MaterialPayment payment = consumeSchematicMaterial(lv, c, b, site, en.state(), materialTransactionKey(c, b, site, site.placed, en.state()));
                             if (payment == null) {
                                 // No payment was confirmed. Clear the intent durably before
                                 // allowing another attempt; on save failure keep it fail-closed.
@@ -495,11 +495,12 @@ public final class BuildingSite {
                 :ForgeRegistries.ITEMS.getKey(item).toString();
     }
 
-    private static String materialTransactionKey(Colony colony, Building building, Colony.Site site, int blockIndex) {
+    private static String materialTransactionKey(Colony colony, Building building, Colony.Site site, int blockIndex, BlockState state) {
         // Worker reassignment does not change identity; a new blueprint/transform does.
         return colony.s.id + "/" + building.uid + "/" + building.def.blueprint
+                + "/@" + site.x + "," + site.y + "," + site.z
                 + "/" + site.sx + "x" + site.sy + "x" + site.sz + "/r" + site.rotation
-                + "/" + blockIndex;
+                + "/" + blockIndex + "/" + state;
     }
 
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
