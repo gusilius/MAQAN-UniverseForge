@@ -951,6 +951,23 @@ public class SettleMod {
      * must never escape this callback: the lease is closed on every exit path.
      */
     /** Executes a value-returning operation while the canonical resident is pinned. */
+    /**
+     * Resolves a worker's canonical Character by stable identity, independent of its loaded body.
+     * Dead or unloaded workers remain readable so durable material receipts can be replayed.
+     */
+    public static <T> T withCanonicalCharacter(Colony colony, String characterId,
+                                                java.util.function.Function<Character, T> action,
+                                                T unavailable) {
+        if (colony == null || action == null || characterId == null || characterId.isBlank())
+            return unavailable;
+        CharacterRegistry registry = registryForColony(colony);
+        if (registry == null) return unavailable;
+        try (PersonBinding binding = resolvePersonBinding(registry, characterId)) {
+            if (binding == null) return unavailable;
+            return action.apply(binding.character());
+        }
+    }
+
     public static <T> T withResidentCharacter(WFWorker body,
                                                java.util.function.Function<Character, T> action,
                                                T unavailable) {
