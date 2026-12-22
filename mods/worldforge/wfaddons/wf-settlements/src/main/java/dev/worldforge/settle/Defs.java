@@ -242,10 +242,21 @@ public final class Defs {
     public boolean isIdentityCompatible(String buildingId, String raceId, String subraceId, String cultureId,
                                         String governmentId, String settlementTypeId, String formationId,
                                         String architectureStyleId) {
+        return isIdentityCompatible(buildingId, raceId, subraceId, cultureId, governmentId,
+                settlementTypeId, formationId, architectureStyleId, null);
+    }
+
+    /** Validate the complete building identity including an optional historical era constraint. */
+    public boolean isIdentityCompatible(String buildingId, String raceId, String subraceId, String cultureId,
+                                        String governmentId, String settlementTypeId, String formationId,
+                                        String architectureStyleId, String eraId) {
         Building building = buildings.get(buildingId);
-        return building != null && compatible(building, identityValue(raceId), identityValue(subraceId),
-                identityValue(cultureId), identityValue(governmentId), identityValue(settlementTypeId),
-                identityValue(formationId), identityValue(architectureStyleId));
+        if (building == null) return false;
+        if (!compatible(building, identityValue(raceId), identityValue(subraceId), identityValue(cultureId),
+                identityValue(governmentId), identityValue(settlementTypeId), identityValue(formationId),
+                identityValue(architectureStyleId))) return false;
+        String era = identityValue(eraId);
+        return era == null || building.eraAllow.isEmpty() || building.eraAllow.contains(era);
     }
 
     private static String identityValue(String value) {
@@ -271,7 +282,7 @@ public final class Defs {
     private static boolean hasIdentityMetadata(Building b) {
         return !b.structureClass.isBlank() || !b.raceAllow.isEmpty() || !b.raceDeny.isEmpty()
                 || !b.subraceAllow.isEmpty() || !b.cultureAllow.isEmpty() || !b.cultureTags.isEmpty()
-                || !b.architectureTags.isEmpty() || !b.governmentAllow.isEmpty() || !b.governmentTags.isEmpty()
+                || !b.eraAllow.isEmpty() || !b.architectureTags.isEmpty() || !b.governmentAllow.isEmpty() || !b.governmentTags.isEmpty()
                 || !b.settlementTypeAllow.isEmpty() || !b.formationAllow.isEmpty() || !b.architectureStyleAllow.isEmpty();
     }
 
