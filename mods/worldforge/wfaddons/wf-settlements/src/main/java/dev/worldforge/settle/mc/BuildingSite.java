@@ -512,10 +512,11 @@ public final class BuildingSite {
         Item item=state.getBlock().asItem();
         String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
-            if(resident.building!=building.uid||!resident.workRole().equals("builder"))continue;
+            // Receipt ownership follows the canonical character, not the current work assignment.
+            // A worker may die, be reassigned, or be replaced while this block is awaiting placement.
             java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
             Entity entity=entityId==null?null:level.getEntity(entityId);
-            if(!(entity instanceof WFWorker body)||!body.isAlive()||itemId.isBlank())continue;
+            if(!(entity instanceof WFWorker body)||itemId.isBlank())continue;
             MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
                 // Character WAL and inventory are persisted independently from the settlement
                 // snapshot. This durable receipt makes retry after INTENT replay idempotent.
@@ -556,7 +557,14 @@ public final class BuildingSite {
                 }
                 return new MaterialPayment(body,itemId,"",0);
             },null);
-            if(payment!=null)return payment;
+            if(payment!=null){
+                // Mirror the character WAL receipt into the site journal. If this save fails,
+                // the canonical character receipt remains the recovery authority on retry.
+                site.materialReceipts.add(transactionKey);
+                if (!SettleMod.saveDurably(level.getServer()))
+                    site.materialReceipts.remove(transactionKey);
+                return payment;
+            }
         }
         // Item-bearing schematic blocks are delivered to the builder's personal inventory
         // before placement. Only blocks without an item form use fractional raw stock directly.
