@@ -19,6 +19,15 @@ public final class SettleClient {
     }
 
     @SuppressWarnings("unchecked")
+    private static String formatDuration(long seconds) {
+        long safe = Math.max(0L, seconds);
+        long hours = safe / 3600L;
+        long minutes = (safe % 3600L) / 60L;
+        long rest = safe % 60L;
+        return hours > 0 ? hours + "ч " + minutes + "м"
+                : minutes > 0 ? minutes + "м " + rest + "с" : rest + "с";
+    }
+
     private static void open(String payload) {
         try {
             Map<String, Object> m = (Map<String, Object>) Json.parse(payload);
@@ -40,8 +49,18 @@ public final class SettleClient {
                 int total = row.get("total") instanceof Number n ? n.intValue() : 0;
                 int builders = row.get("builders") instanceof Number n ? n.intValue() : 0;
                 String waiting = row.get("waiting") instanceof String value ? value : "";
+                double throughput = row.get("blocks_per_second") instanceof Number n ? Math.max(0.0D, n.doubleValue()) : 0.0D;
+                double eta = row.get("eta_seconds") instanceof Number n ? n.doubleValue() : -1.0D;
+                String blocked = row.get("blocked_reason") instanceof String value ? value : "";
+                String etaText = eta >= 0.0D && Double.isFinite(eta)
+                        ? " · осталось ~" + formatDuration((long) Math.ceil(eta))
+                        : total > placed ? " · ожидает рабочего/чанк" : "";
                 String status = (total > 0 ? placed + "/" + total + " блоков" : "физическая схема не загружена")
-                        + " · строителей " + builders + (waiting.isBlank() ? "" : " · " + waiting);
+                        + " · строителей " + builders
+                        + (throughput > 0.0D ? String.format(java.util.Locale.ROOT, " · %.1f блок/с", throughput) : "")
+                        + etaText
+                        + (waiting.isBlank() ? "" : " · " + waiting)
+                        + (blocked.isBlank() ? "" : " · " + blocked);
                 java.util.List<String> details = new java.util.ArrayList<>();
                 if (row.get("crew") instanceof List<?> crew) for (Object memberRaw : crew) {
                     if (!(memberRaw instanceof Map<?, ?> member)) continue;
