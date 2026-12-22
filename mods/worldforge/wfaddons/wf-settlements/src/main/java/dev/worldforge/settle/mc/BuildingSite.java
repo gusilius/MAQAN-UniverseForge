@@ -509,6 +509,23 @@ public final class BuildingSite {
         // Permanent receipt survives cursor reconciliation and physical block loss.
         if (site.materialReceipts.contains(transactionKey))
             return new MaterialPayment(null,"","",0);
+        // The payer identity is persisted before touching Character WAL. This lets recovery
+        // find the receipt even after the worker is removed from this settlement's roster.
+        if (!site.materialTxnWorker.isBlank()) {
+            MaterialPayment recovered = SettleMod.withCanonicalCharacter(colony, site.materialTxnWorker, person -> {
+                Object raw = person.props.get("settlement.material_txns");
+                Object legacy = person.props.get("settlement.material_txn");
+                boolean paid = transactionKey.equals(legacy)
+                        || raw instanceof java.util.Map<?, ?> map
+                        && Boolean.TRUE.equals(map.get(transactionKey));
+                return paid ? new MaterialPayment(null, "", "", 0) : null;
+            }, null);
+            if (recovered != null) {
+                site.materialReceipts.add(transactionKey);
+                if (!SettleMod.saveDurably(level.getServer())) site.materialReceipts.remove(transactionKey);
+                return recovered;
+            }
+        }
         Item item=state.getBlock().asItem();
         String itemId=item==Items.AIR?"":ForgeRegistries.ITEMS.getKey(item).toString();
         for(Worker resident:colony.s.workers){
@@ -540,6 +557,12 @@ public final class BuildingSite {
                 if (!person.alive || resident.building != building.uid
                         || !resident.workRole().equals("builder")) return null;
                 if(CharacterInventory.count(person,itemId)<1)return null;
+                String previousPayer = site.materialTxnWorker;
+                site.materialTxnWorker = resident.person;
+                if (!SettleMod.saveDurably(level.getServer())) {
+                    site.materialTxnWorker = previousPayer;
+                    return null;
+                }
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
                 Object oldReceipts = rawReceipts;
                 java.util.Map<String,CharacterInventory.Item> equipment=CharacterInventory.equipment(person);
