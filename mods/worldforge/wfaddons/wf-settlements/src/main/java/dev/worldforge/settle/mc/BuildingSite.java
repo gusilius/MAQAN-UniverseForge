@@ -255,6 +255,14 @@ public final class BuildingSite {
                     || current.is(BlockTags.DIRT) || current.is(BlockTags.SAND)
                     || current.is(BlockTags.BASE_STONE_OVERWORLD) || current.is(Blocks.GRAVEL)
                     || current.is(Blocks.SNOW) || current.equals(entry.state()))) return false;
+            // Revalidate entity occupancy on the authoritative server at confirmation
+            // time. The client preview is advisory and an entity may have entered the
+            // footprint between rendering the green ghost and sending the build order.
+            if (!entry.state().getCollisionShape(level, pos).isEmpty()) {
+                net.minecraft.world.phys.AABB cell = new net.minecraft.world.phys.AABB(pos);
+                if (!level.getEntities((net.minecraft.world.entity.Entity) null, cell,
+                        entity -> entity.isAlive() && !entity.isSpectator()).isEmpty()) return false;
+            }
         }
         colony.sites.put(building.uid, site);
         return true;
