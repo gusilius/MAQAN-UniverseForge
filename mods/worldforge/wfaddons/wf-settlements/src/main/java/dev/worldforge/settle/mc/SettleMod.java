@@ -119,23 +119,17 @@ public class SettleMod {
     /** Перечитать папки со схемами без перезапуска: новые схемы появляются в меню стройки. */
     public static java.util.List<String> reloadSchematics(MinecraftServer server) {
         if (DEFS == null) return java.util.List.of("Поселения ещё не загружены");
-        // Rebuild from immutable datapack inputs each time. Reusing the live Defs object
-        // made reload order-dependent and could retain removed schematic definitions.
-        Defs refreshedDefs = new Defs();
         java.util.List<String> raw = new java.util.ArrayList<>(BASE_RAW);
-        for (String source : BASE_RAW) refreshedDefs.add(source);
-        java.util.List<String> rep = SchemLibrary.loadAll(server, refreshedDefs, raw);
+        java.util.List<String> rep = SchemLibrary.loadAll(server, DEFS, raw);
         Path customFile = customBuildingFile(server);
         if (Files.isRegularFile(customFile)) {
             try {
                 String customJson = Files.readString(customFile, StandardCharsets.UTF_8);
-                refreshedDefs.add(customJson);
                 raw.add(customJson);
             } catch (Exception error) {
                 rep.add("Пользовательские здания не перечитаны: " + error.getMessage());
             }
         }
-        DEFS = refreshedDefs;
         // The same in-game admin reload refreshes catalogue metadata as well as schematic
         // assets, so new structures can be added without restarting the world.
         var catalogueFiles = new java.util.TreeMap<ResourceLocation, Resource>(
@@ -1905,6 +1899,31 @@ public class SettleMod {
     }
 
     /** User-authored building definitions live in the world save, never in datapack resources. */
+    private static void validateIdentitySelection(Object raw, boolean races) {
+        if (raw == null) return;
+        if (!(raw instanceof List<?> values)) throw new IllegalArgumentException("Совместимость должна быть списком ID");
+        java.util.Set<String> allowed = new java.util.TreeSet<>();
+        if (races && net.minecraftforge.fml.ModList.get().isLoaded("wf_origins")) {
+            try {
+                Class<?> type = Class.forName("dev.worldforge.origins.mc.OriginsMod");
+                Object definitions = type.getField("DEFS").get(null);
+                Object registry = definitions.getClass().getField("races").get(definitions);
+                if (registry instanceof Map<?, ?> entries) for (Object key : entries.keySet()) allowed.add(String.valueOf(key));
+            } catch (ReflectiveOperationException | LinkageError error) {
+                throw new IllegalStateException("Не удалось прочитать реестр рас wf-origins", error);
+            }
+        }
+        if (DEFS != null) for (Defs.Building building : DEFS.buildings.values()) {
+            if (races) allowed.addAll(building.raceAllow);
+            else { allowed.addAll(building.cultureAllow); allowed.addAll(building.cultureTags); }
+        }
+        for (Object value : values) {
+            if (!(value instanceof String id) || id.isBlank() || !allowed.contains(id))
+                throw new IllegalArgumentException((races ? "Неизвестная раса: " : "Неизвестная культура: ")
+                        + String.valueOf(value) + ". Используйте ID из доступных определений мира.");
+        }
+    }
+
     private static Path customBuildingFile(MinecraftServer server) {
         return server.getWorldPath(LevelResource.ROOT).resolve("worldforge").resolve("custom_buildings.json");
     }
@@ -1934,6 +1953,8 @@ public class SettleMod {
             throw new IllegalArgumentException("Схема не найдена: " + scheme.substring(6));
         if (!(category instanceof String cat) || !Defs.CATEGORIES.contains(cat))
             throw new IllegalArgumentException("Неизвестная категория: " + category);
+        validateIdentitySelection(definition.get("race_compatibility"), true);
+        validateIdentitySelection(definition.get("culture_compatibility"), false);
 
         Path destination = customBuildingFile(server);
         Map<String, Object> merged = new java.util.LinkedHashMap<>();

@@ -24,7 +24,7 @@ public final class SettleClient {
         try {
             Map<String, Object> result = (Map<String, Object>) Json.parse(payload);
             Minecraft mc = Minecraft.getInstance();
-            if (mc.screen instanceof SettleScreen) SettleScreen.applyCustomBuildingResult(
+            SettleScreen.applyCustomBuildingResult(
                     String.valueOf(result.get("request")), Boolean.TRUE.equals(result.get("success")),
                     String.valueOf(result.getOrDefault("message", "Ответ сервера получен.")));
         } catch (RuntimeException error) {
