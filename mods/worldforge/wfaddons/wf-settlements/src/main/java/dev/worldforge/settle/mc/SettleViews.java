@@ -40,7 +40,9 @@ public final class SettleViews {
                 Object snapshot = bank.getClass().getMethod("catalogSnapshot").invoke(bank);
                 if (snapshot instanceof Map<?, ?> root && root.get("cultures") instanceof Map<?, ?> cultures)
                     for (Object key : cultures.keySet()) values.add(String.valueOf(key));
-            } catch (ReflectiveOperationException | LinkageError ignored) { }
+            } catch (ReflectiveOperationException | LinkageError error) {
+                SettleMod.LOGGER.warn("wf_settle: cannot load culture options: {}", error.toString());
+            }
         }
         return java.util.List.copyOf(values);
     }
