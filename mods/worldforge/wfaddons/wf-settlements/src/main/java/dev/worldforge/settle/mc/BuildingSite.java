@@ -91,8 +91,8 @@ public final class BuildingSite {
                 b.status = "строится: укладка блоков";
             }
             if (site.physicalPending) ensureBuilder(c, b);
-            if(b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:")&&!c.s.creativeConstructionBypass())
-                provisionBuilderMaterials(lv,c,b,site,plan);
+            // Materials are debited by the per-block transaction immediately before placement.
+            // Avoid transferring warehouse stock into worker inventory across two durable stores.
             double builderCapacity = builderWorkCapacity(lv, c, b);
             int target = done ? total : (int) Math.floor(total * Math.max(0, Math.min(1, b.progress / b.def.work)));
             int cap = builderCapacity > 0.0D
@@ -129,7 +129,8 @@ public final class BuildingSite {
                                 break;
                             }
                         }
-                        if ("INTENT".equals(site.materialTxnStage)) {
+                        if ("INTENT".equals(site.materialTxnStage)
+                                || "DEBITED".equals(site.materialTxnStage)) {
                             MaterialPayment payment = consumeSchematicMaterial(lv, c, b, site, en.state(), materialTransactionKey(c, b, site.placed));
                             if (payment == null) {
                                 // No payment was confirmed. Clear the intent durably before
@@ -495,7 +496,10 @@ public final class BuildingSite {
     }
 
     private static String materialTransactionKey(Colony colony, Building building, int blockIndex) {
-        return colony.s.id + "/" + building.uid + "/" + blockIndex;
+        // Worker reassignment does not change identity; a new blueprint/transform does.
+        return colony.s.id + "/" + building.uid + "/" + building.def.blueprint
+                + "/" + site.sx + "x" + site.sy + "x" + site.sz + "/r" + site.rotation
+                + "/" + blockIndex;
     }
 
     private static MaterialPayment consumeSchematicMaterial(ServerLevel level,Colony colony,
@@ -552,14 +556,15 @@ public final class BuildingSite {
         }
         // Item-bearing schematic blocks are delivered to the builder's personal inventory
         // before placement. Only blocks without an item form use fractional raw stock directly.
-        if(item!=Items.AIR)return null;
+        // If no assigned builder has the exact item, fall back to shared stock.
+        // Stock balance and this receipt are persisted in the same colony snapshot.
         String blockId=ForgeRegistries.BLOCKS.getKey(state.getBlock()).toString();
         String resource=SchemCost.resourceForBlock(blockId);
         double amount=1.0D/SchemCost.BLOCKS_PER_UNIT;
         // Raw stock and its receipt are committed by the same durable Colony snapshot.
         // INTENT replay sees this receipt and must never debit the stock a second time.
         if (site.materialTxnDebited && site.materialTxnIndex == site.placed
-                && "INTENT".equals(site.materialTxnStage)
+                && ("INTENT".equals(site.materialTxnStage) || "DEBITED".equals(site.materialTxnStage))
                 && resource.equals(site.materialTxnResource)
                 && Math.abs(site.materialTxnAmount - amount) < 1.0E-9D)
             return new MaterialPayment(null,"",resource,amount);
@@ -568,11 +573,13 @@ public final class BuildingSite {
         site.materialTxnDebited = true;
         site.materialTxnResource = resource;
         site.materialTxnAmount = amount;
+        site.materialTxnStage = "DEBITED";
         if (!SettleMod.saveDurably(level.getServer())) {
             colony.s.receiveResource(resource,amount);
             site.materialTxnDebited = false;
             site.materialTxnResource = "";
             site.materialTxnAmount = 0.0D;
+            site.materialTxnStage = "INTENT";
             return null;
         }
         return new MaterialPayment(null,"",resource,amount);
