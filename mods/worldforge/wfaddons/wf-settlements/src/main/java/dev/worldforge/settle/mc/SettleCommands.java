@@ -62,33 +62,36 @@ public final class SettleCommands {
                                                         .then(Commands.argument("race", StringArgumentType.word())
                                                                 .then(Commands.argument("culture", StringArgumentType.word())
                                                                         .then(Commands.argument("era", StringArgumentType.word())
-                                                                                .executes(context -> {
-                                                                                    CommandSourceStack source = context.getSource();
-                                                                                    String id = StringArgumentType.getString(context, "id");
-                                                                                    String name = StringArgumentType.getString(context, "name").replace('_', ' ');
-                                                                                    String category = StringArgumentType.getString(context, "category");
-                                                                                    String blueprint = StringArgumentType.getString(context, "blueprint");
-                                                                                    String race = StringArgumentType.getString(context, "race");
-                                                                                    String culture = StringArgumentType.getString(context, "culture");
-                                                                                    String era = StringArgumentType.getString(context, "era");
-                                                                                    Map<String, Object> building = new java.util.LinkedHashMap<>();
-                                                                                    building.put("name", name);
-                                                                                    building.put("category", category);
-                                                                                    building.put("blueprint", blueprint);
-                                                                                    if (!race.equals("-")) building.put("race_compatibility", java.util.List.of(race));
-                                                                                    if (!culture.equals("-")) building.put("culture_compatibility", java.util.List.of(culture));
-                                                                                    if (!era.equals("-")) building.put("era_compatibility", java.util.List.of(era));
-                                                                                    Map<String, Object> root = new java.util.LinkedHashMap<>();
-                                                                                    root.put("buildings", Map.of(id, building));
-                                                                                    try {
-                                                                                        String result = SettleMod.saveCustomBuilding(source.getServer(), dev.worldforge.mod.Json.write(root));
-                                                                                        source.sendSuccess(() -> Component.literal(result), true);
-                                                                                        return 1;
-                                                                                    } catch (Exception error) {
-                                                                                        source.sendFailure(Component.literal("Здание не сохранено: " + error.getMessage()));
-                                                                                        return 0;
-                                                                                    }
-                                                                                }))))))))
+                                                                                .then(Commands.argument("type", StringArgumentType.word())
+                                                                                        .executes(context -> {
+                                                                                            CommandSourceStack source = context.getSource();
+                                                                                            String id = StringArgumentType.getString(context, "id");
+                                                                                            String name = StringArgumentType.getString(context, "name").replace('_', ' ');
+                                                                                            String category = StringArgumentType.getString(context, "category");
+                                                                                            String blueprint = StringArgumentType.getString(context, "blueprint");
+                                                                                            String race = StringArgumentType.getString(context, "race");
+                                                                                            String culture = StringArgumentType.getString(context, "culture");
+                                                                                            String era = StringArgumentType.getString(context, "era");
+                                                                                            String type = StringArgumentType.getString(context, "type");
+                                                                                            Map<String, Object> building = new java.util.LinkedHashMap<>();
+                                                                                            building.put("name", name);
+                                                                                            building.put("category", category);
+                                                                                            building.put("structure_class", type);
+                                                                                            building.put("blueprint", blueprint);
+                                                                                            if (!race.equals("-")) building.put("race_compatibility", java.util.List.of(race));
+                                                                                            if (!culture.equals("-")) building.put("culture_compatibility", java.util.List.of(culture));
+                                                                                            if (!era.equals("-")) building.put("era_compatibility", java.util.List.of(era));
+                                                                                            Map<String, Object> root = new java.util.LinkedHashMap<>();
+                                                                                            root.put("buildings", Map.of(id, building));
+                                                                                            try {
+                                                                                                String result = SettleMod.saveCustomBuilding(source.getServer(), dev.worldforge.mod.Json.write(root));
+                                                                                                source.sendSuccess(() -> Component.literal(result), true);
+                                                                                                return 1;
+                                                                                            } catch (Exception error) {
+                                                                                                source.sendFailure(Component.literal("Здание не сохранено: " + error.getMessage()));
+                                                                                                return 0;
+                                                                                            }
+                                                                                        })))))))))
                 .then(Commands.literal("schem")
                         .then(Commands.literal("list").executes(c -> {
                             var names = SchemLibrary.names();
