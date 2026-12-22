@@ -29,6 +29,57 @@ class DefsReloadIdempotenceTest {
         return fresh;
     }
 
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path temporaryDirectory;
+
+    @Test
+    void worldLocalFileRoundTripsAcrossRepeatedCatalogueRebuilds() throws Exception {
+        java.nio.file.Path file = temporaryDirectory.resolve("worldforge/custom_buildings.json");
+        String persisted = WorldBuildingStore.merge(file, "my_watchtower", java.util.Map.of(
+                "name", "Сторожевая башня",
+                "blueprint", "schem:watchtower",
+                "category", "military"));
+        WorldBuildingStore.writeAtomically(file, persisted);
+
+        Defs live = rebuild();
+        for (int pass = 0; pass < 3; pass++) {
+            WorldBuildingStore.Snapshot loaded = WorldBuildingStore.load(List.of(BASE, SCHEMATIC), file);
+            live.replaceWith(loaded.defs());
+            assertEquals(3, live.buildings.size());
+            assertEquals("Сторожевая башня", live.buildings.get("my_watchtower").name);
+            assertEquals(3, loaded.raw().size());
+        }
+        assertFalse(java.nio.file.Files.exists(file.resolveSibling(file.getFileName() + ".tmp")));
+    }
+
+    @Test
+    void malformedWorldFileCannotReplaceLiveDefinitionsOrBeOverwritten() throws Exception {
+        java.nio.file.Path file = temporaryDirectory.resolve("worldforge/custom_buildings.json");
+        java.nio.file.Files.createDirectories(file.getParent());
+        String damaged = "{ broken json";
+        java.nio.file.Files.writeString(file, damaged);
+        Defs live = rebuild();
+
+        assertThrows(RuntimeException.class, () -> WorldBuildingStore.load(List.of(BASE, SCHEMATIC), file));
+        assertThrows(RuntimeException.class, () -> WorldBuildingStore.merge(file, "another_building",
+                java.util.Map.of("name", "Another")));
+        assertEquals(damaged, java.nio.file.Files.readString(file));
+        assertTrue(live.buildings.containsKey("my_watchtower"));
+        assertEquals(3, live.buildings.size());
+    }
+
+    @Test
+    void worldFileRejectsShadowingDatapackBuildingIds() throws Exception {
+        java.nio.file.Path file = temporaryDirectory.resolve("worldforge/custom_buildings.json");
+        String persisted = WorldBuildingStore.merge(file, "base_hut", java.util.Map.of(
+                "name", "Shadow",
+                "blueprint", "minecraft:stone",
+                "category", "housing"));
+        WorldBuildingStore.writeAtomically(file, persisted);
+
+        assertThrows(IllegalArgumentException.class, () -> WorldBuildingStore.load(List.of(BASE), file));
+    }
+
     @Test
     void repeatedReloadReplacesDerivedCatalogueWithoutDuplicates() {
         Defs live = rebuild();

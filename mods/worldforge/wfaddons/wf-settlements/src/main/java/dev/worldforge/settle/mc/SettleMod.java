@@ -121,21 +121,19 @@ public class SettleMod {
         if (DEFS == null) return java.util.List.of("Поселения ещё не загружены");
         // Parse the world-local source before SchemLibrary mutates its caches. A damaged
         // custom file must never publish a partial catalogue or silently hide saved buildings.
-        Defs refreshed = new Defs();
-        java.util.List<String> raw = new java.util.ArrayList<>(BASE_RAW);
-        for (String source : BASE_RAW) refreshed.add(source);
-        java.util.List<String> rep = new java.util.ArrayList<>();
         Path customFile = customBuildingFile(server);
-        if (Files.isRegularFile(customFile)) {
-            try {
-                String customJson = Files.readString(customFile, StandardCharsets.UTF_8);
-                refreshed.add(customJson);
-                raw.add(customJson);
-            } catch (Exception error) {
-                rep.add("Пользовательские здания не перечитаны; прежний каталог сохранён: " + error.getMessage());
-                return rep;
-            }
+        // Build a complete candidate from the immutable datapack sources plus this world's
+        // persisted definitions. The live catalogue is untouched if parsing/validation fails.
+        WorldBuildingStore.Snapshot loaded;
+        try {
+            loaded = WorldBuildingStore.load(BASE_RAW, customFile);
+        } catch (Exception error) {
+            return java.util.List.of("Пользовательские здания не перечитаны; прежний каталог сохранён: "
+                    + error.getMessage());
         }
+        Defs refreshed = loaded.defs();
+        java.util.List<String> raw = new java.util.ArrayList<>(loaded.raw());
+        java.util.List<String> rep = new java.util.ArrayList<>();
         rep.addAll(SchemLibrary.loadAll(server, refreshed, raw));
         DEFS.replaceWith(refreshed);
         syncCanonicalProfessions();
@@ -1977,17 +1975,7 @@ public class SettleMod {
         validateIdentitySelection(definition.get("culture_compatibility"), false);
 
         Path destination = customBuildingFile(server);
-        Map<String, Object> merged = new java.util.LinkedHashMap<>();
-        Map<String, Object> buildings = new java.util.LinkedHashMap<>();
-        if (Files.isRegularFile(destination)) {
-            Object existing = Json.parse(Files.readString(destination, StandardCharsets.UTF_8));
-            if (existing instanceof Map<?, ?> object && object.get("buildings") instanceof Map<?, ?> prior)
-                for (Map.Entry<?, ?> entry : prior.entrySet())
-                    if (entry.getKey() instanceof String key) buildings.put(key, entry.getValue());
-        }
-        buildings.put(id, definition);
-        merged.put("buildings", buildings);
-        String durableJson = Json.write(merged);
+        String durableJson = WorldBuildingStore.merge(destination, id, definition);
 
         Defs candidate = new Defs();
         for (String source : DEFS_RAW) candidate.add(source);
@@ -1996,21 +1984,7 @@ public class SettleMod {
                 .filter(problem -> !problem.startsWith("Предупреждение:")).toList();
         if (!errors.isEmpty()) throw new IllegalArgumentException("Проверка определения: " + String.join("; ", errors));
 
-        Files.createDirectories(destination.getParent());
-        Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
-        try {
-            Files.writeString(temporary, durableJson, StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-                    java.nio.file.StandardOpenOption.WRITE);
-            try { Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
-            catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-                Files.move(temporary, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception failure) {
-            Files.deleteIfExists(temporary);
-            throw failure;
-        }
+        WorldBuildingStore.writeAtomically(destination, durableJson);
         DEFS.add(durableJson);
         java.util.List<String> updatedRaw = new java.util.ArrayList<>(DEFS_RAW);
         updatedRaw.add(durableJson);
