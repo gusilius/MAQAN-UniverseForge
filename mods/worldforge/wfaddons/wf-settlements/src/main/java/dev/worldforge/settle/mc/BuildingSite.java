@@ -514,10 +514,8 @@ public final class BuildingSite {
         for(Worker resident:colony.s.workers){
             // Receipt ownership follows the canonical character, not the current work assignment.
             // A worker may die, be reassigned, or be replaced while this block is awaiting placement.
-            java.util.UUID entityId=Bodies.LIVE.get(Bodies.key(colony.s.id,resident.id));
-            Entity entity=entityId==null?null:level.getEntity(entityId);
-            if(!(entity instanceof WFWorker body)||itemId.isBlank())continue;
-            MaterialPayment payment=SettleMod.withResidentCharacter(body,person->{
+            if (resident.person == null || resident.person.isBlank() || itemId.isBlank()) continue;
+            MaterialPayment payment=SettleMod.withCanonicalCharacter(colony,resident.person,person->{
                 // Character WAL and inventory are persisted independently from the settlement
                 // snapshot. This durable receipt makes retry after INTENT replay idempotent.
                 Object rawReceipts = person.props.get("settlement.material_txns");
@@ -534,7 +532,7 @@ public final class BuildingSite {
                 // was rewound after a physical-world audit.
                 Object legacyReceipt = person.props.get("settlement.material_txn");
                 if (transactionKey.equals(legacyReceipt))
-                    return new MaterialPayment(body,itemId,"",0);
+                    return new MaterialPayment(null,itemId,"",0);
                 if (receipts.containsKey(transactionKey))
                     return new MaterialPayment(body,itemId,"",0);
                 if(CharacterInventory.count(person,itemId)<1)return null;
