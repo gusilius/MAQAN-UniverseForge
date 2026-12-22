@@ -534,7 +534,11 @@ public final class BuildingSite {
                 if (transactionKey.equals(legacyReceipt))
                     return new MaterialPayment(null,itemId,"",0);
                 if (receipts.containsKey(transactionKey))
-                    return new MaterialPayment(body,itemId,"",0);
+                    return new MaterialPayment(null,itemId,"",0);
+                // Only a currently assigned builder may pay with a new inventory item.
+                // Other/deceased workers are still scanned above solely to recover old receipts.
+                if (!person.alive || resident.building != building.uid
+                        || !resident.workRole().equals("builder")) return null;
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 java.util.List<CharacterInventory.Item> before=CharacterInventory.items(person);
                 Object oldReceipts = rawReceipts;
@@ -553,7 +557,7 @@ public final class BuildingSite {
                     CharacterRegistry.recordCharacterMutation(person);
                     return null;
                 }
-                return new MaterialPayment(body,itemId,"",0);
+                return new MaterialPayment(null,itemId,"",0);
             },null);
             if(payment!=null){
                 // Mirror the character WAL receipt into the site journal. If this save fails,
