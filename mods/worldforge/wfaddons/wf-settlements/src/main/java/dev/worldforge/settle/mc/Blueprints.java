@@ -44,6 +44,15 @@ public final class Blueprints {
 
     public static void clearCache() { CACHE.clear(); }
 
+    /**
+     * Shared center-to-min-corner transform for both the client preview and the
+     * authoritative Colony.Site footprint. Keep odd/even dimensions identical.
+     */
+    public static int anchorMin(int center, int size) {
+        if (size < 1) throw new IllegalArgumentException("Blueprint dimension must be positive");
+        return center - size / 2;
+    }
+
     /** Applies the persisted quarter-turn to both block coordinates and directional block states. */
     public static Plan rotate(Plan plan, int quarterTurns) {
         if (plan == null || !plan.valid()) return plan;
