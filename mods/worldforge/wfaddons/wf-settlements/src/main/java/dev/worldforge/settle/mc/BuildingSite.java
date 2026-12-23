@@ -443,6 +443,12 @@ public final class BuildingSite {
         // that reached the world immediately before an interrupted save.
         int previousPlaced = site.placed;
         int previousDurable = site.durablePlaced;
+        int previousTxnIndex = site.materialTxnIndex;
+        String previousTxnStage = site.materialTxnStage;
+        boolean previousTxnDebited = site.materialTxnDebited;
+        String previousTxnResource = site.materialTxnResource;
+        double previousTxnAmount = site.materialTxnAmount;
+        String previousTxnWorker = site.materialTxnWorker;
         site.placed = confirmed;
         site.durablePlaced = confirmed;
         // A paid block that is physically present is already committed. Clear its journal;
@@ -468,6 +474,12 @@ public final class BuildingSite {
             if (!SettleMod.saveDurably(level.getServer())) {
                 site.placed = previousPlaced;
                 site.durablePlaced = previousDurable;
+                site.materialTxnIndex = previousTxnIndex;
+                site.materialTxnStage = previousTxnStage;
+                site.materialTxnDebited = previousTxnDebited;
+                site.materialTxnResource = previousTxnResource;
+                site.materialTxnAmount = previousTxnAmount;
+                site.materialTxnWorker = previousTxnWorker;
                 site.worldReconciled = false;
             }
         }
