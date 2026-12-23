@@ -129,8 +129,8 @@ public final class BuildingSite {
                                 break;
                             }
                         }
-                        if ("INTENT".equals(site.materialTxnStage)
-                                || "DEBITED".equals(site.materialTxnStage)) {
+                        if (MaterialTxnState.mayRecoverPayment(site.materialTxnStage,
+                                site.materialTxnIndex, site.placed)) {
                             MaterialPayment payment = consumeSchematicMaterial(lv, c, b, site, en.state(), materialTransactionKey(c, b, site, site.placed, en.state()));
                             if (payment == null) {
                                 // No payment was confirmed. Clear the intent durably before
@@ -151,8 +151,8 @@ public final class BuildingSite {
                                 b.status = "материал списан; ожидает фиксации оплаты перед укладкой";
                                 break;
                             }
-                        } else if (!"PAID".equals(site.materialTxnStage)
-                                || site.materialTxnIndex != site.placed) {
+                        } else if (!MaterialTxnState.mayPlacePaidBlock(site.materialTxnStage,
+                                site.materialTxnIndex, site.placed)) {
                             b.status = "ошибка журнала оплаты: требуется проверка операции";
                             break;
                         }
