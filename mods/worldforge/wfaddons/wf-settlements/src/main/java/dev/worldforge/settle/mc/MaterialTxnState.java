@@ -46,3 +46,8 @@ public final class MaterialTxnState {
     }
 
 }
+    /** A physical cursor may advance only from an observed, loaded block. */
+    public static boolean isPhysicalBlockConfirmed(boolean chunkLoaded, boolean exactStateMatch) {
+        return chunkLoaded && exactStateMatch;
+    }
+
