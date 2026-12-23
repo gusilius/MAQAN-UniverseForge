@@ -55,6 +55,10 @@ public final class BuildingSite {
         while (it.hasNext()) {
             Map.Entry<Integer, Colony.Site> e = it.next();
             if (c.s.building(e.getKey()) == null) {
+                // A removed building must not strand its temporary construction crew.
+                // Restore only workers that are still assigned to this site; a later
+                // legitimate reassignment always wins over an old borrowed-worker record.
+                releaseBuilderCrew(c, e.getKey(), e.getValue());
                 demolish(lv, e.getValue());
                 it.remove();
             }
@@ -968,9 +972,16 @@ public final class BuildingSite {
     }
 
     private static void releaseBuilderCrew(Colony colony, Building building) {
-        Colony.Site site = colony.sites.get(building.uid);
-        for (Worker worker : colony.s.workers) if (worker.building == building.uid && worker.workRole().equals("builder")) {
-            Colony.Site.BorrowedAssignment previous = site == null ? null : site.borrowedWorkers.remove(worker.id);
+        releaseBuilderCrew(colony, building.uid, colony.sites.get(building.uid));
+    }
+
+    private static void releaseBuilderCrew(Colony colony, int buildingUid, Colony.Site site) {
+        for (Worker worker : colony.s.workers) {
+            Colony.Site.BorrowedAssignment previous =
+                    site == null ? null : site.borrowedWorkers.remove(worker.id);
+            // Do not overwrite a newer manual or workplace assignment made after this
+            // construction crew was borrowed.
+            if (worker.building != buildingUid || !worker.workRole().equals("builder")) continue;
             if (previous != null) {
                 worker.building = previous.building();
                 worker.assignedProfession = previous.role();
