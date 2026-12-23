@@ -424,8 +424,10 @@ public final class BuildingSite {
         for (int index = 0; index < scanLimit; index++) {
             Blueprints.Entry entry = plan.blocks().get(index);
             BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
-            if (!isChunkLoaded(level, pos)) return;
-            if (!level.getBlockState(pos).equals(entry.state())) break;
+            boolean chunkLoaded = isChunkLoaded(level, pos);
+            if (!chunkLoaded) return; // Keep reconciliation pending until this chunk is loaded.
+            if (!MaterialTxnState.isPhysicalBlockConfirmed(true,
+                    level.getBlockState(pos).equals(entry.state()))) break;
             confirmed++;
         }
         // A missing block inside the saved prefix means the world is authoritative: rewind to
