@@ -210,6 +210,19 @@ public final class SettleCommands {
                                         .executes(c -> order(c, col -> {
                                             int worker = IntegerArgumentType.getInteger(c, "worker");
                                             int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            Worker resident = col.s.worker(worker);
+                                            Building target = col.s.building(uid);
+                                            Colony.Site targetSite = col.sites.get(uid);
+                                            if (resident == null || target == null || targetSite == null)
+                                                throw new Settlement.OrderException("Рабочий или физическая площадка не найдены");
+                                            Building oldJob = col.s.building(resident.building);
+                                            if (resident.building != 0 && oldJob != null && oldJob.state == Building.State.DONE) {
+                                                targetSite.borrowedWorkers.putIfAbsent(worker,
+                                                        new Colony.Site.BorrowedAssignment(resident.building,
+                                                                resident.assignedProfession, resident.status));
+                                                resident.building = 0;
+                                                resident.assignedProfession = "";
+                                            }
                                             col.s.queueBuilder(worker, uid, false);
                                             return "Рабочий #" + worker + " поставлен в очередь площадки #" + uid;
                                         })))))
@@ -219,6 +232,11 @@ public final class SettleCommands {
                                         .executes(c -> order(c, col -> {
                                             int worker = IntegerArgumentType.getInteger(c, "worker");
                                             int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            Worker resident = col.s.worker(worker);
+                                            Building target = col.s.building(uid);
+                                            Colony.Site targetSite = col.sites.get(uid);
+                                            if (resident == null || target == null || targetSite == null)
+                                                throw new Settlement.OrderException("Рабочий или физическая площадка не найдены");
                                             col.s.queueBuilder(worker, uid, true);
                                             return "Срочное перенаправление рабочего #" + worker + " на площадку #" + uid;
                                         })))))
