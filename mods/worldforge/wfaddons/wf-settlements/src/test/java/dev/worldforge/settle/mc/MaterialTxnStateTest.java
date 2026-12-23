@@ -25,4 +25,16 @@ class MaterialTxnStateTest {
         assertFalse(MaterialTxnState.mayPlacePaidBlock("PAID", 4, 5));
         assertFalse(MaterialTxnState.mayPlacePaidBlock(null, 4, 4));
     }
+    @Test
+    void reconciliationCommitsOnlyTransactionsInsideConfirmedPhysicalPrefix() {
+        assertEquals(MaterialTxnState.ReconcileAction.KEEP_PENDING,
+                MaterialTxnState.reconcile(-1, 0));
+        assertEquals(MaterialTxnState.ReconcileAction.KEEP_PENDING,
+                MaterialTxnState.reconcile(4, 4));
+        assertEquals(MaterialTxnState.ReconcileAction.COMMIT_COMPLETED,
+                MaterialTxnState.reconcile(3, 4));
+        assertEquals(MaterialTxnState.ReconcileAction.WAIT_FOR_PREFIX,
+                MaterialTxnState.reconcile(5, 4));
+    }
+
 }
