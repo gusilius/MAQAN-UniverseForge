@@ -55,3 +55,11 @@ class MaterialTxnStateTest {
     }
 
 }
+    @Test
+    void physicalProgressRequiresLoadedChunkAndExactBlockState() {
+        assertTrue(MaterialTxnState.isPhysicalBlockConfirmed(true, true));
+        assertFalse(MaterialTxnState.isPhysicalBlockConfirmed(false, true));
+        assertFalse(MaterialTxnState.isPhysicalBlockConfirmed(true, false));
+        assertFalse(MaterialTxnState.isPhysicalBlockConfirmed(false, false));
+    }
+
