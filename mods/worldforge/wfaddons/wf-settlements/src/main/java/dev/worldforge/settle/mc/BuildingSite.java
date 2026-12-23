@@ -82,7 +82,15 @@ public final class BuildingSite {
                 c.sites.put(b.uid, site);
             }
             int total = plan.blocks().size();
-            if (!site.worldReconciled) reconcilePhysicalProgress(lv, c, b, site, plan);
+            if (!site.worldReconciled) {
+                reconcilePhysicalProgress(lv, c, b, site, plan);
+                // Never let the builder advance from a stale cursor while any footprint
+                // chunk is unavailable or the physical prefix is still inconsistent.
+                if (!site.worldReconciled) {
+                    b.status = "ожидает сверку физического мира";
+                    continue;
+                }
+            }
             reconcileClearedConstructionObstructions(lv, c, b);
             if (done && !site.physicalPending && site.placed < total) {
                 site.physicalPending = true;
@@ -441,18 +449,22 @@ public final class BuildingSite {
         // if the block is absent, preserve PAID so retrying placement cannot debit twice.
         MaterialTxnState.ReconcileAction txnAction =
                 MaterialTxnState.reconcile(site.materialTxnIndex, confirmed);
+        boolean journalChanged = false;
         if (txnAction == MaterialTxnState.ReconcileAction.COMMIT_COMPLETED) {
             // The physical block is present: commit the cursor and clear the completed
             // transaction. The permanent receipt remains as the no-double-charge proof.
             clearMaterialTxn(site);
+            journalChanged = true;
         } else if (txnAction == MaterialTxnState.ReconcileAction.WAIT_FOR_PREFIX) {
-            // Never discard a transaction for a future block while the physical prefix is
-            // behind it. Keep the journal fail-closed for the next reconciliation pass.
+            // Preserve both the saved cursor and the unresolved journal until the missing
+            // prefix is available; do not expose a partially rewound in-memory site.
+            site.placed = previousPlaced;
+            site.durablePlaced = previousDurable;
             site.worldReconciled = false;
             return;
         }
         site.worldReconciled = true;
-        if (confirmed != previousPlaced || confirmed != previousDurable) {
+        if (confirmed != previousPlaced || confirmed != previousDurable || journalChanged) {
             if (!SettleMod.saveDurably(level.getServer())) {
                 site.placed = previousPlaced;
                 site.durablePlaced = previousDurable;
