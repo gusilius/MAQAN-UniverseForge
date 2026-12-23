@@ -17,6 +17,7 @@ public final class SettleClient {
     public static void register() {
         ClientViews.register(SettleViews.PANEL, SettleClient::open);
         ClientViews.register(SettleViews.EDITOR_RESULT, SettleClient::editorResult);
+        ClientViews.register("wf_settle:preview", SettlePreviewRenderer::accept);
     }
 
     @SuppressWarnings("unchecked")

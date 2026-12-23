@@ -3,6 +3,8 @@ package dev.worldforge.settle.mc;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.Settlement;
+import dev.worldforge.mod.Json;
+import dev.worldforge.mod.WFNet;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -17,8 +19,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -79,21 +83,36 @@ public class SettleWand extends Item {
             return InteractionResult.FAIL;
         }
         BlockPos pos = ctx.getClickedPos();
+        ServerPlayer sp = (ServerPlayer) pl;
+        ItemStack wand = ctx.getItemInHand();
+        if (ctx.isSecondaryUseActive()) {
+            int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation") + 1, 4);
+            wand.getOrCreateTag().putInt("rotation", rotation);
+            say(pl, "Поворот схемы: " + (rotation * 90) + "° · ПКМ для размещения", false);
+            return InteractionResult.SUCCESS;
+        }
         Colony c = SettleMod.nearest(sl, pos.getX(), pos.getZ());
         if (c == null) {
             say(pl, "Нет поселения: /wfsettle found <имя>", true);
             return InteractionResult.FAIL;
         }
-        ServerPlayer sp = (ServerPlayer) pl;
-        String def = selected(ctx.getItemInHand());
-        String payload = def + "|" + pos.getX() + "|" + pos.getZ();
+        String def = selected(wand);
+        int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation"), 4);
+        int baseY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) - 1;
+        String payload = def + "|" + pos.getX() + "|" + baseY + "|" + pos.getZ() + "|" + rotation;
         var task = executeWandAction(sp, c, "settlement.wand_place", payload,
                 (req, attempt) -> {
                     try {
                         Building building = c.s.place(def, pos.getX() - c.cx, pos.getZ() - c.cz);
+                        if (!BuildingSite.initializeSite(sl, c, building, pos.getX(), baseY, pos.getZ(), rotation)) {
+                            c.s.cancel(building.uid);
+                            return dev.worldforge.mod.api.ActionResult.fail(
+                                    "Участок недоступен: чанк не загружен, защищённый блок или пересечение с другой площадкой");
+                        }
                         if (!SettleMod.persistActionMutation(sp.server, c))
-                            return dev.worldforge.mod.api.ActionResult.fail("Здание создано в памяти, но снимок поселения не сохранён; дальнейшие изменения заблокированы до сверки");
-                        return dev.worldforge.mod.api.ActionResult.ok("Заложено: " + building.def.name + " #" + building.uid);
+                            return dev.worldforge.mod.api.ActionResult.fail("Площадка создана в памяти, но снимок поселения не сохранён; дальнейшие изменения заблокированы до сверки");
+                        return dev.worldforge.mod.api.ActionResult.ok("Площадка «" + building.def.name
+                                + "» #" + building.uid + " · схема " + rotation * 90 + "° · ожидает бригаду и материалы");
                     } catch (Settlement.OrderException ex) {
                         return dev.worldforge.mod.api.ActionResult.fail(ex.getMessage());
                     }
@@ -128,12 +147,50 @@ public class SettleWand extends Item {
                 }, executor, null, minute, dev.worldforge.mod.WorldForgeMod.actionExecutionFile(player.server));
     }
 
+    private static void syncPreview(ServerPlayer player, ItemStack stack) {
+        if (SettleMod.DEFS == null) return;
+        String id = selected(stack);
+        Defs.Building definition = SettleMod.DEFS.buildings.get(id);
+        if (definition == null) return;
+        int rotation = Math.floorMod(stack.getOrCreateTag().getInt("rotation"), 4);
+        Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(player.serverLevel(), definition), rotation);
+        String dimension = player.serverLevel().dimension().location().toString();
+        String signature = id + "|" + rotation + "|" + dimension + "|"
+                + (plan == null ? "missing" : plan.sx() + "x" + plan.sy() + "x" + plan.sz()
+                + "|" + plan.blocks().hashCode() + "|" + plan.error());
+        var tag = stack.getOrCreateTag();
+        if (signature.equals(tag.getString("wf_preview_sig"))) return;
+        tag.putString("wf_preview_sig", signature);
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("dimension", dimension); payload.put("def", id); payload.put("rotation", rotation);
+        payload.put("sx", plan == null ? 0 : plan.sx()); payload.put("sy", plan == null ? 0 : plan.sy());
+        payload.put("sz", plan == null ? 0 : plan.sz()); payload.put("error", plan == null ? "Чертёж не загружен" : plan.error());
+        java.util.List<Object> cells = new java.util.ArrayList<>();
+        if (plan != null && plan.valid()) for (Blueprints.Entry entry : plan.blocks()) {
+            java.util.Map<String, Object> cell = new java.util.LinkedHashMap<>();
+            cell.put("x", entry.x()); cell.put("y", entry.y()); cell.put("z", entry.z());
+            cell.put("state", entry.state().toString()); cells.add(cell);
+        }
+        payload.put("blocks", cells);
+        WFNet.sendView(player, "wf_settle:preview", Json.write(payload));
+    }
+
     /** Жезл не ломает блоки в творческом режиме (ЛКМ - это приказ). */
     @Override
     public boolean canAttackBlock(BlockState state, Level level, BlockPos pos, Player player) { return false; }
 
     /** ЛКМ жезлом по зданию отменяет его. */
     public static final class Events {
+        @SubscribeEvent
+        public void previewTick(TickEvent.PlayerTickEvent event) {
+            if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)
+                    || player.tickCount % 10 != 0) return;
+            ItemStack stack = player.getMainHandItem().getItem() instanceof SettleWand
+                    ? player.getMainHandItem()
+                    : player.getOffhandItem().getItem() instanceof SettleWand ? player.getOffhandItem() : ItemStack.EMPTY;
+            if (!stack.isEmpty()) syncPreview(player, stack);
+        }
+
         @SubscribeEvent
         public void leftClick(PlayerInteractEvent.LeftClickBlock e) {
             if (!(e.getItemStack().getItem() instanceof SettleWand)) return;

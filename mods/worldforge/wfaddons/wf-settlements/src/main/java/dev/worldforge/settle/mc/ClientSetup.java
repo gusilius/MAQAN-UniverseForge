@@ -20,6 +20,7 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void setup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent e) {
         e.enqueueWork(dev.worldforge.settle.mc.client.SettleClient::register);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(dev.worldforge.settle.mc.client.SettlePreviewRenderer::render);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TickEvent.ClientTickEvent t) -> {
             if (t.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
             var mc = net.minecraft.client.Minecraft.getInstance();

@@ -240,6 +240,7 @@ public final class BuildingSite {
     /** Validate and persist the exact physical anchor before the construction tick starts. */
     public static boolean initializeSite(ServerLevel level, Colony colony, Building building,
                                          int worldX, int baseY, int worldZ, int rotation) {
+        if (colony.sites.containsKey(building.uid)) return false;
         Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(level, building.def), rotation);
         if (plan == null || !plan.valid() || plan.blocks().isEmpty()) return false;
         Colony.Site site = new Colony.Site();
@@ -247,14 +248,25 @@ public final class BuildingSite {
         site.sx = plan.sx(); site.sy = plan.sy(); site.sz = plan.sz();
         site.x = worldX - plan.sx() / 2; site.y = baseY; site.z = worldZ - plan.sz() / 2;
         site.rotation = Math.floorMod(rotation, 4);
+        // Do not allow a new footprint to overlap an already persisted physical site.
+        for (Colony.Site other : colony.sites.values()) {
+            boolean overlap = site.x < other.x + other.sx && site.x + site.sx > other.x
+                    && site.y < other.y + other.sy && site.y + site.sy > other.y
+                    && site.z < other.z + other.sz && site.z + site.sz > other.z;
+            if (overlap) return false;
+        }
         for (Blueprints.Entry entry : plan.blocks()) {
             BlockPos pos = new BlockPos(site.x + entry.x(), site.y + entry.y(), site.z + entry.z());
             if (!isChunkLoaded(level, pos)) return false;
             BlockState current = level.getBlockState(pos);
-            if (!(current.isAir() || current.canBeReplaced() || current.is(BlockTags.LEAVES)
+            boolean replaceable = current.isAir() || current.canBeReplaced() || current.is(BlockTags.LEAVES)
                     || current.is(BlockTags.DIRT) || current.is(BlockTags.SAND)
                     || current.is(BlockTags.BASE_STONE_OVERWORLD) || current.is(Blocks.GRAVEL)
-                    || current.is(Blocks.SNOW) || current.equals(entry.state()))) return false;
+                    || current.is(Blocks.SNOW) || current.equals(entry.state());
+            // Breakable natural obstructions are delegated to the existing clearance workers.
+            // Block entities and protected/unbreakable blocks still reject the placement.
+            if (!replaceable && (level.getBlockEntity(pos) != null
+                    || current.getDestroySpeed(level, pos) < 0.0F)) return false;
             // Revalidate entity occupancy on the authoritative server at confirmation
             // time. The client preview is advisory and an entity may have entered the
             // footprint between rendering the green ghost and sending the build order.
