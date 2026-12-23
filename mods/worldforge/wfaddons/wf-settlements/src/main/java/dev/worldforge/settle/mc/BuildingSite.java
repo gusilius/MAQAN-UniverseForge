@@ -246,7 +246,7 @@ public final class BuildingSite {
         Colony.Site site = new Colony.Site();
         site.def = building.def.id;
         site.sx = plan.sx(); site.sy = plan.sy(); site.sz = plan.sz();
-        site.x = worldX - plan.sx() / 2; site.y = baseY; site.z = worldZ - plan.sz() / 2;
+        site.x = Blueprints.anchorMin(worldX, plan.sx()); site.y = baseY; site.z = Blueprints.anchorMin(worldZ, plan.sz());
         site.rotation = Math.floorMod(rotation, 4);
         // Do not allow a new footprint to overlap an already persisted physical site.
         for (Colony.Site other : colony.sites.values()) {
