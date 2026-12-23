@@ -407,6 +407,15 @@ public final class BuildingSite {
      * Only inspect already-loaded chunks; an unavailable chunk postpones reconciliation instead
      * of forcing chunk generation or guessing that its blocks are present.
      */
+    private static void clearMaterialTxn(Colony.Site site) {
+        site.materialTxnIndex = -1;
+        site.materialTxnStage = "";
+        site.materialTxnDebited = false;
+        site.materialTxnResource = "";
+        site.materialTxnAmount = 0.0D;
+        site.materialTxnWorker = "";
+    }
+
     private static void reconcilePhysicalProgress(ServerLevel level, Colony colony, Building building,
                                                    Colony.Site site, Blueprints.Plan plan) {
         int savedPlaced = Math.max(0, Math.min(plan.blocks().size(), site.placed));
@@ -429,18 +438,14 @@ public final class BuildingSite {
         // A paid block that is physically present is already committed. Clear its journal;
         // if the block is absent, preserve PAID so retrying placement cannot debit twice.
         if (site.materialTxnIndex >= 0 && site.materialTxnIndex < confirmed) {
-            site.materialTxnIndex = -1;
-            site.materialTxnStage = "";
-            site.materialTxnDebited = false;
-            site.materialTxnResource = "";
-            site.materialTxnAmount = 0.0D;
-        } else if (site.materialTxnIndex >= confirmed
-                && site.materialTxnIndex != confirmed) {
-            site.materialTxnIndex = -1;
-            site.materialTxnStage = "";
-            site.materialTxnDebited = false;
-            site.materialTxnResource = "";
-            site.materialTxnAmount = 0.0D;
+            // The physical block is present: commit the cursor and clear the completed
+            // transaction. The permanent receipt remains as the no-double-charge proof.
+            clearMaterialTxn(site);
+        } else if (site.materialTxnIndex > confirmed) {
+            // Never discard a transaction for a future block while the physical prefix is
+            // behind it. Keep the journal fail-closed for the next reconciliation pass.
+            site.worldReconciled = false;
+            return;
         }
         site.worldReconciled = true;
         if (confirmed != previousPlaced || confirmed != previousDurable) {
