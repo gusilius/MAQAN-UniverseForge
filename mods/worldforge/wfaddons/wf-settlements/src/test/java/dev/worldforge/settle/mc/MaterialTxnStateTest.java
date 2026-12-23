@@ -1,0 +1,28 @@
+package dev.worldforge.settle.mc;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MaterialTxnStateTest {
+    @Test
+    void onlyMatchingIntentOrDebitedTransactionMayRecoverPayment() {
+        assertTrue(MaterialTxnState.mayRecoverPayment("INTENT", 4, 4));
+        assertTrue(MaterialTxnState.mayRecoverPayment("DEBITED", 4, 4));
+        assertFalse(MaterialTxnState.mayRecoverPayment("PAID", 4, 4));
+        assertFalse(MaterialTxnState.mayRecoverPayment("INTENT", 3, 4));
+        assertFalse(MaterialTxnState.mayRecoverPayment("DEBITED", 5, 4));
+        assertFalse(MaterialTxnState.mayRecoverPayment("", 4, 4));
+        assertFalse(MaterialTxnState.mayRecoverPayment(null, 4, 4));
+    }
+
+    @Test
+    void onlyMatchingPaidTransactionMayPlaceBlock() {
+        assertTrue(MaterialTxnState.mayPlacePaidBlock("PAID", 4, 4));
+        assertFalse(MaterialTxnState.mayPlacePaidBlock("INTENT", 4, 4));
+        assertFalse(MaterialTxnState.mayPlacePaidBlock("DEBITED", 4, 4));
+        assertFalse(MaterialTxnState.mayPlacePaidBlock("PAID", 3, 4));
+        assertFalse(MaterialTxnState.mayPlacePaidBlock("PAID", 4, 5));
+        assertFalse(MaterialTxnState.mayPlacePaidBlock(null, 4, 4));
+    }
+}
