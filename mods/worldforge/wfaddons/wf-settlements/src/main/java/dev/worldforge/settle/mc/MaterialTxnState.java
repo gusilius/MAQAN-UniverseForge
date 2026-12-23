@@ -9,6 +9,21 @@ package dev.worldforge.settle.mc;
 public final class MaterialTxnState {
     private MaterialTxnState() {}
 
+    public enum ReconcileAction { KEEP_PENDING, COMMIT_COMPLETED, WAIT_FOR_PREFIX }
+
+    /**
+     * Compare the pending transaction's block index with the confirmed physical prefix.
+     * Equality means the transaction is for the next block and must remain pending.
+     * A lower index is physically present and can be committed; a higher index indicates
+     * inconsistent ordering and must stop reconciliation rather than discard the journal.
+     */
+    public static ReconcileAction reconcile(int transactionIndex, int confirmedPrefix) {
+        if (transactionIndex < 0 || transactionIndex == confirmedPrefix)
+            return ReconcileAction.KEEP_PENDING;
+        return transactionIndex < confirmedPrefix
+                ? ReconcileAction.COMMIT_COMPLETED : ReconcileAction.WAIT_FOR_PREFIX;
+    }
+
     public static boolean mayRecoverPayment(String stage, int transactionIndex, int placedIndex) {
         return transactionIndex == placedIndex
                 && ("INTENT".equals(stage) || "DEBITED".equals(stage));
