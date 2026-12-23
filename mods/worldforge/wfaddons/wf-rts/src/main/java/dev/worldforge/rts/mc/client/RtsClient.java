@@ -27,6 +27,16 @@ public final class RtsClient {
     public static final String HUD = "wf_settle:hud";
     public static final KeyMapping KEY = new KeyMapping("key.wf_rts.hud", GLFW.GLFW_KEY_H, "key.categories.worldforge");
 
+    private static volatile List<Integer> selectedWorkers = List.of();
+
+    /** Last RTS selection remains available when the command screen is closed and the world is clicked. */
+    public static void publishSelection(java.util.Collection<Integer> ids) {
+        if (ids == null || ids.isEmpty()) { selectedWorkers = List.of(); return; }
+        selectedWorkers = ids.stream().filter(id -> id != null && id > 0).distinct().limit(200).toList();
+    }
+
+    public static List<Integer> selectedWorkerIds() { return selectedWorkers; }
+
     private RtsClient() {}
 
     @SubscribeEvent

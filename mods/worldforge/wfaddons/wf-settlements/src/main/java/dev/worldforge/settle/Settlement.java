@@ -1258,8 +1258,13 @@ public final class Settlement {
                 w.status = "уже работает на этой площадке";
             } else if (urgent) {
                 int previous = w.building;
-                if (previous > 0 && building(previous) != null && building(previous).state != Building.State.DONE)
+                if (previous > 0 && building(previous) != null && building(previous).state != Building.State.DONE) {
+                    if (!w.constructionQueue.contains(previous)
+                            && w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                        throw new OrderException("Очередь заполнена: нельзя сохранить прерванную площадку");
+                    w.constructionQueue.remove(previous);
                     w.constructionQueue.addFirst(previous);
+                }
                 w.constructionQueue.remove(uid);
                 w.building = uid;
                 w.assignedProfession = "builder";
@@ -1310,6 +1315,23 @@ public final class Settlement {
             return null;
         });
         return advanced[0];
+    }
+
+    /** Remove one future site without disturbing the active job or its physical progress. */
+    public boolean dequeueBuilder(int workerId, int uid) {
+        final boolean[] removed = {false};
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            if (w.building == uid) throw new OrderException("Активную площадку нельзя убрать из очереди; используйте срочное перенаправление или снятие с работы");
+            removed[0] = w.constructionQueue.remove(Integer.valueOf(uid));
+            if (removed[0]) {
+                w.status = "площадка #" + uid + " удалена из очереди";
+                markMutation();
+            }
+            return null;
+        });
+        return removed[0];
     }
 
     public void assign(int workerId, int uid) { assign(workerId, uid, null); }

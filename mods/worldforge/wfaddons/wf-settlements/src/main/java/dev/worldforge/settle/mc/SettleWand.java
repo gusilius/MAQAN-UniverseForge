@@ -187,6 +187,44 @@ public class SettleWand extends Item {
 
     /** ЛКМ жезлом по зданию отменяет его. */
     public static final class Events {
+        /**
+         * When the RTS selection is retained and the player clicks an existing physical
+         * building ghost with the settlement wand, send a server-authoritative assignment
+         * command instead of creating a second overlapping site.
+         */
+        @SubscribeEvent
+        public void assignSelectedBuilders(PlayerInteractEvent.RightClickBlock event) {
+            if (!event.getLevel().isClientSide || !(event.getItemStack().getItem() instanceof SettleWand)) return;
+            List<Integer> selected = selectedRtsWorkers();
+            if (selected.isEmpty()) return;
+            BlockPos pos = event.getPos();
+            String ids = selected.stream().distinct().limit(200).map(String::valueOf)
+                    .collect(java.util.stream.Collectors.joining(","));
+            String command = "wfsettle assign-at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + ids;
+            try {
+                Class<?> views = Class.forName("dev.worldforge.mod.client.ClientViews");
+                views.getMethod("command", String.class).invoke(null, command);
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // wf_rts/client view bridge is optional; without it normal wand placement remains available.
+            }
+        }
+
+        private static List<Integer> selectedRtsWorkers() {
+            if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_rts")) return List.of();
+            try {
+                Class<?> client = Class.forName("dev.worldforge.rts.mc.client.RtsClient");
+                Object value = client.getMethod("selectedWorkerIds").invoke(null);
+                if (!(value instanceof List<?> raw)) return List.of();
+                List<Integer> ids = new ArrayList<>();
+                for (Object item : raw) if (item instanceof Number n && n.intValue() > 0) ids.add(n.intValue());
+                return ids.stream().distinct().limit(200).toList();
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return List.of();
+            }
+        }
+
         @SubscribeEvent
         public void previewTick(TickEvent.PlayerTickEvent event) {
             if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)

@@ -492,6 +492,29 @@ public class SettleScreen extends Screen {
         int ix = rx + 8, iw = rw - 16, cy = top + 7;
         g.drawString(font, w.name, ix, cy, WFUi.GOLD);
         cy += 16;
+        if (!w.constructionQueue.isEmpty()) {
+            g.drawString(font, "ОЧЕРЕДЬ СТРОИТЕЛЬСТВА", ix, cy, WFUi.GOLD_DIM);
+            cy += 12;
+            int shownQueue = 0;
+            for (int queuedUid : w.constructionQueue) {
+                if (shownQueue++ >= 3 || cy > top + h - 118) break;
+                Building queued = s.building(queuedUid);
+                String label = "#" + queuedUid + " " + (queued == null ? "площадка недоступна" : queued.def.name);
+                g.drawString(font, font.plainSubstrByWidth(label, Math.max(30, iw - 94)), ix + 2, cy + 3, WFUi.TX);
+                final int workerId = w.id, siteId = queuedUid;
+                btn(g, ix + iw - 88, cy - 2, 48, "Срочно", true, mx, my,
+                        () -> cmd.accept("wfsettle urgent-builder " + workerId + " " + siteId),
+                        "Перейти на эту площадку сейчас, сохранив прерванную площадку в очереди");
+                btn(g, ix + iw - 38, cy - 2, 38, "Убрать", true, mx, my,
+                        () -> cmd.accept("wfsettle dequeue-builder " + workerId + " " + siteId),
+                        "Удалить только эту будущую площадку из очереди");
+                cy += 16;
+            }
+            if (w.constructionQueue.size() > 3) {
+                g.drawString(font, "… ещё " + (w.constructionQueue.size() - 3), ix + 2, cy, WFUi.MUTED);
+                cy += 12;
+            }
+        }
         g.drawString(font, "ПРОФЕССИЯ", ix, cy, WFUi.GOLD_DIM);
         cy += 12;
         for (Defs.Profession p : s.defs.professions.values()) {
@@ -500,7 +523,7 @@ public class SettleScreen extends Screen {
             final String pid = p.id; final int id = w.id;
             hit(ix, cy, iw, 14, () -> cmd.accept("wfsettle profession " + id + " " + pid), null, null);
             cy += 16;
-            if (cy > top + h - 40) break;
+            if (cy > top + h - 92) break;
         }
         int assignY = top + h - 58;
         int activeBuilds = 0;

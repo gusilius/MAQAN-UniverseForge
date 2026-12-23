@@ -155,6 +155,7 @@ public class RtsHud extends Screen {
     public void render(GuiGraphics g, int mx, int my, float pt) {
         sel.prune(s);
         publishWorkspaceSelection();
+        RtsClient.publishSelection(sel.workers());
         hits.clear();
         tipTitle = null;
         curX = mx; curY = my;

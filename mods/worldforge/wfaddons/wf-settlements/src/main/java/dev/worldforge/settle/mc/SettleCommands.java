@@ -226,6 +226,64 @@ public final class SettleCommands {
                                             col.s.queueBuilder(worker, uid, false);
                                             return "Рабочий #" + worker + " поставлен в очередь площадки #" + uid;
                                         })))))
+                .then(Commands.literal("dequeue-builder").requires(SettleCommands::op)
+                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("uid", IntegerArgumentType.integer(1))
+                                        .executes(c -> order(c, col -> {
+                                            int worker = IntegerArgumentType.getInteger(c, "worker");
+                                            int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            return col.s.dequeueBuilder(worker, uid)
+                                                    ? "Площадка #" + uid + " удалена из очереди рабочего #" + worker
+                                                    : "Площадка #" + uid + " не была в очереди рабочего #" + worker;
+                                        })))))
+                .then(Commands.literal("assign-at").requires(SettleCommands::op)
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 4096))
+                                        .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                                .then(Commands.argument("workers", StringArgumentType.greedyString())
+                                                        .executes(c -> order(c, col -> {
+                                                            CommandSourceStack source = c.getSource();
+                                                            if (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player))
+                                                                throw new Settlement.OrderException("Назначение по физическому призраку доступно только игроку");
+                                                            int x = IntegerArgumentType.getInteger(c, "x");
+                                                            int y = IntegerArgumentType.getInteger(c, "y");
+                                                            int z = IntegerArgumentType.getInteger(c, "z");
+                                                            BlockPos pos = new BlockPos(x, y, z);
+                                                            if (source.getPosition().distanceToSqr(pos.getCenter()) > 64.0D
+                                                                    || !source.getLevel().isLoaded(pos))
+                                                                throw new Settlement.OrderException("Физическая площадка вне досягаемости или чанк не загружен");
+                                                            Building target = col.buildingAt(x, z);
+                                                            Colony.Site site = target == null ? null : col.sites.get(target.uid);
+                                                            if (target == null || site == null || !site.physicalPending
+                                                                    || target.state == Building.State.DONE)
+                                                                throw new Settlement.OrderException("Под курсором нет активного физического призрака здания");
+                                                            String[] raw = StringArgumentType.getString(c, "workers").split(",", -1);
+                                                            if (raw.length == 0 || raw.length > 200)
+                                                                throw new Settlement.OrderException("Выберите от 1 до 200 рабочих");
+                                                            java.util.LinkedHashSet<Integer> selected = new java.util.LinkedHashSet<>();
+                                                            for (String token : raw) {
+                                                                try {
+                                                                    int id = Integer.parseInt(token);
+                                                                    if (id <= 0 || !selected.add(id))
+                                                                        throw new NumberFormatException();
+                                                                } catch (NumberFormatException invalid) {
+                                                                    throw new Settlement.OrderException("Список выбранных рабочих некорректен");
+                                                                }
+                                                            }
+                                                            for (int id : selected) {
+                                                                Worker resident = col.s.worker(id);
+                                                                if (resident == null || !resident.canPerform("builder"))
+                                                                    throw new Settlement.OrderException("Рабочий #" + id + " не найден или не может строить");
+                                                                if (resident.building != target.uid
+                                                                        && !resident.constructionQueue.contains(target.uid)
+                                                                        && resident.building != 0
+                                                                        && resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                                                                    throw new Settlement.OrderException("Очередь рабочего #" + id + " заполнена");
+                                                            }
+                                                            for (int id : selected) col.s.queueBuilder(id, target.uid, false);
+                                                            return "Назначено по физическому призраку «" + target.def.name
+                                                                    + "» #" + target.uid + ": " + selected.size() + " рабочих";
+                                                        })))))))
                 .then(Commands.literal("urgent-builder").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("uid", IntegerArgumentType.integer(1))
