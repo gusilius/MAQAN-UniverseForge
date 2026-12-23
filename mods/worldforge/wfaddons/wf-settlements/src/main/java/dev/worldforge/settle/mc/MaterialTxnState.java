@@ -32,4 +32,17 @@ public final class MaterialTxnState {
     public static boolean mayPlacePaidBlock(String stage, int transactionIndex, int placedIndex) {
         return transactionIndex == placedIndex && "PAID".equals(stage);
     }
+    /** A pinned payer remains the sole recovery authority even after roster removal. */
+    public static boolean hasPinnedPayer(String payerId) {
+        return payerId != null && !payerId.isBlank();
+    }
+
+    /** New inventory debits are allowed only from a live builder assigned to this site. */
+    public static boolean mayChargeAssignedBuilder(boolean alive, int assignedBuilding,
+                                                   int targetBuilding, String role,
+                                                   boolean hasRequiredItem) {
+        return alive && assignedBuilding == targetBuilding
+                && "builder".equals(role) && hasRequiredItem;
+    }
+
 }
