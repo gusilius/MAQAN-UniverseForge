@@ -214,6 +214,17 @@ public class SettleWand extends Item {
         private static List<Integer> selectedRtsWorkers() {
             if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_rts")) return List.of();
             try {
+                // The unified RTS/Total War command screen is the normal selection owner
+                // when wf_troops is installed; standalone RtsHud is the fallback.
+                if (net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) {
+                    Class<?> screen = Class.forName("dev.worldforge.troops.mc.client.CommandScreen");
+                    Object value = screen.getMethod("selectedSettlementWorkerIds").invoke(null);
+                    if (value instanceof List<?> raw) {
+                        List<Integer> ids = new ArrayList<>();
+                        for (Object item : raw) if (item instanceof Number n && n.intValue() > 0) ids.add(n.intValue());
+                        if (!ids.isEmpty()) return ids.stream().distinct().limit(200).toList();
+                    }
+                }
                 Class<?> client = Class.forName("dev.worldforge.rts.mc.client.RtsClient");
                 Object value = client.getMethod("selectedWorkerIds").invoke(null);
                 if (!(value instanceof List<?> raw)) return List.of();

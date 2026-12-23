@@ -771,6 +771,34 @@ public final class CommandScreen extends Screen {
     }
     public void setSettlement(Settlement model) { settlement = model; }
 
+    /**
+     * Maps the live mixed RTS selection back to canonical settlement worker IDs.
+     * Physical entity UUIDs are intentionally resolved through WFWorker.workerId,
+     * not guessed from Character UUIDs.
+     */
+    public static List<Integer> selectedSettlementWorkerIds() {
+        CommandScreen screen = CommandMode.currentCommandView();
+        if (screen == null || screen.settlement == null || screen.minecraft == null
+                || screen.minecraft.level == null) return List.of();
+        Set<String> selected = new HashSet<>(CommandMode.selected());
+        if (selected.isEmpty()) return List.of();
+        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+        for (net.minecraft.world.entity.Entity entity : screen.minecraft.level.entitiesForRendering()) {
+            if (!(entity instanceof LivingEntity living)
+                    || !selected.contains(entity.getUUID().toString())
+                    || !CommandMode.isWorkerEntity(living)) continue;
+            try {
+                java.lang.reflect.Field field = entity.getClass().getField("workerId");
+                int workerId = field.getInt(entity);
+                if (workerId > 0 && screen.settlement.worker(workerId) != null) ids.add(workerId);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // An unloaded or non-settlement worker is not assignable to this colony.
+            }
+            if (ids.size() >= 200) break;
+        }
+        return List.copyOf(ids);
+    }
+
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean shouldCloseOnEsc() { return false; }
     @Override public void removed() { CommandMode.onCommandViewRemoved(this); }
