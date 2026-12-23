@@ -32,6 +32,7 @@ public final class MaterialTxnState {
     public static boolean mayPlacePaidBlock(String stage, int transactionIndex, int placedIndex) {
         return transactionIndex == placedIndex && "PAID".equals(stage);
     }
+
     /** A pinned payer remains the sole recovery authority even after roster removal. */
     public static boolean hasPinnedPayer(String payerId) {
         return payerId != null && !payerId.isBlank();
@@ -45,9 +46,8 @@ public final class MaterialTxnState {
                 && "builder".equals(role) && hasRequiredItem;
     }
 
-}
     /** A physical cursor may advance only from an observed, loaded block. */
     public static boolean isPhysicalBlockConfirmed(boolean chunkLoaded, boolean exactStateMatch) {
         return chunkLoaded && exactStateMatch;
     }
-
+}
