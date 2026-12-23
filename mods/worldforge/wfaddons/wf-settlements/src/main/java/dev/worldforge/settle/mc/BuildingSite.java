@@ -437,11 +437,13 @@ public final class BuildingSite {
         site.durablePlaced = confirmed;
         // A paid block that is physically present is already committed. Clear its journal;
         // if the block is absent, preserve PAID so retrying placement cannot debit twice.
-        if (site.materialTxnIndex >= 0 && site.materialTxnIndex < confirmed) {
+        MaterialTxnState.ReconcileAction txnAction =
+                MaterialTxnState.reconcile(site.materialTxnIndex, confirmed);
+        if (txnAction == MaterialTxnState.ReconcileAction.COMMIT_COMPLETED) {
             // The physical block is present: commit the cursor and clear the completed
             // transaction. The permanent receipt remains as the no-double-charge proof.
             clearMaterialTxn(site);
-        } else if (site.materialTxnIndex > confirmed) {
+        } else if (txnAction == MaterialTxnState.ReconcileAction.WAIT_FOR_PREFIX) {
             // Never discard a transaction for a future block while the physical prefix is
             // behind it. Keep the journal fail-closed for the next reconciliation pass.
             site.worldReconciled = false;
