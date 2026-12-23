@@ -37,4 +37,21 @@ class MaterialTxnStateTest {
                 MaterialTxnState.reconcile(5, 4));
     }
 
+    @Test
+    void pinnedPayerSurvivesRosterRemovalAndReplacementCannotBeCharged() {
+        assertTrue(MaterialTxnState.hasPinnedPayer("character-uuid"));
+        assertFalse(MaterialTxnState.hasPinnedPayer(""));
+        assertFalse(MaterialTxnState.hasPinnedPayer(null));
+        assertFalse(MaterialTxnState.mayChargeAssignedBuilder(
+                false, 7, 7, "builder", true));
+        assertFalse(MaterialTxnState.mayChargeAssignedBuilder(
+                true, 8, 7, "builder", true));
+        assertFalse(MaterialTxnState.mayChargeAssignedBuilder(
+                true, 7, 7, "worker", true));
+        assertFalse(MaterialTxnState.mayChargeAssignedBuilder(
+                true, 7, 7, "builder", false));
+        assertTrue(MaterialTxnState.mayChargeAssignedBuilder(
+                true, 7, 7, "builder", true));
+    }
+
 }
