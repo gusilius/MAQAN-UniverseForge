@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DefsReloadIdempotenceTest {
     private static final String BASE = """
-            {"resources":{"wood":"Дерево"},"buildings":{
+            {"resources":{"wood":"Дерево","food":"Еда"},"buildings":{
               "base_hut":{"name":"Хижина","blueprint":"minecraft:oak_planks","category":"housing"}
             }}
             """;
