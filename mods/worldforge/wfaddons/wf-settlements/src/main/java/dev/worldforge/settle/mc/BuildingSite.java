@@ -543,7 +543,7 @@ public final class BuildingSite {
             return new MaterialPayment(null,"","",0);
         // The payer identity is persisted before touching Character WAL. This lets recovery
         // find the receipt even after the worker is removed from this settlement's roster.
-        if (!site.materialTxnWorker.isBlank()) {
+        if (MaterialTxnState.hasPinnedPayer(site.materialTxnWorker)) {
             // Unavailable canonical Character is not proof of non-payment. Fail closed rather
             // than charging a replacement worker while the pinned payer's WAL cannot be read.
             MaterialPayment unavailable = new MaterialPayment(null, "", "", 0);
@@ -590,8 +590,9 @@ public final class BuildingSite {
                     return new MaterialPayment(null,itemId,"",0);
                 // Only a currently assigned builder may pay with a new inventory item.
                 // Other/deceased workers are still scanned above solely to recover old receipts.
-                if (!person.alive || resident.building != building.uid
-                        || !resident.workRole().equals("builder")) return null;
+                if (!MaterialTxnState.mayChargeAssignedBuilder(person.alive,
+                        resident.building, building.uid, resident.workRole(),
+                        CharacterInventory.count(person, itemId) > 0)) return null;
                 if(CharacterInventory.count(person,itemId)<1)return null;
                 String previousPayer = site.materialTxnWorker;
                 site.materialTxnWorker = resident.person;
