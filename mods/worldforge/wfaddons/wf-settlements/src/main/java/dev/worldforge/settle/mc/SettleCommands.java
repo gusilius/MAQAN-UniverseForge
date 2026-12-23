@@ -295,6 +295,14 @@ public final class SettleCommands {
                                             Colony.Site targetSite = col.sites.get(uid);
                                             if (resident == null || target == null || targetSite == null)
                                                 throw new Settlement.OrderException("Рабочий или физическая площадка не найдены");
+                                            int previousUid = resident.building;
+                                            if (previousUid > 0 && previousUid != uid) {
+                                                Colony.Site previousSite = col.sites.get(previousUid);
+                                                if (previousSite != null) {
+                                                    Colony.Site.BorrowedAssignment receipt = previousSite.borrowedWorkers.remove(worker);
+                                                    if (receipt != null) targetSite.borrowedWorkers.putIfAbsent(worker, receipt);
+                                                }
+                                            }
                                             col.s.queueBuilder(worker, uid, true);
                                             return "Срочное перенаправление рабочего #" + worker + " на площадку #" + uid;
                                         })))))

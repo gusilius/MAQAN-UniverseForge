@@ -1009,7 +1009,8 @@ public final class BuildingSite {
                     worker.constructionQueue.removeFirst();
                     continue;
                 }
-                if (!nextSite.physicalPending) break;
+                // Reserve even if the site is waiting for materials/its physical phase.
+                // ensureBuilder will pick the worker up when the site becomes active.
                 worker.constructionQueue.removeFirst();
                 nextSite.borrowedWorkers.putIfAbsent(worker.id, new Colony.Site.BorrowedAssignment(
                         worker.building, worker.assignedProfession, worker.status));
