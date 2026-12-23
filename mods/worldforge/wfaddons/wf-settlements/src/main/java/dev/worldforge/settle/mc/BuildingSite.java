@@ -195,13 +195,12 @@ public final class BuildingSite {
                 boolean previousTxnDebited = site.materialTxnDebited;
                 String previousTxnResource = site.materialTxnResource;
                 double previousTxnAmount = site.materialTxnAmount;
+                String previousTxnWorker = site.materialTxnWorker;
                 site.placed++;
                 if (site.materialTxnIndex == previousPlaced) {
-                    site.materialTxnIndex = -1;
-                    site.materialTxnStage = "";
-                    site.materialTxnDebited = false;
-                    site.materialTxnResource = "";
-                    site.materialTxnAmount = 0.0D;
+                    // The payer pin belongs to this block transaction only. Its durable
+                    // Character receipt remains permanent, so release the pin on commit.
+                    clearMaterialTxn(site);
                 }
                 // Commit the physical placement cursor and clear its payment journal in one
                 // snapshot. On failure restore the in-memory PAID state: the physical block
@@ -215,6 +214,7 @@ public final class BuildingSite {
                     site.materialTxnDebited = previousTxnDebited;
                     site.materialTxnResource = previousTxnResource;
                     site.materialTxnAmount = previousTxnAmount;
+                    site.materialTxnWorker = previousTxnWorker;
                     site.worldReconciled = false;
                     b.status = "блок установлен; ожидает сохранения подтверждения";
                     break;
