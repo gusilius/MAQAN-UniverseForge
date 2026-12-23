@@ -204,6 +204,24 @@ public final class SettleCommands {
                                                     col.s.assign(w, uid, role);
                                                     return "Рабочий #" + w + " назначен на роль '" + role + "' в здании #" + uid;
                                                 }))))))
+                .then(Commands.literal("queue-builder").requires(SettleCommands::op)
+                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("uid", IntegerArgumentType.integer(1))
+                                        .executes(c -> order(c, col -> {
+                                            int worker = IntegerArgumentType.getInteger(c, "worker");
+                                            int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            col.s.queueBuilder(worker, uid, false);
+                                            return "Рабочий #" + worker + " поставлен в очередь площадки #" + uid;
+                                        })))))
+                .then(Commands.literal("urgent-builder").requires(SettleCommands::op)
+                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("uid", IntegerArgumentType.integer(1))
+                                        .executes(c -> order(c, col -> {
+                                            int worker = IntegerArgumentType.getInteger(c, "worker");
+                                            int uid = IntegerArgumentType.getInteger(c, "uid");
+                                            col.s.queueBuilder(worker, uid, true);
+                                            return "Срочное перенаправление рабочего #" + worker + " на площадку #" + uid;
+                                        })))))
                 .then(Commands.literal("hauler").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("uid", IntegerArgumentType.integer(1)).executes(c -> order(c, col -> {

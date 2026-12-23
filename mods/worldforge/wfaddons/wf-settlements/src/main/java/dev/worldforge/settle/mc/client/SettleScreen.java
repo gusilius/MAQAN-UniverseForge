@@ -424,13 +424,13 @@ public class SettleScreen extends Screen {
         }
         int helpersShown = 0;
         for (Worker candidate : s.workers) {
-            if (candidate.building != 0 || !candidate.canPerform("builder")) continue;
+            if (candidate.building == selectedBuildingId || !candidate.canPerform("builder")) continue;
             if (workerY > top + h - 82 || helpersShown >= 3) break;
             final int workerId = candidate.id;
             String label = "+ #" + workerId + " " + font.plainSubstrByWidth(candidate.name, Math.max(30, iw - 110));
             btn(g, ix, workerY - 2, iw, label + " → Строить",
-                    true, mx, my, () -> cmd.accept("wfsettle assign " + workerId + " " + selectedBuildingId + " builder"),
-                    "Назначить этого свободного жителя дополнительным строителем. Скорость зависит от фактической доступности и близости к следующему блоку.");
+                    true, mx, my, () -> cmd.accept("wfsettle queue-builder " + workerId + " " + selectedBuildingId),
+                    "Добавить строителя на эту площадку или поставить её следующей в его очереди. Текущее здание и прогресс сохраняются.");
             workerY += 14;
             helpersShown++;
         }

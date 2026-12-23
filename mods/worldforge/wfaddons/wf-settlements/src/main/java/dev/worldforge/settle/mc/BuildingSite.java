@@ -981,7 +981,15 @@ public final class BuildingSite {
                     site == null ? null : site.borrowedWorkers.remove(worker.id);
             // Do not overwrite a newer manual or workplace assignment made after this
             // construction crew was borrowed.
-            if (worker.building != buildingUid || !worker.workRole().equals("builder")) continue;
+            if (worker.building != buildingUid || !worker.workRole().equals("builder")) {
+                // Urgent rerouting moves the borrowed-assignment receipt with the worker.
+                // The interrupted site's completion must not discard the original workplace.
+                if (previous != null && worker.building > 0 && worker.workRole().equals("builder")) {
+                    Colony.Site next = colony.sites.get(worker.building);
+                    if (next != null) next.borrowedWorkers.putIfAbsent(worker.id, previous);
+                }
+                continue;
+            }
             if (previous != null) {
                 worker.building = previous.building();
                 worker.assignedProfession = previous.role();
@@ -990,6 +998,25 @@ public final class BuildingSite {
                 worker.building = 0;
                 worker.assignedProfession = "";
                 worker.status = "свободен";
+            }
+            // If the next queued site is already in its physical phase, carry the
+            // original workplace receipt forward and activate exactly one next site.
+            while (!worker.constructionQueue.isEmpty()) {
+                int nextUid = worker.constructionQueue.peekFirst();
+                Building nextBuilding = colony.s.building(nextUid);
+                Colony.Site nextSite = colony.sites.get(nextUid);
+                if (nextBuilding == null || nextBuilding.state == Building.State.DONE || nextSite == null) {
+                    worker.constructionQueue.removeFirst();
+                    continue;
+                }
+                if (!nextSite.physicalPending) break;
+                worker.constructionQueue.removeFirst();
+                nextSite.borrowedWorkers.putIfAbsent(worker.id, new Colony.Site.BorrowedAssignment(
+                        worker.building, worker.assignedProfession, worker.status));
+                worker.building = nextUid;
+                worker.assignedProfession = "builder";
+                worker.status = "переходит на следующую строительную площадку";
+                break;
             }
         }
         if (site != null) site.borrowedWorkers.clear();

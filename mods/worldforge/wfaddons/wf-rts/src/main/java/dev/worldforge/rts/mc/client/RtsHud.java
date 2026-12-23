@@ -561,7 +561,7 @@ public class RtsHud extends Screen {
             Target t = mv.pick(s, mx, my);
             boolean dbl = t.kind == Target.Kind.WORKER && lastClickId == t.id && System.currentTimeMillis() - lastClickAt < 400;
             if (button == 0 && t.kind != Target.Kind.GROUND) { click(t, 0, hasShiftDown(), false, dbl); dragX = -1; lastClickId = t.id; lastClickAt = System.currentTimeMillis(); }
-            else if (button == 1) click(t, 1, false, false, false);
+            else if (button == 1) click(t, 1, hasShiftDown(), false, false);
             return true;
         }
         if (button == 1) { pending = null; targetMode = false; menu = CommandCard.ROOT; }

@@ -4,6 +4,9 @@ package dev.worldforge.settle;
 public final class Worker {
     public record ManualOrder(double x,double z) {}
     public static final int MAX_MANUAL_ORDERS=16;
+    /** Ordered physical construction sites; building stores the one active site. */
+    public static final int MAX_CONSTRUCTION_SITES=32;
+    public final java.util.ArrayDeque<Integer> constructionQueue=new java.util.ArrayDeque<>();
     public final java.util.ArrayDeque<ManualOrder> orderQueue=new java.util.ArrayDeque<>();
     public final int id;
     public String name, profession = "laborer", person = "";

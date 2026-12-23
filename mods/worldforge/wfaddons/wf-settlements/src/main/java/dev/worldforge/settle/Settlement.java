@@ -1240,6 +1240,78 @@ public final class Settlement {
         });
     }
 
+    /**
+     * Queue a resident for a physical construction site. One site is active at a time;
+     * urgent reassignment moves the current site to the head of the preserved queue.
+     */
+    public void queueBuilder(int workerId, int uid, boolean urgent) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            Building target = building(uid);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            if (target == null || target.state == Building.State.DONE)
+                throw new OrderException("Строительная площадка больше недоступна");
+            if (!w.canPerform("builder")) throw new OrderException(w.name + " не может строить");
+            if (w.building == uid) {
+                w.constructionQueue.remove(uid);
+                w.assignedProfession = "builder";
+                w.status = "уже работает на этой площадке";
+            } else if (urgent) {
+                int previous = w.building;
+                if (previous > 0 && building(previous) != null && building(previous).state != Building.State.DONE)
+                    w.constructionQueue.addFirst(previous);
+                w.constructionQueue.remove(uid);
+                w.building = uid;
+                w.assignedProfession = "builder";
+                w.manualReturnBuilding = 0;
+                w.status = "срочно перенаправлен на площадку #" + uid;
+            } else if (w.building == 0) {
+                w.building = uid;
+                w.assignedProfession = "builder";
+                w.manualReturnBuilding = 0;
+                w.status = "назначен на строительную площадку #" + uid;
+            } else if (!w.constructionQueue.contains(uid)) {
+                if (w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                    throw new OrderException("Очередь строительных площадок заполнена");
+                w.constructionQueue.addLast(uid);
+                w.status = "ожидает площадку #" + uid;
+            }
+            w.constructionQueue.removeIf(site -> site == null || building(site) == null || building(site).state == Building.State.DONE);
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Called after the physical crew is released; activates the next unfinished site. */
+    public boolean advanceConstructionQueue(int workerId, int completedUid) {
+        final boolean[] advanced = {false};
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null || (w.building != 0 && w.building != completedUid)) return null;
+            if (w.building == completedUid) {
+                w.building = 0;
+                w.assignedProfession = "";
+            }
+            while (!w.constructionQueue.isEmpty()) {
+                int next = w.constructionQueue.removeFirst();
+                Building candidate = building(next);
+                if (candidate == null || candidate.state == Building.State.DONE) continue;
+                w.building = next;
+                w.assignedProfession = "builder";
+                w.status = "переходит на следующую площадку #" + next;
+                advanced[0] = true;
+                break;
+            }
+            if (!advanced[0] && w.building == 0) {
+                w.assignedProfession = "";
+                w.status = "очередь строительства завершена";
+            }
+            markMutation();
+            return null;
+        });
+        return advanced[0];
+    }
+
     public void assign(int workerId, int uid) { assign(workerId, uid, null); }
 
     /** Assigns a resident to one exact role when requested by a direct dialogue/RTS order. */
@@ -2327,6 +2399,7 @@ public final class Settlement {
             List<Object> queuedOrders=new ArrayList<>();
             for(Worker.ManualOrder order:w.orderQueue)queuedOrders.add(Map.of("x",order.x(),"z",order.z()));
             m.put("order_queue",queuedOrders);
+            m.put("construction_queue",new ArrayList<>(w.constructionQueue));
             if (w.jobPrio != null) m.put("prio", new LinkedHashMap<String, Object>(w.jobPrio));
             ws.add(m);
         }
@@ -2461,6 +2534,15 @@ public final class Settlement {
                     double qxx=qx.doubleValue(),qzz=qz.doubleValue();
                     if(Double.isFinite(qxx)&&Double.isFinite(qzz)&&Math.abs(qxx)<=100000&&Math.abs(qzz)<=100000)
                         w.orderQueue.addLast(new Worker.ManualOrder(qxx,qzz));
+                }
+            }
+            if (m.get("construction_queue") instanceof List<?> sites) {
+                for (Object value : sites) {
+                    if (w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) break;
+                    if (!(value instanceof Number n)) continue;
+                    int site = n.intValue();
+                    if (site > 0 && site != w.building && !w.constructionQueue.contains(site))
+                        w.constructionQueue.addLast(site);
                 }
             }
             if (m.get("prio") instanceof Map<?, ?> pm) { w.jobPrio = new TreeMap<>(); for (var e : pm.entrySet()) w.jobPrio.put(String.valueOf(e.getKey()), ((Number) e.getValue()).intValue()); }
