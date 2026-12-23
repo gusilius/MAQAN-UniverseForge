@@ -72,8 +72,8 @@ public final class SettlePreviewRenderer {
         BlockPos anchor = blockHit.getBlockPos();
         int baseY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 anchor.getX(), anchor.getZ()) - 1;
-        int minX = anchor.getX() - current.sx() / 2;
-        int minZ = anchor.getZ() - current.sz() / 2;
+        int minX = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getX(), current.sx());
+        int minZ = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getZ(), current.sz());
         var cameraPos = event.getCamera().getPosition();
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
