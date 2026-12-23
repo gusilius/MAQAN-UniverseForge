@@ -25,6 +25,7 @@ class MaterialTxnStateTest {
         assertFalse(MaterialTxnState.mayPlacePaidBlock("PAID", 4, 5));
         assertFalse(MaterialTxnState.mayPlacePaidBlock(null, 4, 4));
     }
+
     @Test
     void reconciliationCommitsOnlyTransactionsInsideConfirmedPhysicalPrefix() {
         assertEquals(MaterialTxnState.ReconcileAction.KEEP_PENDING,
@@ -54,7 +55,6 @@ class MaterialTxnStateTest {
                 true, 7, 7, "builder", true));
     }
 
-}
     @Test
     void physicalProgressRequiresLoadedChunkAndExactBlockState() {
         assertTrue(MaterialTxnState.isPhysicalBlockConfirmed(true, true));
@@ -62,4 +62,4 @@ class MaterialTxnStateTest {
         assertFalse(MaterialTxnState.isPhysicalBlockConfirmed(true, false));
         assertFalse(MaterialTxnState.isPhysicalBlockConfirmed(false, false));
     }
-
+}
