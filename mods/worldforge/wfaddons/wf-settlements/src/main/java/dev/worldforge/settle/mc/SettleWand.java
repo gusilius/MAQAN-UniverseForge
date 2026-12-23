@@ -109,8 +109,14 @@ public class SettleWand extends Item {
                             return dev.worldforge.mod.api.ActionResult.fail(
                                     "Участок недоступен: чанк не загружен, защищённый блок или пересечение с другой площадкой");
                         }
-                        if (!SettleMod.persistActionMutation(sp.server, c))
-                            return dev.worldforge.mod.api.ActionResult.fail("Площадка создана в памяти, но снимок поселения не сохранён; дальнейшие изменения заблокированы до сверки");
+                        if (!SettleMod.persistActionMutation(sp.server, c)) {
+                            // Roll back both halves of the in-memory placement. A failed durable
+                            // snapshot must never leave an orphan Colony.Site or a phantom building.
+                            c.sites.remove(building.uid);
+                            c.s.cancel(building.uid);
+                            return dev.worldforge.mod.api.ActionResult.fail(
+                                    "Сохранение площадки не удалось; здание и физическая площадка откачены. Изменения поселения заблокированы до сверки");
+                        }
                         return dev.worldforge.mod.api.ActionResult.ok("Площадка «" + building.def.name
                                 + "» #" + building.uid + " · схема " + rotation * 90 + "° · ожидает бригаду и материалы");
                     } catch (Settlement.OrderException ex) {
