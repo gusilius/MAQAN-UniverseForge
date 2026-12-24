@@ -59,6 +59,7 @@ public final class BuildingSite {
                 // Restore only workers that are still assigned to this site; a later
                 // legitimate reassignment always wins over an old borrowed-worker record.
                 releaseBuilderCrew(c, e.getKey(), e.getValue());
+                releaseExternalConstructionCrew(lv, c, c.s.building(e.getKey()), e.getValue());
                 demolish(lv, e.getValue());
                 it.remove();
             }
