@@ -102,7 +102,9 @@ public class SettleWand extends Item {
         }
         String def = selected(wand);
         int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation"), 4);
-        int baseY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) - 1
+        // Anchor to the exact surface face the player targeted. Heightmap-only placement
+        // silently ignored elevated terraces, slabs and upper faces of uneven terrain.
+        int baseY = pos.getY() + (ctx.getClickedFace() == net.minecraft.core.Direction.UP ? 1 : 0)
                 + heightOffset(wand);
         String payload = def + "|" + pos.getX() + "|" + baseY + "|" + pos.getZ() + "|" + rotation;
         var task = executeWandAction(sp, c, "settlement.wand_place", payload,
