@@ -89,6 +89,20 @@ final class WorkerControl {
             try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
             catch (RuntimeException invalid) { entity = null; }
             if (entity == null || !entity.isAlive()) { rejected++; continue; }
+            // Adopted external mobs keep their original EntityType/AI/equipment and UUID.
+            // They receive a construction lease through the existing external-mob controller;
+            // no synthetic Worker or duplicate Character record is created.
+            if (entity instanceof net.minecraft.world.entity.Mob external
+                    && ExternalMobController.memberRef(player, external) != null) {
+                double targetX = site.x + site.sx * 0.5D;
+                double targetY = site.y + Math.min(site.sy - 1, Math.max(0, site.sy / 2));
+                double targetZ = site.z + site.sz * 0.5D;
+                if (ExternalMobController.assignConstruction(external, player.getUUID().toString(),
+                        colony.s.id, building.uid, targetX, targetY, targetZ)) {
+                    builders++;
+                } else rejected++;
+                continue;
+            }
             Worker resident = null;
             if (entity instanceof WFWorker body) {
                 if (!mayControl(player, body.colony()) || body.colony() != colony) { rejected++; continue; }
