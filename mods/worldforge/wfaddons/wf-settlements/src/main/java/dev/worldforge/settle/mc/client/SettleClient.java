@@ -43,8 +43,10 @@ public final class SettleClient {
             leftMouseWasDown = false;
             SettlePreviewRenderer.updateHover();
         }
-        if (++siteSyncTicks >= 40 && mc.screen == null) {
+        if (++siteSyncTicks >= 40) {
             siteSyncTicks = 0;
+            // Keep the site snapshot fresh while RTS CommandScreen is open too;
+            // construction orders must not depend on having recently been in first person.
             ClientViews.command("wfsettle sites");
         }
     }
