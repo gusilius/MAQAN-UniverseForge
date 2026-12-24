@@ -914,7 +914,7 @@ public final class BuildingSite {
         Blueprints.Entry next=plan.blocks().get(site.placed);
         BlockPos target=new BlockPos(site.x+next.x(),site.y+next.y(),site.z+next.z());
         if(!isChunkLoaded(level, target))return 0.0D;
-        double capacity=0.0D;
+        double capacity=externalBuilderCapacity(level, colony, building, target);
         // This is a hot simulation path: measure workers against the next block directly.
         // Do not run A* path creation once per resident on every settlement tick.
         for(Worker worker:colony.s.workers){
@@ -941,7 +941,7 @@ public final class BuildingSite {
         Blueprints.Entry next = plan.blocks().get(site.placed);
         BlockPos target = new BlockPos(site.x + next.x(), site.y + next.y(), site.z + next.z());
         if (!isChunkLoaded(level, target)) return 0.0D;
-        double capacity = 0.0D;
+        double capacity = externalBuilderCapacity(level, colony, building, target);
         for (Worker worker : colony.s.workers) {
             if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
             java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
@@ -970,8 +970,31 @@ public final class BuildingSite {
         return nearest;
     }
 
+    /** Optional bridge to adopted external Mob bodies; never creates duplicate Worker records. */
+    private static double externalBuilderCapacity(ServerLevel level, Colony colony, Building building, BlockPos target) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) return 0.0D;
+        try {
+            Class<?> api = Class.forName("dev.worldforge.troops.mc.ExternalMobController");
+            Object value = api.getMethod("constructionCapacity", ServerLevel.class, String.class,
+                    String.class, int.class, BlockPos.class)
+                    .invoke(null, level, colony.owner, colony.s.id, building.uid, target);
+            return value instanceof Number number ? Math.max(0.0D, number.doubleValue()) : 0.0D;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) { return 0.0D; }
+    }
+
+    private static int externalBuildersNearBlock(ServerLevel level, Colony colony, Building building, BlockPos target) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) return 0;
+        try {
+            Class<?> api = Class.forName("dev.worldforge.troops.mc.ExternalMobController");
+            Object value = api.getMethod("constructionWorkersNear", ServerLevel.class, String.class,
+                    String.class, int.class, BlockPos.class)
+                    .invoke(null, level, colony.owner, colony.s.id, building.uid, target);
+            return value instanceof Number number ? Math.max(0, number.intValue()) : 0;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) { return 0; }
+    }
+
     private static int buildersNearBlock(ServerLevel level, Colony colony, Building building, BlockPos block) {
-        int count = 0;
+        int count = externalBuildersNearBlock(level, colony, building, block);
         for (Worker worker : colony.s.workers) {
             if (worker.building != building.uid || !worker.workRole().equals("builder")) continue;
             java.util.UUID id = Bodies.LIVE.get(Bodies.key(colony.s.id, worker.id));
