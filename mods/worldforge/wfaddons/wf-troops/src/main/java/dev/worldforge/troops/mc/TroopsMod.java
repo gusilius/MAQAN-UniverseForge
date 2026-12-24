@@ -2544,7 +2544,7 @@ public class TroopsMod {
             return squad != null && squad.roster.stream()
                     .anyMatch(member -> member.kind() == Squads.MemberKind.WORKER);
         }
-        return WorkerControl.anyWorker(player, order);
+        return order.action() == OrderPacket.CONSTRUCTION_SITE || WorkerControl.anyWorker(player, order);
     }
 
     private static void sendSquadList(ServerPlayer player, OrderPacket order) {
@@ -3522,6 +3522,13 @@ public class TroopsMod {
                 if (!ModList.get().isLoaded("wf_settle")) return ActionResult.fail("Для управления рабочими нужен мод wf_settle");
                 if (!WorkerControl.anyWorker(p, o)) return ActionResult.fail("В выборе нет рабочих");
                 ActionResult result = WorkerControl.command(p, o);
+                p.displayClientMessage(Component.literal(result.message), true);
+                return result;
+            }
+            case OrderPacket.CONSTRUCTION_SITE -> {
+                if (!ModList.get().isLoaded("wf_settle"))
+                    return ActionResult.fail("Для строительства нужен wf_settle");
+                ActionResult result = WorkerControl.constructionSite(p, o);
                 p.displayClientMessage(Component.literal(result.message), true);
                 return result;
             }
