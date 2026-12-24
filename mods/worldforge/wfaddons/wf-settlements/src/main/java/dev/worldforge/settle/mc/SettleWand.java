@@ -220,25 +220,6 @@ public class SettleWand extends Item {
          * building ghost with the settlement wand, send a server-authoritative assignment
          * command instead of creating a second overlapping site.
          */
-        /** Inspect only a real registered physical site; ordinary block interaction remains untouched. */
-        @SubscribeEvent
-        public void inspectPhysicalBuilding(PlayerInteractEvent.LeftClickBlock event) {
-            if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer player)
-                    || !(event.getLevel() instanceof ServerLevel level)) return;
-            BlockPos pos = event.getPos();
-            Colony colony = SettleMod.nearest(level, pos.getX(), pos.getZ());
-            if (colony == null) return;
-            for (Building building : colony.s.buildings) {
-                Colony.Site site = colony.sites.get(building.uid);
-                if (site == null) continue;
-                if (pos.getX() < site.x || pos.getX() >= site.x + site.sx
-                        || pos.getY() < site.y || pos.getY() >= site.y + site.sy
-                        || pos.getZ() < site.z || pos.getZ() >= site.z + site.sz) continue;
-                SettleViews.sendBuildingInfo(player, colony, building);
-                event.setCanceled(true);
-                return;
-            }
-        }
 
         @SubscribeEvent
         public void assignSelectedBuilders(PlayerInteractEvent.RightClickBlock event) {
@@ -304,12 +285,19 @@ public class SettleWand extends Item {
             if (!op(pl)) return;
             BlockPos pos = e.getPos();
             Colony c = SettleMod.nearest(sl, pos.getX(), pos.getZ());
-            Building b = c == null ? null : c.buildingAt(pos.getX(), pos.getZ());
+            Building b = c == null ? null : c.buildingAt(pos.getX(), pos.getY(), pos.getZ());
             if (b == null) {
-                say(pl, "Здесь нет здания", true);
+                say(pl, "Здесь нет зарегистрированной площадки здания", true);
                 return;
             }
             ServerPlayer sp = (ServerPlayer) pl;
+            // A normal click inspects the persistent physical site. Destructive cancellation
+            // is deliberately explicit (sneak + left click), so inspector and cancel handlers
+            // cannot race or depend on Forge event listener order.
+            if (!pl.isShiftKeyDown()) {
+                SettleViews.sendBuildingInfo(sp, c, b);
+                return;
+            }
             String payload = Integer.toString(b.uid);
             var task = executeWandAction(sp, c, "settlement.wand_cancel", payload,
                     (req, attempt) -> {
