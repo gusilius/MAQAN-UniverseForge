@@ -95,15 +95,19 @@ final class WorkerControl {
             if (resident.canPerform("builder")) {
                 if (resident.building != 0) {
                     Building oldJob = colony.s.building(resident.building);
-                    if (oldJob == null || oldJob.state != Building.State.DONE) { rejected++; continue; }
-                    site.borrowedWorkers.putIfAbsent(resident.id, new Colony.Site.BorrowedAssignment(
-                            resident.building, resident.assignedProfession, resident.status));
-                    resident.building = 0;
-                    resident.assignedProfession = "";
+                    if (oldJob == null) { rejected++; continue; }
+                    if (oldJob.state == Building.State.DONE) {
+                        site.borrowedWorkers.putIfAbsent(resident.id, new Colony.Site.BorrowedAssignment(
+                                resident.building, resident.assignedProfession, resident.status));
+                        resident.building = 0;
+                        resident.assignedProfession = "";
+                    }
                 }
                 site.releasedWorkers.remove(resident.id);
                 try {
-                    colony.s.queueBuilder(resident.id, building.uid, false);
+                    // Shift+RMB is an urgent redirect; a normal RMB appends the ghost
+                    // to the worker's existing physical-construction queue.
+                    colony.s.queueBuilder(resident.id, building.uid, packet.queue());
                     builders++;
                 } catch (RuntimeException invalidAssignment) {
                     rejected++;
