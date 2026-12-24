@@ -45,7 +45,7 @@ public final class SettleCommands {
                     if (!(player instanceof net.minecraft.server.level.ServerPlayer sp)) return 0;
                     Colony colony = SettleMod.nearest(sp.serverLevel(), sp.getX(), sp.getZ());
                     if (colony == null) return 0;
-                    SettleViews.send(sp, colony, SettleViews.PANEL);
+                    SettleViews.send(sp, colony, "wf_settle:sites");
                     return 1;
                 }))
                 .then(Commands.literal("inspect")
