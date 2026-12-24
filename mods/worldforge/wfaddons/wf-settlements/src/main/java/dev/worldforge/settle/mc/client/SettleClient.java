@@ -18,6 +18,17 @@ public final class SettleClient {
         ClientViews.register(SettleViews.PANEL, SettleClient::open);
         ClientViews.register(SettleViews.EDITOR_RESULT, SettleClient::editorResult);
         ClientViews.register("wf_settle:preview", SettlePreviewRenderer::accept);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseScroll);
+    }
+
+    private static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || event.getScrollDelta() == 0.0D) return;
+        boolean holdingWand = mc.player.getMainHandItem().getItem() instanceof dev.worldforge.settle.mc.SettleWand
+                || mc.player.getOffhandItem().getItem() instanceof dev.worldforge.settle.mc.SettleWand;
+        if (!holdingWand) return;
+        ClientViews.command("wfsettle wand height-step " + (event.getScrollDelta() > 0.0D ? 1 : -1));
+        event.setCanceled(true);
     }
 
     @SuppressWarnings("unchecked")
