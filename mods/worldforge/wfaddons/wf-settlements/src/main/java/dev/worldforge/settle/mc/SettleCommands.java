@@ -117,6 +117,38 @@ public final class SettleCommands {
                             c.getSource().sendSuccess(() -> Component.literal("Схемы перечитаны: " + (rep.isEmpty() ? "файлов нет" : "\n" + String.join("\n", rep))), true);
                             return rep.size();
                         })))
+                .then(Commands.literal("wand").requires(SettleCommands::creativeOrOperator)
+                        .then(Commands.literal("select")
+                                .then(Commands.argument("id", StringArgumentType.word()).executes(c -> {
+                                    var player = c.getSource().getPlayerOrException();
+                                    String id = StringArgumentType.getString(c, "id");
+                                    if (SettleMod.DEFS == null || !SettleMod.DEFS.buildings.containsKey(id)) {
+                                        c.getSource().sendFailure(Component.literal("Схема не найдена: " + id));
+                                        return 0;
+                                    }
+                                    int changed = updateWandStacks(player, stack -> stack.getOrCreateTag().putString("def", id));
+                                    if (changed == 0) {
+                                        c.getSource().sendFailure(Component.literal("Положите молоток поселения в инвентарь."));
+                                        return 0;
+                                    }
+                                    c.getSource().sendSuccess(() -> Component.literal("Выбрана схема: " + SettleMod.DEFS.buildings.get(id).name), false);
+                                    return 1;
+                                })))
+                        .then(Commands.literal("height-step")
+                                .then(Commands.argument("delta", IntegerArgumentType.integer(-8, 8)).executes(c -> {
+                                    var player = c.getSource().getPlayerOrException();
+                                    int delta = IntegerArgumentType.getInteger(c, "delta");
+                                    int changed = updateWandStacks(player, stack -> {
+                                        var tag = stack.getOrCreateTag();
+                                        int next = Math.max(-64, Math.min(64, tag.getInt("height_offset") + delta));
+                                        tag.putInt("height_offset", next);
+                                    });
+                                    if (changed == 0) {
+                                        c.getSource().sendFailure(Component.literal("Положите молоток поселения в инвентарь."));
+                                        return 0;
+                                    }
+                                    return changed;
+                                }))))
                 .then(Commands.literal("identity").requires(SettleCommands::op)
                         .then(Commands.literal("style")
                                 .then(Commands.argument("id", StringArgumentType.word()).executes(c -> order(c, colony -> {
@@ -572,6 +604,18 @@ public final class SettleCommands {
         return 1;
     }
     /** Persisted admin/creative switch for testing the same construction pipeline with or without material costs. */
+    private static int updateWandStacks(net.minecraft.server.level.ServerPlayer player,
+                                         java.util.function.Consumer<net.minecraft.world.item.ItemStack> update) {
+        int changed = 0;
+        for (net.minecraft.world.item.ItemStack stack : player.getInventory().items) {
+            if (stack.getItem() instanceof SettleWand) { update.accept(stack); changed++; }
+        }
+        for (net.minecraft.world.item.ItemStack stack : player.getInventory().offhand) {
+            if (stack.getItem() instanceof SettleWand) { update.accept(stack); changed++; }
+        }
+        return changed;
+    }
+
     private static int constructionMode(CommandContext<CommandSourceStack> context, boolean free) {
         CommandSourceStack source = context.getSource();
         boolean trusted = dev.worldforge.mod.WFPerm.trusted(source);
