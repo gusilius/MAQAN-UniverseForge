@@ -52,8 +52,6 @@ final class WorkerControl {
     static ActionResult constructionSite(ServerPlayer player, OrderPacket packet) {
         if (!ModListLoaded.settlements()) return ActionResult.fail("Для строительства нужен wf_settle");
         int x = (int) Math.floor(packet.x()), y = packet.arg(), z = (int) Math.floor(packet.z());
-        if (player.distanceToSqr(x + 0.5D, y + 0.5D, z + 0.5D) > 64.0D)
-            return ActionResult.fail("Строительный призрак вне радиуса приказа");
         BlockPos hit = new BlockPos(x, y, z);
         if (!isChunkLoaded(player.serverLevel(), hit))
             return ActionResult.fail("Чанк строительной площадки не загружен");
@@ -74,6 +72,16 @@ final class WorkerControl {
         }
         if (colony == null || building == null || site == null)
             return ActionResult.fail("Под курсором нет доступного активного строительного призрака");
+        int requestedUid;
+        try { requestedUid = Integer.parseInt(packet.target()); }
+        catch (NumberFormatException invalid) { return ActionResult.fail("Некорректный ID строительной площадки"); }
+        if (requestedUid != building.uid)
+            return ActionResult.fail("ID призрака не совпадает с серверной площадкой");
+        double nearestX = Math.max(site.x, Math.min(site.x + site.sx, player.getX()));
+        double nearestY = Math.max(site.y, Math.min(site.y + site.sy, player.getY()));
+        double nearestZ = Math.max(site.z, Math.min(site.z + site.sz, player.getZ()));
+        if (player.distanceToSqr(nearestX, nearestY, nearestZ) > 64.0D)
+            return ActionResult.fail("Строительный призрак вне радиуса приказа");
         int builders = 0, specialists = 0, rejected = 0;
         java.util.LinkedHashSet<Integer> resolved = new java.util.LinkedHashSet<>();
         for (String raw : packet.ids()) {
@@ -100,7 +108,10 @@ final class WorkerControl {
             Colony.WorkOrder existingWork = colony.workOrders.get(resident.id);
             boolean constructionClearance = existingWork != null && existingWork.constructionAssist;
             if (existingWork != null && !constructionClearance) { rejected++; continue; }
-            if (constructionClearance) colony.workOrders.remove(resident.id);
+            if (constructionClearance) {
+                colony.workOrders.remove(resident.id);
+                resident.assignedProfession = "";
+            }
             boolean idleForSpecialty = resident.building == 0 && !resident.manualOrder
                     && !resident.manualFollow && !resident.manualHauler && !resident.formationHold
                     && (resident.assignedProfession == null || resident.assignedProfession.isBlank())
