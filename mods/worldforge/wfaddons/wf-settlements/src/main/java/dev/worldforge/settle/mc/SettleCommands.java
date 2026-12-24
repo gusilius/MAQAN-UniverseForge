@@ -291,6 +291,15 @@ public final class SettleCommands {
                                                             }
                                                             for (int id : selected) {
                                                                 if (physicalConstruction) {
+                                                                    Building oldJob = col.s.building(resident.building);
+                                                                    if (resident.building != 0 && oldJob != null
+                                                                            && oldJob.state == Building.State.DONE) {
+                                                                        site.borrowedWorkers.putIfAbsent(id,
+                                                                                new Colony.Site.BorrowedAssignment(resident.building,
+                                                                                        resident.assignedProfession, resident.status));
+                                                                        resident.building = 0;
+                                                                        resident.assignedProfession = "";
+                                                                    }
                                                                     site.releasedWorkers.remove(id);
                                                                     col.s.queueBuilder(id, target.uid, false);
                                                                 } else col.s.assign(id, target.uid);
