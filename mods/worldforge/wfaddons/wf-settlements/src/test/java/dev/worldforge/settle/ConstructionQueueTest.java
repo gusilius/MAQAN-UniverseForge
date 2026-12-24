@@ -18,6 +18,29 @@ class ConstructionQueueTest {
     }
 
     @Test
+    void workerDeathTombstoneSurvivesReloadAndCanBeAcknowledgedWithoutRevival() {
+        Defs defs = definitions();
+        Settlement settlement = new Settlement("death-test", "Тест", defs);
+        Worker worker = settlement.addWorker("Погибший строитель");
+        Building site = settlement.place("hut", 0, 0);
+        settlement.queueBuilder(worker.id, site.uid, false);
+        settlement.updateWorker(worker, current -> current.person = "character:dead-worker-uuid");
+
+        assertTrue(settlement.recordWorkerDeathProjectionByPerson("character:dead-worker-uuid", "death:canonical"));
+        assertNull(settlement.worker(worker.id));
+        assertEquals(1, settlement.workerDeaths.size());
+        Settlement restored = Settlement.fromJson(settlement.toJson(), defs);
+        assertEquals(1, restored.workerDeaths.size());
+        Settlement.WorkerDeath death = restored.workerDeaths.get(0);
+        assertEquals(worker.id, death.workerId());
+        assertEquals("character:dead-worker-uuid", death.personId());
+        assertEquals(site.uid, death.buildingId());
+        assertTrue(restored.clearWorkerDeath(worker.id));
+        assertTrue(Settlement.fromJson(restored.toJson(), defs).workerDeaths.isEmpty());
+        assertTrue(restored.workers.isEmpty(), "acknowledging a death notice must never recreate a resident");
+    }
+
+    @Test
     void urgentReroutePreservesInterruptedSiteAndQueueAcrossReload() {
         Defs defs = definitions();
         Settlement settlement = new Settlement("queue-test", "Тест", defs);
