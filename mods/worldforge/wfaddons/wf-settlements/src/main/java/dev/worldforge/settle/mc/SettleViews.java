@@ -176,6 +176,19 @@ public final class SettleViews {
             Blueprints.Plan plan = colonyLevel == null ? null : Blueprints.get(colonyLevel, building.def);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("uid", entry.getKey());
+            // Authoritative world-space bounds are sent with the existing construction-site
+            // snapshot so the client can pick the whole persistent site, not only its anchor block.
+            row.put("name", building.def.name == null ? building.def.id : building.def.name);
+            row.put("definition", building.def.id);
+            row.put("state", building.state.name());
+            row.put("status", building.status == null ? "" : building.status);
+            row.put("progress", building.def.work > 0.0D
+                    ? Math.max(0, Math.min(100, (int) Math.round(building.progress * 100.0D / building.def.work))) : 100);
+            row.put("paused", building.paused);
+            row.put("priority", building.priority);
+            row.put("x", site.x); row.put("y", site.y); row.put("z", site.z);
+            row.put("sx", site.sx); row.put("sy", site.sy); row.put("sz", site.sz);
+            row.put("rotation", site.rotation);
             row.put("placed", site.placed);
             row.put("total", plan == null || !plan.valid() ? 0 : plan.blocks().size());
             row.put("builders", (int) c.s.workers.stream().filter(w -> w.building == entry.getKey()
