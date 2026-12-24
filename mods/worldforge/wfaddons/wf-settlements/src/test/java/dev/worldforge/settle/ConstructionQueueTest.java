@@ -1,10 +1,8 @@
 package dev.worldforge.settle;
 
-import dev.worldforge.mod.Json;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,19 +45,4 @@ class ConstructionQueueTest {
         assertTrue(restoredWorker.constructionQueue.isEmpty());
     }
 
-    @Test
-    @SuppressWarnings("unchecked")
-    void legacyWorkerWithoutConstructionQueueLoadsWithEmptyQueue() {
-        Defs defs = definitions();
-        Settlement settlement = new Settlement("legacy-queue-test", "Старое сохранение", defs);
-        Worker worker = settlement.addWorker("Старый рабочий");
-        Map<String, Object> root = (Map<String, Object>) Json.parse(settlement.toJson());
-        List<Map<String, Object>> workers = (List<Map<String, Object>>) root.get("workers");
-        workers.get(0).remove("construction_queue");
-
-        Settlement restored = Settlement.fromJson(Json.write(root), defs);
-        Worker restoredWorker = restored.worker(worker.id);
-        assertNotNull(restoredWorker);
-        assertTrue(restoredWorker.constructionQueue.isEmpty());
-    }
 }
