@@ -220,6 +220,26 @@ public class SettleWand extends Item {
          * building ghost with the settlement wand, send a server-authoritative assignment
          * command instead of creating a second overlapping site.
          */
+        /** Inspect only a real registered physical site; ordinary block interaction remains untouched. */
+        @SubscribeEvent
+        public void inspectPhysicalBuilding(PlayerInteractEvent.LeftClickBlock event) {
+            if (event.getLevel().isClientSide || !(event.getEntity() instanceof ServerPlayer player)
+                    || !(event.getLevel() instanceof ServerLevel level)) return;
+            BlockPos pos = event.getPos();
+            Colony colony = SettleMod.nearest(level, pos.getX(), pos.getZ());
+            if (colony == null) return;
+            for (Building building : colony.s.buildings) {
+                Colony.Site site = colony.sites.get(building.uid);
+                if (site == null) continue;
+                if (pos.getX() < site.x || pos.getX() >= site.x + site.sx
+                        || pos.getY() < site.y || pos.getY() >= site.y + site.sy
+                        || pos.getZ() < site.z || pos.getZ() >= site.z + site.sz) continue;
+                SettleViews.sendBuildingInfo(player, colony, building);
+                event.setCanceled(true);
+                return;
+            }
+        }
+
         @SubscribeEvent
         public void assignSelectedBuilders(PlayerInteractEvent.RightClickBlock event) {
             if (!event.getLevel().isClientSide || !(event.getItemStack().getItem() instanceof SettleWand)) return;
