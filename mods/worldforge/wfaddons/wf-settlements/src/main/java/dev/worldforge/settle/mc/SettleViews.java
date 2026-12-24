@@ -145,6 +145,42 @@ public final class SettleViews {
         }
         data.put("crew", crew);
         data.put("crew_count", crew.size());
+        java.util.List<Object> availableBuilders = new java.util.ArrayList<>();
+        for (dev.worldforge.settle.Worker worker : colony.s.workers) {
+            if (!worker.canPerform("builder") || worker.building == building.uid
+                    || worker.manualOrder || worker.manualFollow || worker.manualHauler
+                    || !worker.lifeAction.isBlank() || colony.workOrders.containsKey(worker.id)
+                    || worker.constructionQueue.size() >= dev.worldforge.settle.Worker.MAX_CONSTRUCTION_SITES) continue;
+            Map<String, Object> candidate = new LinkedHashMap<>();
+            candidate.put("id", worker.id);
+            candidate.put("name", worker.name == null ? "Рабочий #" + worker.id : worker.name);
+            candidate.put("profession", worker.workRole());
+            candidate.put("status", worker.status == null ? "" : worker.status);
+            availableBuilders.add(candidate);
+            if (availableBuilders.size() >= 24) break;
+        }
+        data.put("available_builders", availableBuilders);
+        java.util.List<Object> clearance = new java.util.ArrayList<>();
+        for (Map.Entry<Integer, Colony.WorkOrder> entry : colony.workOrders.entrySet()) {
+            Colony.WorkOrder order = entry.getValue();
+            if (!order.constructionAssist || order.constructionSiteUid != building.uid) continue;
+            dev.worldforge.settle.Worker worker = colony.s.worker(entry.getKey());
+            if (worker == null) continue;
+            Map<String, Object> task = new LinkedHashMap<>();
+            task.put("worker_id", worker.id);
+            task.put("name", worker.name == null ? "Рабочий #" + worker.id : worker.name);
+            task.put("profession", worker.workRole());
+            task.put("mode", order.mode == null ? "" : order.mode);
+            task.put("progress", order.clearanceRequiredTicks > 0
+                    ? Math.max(0, Math.min(100, order.clearanceProgress * 100 / order.clearanceRequiredTicks)) : 0);
+            task.put("status", worker.status == null ? "" : worker.status);
+            if (!order.points.isEmpty()) {
+                Colony.WorkPoint point = order.points.get(0);
+                task.put("x", point.x()); task.put("y", point.y()); task.put("z", point.z());
+            }
+            clearance.add(task);
+        }
+        data.put("clearance", clearance);
         WFNet.sendView(player, "wf_settle:building_info", Json.write(data));
     }
 
