@@ -40,6 +40,14 @@ public final class SettleCommands {
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> found(c.getSource(), StringArgumentType.getString(c, "name")))))
                 .then(Commands.literal("list").executes(c -> list(c.getSource())))
                 .then(Commands.literal("info").executes(c -> info(c.getSource())))
+                .then(Commands.literal("sites").executes(c -> {
+                    var player = c.getSource().getPlayer();
+                    if (!(player instanceof net.minecraft.server.level.ServerPlayer sp)) return 0;
+                    Colony colony = SettleMod.nearest(sp.serverLevel(), sp.getX(), sp.getZ());
+                    if (colony == null) return 0;
+                    SettleViews.send(sp, colony, SettleViews.PANEL);
+                    return 1;
+                }))
                 .then(Commands.literal("inspect")
                         .then(Commands.argument("x", IntegerArgumentType.integer())
                                 .then(Commands.argument("y", IntegerArgumentType.integer())
