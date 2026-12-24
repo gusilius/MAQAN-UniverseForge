@@ -229,6 +229,18 @@ public final class Colony {
         return null;
     }
 
+    /** Exact three-dimensional hit test for a persisted physical building footprint. */
+    public Building buildingAt(int x, int y, int z) {
+        for (Building building : s.buildings) {
+            Site site = sites.get(building.uid);
+            if (site == null || site.sx <= 0 || site.sy <= 0 || site.sz <= 0) continue;
+            if (x >= site.x && x < site.x + site.sx
+                    && y >= site.y && y < site.y + site.sy
+                    && z >= site.z && z < site.z + site.sz) return building;
+        }
+        return null;
+    }
+
     /** Точка, куда идёт рабочий здания: сразу за южной стеной (там дверь процедурного чертежа). */
     public BlockPos workPoint(Level level, Building b) {
         Site st = sites.get(b.uid);
