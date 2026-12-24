@@ -218,6 +218,61 @@ public final class ExternalMobController {
         return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
     }
 
+    private static final String CONSTRUCTION_COLONY = "construction_colony";
+    private static final String CONSTRUCTION_SITE = "construction_site";
+
+    /** Assign an already-adopted external Mob to the existing physical site pipeline. */
+    public static boolean assignConstruction(Mob mob, String owner, String colonyId, int siteUid,
+                                             double x, double y, double z) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()
+                || owner == null || owner.isBlank() || colonyId == null || colonyId.isBlank()
+                || siteUid <= 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || !isControlled(mob) || !owner.equals(mob.getPersistentData().getCompound(ROOT).getString(OWNER)))
+            return false;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        data.putString(CONSTRUCTION_COLONY, colonyId);
+        data.putInt(CONSTRUCTION_SITE, siteUid);
+        mob.getPersistentData().put(ROOT, data);
+        setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE, x, z, ""), false);
+        return true;
+    }
+
+    /** Called by wf-settlements through reflection to include external builders in real block placement. */
+    public static double constructionCapacity(net.minecraft.server.level.ServerLevel level, String owner,
+                                              String colonyId, int siteUid, BlockPos target) {
+        if (level == null || owner == null || colonyId == null || target == null) return 0.0D;
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 64.0D, level.getMinBuildHeight(), target.getZ() - 64.0D,
+                target.getX() + 65.0D, level.getMaxBuildHeight(), target.getZ() + 65.0D);
+        double capacity = 0.0D;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    || !owner.equals(data.getString(OWNER))
+                    || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid) continue;
+            double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+            if (distance > 36.0D) {
+                // Reuse the external-mob command controller and native navigation; no second AI system.
+                setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE,
+                        target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+            } else {
+                capacity += 0.75D;
+            }
+        }
+        return capacity;
+    }
+
+    /** Release only the construction lease; preserve adopted ownership, squad and native mob identity. */
+    public static void releaseConstruction(Mob mob, String colonyId, int siteUid) {
+        if (mob == null || colonyId == null) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!colonyId.equals(data.getString(CONSTRUCTION_COLONY)) || data.getInt(CONSTRUCTION_SITE) != siteUid) return;
+        data.remove(CONSTRUCTION_COLONY);
+        data.remove(CONSTRUCTION_SITE);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
     private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
