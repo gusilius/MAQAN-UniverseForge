@@ -89,6 +89,25 @@ public class SettleWand extends Item {
         BlockPos pos = ctx.getClickedPos();
         ServerPlayer sp = (ServerPlayer) pl;
         ItemStack wand = ctx.getItemInHand();
+        // Right-clicking an existing physical footprint inspects it instead of
+        // accidentally creating a second blueprint on top of the current building.
+        Colony existingColony = SettleMod.nearest(sl, pos.getX(), pos.getZ());
+        if (existingColony != null && !ctx.isSecondaryUseActive()) {
+            for (Building existing : existingColony.s.buildings) {
+                Colony.Site site = existingColony.sites.get(existing.uid);
+                int minX = site == null ? existingColony.worldX(existing) - existing.def.sizeX / 2 : site.x;
+                int minY = site == null ? sl.getMinBuildHeight() : site.y;
+                int minZ = site == null ? existingColony.worldZ(existing) - existing.def.sizeZ / 2 : site.z;
+                int sx = site == null ? existing.def.sizeX : site.sx;
+                int sy = site == null ? sl.getMaxBuildHeight() - minY : site.sy;
+                int sz = site == null ? existing.def.sizeZ : site.sz;
+                if (pos.getX() < minX || pos.getX() >= minX + sx
+                        || pos.getY() < minY || pos.getY() >= minY + sy
+                        || pos.getZ() < minZ || pos.getZ() >= minZ + sz) continue;
+                SettleViews.sendBuildingInfo(sp, existingColony, existing);
+                return InteractionResult.SUCCESS;
+            }
+        }
         if (ctx.isSecondaryUseActive()) {
             int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation") + 1, 4);
             wand.getOrCreateTag().putInt("rotation", rotation);
