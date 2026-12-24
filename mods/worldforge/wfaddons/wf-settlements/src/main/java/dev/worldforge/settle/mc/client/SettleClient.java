@@ -12,6 +12,8 @@ import java.util.Map;
 
 /** Клиентская сторона окон поселения: разобрать присланное и открыть экран либо обновить уже открытый. */
 public final class SettleClient {
+    private static int siteSyncTicks;
+    private static boolean leftMouseWasDown;
     private SettleClient() {}
 
     public static void register() {
@@ -19,7 +21,47 @@ public final class SettleClient {
         ClientViews.register(SettleViews.EDITOR_RESULT, SettleClient::editorResult);
         ClientViews.register("wf_settle:building_info", SettleClient::openBuildingInfo);
         ClientViews.register("wf_settle:preview", SettlePreviewRenderer::accept);
+        ClientViews.register("wf_settle:sites", SettlePreviewRenderer::acceptSites);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseScroll);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onClientTick);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::renderSiteTooltip);
+    }
+
+    private static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
+        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) {
+            siteSyncTicks = 0; leftMouseWasDown = false; return;
+        }
+        if (mc.screen == null) {
+            SettlePreviewRenderer.updateHover();
+            boolean down = org.lwjgl.glfw.GLFW.glfwGetMouseButton(mc.getWindow().getWindow(),
+                    org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+            if (down && !leftMouseWasDown) SettlePreviewRenderer.clickHoveredSite();
+            leftMouseWasDown = down;
+        } else {
+            leftMouseWasDown = false;
+            SettlePreviewRenderer.updateHover();
+        }
+        if (++siteSyncTicks >= 40 && mc.screen == null) {
+            siteSyncTicks = 0;
+            ClientViews.command("wfsettle sites");
+        }
+    }
+
+    private static void renderSiteTooltip(net.minecraftforge.client.event.RenderGuiOverlayEvent.Post event) {
+        if (event.getOverlay() != net.minecraftforge.client.gui.overlay.VanillaGuiOverlay.HOTBAR.type()) return;
+        SettlePreviewRenderer.Site site = SettlePreviewRenderer.hoveredSite();
+        if (site == null || Minecraft.getInstance().screen != null) return;
+        var g = event.getGuiGraphics();
+        int x = 10, y = 10, width = 214, height = 56;
+        g.fill(x, y, x + width, y + height, 0xC0182028);
+        g.renderOutline(x, y, width, height, 0xFFD0B477);
+        g.drawString(Minecraft.getInstance().font, site.name() + "  #" + site.uid(), x + 7, y + 6, 0xFFFFD477);
+        g.drawString(Minecraft.getInstance().font, "Готовность: " + site.progress() + "% · блоки "
+                + site.placed() + "/" + site.total(), x + 7, y + 20, 0xFFE6E6E6);
+        g.drawString(Minecraft.getInstance().font, "Рабочие: " + site.builders()
+                + (site.paused() ? " · пауза" : ""), x + 7, y + 34, 0xFFB8D89A);
     }
 
     private static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
