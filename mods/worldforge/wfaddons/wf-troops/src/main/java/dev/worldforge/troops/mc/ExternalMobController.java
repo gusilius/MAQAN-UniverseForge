@@ -221,13 +221,21 @@ public final class ExternalMobController {
     private static final String CONSTRUCTION_COLONY = "construction_colony";
     private static final String CONSTRUCTION_SITE = "construction_site";
 
+    /** Only adopted generalists/universal workers and explicitly registered builder roles may build. */
+    public static boolean canConstruct(Mob mob) {
+        if (mob == null || !mob.isAlive() || !isControlled(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        return role.equals("general") || role.equals("worker") || role.equals("builder")
+                || role.equals("universal") || role.equals("universal_worker");
+    }
+
     /** Assign an already-adopted external Mob to the existing physical site pipeline. */
     public static boolean assignConstruction(Mob mob, String owner, String colonyId, int siteUid,
                                              double x, double y, double z) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()
                 || owner == null || owner.isBlank() || colonyId == null || colonyId.isBlank()
                 || siteUid <= 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
-                || !isControlled(mob) || !owner.equals(mob.getPersistentData().getCompound(ROOT).getString(OWNER)))
+                || !canConstruct(mob) || !owner.equals(mob.getPersistentData().getCompound(ROOT).getString(OWNER)))
             return false;
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         data.putString(CONSTRUCTION_COLONY, colonyId);
@@ -250,7 +258,7 @@ public final class ExternalMobController {
             if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
                     || !owner.equals(data.getString(OWNER))
                     || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
-                    || data.getInt(CONSTRUCTION_SITE) != siteUid) continue;
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid || !canConstruct(mob)) continue;
             double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
             if (distance > 36.0D) {
                 // Reuse the external-mob command controller and native navigation; no second AI system.
@@ -290,6 +298,20 @@ public final class ExternalMobController {
         data.remove(CONSTRUCTION_COLONY);
         data.remove(CONSTRUCTION_SITE);
         mob.getPersistentData().put(ROOT, data);
+    }
+
+    public static void releaseConstructionSite(net.minecraft.server.level.ServerLevel level, String owner,
+                                                String colonyId, int siteUid, net.minecraft.core.BlockPos min,
+                                                int sx, int sy, int sz) {
+        if (level == null || owner == null || colonyId == null || min == null) return;
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(min,
+                min.offset(Math.max(1, sx), Math.max(1, sy), Math.max(1, sz)));
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, bounds, candidate -> true)) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (owner.equals(data.getString(OWNER)) && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid)
+                releaseConstruction(mob, colonyId, siteUid);
+        }
     }
 
     private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
