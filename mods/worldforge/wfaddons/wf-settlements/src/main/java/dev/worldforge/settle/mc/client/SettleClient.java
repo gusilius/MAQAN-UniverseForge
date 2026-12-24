@@ -65,6 +65,17 @@ public final class SettleClient {
             dev.worldforge.settle.SettlementMap map = m.get("map") instanceof String json ? dev.worldforge.settle.SettlementMap.fromJson(json) : new dev.worldforge.settle.SettlementMap();
             List<dev.worldforge.settle.ResidentRow> residents = m.get("residents") instanceof String json
                     ? dev.worldforge.settle.ResidentRow.fromJson(json) : List.of();
+            java.util.List<java.util.Map<String, Object>> workerDeaths = new java.util.ArrayList<>();
+            if (m.get("worker_deaths") instanceof List<?> deathRows) for (Object rawDeath : deathRows) {
+                if (!(rawDeath instanceof Map<?, ?> death) || !(death.get("worker_id") instanceof Number id)) continue;
+                java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                row.put("worker_id", id.intValue());
+                row.put("name", death.get("name") instanceof String value ? value : "Рабочий");
+                row.put("building", death.get("building") instanceof Number value ? value.intValue() : 0);
+                row.put("reason", death.get("reason") instanceof String value ? value : "death:unknown");
+                row.put("world_minute", death.get("world_minute") instanceof Number value ? value.longValue() : 0L);
+                workerDeaths.add(row);
+            }
             java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
             java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> clearanceTasks = new java.util.LinkedHashMap<>();
             java.util.List<java.util.Map<String, Object>> worldClearance = new java.util.ArrayList<>();
@@ -167,6 +178,7 @@ public final class SettleClient {
                 sc.setModel(s); sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
                 sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
+                sc.setWorkerDeaths(workerDeaths);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
@@ -175,6 +187,7 @@ public final class SettleClient {
                 sc.setCities(cities, net); sc.setMap(map); sc.setResidents(residents);
                 sc.setConstructionMode(Boolean.TRUE.equals(m.get("construction_free")));
                 sc.setConstructionStatus(constructionStatus); sc.setClearanceTasks(clearanceTasks);
+                sc.setWorkerDeaths(workerDeaths);
                 sc.setSchematics(m.get("schematics") instanceof List<?> names ? names.stream().map(String::valueOf).toList() : List.of());
                 sc.setIdentityOptions(m.get("race_options") instanceof List<?> races ? races.stream().map(String::valueOf).toList() : List.of(), m.get("culture_options") instanceof List<?> cultures ? cultures.stream().map(String::valueOf).toList() : List.of());
                 sc.setNpcTemplates(m.get("npc_templates") instanceof List<?> ids ? ids.stream().map(String::valueOf).toList() : List.of());
