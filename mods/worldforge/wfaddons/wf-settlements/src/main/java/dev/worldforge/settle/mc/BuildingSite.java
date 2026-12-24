@@ -412,6 +412,7 @@ public final class BuildingSite {
         order.constructionSiteUid = building.uid;
         order.points.add(new Colony.WorkPoint(pos.getX(), pos.getY(), pos.getZ()));
         colony.workOrders.put(selected.id, order);
+        site.preferredWorkers.remove(selected.id);
         selected.assignedProfession = roles[selectedRole];
         selected.status = "расчищает площадку под постройку #" + building.uid;
         return "ожидает расчистку: " + label + " · " + selected.name;
