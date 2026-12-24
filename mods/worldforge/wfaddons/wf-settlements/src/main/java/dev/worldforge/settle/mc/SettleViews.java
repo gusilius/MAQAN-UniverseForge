@@ -118,7 +118,6 @@ public final class SettleViews {
         data.put("placed", site == null ? 0 : site.placed);
         data.put("total", total);
         data.put("builders_required", Math.max(1, building.def.builders));
-        data.put("crew_count", crew.size());
         data.put("material_wait", site == null ? "" : site.materialWait);
         data.put("required_resources", new LinkedHashMap<>(building.def.cost));
         double physicalRate = level == null || site == null ? 0.0D
@@ -145,6 +144,7 @@ public final class SettleViews {
             crew.add(row);
         }
         data.put("crew", crew);
+        data.put("crew_count", crew.size());
         WFNet.sendView(player, "wf_settle:building_info", Json.write(data));
     }
 
