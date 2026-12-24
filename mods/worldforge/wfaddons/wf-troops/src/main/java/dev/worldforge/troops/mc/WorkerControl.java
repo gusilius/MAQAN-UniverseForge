@@ -89,9 +89,14 @@ final class WorkerControl {
                 }
             }
             if (resident == null || !resolved.add(resident.id)) { rejected++; continue; }
+            Colony.WorkOrder existingWork = colony.workOrders.get(resident.id);
+            boolean constructionClearance = existingWork != null && existingWork.constructionAssist;
+            if (existingWork != null && !constructionClearance) { rejected++; continue; }
+            if (constructionClearance) colony.workOrders.remove(resident.id);
             boolean idleForSpecialty = resident.building == 0 && !resident.manualOrder
                     && !resident.manualFollow && !resident.manualHauler && !resident.formationHold
-                    && !colony.workOrders.containsKey(resident.id) && resident.lifeAction.isBlank();
+                    && (resident.assignedProfession == null || resident.assignedProfession.isBlank())
+                    && resident.lifeAction.isBlank();
             if (resident.canPerform("builder")) {
                 if (resident.building != 0) {
                     Building oldJob = colony.s.building(resident.building);
@@ -108,6 +113,7 @@ final class WorkerControl {
                     // Shift+RMB is an urgent redirect; a normal RMB appends the ghost
                     // to the worker's existing physical-construction queue.
                     colony.s.queueBuilder(resident.id, building.uid, packet.queue());
+                    site.preferredWorkers.remove(resident.id);
                     builders++;
                 } catch (RuntimeException invalidAssignment) {
                     rejected++;
@@ -115,6 +121,7 @@ final class WorkerControl {
             } else if (idleForSpecialty && (resident.canPerform("lumberjack")
                     || resident.canPerform("stonemason") || resident.canPerform("miner"))) {
                 site.preferredWorkers.add(resident.id);
+                resident.assignedProfession = "";
                 resident.status = "ожидает подходящую задачу расчистки площадки #" + building.uid;
                 specialists++;
             } else {
