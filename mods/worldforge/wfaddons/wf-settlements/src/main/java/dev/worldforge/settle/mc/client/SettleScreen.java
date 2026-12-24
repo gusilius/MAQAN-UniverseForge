@@ -328,170 +328,19 @@ public class SettleScreen extends Screen {
         if (b == null) { g.drawString(font, "Выберите здание.", rx + 8, top + 8, WFUi.MUTED); return; }
         var ch = s.chain(b);
         int ix = rx + 8, iw = rw - 16, cy = top + 7;
-        g.drawString(font, b.def.name, ix, cy, WFUi.GOLD);
-        cy += 13;
-        if (!ch.bottleneck.isEmpty()) { g.drawString(font, font.plainSubstrByWidth(ch.bottleneck, iw), ix, cy, WFUi.BAD); cy += 12; }
-        List<java.util.Map<String, Object>> tasks = clearanceTasks.getOrDefault(b.uid, List.of());
-        if (!tasks.isEmpty()) {
-            g.drawString(font, "РАСЧИСТКА ПЛОЩАДКИ", ix, cy, WFUi.GOLD_DIM); cy += 12;
-            int shown = 0;
-            for (java.util.Map<String, Object> task : tasks) {
-                if (shown++ >= 3 || cy > top + h - 132) break;
-                int workerId = task.get("worker_id") instanceof Number n ? n.intValue() : 0;
-                int progress = task.get("progress") instanceof Number n ? Math.max(0, Math.min(100, n.intValue())) : 0;
-                int priority = task.get("priority") instanceof Number n ? Math.max(1, Math.min(9, n.intValue())) : 5;
-                String name = task.get("name") instanceof String value ? value : "Рабочий #" + workerId;
-                String profession = task.get("profession") instanceof String value ? value : "специалист";
-                String block = task.get("block") instanceof String value ? value : "препятствие";
-                g.drawString(font, font.plainSubstrByWidth(name + " · " + profession + " · " + block, iw - 4), ix + 3, cy, WFUi.TX);
-                cy += 10;
-                WFUi.bar(g, ix + 3, cy, Math.max(30, iw - 6), 4, progress / 100.0, WFUi.GOLD); cy += 7;
-                List<Integer> candidates = new ArrayList<>();
-                if (task.get("replacement_candidates") instanceof List<?> rawCandidates)
-                    for (Object candidate : rawCandidates) if (candidate instanceof Number n && n.intValue() > 0)
-                        candidates.add(n.intValue());
-                int controlW = Math.max(24, (iw - 12) / 4);
-                final int siteId = b.uid, workerIdFinal = workerId;
-                btn(g, ix + 3, cy, controlW, "Приор. −", priority > 1, mx, my,
-                        () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority - 1)),
-                        "Понизить приоритет расчистки");
-                btn(g, ix + 5 + controlW, cy, controlW, "Приор. +", priority < 9, mx, my,
-                        () -> cmd.accept("wfsettle clearance priority " + siteId + " " + workerIdFinal + " " + (priority + 1)),
-                        "Повысить приоритет расчистки");
-                btn(g, ix + 7 + controlW * 2, cy, controlW, "Передать", !candidates.isEmpty(), mx, my,
-                        () -> cmd.accept("wfsettle clearance assign " + siteId + " " + workerIdFinal + " " + candidates.get(0)),
-                        candidates.isEmpty() ? "Нет свободного подходящего специалиста" : "Передать задачу доступному специалисту");
-                btn(g, ix + 9 + controlW * 3, cy, controlW, "Отмена", true, mx, my,
-                        () -> cmd.accept("wfsettle clearance cancel " + siteId + " " + workerIdFinal),
-                        "Отменить только это задание расчистки");
-                cy += 17;
-            }
-        }
-        String physical = constructionStatus.get(b.uid);
-        if (physical != null) {
-            String[] physicalLines = physical.split(" \\| ", -1);
-            if (physicalLines.length > 0) {
-                g.drawString(font, font.plainSubstrByWidth("ФИЗИЧЕСКАЯ СТРОЙКА: " + physicalLines[0], iw), ix, cy, WFUi.INFO);
-                cy += 12;
-            }
-            for (int line = 1; line < physicalLines.length && cy < top + h - 104; line++) {
-                String detail = physicalLines[line];
-                int color = detail.startsWith("Расчистка:") ? WFUi.GOLD
-                        : detail.startsWith("Строитель:") ? WFUi.MUTED : WFUi.INFO;
-                g.drawString(font, font.plainSubstrByWidth(detail, iw), ix + 5, cy, color);
-                cy += 11;
-            }
-        }
-        for (var e : ch.in.entrySet()) { g.drawString(font, "- " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.BAD); cy += 10; }
-        for (var e : ch.out.entrySet()) { g.drawString(font, "+ " + s.resourceName(e.getKey()) + String.format("  %.1f/мин", e.getValue()), ix, cy, WFUi.GOOD); cy += 10; }
-        cy += 3;
-        g.drawString(font, "ПРОИЗВОДСТВО ВОЙСК", ix, cy, WFUi.GOLD_DIM);
-        cy += 12;
-        String selectedTemplate = b.unitTemplate().isBlank() ? "по умолчанию / выключено" : b.unitTemplate();
-        g.drawString(font, font.plainSubstrByWidth("Шаблон: " + selectedTemplate, iw), ix, cy, WFUi.INFO);
-        cy += 12;
-        g.drawString(font, String.format("Цикл: %.1f сек. (0 = базовый)", b.unitCycleOverride), ix, cy, WFUi.MUTED);
-        int bw = (iw - 6) / 3;
-        int configY = cy + 5;
-        final int selectedBuildingId = b.uid;
-        btn(g, ix, configY, bw, "Шаблон ◀", !npcTemplates.isEmpty(), mx, my,
-                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), -1), "Предыдущий сохранённый шаблон NPC");
-        btn(g, ix + bw + 3, configY, bw, "Шаблон ▶", !npcTemplates.isEmpty(), mx, my,
-                () -> chooseNpcTemplate(selectedBuildingId, b.unitTemplate(), 1), "Следующий сохранённый шаблон NPC");
-        btn(g, ix + (bw + 3) * 2, configY, bw, "Отключить", !b.unitTemplate().isBlank(), mx, my,
-                () -> cmd.accept("wfsettle unittemplate " + selectedBuildingId + " none"), "Отключить пользовательский выпуск юнитов");
-        int cycleY = configY + 18;
-        btn(g, ix, cycleY, bw, "− 5 сек.", b.unitCycleOverride > 0.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.max(0.0D, b.unitCycleOverride - 5.0D)), "Ускорить выпуск: уменьшить цикл на 5 секунд");
-        btn(g, ix + bw + 3, cycleY, bw, "+ 5 сек.", b.cycle() < 86400.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
-        btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
-                () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
-        int workerY = cycleY + 20;
-        g.drawString(font, "РАБОЧАЯ БРИГАДА · " + s.assigned(selectedBuildingId).size(), ix, workerY, WFUi.GOLD_DIM);
-        workerY += 12;
-        for (Worker w : s.assigned(selectedBuildingId)) {
-            if (workerY > top + h - 82) break;
-            String liveStatus = w.status == null || w.status.isBlank() ? "ожидает" : w.status;
-            String rowText = "#" + w.id + " " + w.name + " · " + s.defs.professionName(w.workRole());
-            g.drawString(font, font.plainSubstrByWidth(rowText, Math.max(40, iw - 54)), ix, workerY, WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(liveStatus, 54), ix + iw - 54, workerY, WFUi.MUTED);
-            final int workerId = w.id;
-            btn(g, ix + iw - 48, workerY - 2, 46, "Снять", true, mx, my,
-                    () -> cmd.accept("wfsettle unassign " + workerId),
-                    "Снять именно этого работника с данного здания");
-            workerY += 14;
-        }
-        int helpersShown = 0;
-        for (Worker candidate : s.workers) {
-            if (candidate.building == selectedBuildingId || !candidate.canPerform("builder")) continue;
-            if (workerY > top + h - 82 || helpersShown >= 3) break;
-            final int workerId = candidate.id;
-            String label = "+ #" + workerId + " " + font.plainSubstrByWidth(candidate.name, Math.max(30, iw - 110));
-            btn(g, ix, workerY - 2, iw, label + " → Строить",
-                    true, mx, my, () -> cmd.accept("wfsettle queue-builder " + workerId + " " + selectedBuildingId),
-                    "Добавить строителя на эту площадку или поставить её следующей в его очереди. Текущее здание и прогресс сохраняются.");
-            workerY += 14;
-            helpersShown++;
-        }
-        if (helpersShown == 0 && s.assigned(selectedBuildingId).isEmpty()) {
-            g.drawString(font, "Нет свободных рабочих для назначения.", ix, workerY, WFUi.MUTED);
-            workerY += 12;
-        }
-        int by = top + h - 40;
-
-        btn(g, ix, by, bw, "Приоритет +", b.priority < 9, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority + 1)), "Выше приоритет: раньше получает рабочих и материалы");
-        btn(g, ix + bw + 3, by, bw, "Приоритет -", b.priority > 1, mx, my, () -> cmd.accept("wfsettle priority " + selectedBuildingId + " " + (b.priority - 1)), "Ниже приоритет");
-        by += 18;
-        boolean done = b.state == Building.State.DONE;
-        btn(g, ix, by, bw, b.paused ? "Возобновить" : "Пауза", done, mx, my, () -> cmd.accept("wfsettle pause " + selectedBuildingId + " " + !b.paused), "Остановить или запустить производство");
-        btn(g, ix + bw + 3, by, bw, "Снести", true, mx, my, () -> { cmd.accept("wfsettle cancel " + selectedBuildingId); selBuilding = 0; }, "Снести здание или отменить стройку");
-    }
-
-    private void chooseNpcTemplate(int buildingId, String current, int direction) {
-        if (npcTemplates.isEmpty()) return;
-        int currentIndex = npcTemplates.indexOf(current);
-        int next = currentIndex < 0 ? (direction > 0 ? 0 : npcTemplates.size() - 1)
-                : Math.floorMod(currentIndex + direction, npcTemplates.size());
-        cmd.accept("wfsettle unittemplate " + buildingId + " " + npcTemplates.get(next));
-    }
-
-    private void btn(GuiGraphics g, int x, int y, int w, String label, boolean en, int mx, int my, Runnable r, String tip) {
-        WFUi.button(g, font, x, y, w, 15, label, en, false, WFUi.over(mx, my, x, y, w, 15));
-        hit(x, y, w, 15, en ? r : null, label, List.of(tip));
-    }
-
-    // ------------------------------------------------------------------ Люди
-
-    private void people(GuiGraphics g, int x, int top, int cw, int h, int mx, int my) {
-        int lw = 400, rx = x + lw + 8, rw = cw - lw - 8;
-        WFUi.bevel(g, x, top, lw, h, true);
-        String[] heads = {"ИМЯ", "ПРОФЕССИЯ", "РАБОТА", "СОСТОЯНИЕ"};
-        int[] col = {x + 8, x + 110, x + 190, x + 300};
-        for (int i = 0; i < heads.length; i++) g.drawString(font, heads[i], col[i], top + 6, WFUi.GOLD_DIM);
-        int rows = (h - 22) / 14, ry = top + 19;
-        scroll = Math.max(0, Math.min(Math.max(0, s.workers.size() - rows), scroll));
-        for (int k = scroll; k < s.workers.size() && k < scroll + rows; k++) {
-            Worker w = s.workers.get(k);
-            boolean sel = w.id == selWorker;
-            WFUi.rowBg(g, x + 3, ry - 1, lw - 6, 14, k, sel, WFUi.over(mx, my, x + 3, ry - 1, lw - 6, 14));
-            g.drawString(font, font.plainSubstrByWidth(w.name, 98), col[0], ry + 2, sel ? WFUi.GOLD : WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(s.defs.professionName(w.profession), 76), col[1], ry + 2, WFUi.INFO);
-            Building wb = s.building(w.building);
-            g.drawString(font, font.plainSubstrByWidth(wb == null ? "свободен" : wb.def.name, 106), col[2], ry + 2, wb == null ? WFUi.OFF : WFUi.TX);
-            g.drawString(font, font.plainSubstrByWidth(w.status, 96), col[3], ry + 2, WFUi.MUTED);
-            final int id = w.id;
-            hit(x + 3, ry - 1, lw - 6, 14, () -> { selWorker = id; selBuilding = 0; selectedResidentId = ""; }, null, null);
-            ry += 14;
-        }
-        WFUi.scrollbar(g, x + lw - 5, top + 19, h - 22, s.workers.size() * 14, scroll * 14);
-
-        WFUi.bevel(g, rx, top, rw, h, true);
-        Worker w = s.worker(selWorker);
-        if (w == null) { g.drawString(font, "Выберите жителя.", rx + 8, top + 8, WFUi.MUTED); return; }
-        int ix = rx + 8, iw = rw - 16, cy = top + 7;
         g.drawString(font, w.name, ix, cy, WFUi.GOLD);
         cy += 16;
+        Building activeJob = s.building(w.building);
+        if (activeJob != null || !w.constructionQueue.isEmpty()) {
+            String current = activeJob == null ? "Нет активного объекта" : "Сейчас: " + activeJob.def.name + " (#" + activeJob.uid + ")";
+            g.drawString(font, font.plainSubstrByWidth(current, Math.max(30, iw - 4)), ix, cy, WFUi.TX);
+            cy += 13;
+            final int releaseWorkerId = w.id;
+            btn(g, ix, cy - 2, iw, "Снять с объекта и очистить очередь", true, mx, my,
+                    () -> cmd.accept("wfsettle unassign " + releaseWorkerId),
+                    "Остановить текущую работу, удалить будущие строительные назначения и освободить рабочего. Физический прогресс площадок и журнал оплаты сохраняются.");
+            cy += 17;
+        }
         if (!w.constructionQueue.isEmpty()) {
             g.drawString(font, "ОЧЕРЕДЬ СТРОИТЕЛЬСТВА", ix, cy, WFUi.GOLD_DIM);
             cy += 12;
@@ -538,11 +387,7 @@ public class SettleScreen extends Screen {
             assignY += 17;
             activeBuilds++;
         }
-        if (activeBuilds == 0 && w.building != 0) {
-            final int id = w.id;
-            btn(g, ix, top + h - 22, iw, "Освободить от работы", true, mx, my,
-                    () -> cmd.accept("wfsettle unassign " + id), "Рабочий станет свободным");
-        }
+remove old unassign
     }
 
     // ------------------------------------------------------------------ Строить

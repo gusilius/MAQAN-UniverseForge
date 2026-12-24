@@ -254,9 +254,12 @@ public final class SettleCommands {
                                                                 throw new Settlement.OrderException("Физическая площадка вне досягаемости или чанк не загружен");
                                                             Building target = col.buildingAt(x, z);
                                                             Colony.Site site = target == null ? null : col.sites.get(target.uid);
-                                                            if (target == null || site == null || !site.physicalPending
-                                                                    || target.state == Building.State.DONE)
-                                                                throw new Settlement.OrderException("Под курсором нет активного физического призрака здания");
+                                                            if (target == null)
+                                                                throw new Settlement.OrderException("Под курсором нет здания или строительного призрака");
+                                                            boolean physicalConstruction = target.state != Building.State.DONE
+                                                                    && site != null && site.physicalPending;
+                                                            if (target.state != Building.State.DONE && !physicalConstruction)
+                                                                throw new Settlement.OrderException("Строительная площадка ещё не готова к физическому назначению");
                                                             String[] raw = StringArgumentType.getString(c, "workers").split(",", -1);
                                                             if (raw.length == 0 || raw.length > 200)
                                                                 throw new Settlement.OrderException("Выберите от 1 до 200 рабочих");
@@ -272,17 +275,26 @@ public final class SettleCommands {
                                                             }
                                                             for (int id : selected) {
                                                                 Worker resident = col.s.worker(id);
-                                                                if (resident == null || !resident.canPerform("builder"))
-                                                                    throw new Settlement.OrderException("Рабочий #" + id + " не найден или не может строить");
-                                                                if (resident.building != target.uid
-                                                                        && !resident.constructionQueue.contains(target.uid)
-                                                                        && resident.building != 0
-                                                                        && resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
-                                                                    throw new Settlement.OrderException("Очередь рабочего #" + id + " заполнена");
+                                                                if (resident == null)
+                                                                    throw new Settlement.OrderException("Рабочий #" + id + " не найден");
+                                                                if (physicalConstruction) {
+                                                                    if (!resident.canPerform("builder"))
+                                                                        throw new Settlement.OrderException("Рабочий #" + id + " не может строить");
+                                                                    if (resident.building != target.uid
+                                                                            && !resident.constructionQueue.contains(target.uid)
+                                                                            && resident.building != 0
+                                                                            && resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                                                                        throw new Settlement.OrderException("Очередь рабочего #" + id + " заполнена");
+                                                                } else if (target.def.jobs.keySet().stream().noneMatch(resident::canPerform)) {
+                                                                    throw new Settlement.OrderException("Рабочему #" + id + " не подходит ни одна работа в " + target.def.name);
+                                                                }
                                                             }
-                                                            for (int id : selected) col.s.queueBuilder(id, target.uid, false);
-                                                            return "Назначено по физическому призраку «" + target.def.name
-                                                                    + "» #" + target.uid + ": " + selected.size() + " рабочих";
+                                                            for (int id : selected) {
+                                                                if (physicalConstruction) col.s.queueBuilder(id, target.uid, false);
+                                                                else col.s.assign(id, target.uid);
+                                                            }
+                                                            return (physicalConstruction ? "Строители назначены на призрак «" : "Рабочие назначены в «")
+                                                                    + target.def.name + "» #" + target.uid + ": " + selected.size();
                                                         })))))))
                 .then(Commands.literal("urgent-builder").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1))
@@ -327,8 +339,10 @@ public final class SettleCommands {
                 .then(Commands.literal("unassign").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1)).executes(c -> order(c, col -> {
                             int w = IntegerArgumentType.getInteger(c, "worker");
-                            col.s.unassign(w);
-                            return "Рабочий #" + w + " свободен";
+                            for (Colony.Site site : col.sites.values()) site.borrowedWorkers.remove(w);
+                                            col.workOrders.remove(w);
+                                            col.s.unassign(w);
+                                            return "Рабочий #" + w + " снят с объекта, очередь очищена, назначение освобождено";
                         }))))
                 .then(Commands.literal("profession").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1))

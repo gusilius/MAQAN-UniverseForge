@@ -1377,6 +1377,7 @@ public final class Settlement {
         w.manualFollowOwner = "";
         w.manualOrder = false;
         w.orderQueue.clear();
+        w.constructionQueue.clear();
         w.status = "свободен";
     }
 
