@@ -98,6 +98,48 @@ public final class SettleViews {
         return id == null ? null : level.getEntity(id);
     }
 
+    /** Compact in-world building inspector opened by a world click, including first-person item use. */
+    public static void sendBuildingInfo(ServerPlayer player, Colony colony, Building building) {
+        if (player == null || colony == null || building == null) return;
+        Colony.Site site = colony.sites.get(building.uid);
+        ServerLevel level = colony.level(player.getServer());
+        Blueprints.Plan plan = level == null ? null : Blueprints.get(level, building.def);
+        int total = plan == null || !plan.valid() ? 0 : plan.blocks().size();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("uid", building.uid);
+        data.put("name", building.def.name);
+        data.put("definition", building.def.id);
+        data.put("state", building.state.name());
+        data.put("status", building.status == null ? "" : building.status);
+        data.put("progress", building.def.work > 0.0D
+                ? Math.max(0, Math.min(100, (int) Math.round(building.progress * 100.0D / building.def.work))) : 100);
+        data.put("paused", building.paused);
+        data.put("priority", building.priority);
+        data.put("placed", site == null ? 0 : site.placed);
+        data.put("total", total);
+        data.put("builders_required", Math.max(1, building.def.builders));
+        data.put("material_wait", site == null ? "" : site.materialWait);
+        data.put("x", site == null ? colony.worldX(building) - building.def.sizeX / 2 : site.x);
+        data.put("y", site == null ? 0 : site.y);
+        data.put("z", site == null ? colony.worldZ(building) - building.def.sizeZ / 2 : site.z);
+        data.put("sx", site == null ? building.def.sizeX : site.sx);
+        data.put("sy", site == null ? 1 : site.sy);
+        data.put("sz", site == null ? building.def.sizeZ : site.sz);
+        java.util.List<Object> crew = new java.util.ArrayList<>();
+        for (dev.worldforge.settle.Worker worker : colony.s.assigned(building.uid)) {
+            if (!worker.workRole().equals("builder")) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", worker.id);
+            row.put("name", worker.name == null ? "Рабочий #" + worker.id : worker.name);
+            row.put("profession", worker.workRole());
+            row.put("status", worker.status == null ? "" : worker.status);
+            row.put("alive", level != null && entityForWorker(level, colony, worker) instanceof WFWorker body && body.isAlive());
+            crew.add(row);
+        }
+        data.put("crew", crew);
+        WFNet.sendView(player, "wf_settle:building_info", Json.write(data));
+    }
+
     public static void send(ServerPlayer sp, Colony c, String view) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("defs", new java.util.ArrayList<Object>(SettleMod.DEFS_RAW));
