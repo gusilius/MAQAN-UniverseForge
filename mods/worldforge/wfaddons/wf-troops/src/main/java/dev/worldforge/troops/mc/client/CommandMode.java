@@ -8,7 +8,6 @@ import dev.worldforge.troops.Projection;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
-import dev.worldforge.settle.mc.client.SettlePreviewRenderer;
 import dev.worldforge.troops.mc.TroopEntity;
 import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.CameraType;
@@ -91,6 +90,24 @@ public final class CommandMode {
     private static boolean manualTakeoverLatched;
     private static CommandScreen hostedCommandView;
     private static boolean radialSuppressed;
+    /** Optional settlement addon data is bridged reflectively so wf_troops remains loadable without wf_settle. */
+    public record ConstructionSiteTarget(int uid, int y, int sy) {}
+    public static ConstructionSiteTarget constructionSiteAtColumn(int blockX, int blockZ) {
+        if (!ModList.get().isLoaded("wf_settle")) return null;
+        try {
+            Class<?> renderer = Class.forName("dev.worldforge.settle.mc.client.SettlePreviewRenderer");
+            Object site = renderer.getMethod("siteAtColumn", int.class, int.class).invoke(null, blockX, blockZ);
+            if (site == null) return null;
+            Class<?> type = site.getClass();
+            return new ConstructionSiteTarget(
+                    ((Number) type.getMethod("uid").invoke(site)).intValue(),
+                    ((Number) type.getMethod("y").invoke(site)).intValue(),
+                    ((Number) type.getMethod("sy").invoke(site)).intValue());
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     static final UnitSelection SEL = new UnitSelection();
     private static final CommandSelection TYPED_SELECTION = new CommandSelection();
     static final CameraRig RIG = new CameraRig();
@@ -807,7 +824,7 @@ public final class CommandMode {
                         ? blockHit.getBlockPos().getX() : net.minecraft.util.Mth.floor(cursor.point().x);
                 int blockZ = hitResult instanceof BlockHitResult blockHit
                         ? blockHit.getBlockPos().getZ() : net.minecraft.util.Mth.floor(cursor.point().z);
-                SettlePreviewRenderer.Site site = SettlePreviewRenderer.siteAtColumn(blockX, blockZ);
+                ConstructionSiteTarget site = constructionSiteAtColumn(blockX, blockZ);
                 if (site != null) {
                     event.setCanceled(true);
                     event.setSwingHand(false);
