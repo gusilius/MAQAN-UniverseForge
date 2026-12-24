@@ -83,7 +83,8 @@ public final class SettlePreviewRenderer {
 
     public static String settingsLabel() {
         loadSettings();
-        return "Призрак " + ghostAlpha + "% · помехи " + obstacleAlpha + "% · палитра " + (palette + 1);
+        return "Призрак " + (ghostAlpha * 100 / 255) + "% · помехи " + (obstacleAlpha * 100 / 255)
+                + "% · палитра " + (palette + 1);
     }
 
     public static void cycleGhostAlpha() {
@@ -144,8 +145,8 @@ public final class SettlePreviewRenderer {
         if (!(mc.hitResult instanceof BlockHitResult blockHit) || mc.hitResult.getType() != HitResult.Type.BLOCK) return;
 
         BlockPos anchor = blockHit.getBlockPos();
-        int baseY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                anchor.getX(), anchor.getZ()) - 1 + current.heightOffset();
+        int baseY = anchor.getY() + (blockHit.getDirection() == net.minecraft.core.Direction.UP ? 1 : 0)
+                + current.heightOffset();
         int minX = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getX(), current.sx());
         int minZ = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getZ(), current.sz());
         var cameraPos = event.getCamera().getPosition();
