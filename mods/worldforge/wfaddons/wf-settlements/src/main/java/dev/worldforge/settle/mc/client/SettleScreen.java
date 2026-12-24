@@ -387,7 +387,6 @@ public class SettleScreen extends Screen {
             assignY += 17;
             activeBuilds++;
         }
-remove old unassign
     }
 
     // ------------------------------------------------------------------ Строить
