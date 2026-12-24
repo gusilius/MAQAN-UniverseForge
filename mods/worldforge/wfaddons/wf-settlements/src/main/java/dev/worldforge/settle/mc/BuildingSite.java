@@ -59,7 +59,7 @@ public final class BuildingSite {
                 // Restore only workers that are still assigned to this site; a later
                 // legitimate reassignment always wins over an old borrowed-worker record.
                 releaseBuilderCrew(c, e.getKey(), e.getValue());
-                releaseExternalConstructionCrew(lv, c, c.s.building(e.getKey()), e.getValue());
+                releaseExternalConstructionCrew(lv, c, e.getKey(), e.getValue());
                 demolish(lv, e.getValue());
                 it.remove();
             }
@@ -240,7 +240,7 @@ public final class BuildingSite {
                 b.status = b.paused ? "пауза" : (b.def.produces() ? "работает" : "готово");
                 site.physicalPending = false;
                 releaseBuilderCrew(c, b);
-                releaseExternalConstructionCrew(lv, c, b, site);
+                releaseExternalConstructionCrew(lv, c, b.uid, site);
             }
         }
     }
@@ -986,16 +986,16 @@ public final class BuildingSite {
         } catch (ReflectiveOperationException | RuntimeException unavailable) { return 0.0D; }
     }
 
-    private static void releaseExternalConstructionCrew(ServerLevel level, Colony colony, Building building, Colony.Site site) {
+    private static void releaseExternalConstructionCrew(ServerLevel level, Colony colony, int buildingUid, Colony.Site site) {
         if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_troops") || site == null) return;
         try {
             Class<?> api = Class.forName("dev.worldforge.troops.mc.ExternalMobController");
             api.getMethod("releaseConstructionSite", ServerLevel.class, String.class, String.class, int.class,
                     BlockPos.class, int.class, int.class, int.class)
-                    .invoke(null, level, colony.owner, colony.s.id, building.uid,
+                    .invoke(null, level, colony.owner, colony.s.id, buildingUid,
                             new BlockPos(site.x, site.y, site.z), site.sx, site.sy, site.sz);
-        } catch (ReflectiveOperationException | RuntimeException failure) {
-            level.getServer().getLogger().error("Failed to release external construction crew for site {}", building.uid, failure);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // The troops addon is optional; construction cleanup must never crash settlement ticking.
         }
     }
 
