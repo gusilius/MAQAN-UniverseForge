@@ -257,8 +257,7 @@ public final class SettleCommands {
                                                             Colony.Site site = target == null ? null : col.sites.get(target.uid);
                                                             if (target == null)
                                                                 throw new Settlement.OrderException("Под курсором нет здания или строительного призрака");
-                                                            boolean physicalConstruction = target.state != Building.State.DONE
-                                                                    && site != null && site.physicalPending;
+                                                            boolean physicalConstruction = site != null && site.physicalPending;
                                                             if (target.state != Building.State.DONE && !physicalConstruction)
                                                                 throw new Settlement.OrderException("Строительная площадка ещё не готова к физическому назначению");
                                                             String[] raw = StringArgumentType.getString(c, "workers").split(",", -1);
