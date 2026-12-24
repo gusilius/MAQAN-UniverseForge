@@ -39,6 +39,10 @@ public class SettleWand extends Item {
         return d == null ? new ArrayList<>() : new ArrayList<>(d.buildings.keySet());
     }
 
+    static int heightOffset(ItemStack st) {
+        return Math.max(-64, Math.min(64, st.hasTag() ? st.getTag().getInt("height_offset") : 0));
+    }
+
     static String selected(ItemStack st) {
         List<String> ids = ids();
         if (ids.isEmpty()) return "";
@@ -98,7 +102,8 @@ public class SettleWand extends Item {
         }
         String def = selected(wand);
         int rotation = Math.floorMod(wand.getOrCreateTag().getInt("rotation"), 4);
-        int baseY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) - 1;
+        int baseY = sl.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) - 1
+                + heightOffset(wand);
         String payload = def + "|" + pos.getX() + "|" + baseY + "|" + pos.getZ() + "|" + rotation;
         var task = executeWandAction(sp, c, "settlement.wand_place", payload,
                 (req, attempt) -> {
@@ -161,7 +166,8 @@ public class SettleWand extends Item {
         int rotation = Math.floorMod(stack.getOrCreateTag().getInt("rotation"), 4);
         Blueprints.Plan plan = Blueprints.rotate(Blueprints.get(player.serverLevel(), definition), rotation);
         String dimension = player.serverLevel().dimension().location().toString();
-        String signature = id + "|" + rotation + "|" + dimension + "|"
+        int heightOffset = heightOffset(stack);
+        String signature = id + "|" + rotation + "|" + heightOffset + "|" + dimension + "|"
                 + (plan == null ? "missing" : plan.sx() + "x" + plan.sy() + "x" + plan.sz()
                 + "|" + plan.blocks().hashCode() + "|" + plan.error());
         var tag = stack.getOrCreateTag();
@@ -169,6 +175,7 @@ public class SettleWand extends Item {
         tag.putString("wf_preview_sig", signature);
         java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("dimension", dimension); payload.put("def", id); payload.put("rotation", rotation);
+        payload.put("height_offset", heightOffset);
         payload.put("sx", plan == null ? 0 : plan.sx()); payload.put("sy", plan == null ? 0 : plan.sy());
         payload.put("sz", plan == null ? 0 : plan.sz()); payload.put("error", plan == null ? "Чертёж не загружен" : plan.error());
         java.util.List<Object> cells = new java.util.ArrayList<>();
