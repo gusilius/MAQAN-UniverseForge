@@ -386,6 +386,9 @@ public final class BuildingSite {
                 double dx = colony.cx + resident.x - (pos.getX() + 0.5D);
                 double dz = colony.cz + resident.z - (pos.getZ() + 0.5D);
                 double distance = dx * dx + dz * dz;
+                // A worker explicitly sent to this ghost receives first refusal for a
+                // compatible clearance task; autonomous selection remains nearest-first.
+                if (site.preferredWorkers.contains(resident.id)) distance -= 1.0E12D;
                 if (distance < best) {
                     best = distance;
                     selected = resident;
