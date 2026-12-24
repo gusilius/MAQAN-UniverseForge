@@ -312,7 +312,7 @@ public final class SettleCommands {
                                                             if (source.getPosition().distanceToSqr(pos.getCenter()) > 64.0D
                                                                     || !source.getLevel().isLoaded(pos))
                                                                 throw new Settlement.OrderException("Физическая площадка вне досягаемости или чанк не загружен");
-                                                            Building target = col.buildingAt(x, z);
+                                                            Building target = col.buildingAt(x, y, z);
                                                             Colony.Site site = target == null ? null : col.sites.get(target.uid);
                                                             if (target == null)
                                                                 throw new Settlement.OrderException("Под курсором нет здания или строительного призрака");
