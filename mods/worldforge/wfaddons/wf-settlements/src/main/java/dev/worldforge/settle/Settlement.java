@@ -19,6 +19,9 @@ public final class Settlement {
     /** Persisted departures bridge settlement population changes to the canonical Character registry. */
     public record WorkerDeparture(String personId, String name, String reason) { }
     public final List<WorkerDeparture> departures = new ArrayList<>();
+    /** Durable death tombstones remain visible until the ruler explicitly clears them. */
+    public record WorkerDeath(int workerId, String personId, String name, int buildingId, String reason, long worldMinute) { }
+    public final List<WorkerDeath> workerDeaths = new ArrayList<>();
     /** Durable idempotency receipts for autonomous placement requests. */
     private final Map<String, String> placementReceipts = new TreeMap<>();
 
@@ -1004,10 +1007,48 @@ public final class Settlement {
         });
     }
 
+    private void recordWorkerDeath(Worker worker, String reason) {
+        if (worker == null) return;
+        String personId = worker.person == null ? "" : worker.person;
+        if (workerDeaths.stream().noneMatch(death -> death.workerId() == worker.id
+                || (!personId.isBlank() && personId.equals(death.personId())))) {
+            workerDeaths.add(new WorkerDeath(worker.id, personId,
+                    worker.name == null ? "" : worker.name, Math.max(0, worker.building),
+                    reason == null || reason.isBlank() ? "death:unknown" : reason, worldMinute()));
+            if (workerDeaths.size() > 2048) workerDeaths.remove(0);
+        }
+    }
+
     private void removeWorker(Worker worker, String reason) {
         if (worker == null || !workers.remove(worker)) return;
+        if (reason != null && reason.startsWith("death:")) recordWorkerDeath(worker, reason);
         departures.add(new WorkerDeparture(worker.person == null ? "" : worker.person,
                 worker.name == null ? "" : worker.name, reason));
+    }
+
+    /** Atomically records a canonical Character death and removes its settlement job projection. */
+    public boolean recordWorkerDeathProjectionByPerson(String personId, String reason) {
+        if (personId == null || personId.isBlank()) return false;
+        return mutate(() -> {
+            for (Worker worker : new ArrayList<>(workers)) {
+                if (!personId.equals(worker.person)) continue;
+                recordWorkerDeath(worker, reason);
+                workers.remove(worker);
+                markMutation();
+                return true;
+            }
+            return workerDeaths.stream().anyMatch(death -> personId.equals(death.personId()));
+        });
+    }
+
+    /** Manual acknowledgement removes only the historical notification, never a living resident. */
+    public boolean clearWorkerDeath(int workerId) {
+        if (workerId <= 0) return false;
+        return mutate(() -> {
+            boolean changed = workerDeaths.removeIf(death -> death.workerId() == workerId);
+            if (changed) markMutation();
+            return changed;
+        });
     }
 
     /** Removes a worker by canonical Character ID and persists the reason for lifecycle reconciliation. */
@@ -2434,6 +2475,15 @@ public final class Settlement {
             ds.add(m);
         }
         root.put("departures", ds);
+        List<Object> deaths = new ArrayList<>();
+        for (WorkerDeath death : workerDeaths) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("worker_id", death.workerId()); m.put("person", death.personId());
+            m.put("name", death.name()); m.put("building", death.buildingId());
+            m.put("reason", death.reason()); m.put("world_minute", death.worldMinute());
+            deaths.add(m);
+        }
+        root.put("worker_deaths", deaths);
         root.put("placement_receipts", new TreeMap<>(placementReceipts));
         root.put("log", new ArrayList<Object>(log));
         return root;
@@ -2588,6 +2638,19 @@ public final class Settlement {
             String name = m.get("name") instanceof String v ? v : "";
             String reason = m.get("reason") instanceof String v ? v : "migration:legacy";
             s.departures.add(new WorkerDeparture(person, name, reason));
+        }
+        if (root.get("worker_deaths") instanceof List<?> deaths) for (Object o : deaths) {
+            if (!(o instanceof Map<?, ?> m) || !(m.get("worker_id") instanceof Number workerId)) continue;
+            String person = m.get("person") instanceof String value ? value : "";
+            String name = m.get("name") instanceof String value ? value : "";
+            int building = m.get("building") instanceof Number value ? Math.max(0, value.intValue()) : 0;
+            String reason = m.get("reason") instanceof String value ? value : "death:legacy";
+            long minute = m.get("world_minute") instanceof Number value ? Math.max(0L, value.longValue()) : 0L;
+            if (workerId.intValue() > 0 && reason.startsWith("death:")
+                    && s.workerDeaths.stream().noneMatch(existing -> existing.workerId() == workerId.intValue()
+                    || (!person.isBlank() && person.equals(existing.personId()))))
+                s.workerDeaths.add(new WorkerDeath(workerId.intValue(), person, name, building, reason, minute));
+            if (s.workerDeaths.size() >= 2048) break;
         }
         for (Object o : (List<Object>) root.get("log")) s.log.add((String) o);
         s.syncAllResourceMirrors();
