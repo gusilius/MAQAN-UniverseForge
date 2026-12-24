@@ -26,8 +26,8 @@ import java.util.Map;
 /** Server-authored block-by-block preview for the existing settlement wand. */
 public final class SettlePreviewRenderer {
     private record Cell(int x, int y, int z, BlockState state) {}
-    private record Preview(String dimension, int sx, int sy, int sz, List<Cell> cells) {}
-    private static volatile Preview preview = new Preview("", 0, 0, 0, List.of());
+    private record Preview(String dimension, int sx, int sy, int sz, int heightOffset, List<Cell> cells) {}
+    private static volatile Preview preview = new Preview("", 0, 0, 0, 0, List.of());
 
     private SettlePreviewRenderer() {}
 
@@ -39,6 +39,7 @@ public final class SettlePreviewRenderer {
             if (mc.level == null) return;
             String dimension = String.valueOf(root.getOrDefault("dimension", ""));
             int sx = number(root.get("sx")), sy = number(root.get("sy")), sz = number(root.get("sz"));
+            int heightOffset = Math.max(-64, Math.min(64, number(root.get("height_offset"))));
             List<Cell> cells = new ArrayList<>();
             Object raw = root.get("blocks");
             if (raw instanceof List<?> blocks) for (Object value : blocks) {
@@ -50,9 +51,9 @@ public final class SettlePreviewRenderer {
                 cells.add(new Cell(number(row.get("x")), number(row.get("y")),
                         number(row.get("z")), state));
             }
-            preview = new Preview(dimension, sx, sy, sz, List.copyOf(cells));
+            preview = new Preview(dimension, sx, sy, sz, heightOffset, List.copyOf(cells));
         } catch (Exception error) {
-            preview = new Preview("", 0, 0, 0, List.of());
+            preview = new Preview("", 0, 0, 0, 0, List.of());
             dev.worldforge.settle.mc.SettleMod.LOGGER.warn("wf_settle: preview decode failed: {}", error.toString());
         }
     }
@@ -71,7 +72,7 @@ public final class SettlePreviewRenderer {
 
         BlockPos anchor = blockHit.getBlockPos();
         int baseY = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                anchor.getX(), anchor.getZ()) - 1;
+                anchor.getX(), anchor.getZ()) - 1 + current.heightOffset();
         int minX = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getX(), current.sx());
         int minZ = dev.worldforge.settle.mc.Blueprints.anchorMin(anchor.getZ(), current.sz());
         var cameraPos = event.getCamera().getPosition();
