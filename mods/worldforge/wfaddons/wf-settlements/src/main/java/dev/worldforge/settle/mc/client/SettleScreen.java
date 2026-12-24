@@ -42,6 +42,7 @@ public class SettleScreen extends Screen {
     private List<String> raceNames = new ArrayList<>(), cultureNames = new ArrayList<>();
     private java.util.Map<Integer, String> constructionStatus = new java.util.LinkedHashMap<>();
     private java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> clearanceTasks = new java.util.LinkedHashMap<>();
+    private List<java.util.Map<String, Object>> workerDeaths = new ArrayList<>();
     private double mapOriginX, mapOriginY, mapScale;
     private int mapAreaX, mapAreaY, mapAreaW, mapAreaH;
     private final List<Object[]> hits = new ArrayList<>();   // {x,y,w,h,Runnable,title,tipLines}
@@ -65,6 +66,9 @@ public class SettleScreen extends Screen {
     }
     public void setClearanceTasks(java.util.Map<Integer, java.util.List<java.util.Map<String, Object>>> tasks) {
         this.clearanceTasks = tasks == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(tasks);
+    }
+    public void setWorkerDeaths(List<java.util.Map<String, Object>> deaths) {
+        this.workerDeaths = deaths == null ? new ArrayList<>() : new ArrayList<>(deaths);
     }
 
     private java.util.List<dev.worldforge.settle.CityRow> cities = new ArrayList<>();
@@ -276,6 +280,27 @@ public class SettleScreen extends Screen {
             cy += 11;
         }
         WFUi.bevel(g, rx, top, rw, h, true);
+        int deathY = top + 6;
+        if (!workerDeaths.isEmpty()) {
+            g.drawString(font, "ПОГИБШИЕ РАБОЧИЕ · " + workerDeaths.size(), rx + 8, deathY, WFUi.BAD);
+            deathY += 13;
+            int shownDeaths = 0;
+            for (java.util.Map<String, Object> death : workerDeaths) {
+                if (shownDeaths++ >= 3) break;
+                int workerId = death.get("worker_id") instanceof Number n ? n.intValue() : 0;
+                int buildingId = death.get("building") instanceof Number n ? n.intValue() : 0;
+                String name = death.get("name") instanceof String value ? value : "Рабочий #" + workerId;
+                String label = "#" + workerId + " " + name + (buildingId > 0 ? " · площадка #" + buildingId : "");
+                g.drawString(font, font.plainSubstrByWidth(label, Math.max(60, rw - 92)), rx + 8, deathY + 3, WFUi.BAD);
+                btn(g, rx + rw - 78, deathY, 70, "Очистить", true, mx, my,
+                        () -> cmd.accept("wfsettle deaths clear " + workerId),
+                        "Удалить только историческую запись. Новый житель не создаётся.");
+                deathY += 15;
+            }
+            if (workerDeaths.size() > 3)
+                g.drawString(font, "Ещё записей: " + (workerDeaths.size() - 3), rx + 8, deathY, WFUi.MUTED);
+            deathY += 4;
+        }
         String[] heads = {"РЕСУРС", "ЗАПАС", "ДОБЫЧА", "РАСХОД", "ИТОГО/МИН"};
         int[] col = {rx + 8, rx + 92, rx + 196, rx + 250, rx + 296};
         for (int i = 0; i < heads.length; i++) g.drawString(font, heads[i], col[i], top + 6, WFUi.GOLD_DIM);
