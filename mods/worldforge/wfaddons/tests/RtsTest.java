@@ -208,7 +208,7 @@ public class RtsTest {
         Selection q = new Selection();
         q.set(List.of(1, 2));
         r = Orders.rightClick(q, g, Target.building(farm.uid, 20, 0), null);
-        ok(r.ok && r.commands.equals(List.of("wfsettle assign 1 " + farm.uid, "wfsettle assign 2 " + farm.uid)),
+        ok(r.ok && r.commands.equals(List.of("wfsettle queue-builder 1 " + farm.uid, "wfsettle queue-builder 2 " + farm.uid)),
                 "ПКМ: универсальные рабочие получают приказ строить без переучивания: " + r.commands);
         apply(g, null, r);
         ok(g.worker(1).profession.equals("laborer") && g.worker(1).workRole().equals("builder"),
