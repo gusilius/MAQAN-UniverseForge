@@ -32,6 +32,13 @@ import java.util.Properties;
 public final class SettlePreviewRenderer {
     private record Cell(int x, int y, int z, BlockState state) {}
     private record Preview(String dimension, int sx, int sy, int sz, int heightOffset, List<Cell> cells) {}
+    public record Site(int uid, String name, String state, int progress, int placed, int total,
+                       int builders, int x, int y, int z, int sx, int sy, int sz, boolean paused) {
+        public AABB bounds() { return new AABB(x, y, z, x + sx, y + sy, z + sz); }
+    }
+    private static volatile List<Site> sites = List.of();
+    private static volatile Site hoveredSite;
+    private static volatile net.minecraft.world.phys.Vec3 hoveredPoint;
     private static volatile Preview preview = new Preview("", 0, 0, 0, 0, List.of());
     private static final Object SETTINGS_LOCK = new Object();
     private static final Path SETTINGS_FILE = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get()
@@ -134,10 +141,80 @@ public final class SettlePreviewRenderer {
 
     private static int number(Object value) { return value instanceof Number n ? n.intValue() : 0; }
 
+    @SuppressWarnings("unchecked")
+    public static void acceptSites(String payload) {
+        try {
+            Map<String, Object> root = (Map<String, Object>) Json.parse(payload);
+            Object raw = root.get("construction_sites");
+            List<Site> next = new ArrayList<>();
+            if (raw instanceof List<?> rows) for (Object value : rows) {
+                if (!(value instanceof Map<?, ?> row)) continue;
+                int sx = Math.max(1, number(row.get("sx"))), sy = Math.max(1, number(row.get("sy")));
+                int sz = Math.max(1, number(row.get("sz")));
+                next.add(new Site(number(row.get("uid")),
+                        String.valueOf(row.getOrDefault("name", "Здание")),
+                        String.valueOf(row.getOrDefault("state", "—")),
+                        number(row.get("progress")), number(row.get("placed")), number(row.get("total")),
+                        number(row.get("builders")), number(row.get("x")), number(row.get("y")),
+                        number(row.get("z")), sx, sy, sz, Boolean.TRUE.equals(row.get("paused"))));
+            }
+            sites = List.copyOf(next);
+        } catch (RuntimeException error) {
+            dev.worldforge.settle.mc.SettleMod.LOGGER.warn("wf_settle: site snapshot decode failed: {}", error.toString());
+        }
+    }
+
+    public static Site hoveredSite() { return hoveredSite; }
+
+    public static void updateHover() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || mc.screen != null) {
+            hoveredSite = null; hoveredPoint = null; return;
+        }
+        net.minecraft.world.phys.Vec3 start = mc.player.getEyePosition(1.0F);
+        net.minecraft.world.phys.Vec3 end = start.add(mc.player.getViewVector(1.0F).scale(8.0D));
+        Site best = null;
+        net.minecraft.world.phys.Vec3 bestPoint = null;
+        double bestDistance = Double.MAX_VALUE;
+        String dimension = mc.level.dimension().location().toString();
+        for (Site site : sites) {
+            if (!site.bounds().intersects(new AABB(start, end).inflate(0.01D))) continue;
+            var hit = site.bounds().clip(start, end);
+            if (hit.isEmpty()) continue;
+            double distance = start.distanceToSqr(hit.get());
+            if (distance < bestDistance) { best = site; bestPoint = hit.get(); bestDistance = distance; }
+        }
+        hoveredSite = best;
+        hoveredPoint = bestPoint;
+    }
+
+    public static void clickHoveredSite() {
+        Site site = hoveredSite;
+        net.minecraft.world.phys.Vec3 point = hoveredPoint;
+        if (site == null || point == null) return;
+        dev.worldforge.mod.client.ClientViews.command("wfsettle inspect "
+                + net.minecraft.util.Mth.floor(point.x) + " "
+                + net.minecraft.util.Mth.floor(point.y) + " "
+                + net.minecraft.util.Mth.floor(point.z));
+    }
+
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.hitResult == null) return;
+        if (mc.level == null || mc.player == null) return;
+        Site selected = hoveredSite;
+        if (selected != null) {
+            var camera = event.getCamera().getPosition();
+            PoseStack highlightPose = event.getPoseStack();
+            highlightPose.pushPose();
+            highlightPose.translate(-camera.x, -camera.y, -camera.z);
+            VertexConsumer outline = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
+            AABB bounds = selected.bounds().inflate(0.025D);
+            LevelRenderer.renderLineBox(highlightPose, outline, bounds, 1.0F, 0.82F, 0.25F, 1.0F);
+            mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
+            highlightPose.popPose();
+        }
+        if (mc.hitResult == null) return;
         if (!(mc.player.getMainHandItem().getItem() instanceof SettleWand)
                 && !(mc.player.getOffhandItem().getItem() instanceof SettleWand)) return;
         Preview current = preview;
