@@ -97,6 +97,10 @@ public final class SettleClient {
         }
         private int number(String key) { return data.get(key) instanceof Number n ? n.intValue() : 0; }
         @Override public boolean isPauseScreen() { return false; }
+        @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+            if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) { this.onClose(); return true; }
+            return super.keyPressed(keyCode, scanCode, modifiers);
+        }
         @Override public void render(net.minecraft.client.gui.GuiGraphics g, int mx, int my, float pt) {
             this.renderBackground(g);
             panelW = Math.min(360, this.width - 24);
