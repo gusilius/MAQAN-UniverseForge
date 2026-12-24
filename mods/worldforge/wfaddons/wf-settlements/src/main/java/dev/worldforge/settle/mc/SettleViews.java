@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.WFNet;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Defs;
+import dev.worldforge.settle.Settlement;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
