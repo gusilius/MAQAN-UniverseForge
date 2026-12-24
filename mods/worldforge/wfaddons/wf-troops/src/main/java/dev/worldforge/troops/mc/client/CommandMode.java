@@ -8,6 +8,7 @@ import dev.worldforge.troops.Projection;
 import dev.worldforge.troops.Squads;
 import dev.worldforge.troops.UnitSelection;
 import dev.worldforge.troops.mc.OrderPacket;
+import dev.worldforge.settle.mc.client.SettlePreviewRenderer;
 import dev.worldforge.troops.mc.TroopEntity;
 import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.CameraType;
@@ -797,6 +798,24 @@ public final class CommandMode {
                 send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.ATTACK.ordinal(),
                         0, 0, target.getUUID().toString(), false, 0));
                 return;
+            }
+            // A selected crew can be sent to the persistent construction ghost from
+            // first-person command mode as well as the RTS map. Vanilla interaction is
+            // consumed only when a known site footprint is actually under the cursor.
+            if (cursor != null && cursor.point() != null && !selected().isEmpty()) {
+                int blockX = hitResult instanceof BlockHitResult blockHit
+                        ? blockHit.getBlockPos().getX() : net.minecraft.util.Mth.floor(cursor.point().x);
+                int blockZ = hitResult instanceof BlockHitResult blockHit
+                        ? blockHit.getBlockPos().getZ() : net.minecraft.util.Mth.floor(cursor.point().z);
+                SettlePreviewRenderer.Site site = SettlePreviewRenderer.siteAtColumn(blockX, blockZ);
+                if (site != null) {
+                    event.setCanceled(true);
+                    event.setSwingHand(false);
+                    int targetY = site.y() + Math.max(0, site.sy() / 2);
+                    send(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, selected(), 0,
+                            blockX + 0.5D, blockZ + 0.5D, Integer.toString(site.uid()), false, targetY));
+                    return;
+                }
             }
             // Explicit first-person command mode assigns RMB to movement orders.
             // Outside this mode, vanilla item/block interaction is untouched.
