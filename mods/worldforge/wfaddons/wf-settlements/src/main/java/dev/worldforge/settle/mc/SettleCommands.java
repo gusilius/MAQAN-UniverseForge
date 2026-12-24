@@ -40,6 +40,33 @@ public final class SettleCommands {
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(c -> found(c.getSource(), StringArgumentType.getString(c, "name")))))
                 .then(Commands.literal("list").executes(c -> list(c.getSource())))
                 .then(Commands.literal("info").executes(c -> info(c.getSource())))
+                .then(Commands.literal("inspect")
+                        .then(Commands.argument("x", IntegerArgumentType.integer())
+                                .then(Commands.argument("y", IntegerArgumentType.integer())
+                                        .then(Commands.argument("z", IntegerArgumentType.integer()).executes(c -> {
+                                            var player = c.getSource().getPlayer();
+                                            if (player == null) return 0;
+                                            int x = IntegerArgumentType.getInteger(c, "x");
+                                            int y = IntegerArgumentType.getInteger(c, "y");
+                                            int z = IntegerArgumentType.getInteger(c, "z");
+                                            Colony colony = SettleMod.nearest(player.serverLevel(), x, z);
+                                            if (colony == null) return 0;
+                                            Building selected = null;
+                                            for (Building candidate : colony.s.buildings) {
+                                                Colony.Site site = colony.sites.get(candidate.uid);
+                                                int minX = site == null ? colony.worldX(candidate) - candidate.def.sizeX / 2 : site.x;
+                                                int minY = site == null ? player.serverLevel().getMinBuildHeight() : site.y;
+                                                int minZ = site == null ? colony.worldZ(candidate) - candidate.def.sizeZ / 2 : site.z;
+                                                int sx = site == null ? candidate.def.sizeX : site.sx;
+                                                int sy = site == null ? player.serverLevel().getMaxBuildHeight() - minY : site.sy;
+                                                int sz = site == null ? candidate.def.sizeZ : site.sz;
+                                                if (x >= minX && x < minX + sx && y >= minY && y < minY + sy
+                                                        && z >= minZ && z < minZ + sz) { selected = candidate; break; }
+                                            }
+                                            if (selected == null) return 0;
+                                            SettleViews.sendBuildingInfo((net.minecraft.server.level.ServerPlayer) player, colony, selected);
+                                            return 1;
+                                        }))))
                 .then(Commands.literal("recruit")
                         .then(Commands.argument("template", StringArgumentType.word())
                                 .executes(c -> recruit(c.getSource(), StringArgumentType.getString(c, "template")))))
