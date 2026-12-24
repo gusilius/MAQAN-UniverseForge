@@ -209,6 +209,7 @@ public final class SettleViews {
             Building building = c.s.building(entry.getKey());
             if (building == null) continue;
             Colony.Site site = entry.getValue();
+            if (!site.physicalPending) continue;
             Blueprints.Plan plan = colonyLevel == null ? null : Blueprints.get(colonyLevel, building.def);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("uid", entry.getKey());
