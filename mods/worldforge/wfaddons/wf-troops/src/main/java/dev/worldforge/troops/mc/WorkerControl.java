@@ -98,26 +98,55 @@ final class WorkerControl {
                     && (resident.assignedProfession == null || resident.assignedProfession.isBlank())
                     && resident.lifeAction.isBlank();
             if (resident.canPerform("builder")) {
-                if (resident.building != 0) {
-                    Building oldJob = colony.s.building(resident.building);
-                    if (oldJob == null) { rejected++; continue; }
-                    if (oldJob.state == Building.State.DONE) {
-                        site.borrowedWorkers.putIfAbsent(resident.id, new Colony.Site.BorrowedAssignment(
-                                resident.building, resident.assignedProfession, resident.status));
-                        resident.building = 0;
-                        resident.assignedProfession = "";
+                int previousUid = resident.building;
+                Building oldJob = previousUid == 0 ? null : colony.s.building(previousUid);
+                Colony.Site previousSite = previousUid == 0 ? null : colony.sites.get(previousUid);
+                if (previousUid != 0 && oldJob == null) { rejected++; continue; }
+                if (previousUid == building.uid) {
+                    resident.constructionQueue.remove(Integer.valueOf(building.uid));
+                    resident.assignedProfession = "builder";
+                    resident.status = "уже работает на этой площадке";
+                } else if (previousUid != 0 && oldJob.state == Building.State.DONE
+                        && (previousSite == null || !previousSite.physicalPending)) {
+                    // Borrow an ordinary completed workplace, but never detach a builder
+                    // from another active physical site without preserving that site in queue.
+                    site.borrowedWorkers.putIfAbsent(resident.id, new Colony.Site.BorrowedAssignment(
+                            previousUid, resident.assignedProfession, resident.status));
+                    resident.building = building.uid;
+                    resident.assignedProfession = "builder";
+                    resident.manualReturnBuilding = 0;
+                    resident.status = "назначен на строительную площадку #" + building.uid;
+                } else if (packet.queue()) {
+                    if (!resident.constructionQueue.contains(building.uid)) {
+                        if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
+                            rejected++; continue;
+                        }
+                        if (previousUid != 0 && previousSite != null && previousSite.physicalPending
+                                && !resident.constructionQueue.contains(previousUid)) {
+                            if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
+                                rejected++; continue;
+                            }
+                            resident.constructionQueue.addFirst(previousUid);
+                        }
+                        resident.constructionQueue.addLast(building.uid);
                     }
+                    resident.status = "ожидает строительную площадку #" + building.uid;
+                } else {
+                    if (previousUid != 0 && previousSite != null && previousSite.physicalPending
+                            && !resident.constructionQueue.contains(previousUid)) {
+                        if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
+                            rejected++; continue;
+                        }
+                        resident.constructionQueue.addFirst(previousUid);
+                    }
+                    resident.building = building.uid;
+                    resident.assignedProfession = "builder";
+                    resident.manualReturnBuilding = 0;
+                    resident.status = "срочно перенаправлен на площадку #" + building.uid;
                 }
                 site.releasedWorkers.remove(resident.id);
-                try {
-                    // Shift+RMB is an urgent redirect; a normal RMB appends the ghost
-                    // to the worker's existing physical-construction queue.
-                    colony.s.queueBuilder(resident.id, building.uid, packet.queue());
-                    site.preferredWorkers.remove(resident.id);
-                    builders++;
-                } catch (RuntimeException invalidAssignment) {
-                    rejected++;
-                }
+                site.preferredWorkers.remove(resident.id);
+                builders++;
             } else if (idleForSpecialty && (resident.canPerform("lumberjack")
                     || resident.canPerform("stonemason") || resident.canPerform("miner"))) {
                 site.preferredWorkers.add(resident.id);
