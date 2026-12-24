@@ -66,7 +66,7 @@ public final class SettleCommands {
                                             if (selected == null) return 0;
                                             SettleViews.sendBuildingInfo((net.minecraft.server.level.ServerPlayer) player, colony, selected);
                                             return 1;
-                                        }))))
+                                        })))))
                 .then(Commands.literal("recruit")
                         .then(Commands.argument("template", StringArgumentType.word())
                                 .executes(c -> recruit(c.getSource(), StringArgumentType.getString(c, "template")))))
