@@ -393,6 +393,29 @@ public final class SettleCommands {
                                             col.s.unassign(w);
                                             return "Рабочий #" + w + " снят с объекта, очередь очищена, назначение освобождено";
                         }))))
+                .then(Commands.literal("death").requires(SettleCommands::op)
+                        .then(Commands.literal("replace")
+                                .then(Commands.argument("dead_worker", IntegerArgumentType.integer(1))
+                                        .then(Commands.argument("replacement_worker", IntegerArgumentType.integer(1))
+                                                .executes(c -> order(c, col -> {
+                                                    int deadId = IntegerArgumentType.getInteger(c, "dead_worker");
+                                                    int replacementId = IntegerArgumentType.getInteger(c, "replacement_worker");
+                                                    Settlement.WorkerDeath death = col.s.workerDeaths.stream()
+                                                            .filter(row -> row.workerId() == deadId).findFirst()
+                                                            .orElseThrow(() -> new Settlement.OrderException("Запись о гибели рабочего #" + deadId + " не найдена"));
+                                                    Worker replacement = col.s.worker(replacementId);
+                                                    if (replacement == null || !replacement.canPerform("builder")
+                                                            || replacement.building != 0 || replacement.manualOrder
+                                                            || replacement.manualFollow || replacement.manualHauler
+                                                            || !replacement.lifeAction.isBlank() || col.workOrders.containsKey(replacementId))
+                                                        throw new Settlement.OrderException("Замена должна быть живым свободным рабочим, способным строить");
+                                                    Building target = col.s.building(death.buildingId());
+                                                    if (target == null || target.state == Building.State.DONE)
+                                                        throw new Settlement.OrderException("Исходная строительная площадка уже отсутствует или завершена");
+                                                    col.s.queueBuilder(replacementId, target.uid, false);
+                                                    return "Рабочий #" + replacementId + " добавлен в очередь площадки #" + target.uid
+                                                            + ". Историческая запись о гибели #" + deadId + " сохранена.";
+                                                }))))))
                 .then(Commands.literal("deaths").requires(SettleCommands::op)
                         .then(Commands.literal("clear")
                                 .then(Commands.argument("worker", IntegerArgumentType.integer(1)).executes(c -> order(c, col -> {
