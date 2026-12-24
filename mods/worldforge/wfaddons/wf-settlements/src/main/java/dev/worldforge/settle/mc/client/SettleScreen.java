@@ -291,8 +291,17 @@ public class SettleScreen extends Screen {
                 int buildingId = death.get("building") instanceof Number n ? n.intValue() : 0;
                 String name = death.get("name") instanceof String value ? value : "Рабочий #" + workerId;
                 String label = "#" + workerId + " " + name + (buildingId > 0 ? " · площадка #" + buildingId : "");
-                g.drawString(font, font.plainSubstrByWidth(label, Math.max(60, rw - 92)), rx + 8, deathY + 3, WFUi.BAD);
-                btn(g, rx + rw - 78, deathY, 70, "Очистить", true, mx, my,
+                g.drawString(font, font.plainSubstrByWidth(label, Math.max(60, rw - 190)), rx + 8, deathY + 3, WFUi.BAD);
+                Worker replacement = s.workers.stream().filter(candidate -> candidate.canPerform("builder")
+                        && candidate.building == 0 && !candidate.manualOrder && !candidate.manualFollow
+                        && !candidate.manualHauler && candidate.lifeAction.isBlank())
+                        .findFirst().orElse(null);
+                final int replacementId = replacement == null ? 0 : replacement.id;
+                btn(g, rx + rw - 184, deathY, 96, "Назначить замену", replacementId > 0, mx, my,
+                        () -> cmd.accept("wfsettle death replace " + workerId + " " + replacementId),
+                        replacement == null ? "Нет свободного рабочего, подходящего для строительства."
+                                : "Назначить " + replacement.name + " на сохранённую площадку погибшего строителя.");
+                btn(g, rx + rw - 82, deathY, 74, "Очистить", true, mx, my,
                         () -> cmd.accept("wfsettle deaths clear " + workerId),
                         "Удалить только историческую запись. Новый житель не создаётся.");
                 deathY += 15;
