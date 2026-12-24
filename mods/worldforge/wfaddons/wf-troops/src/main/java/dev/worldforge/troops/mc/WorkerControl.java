@@ -52,20 +52,28 @@ final class WorkerControl {
     static ActionResult constructionSite(ServerPlayer player, OrderPacket packet) {
         if (!ModListLoaded.settlements()) return ActionResult.fail("Для строительства нужен wf_settle");
         int x = (int) Math.floor(packet.x()), y = packet.arg(), z = (int) Math.floor(packet.z());
-        Colony colony = SettleMod.nearest(player.serverLevel(), x + 0.5D, z + 0.5D);
-        if (colony == null || !mayControl(player, colony))
-            return ActionResult.fail("Нет прав на строительное поселение");
         if (player.distanceToSqr(x + 0.5D, y + 0.5D, z + 0.5D) > 64.0D)
             return ActionResult.fail("Строительный призрак вне радиуса приказа");
         BlockPos hit = new BlockPos(x, y, z);
         if (!isChunkLoaded(player.serverLevel(), hit))
             return ActionResult.fail("Чанк строительной площадки не загружен");
-        Building building = colony.buildingAt(x, y, z);
-        Colony.Site site = building == null ? null : colony.sites.get(building.uid);
-        if (building == null || site == null || !site.physicalPending
-                || x < site.x || x >= site.x + site.sx || y < site.y || y >= site.y + site.sy
-                || z < site.z || z >= site.z + site.sz)
-            return ActionResult.fail("Под курсором нет активного строительного призрака");
+        Colony colony = null;
+        Building building = null;
+        Colony.Site site = null;
+        String dimension = player.serverLevel().dimension().location().toString();
+        for (Colony candidate : SettleMod.COLONIES.values()) {
+            if (!dimension.equals(candidate.dim) || !mayControl(player, candidate)) continue;
+            Building candidateBuilding = candidate.buildingAt(x, y, z);
+            Colony.Site candidateSite = candidateBuilding == null ? null : candidate.sites.get(candidateBuilding.uid);
+            if (candidateBuilding == null || candidateSite == null || !candidateSite.physicalPending) continue;
+            if (x < candidateSite.x || x >= candidateSite.x + candidateSite.sx
+                    || y < candidateSite.y || y >= candidateSite.y + candidateSite.sy
+                    || z < candidateSite.z || z >= candidateSite.z + candidateSite.sz) continue;
+            colony = candidate; building = candidateBuilding; site = candidateSite;
+            break;
+        }
+        if (colony == null || building == null || site == null)
+            return ActionResult.fail("Под курсором нет доступного активного строительного призрака");
         int builders = 0, specialists = 0, rejected = 0;
         java.util.LinkedHashSet<Integer> resolved = new java.util.LinkedHashSet<>();
         for (String raw : packet.ids()) {
@@ -116,23 +124,21 @@ final class WorkerControl {
                     resident.assignedProfession = "builder";
                     resident.manualReturnBuilding = 0;
                     resident.status = "назначен на строительную площадку #" + building.uid;
-                } else if (packet.queue()) {
-                    if (!resident.constructionQueue.contains(building.uid)) {
-                        if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
-                            rejected++; continue;
-                        }
-                        if (previousUid != 0 && previousSite != null && previousSite.physicalPending
-                                && !resident.constructionQueue.contains(previousUid)) {
-                            if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
-                                rejected++; continue;
-                            }
-                            resident.constructionQueue.addFirst(previousUid);
-                        }
-                        resident.constructionQueue.addLast(building.uid);
+                } else if (packet.queue() && previousUid != 0) {
+                    boolean preserveCurrent = oldJob != null
+                            && (oldJob.state != Building.State.DONE || previousSite != null && previousSite.physicalPending);
+                    boolean addPrevious = preserveCurrent && !resident.constructionQueue.contains(previousUid);
+                    boolean addTarget = !resident.constructionQueue.contains(building.uid);
+                    int requiredSlots = (addPrevious ? 1 : 0) + (addTarget ? 1 : 0);
+                    if (resident.constructionQueue.size() + requiredSlots > Worker.MAX_CONSTRUCTION_SITES) {
+                        rejected++; continue;
                     }
+                    if (addPrevious) resident.constructionQueue.addFirst(previousUid);
+                    if (addTarget) resident.constructionQueue.addLast(building.uid);
                     resident.status = "ожидает строительную площадку #" + building.uid;
                 } else {
-                    if (previousUid != 0 && previousSite != null && previousSite.physicalPending
+                    if (previousUid != 0 && oldJob != null
+                            && (oldJob.state != Building.State.DONE || previousSite != null && previousSite.physicalPending)
                             && !resident.constructionQueue.contains(previousUid)) {
                         if (resident.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) {
                             rejected++; continue;
