@@ -166,6 +166,17 @@ public final class SettlePreviewRenderer {
 
     public static Site hoveredSite() { return hoveredSite; }
 
+    /** RTS ground-click resolver for the complete horizontal footprint of a persistent ghost. */
+    public static Site siteAtColumn(int blockX, int blockZ) {
+        Site best = null;
+        for (Site site : sites) {
+            if (blockX < site.x() || blockX >= site.x() + site.sx()
+                    || blockZ < site.z() || blockZ >= site.z() + site.sz()) continue;
+            if (best == null || site.y() > best.y()) best = site;
+        }
+        return best;
+    }
+
     public static void updateHover() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.screen != null) {
