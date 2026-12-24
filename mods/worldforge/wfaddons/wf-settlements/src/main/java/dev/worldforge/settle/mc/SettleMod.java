@@ -2237,7 +2237,15 @@ public class SettleMod {
                 continue;
             }
             if (person != null && !person.alive) {
-                colony.s.removeWorkerProjectionByPerson(person.globalId);
+                // Preserve a durable tombstone before dropping the live worker projection.
+                // The site keeps its paid blocks/material receipts; ensureBuilder will fill
+                // the vacant slot on the next physical-site tick without reviving this UUID.
+                colony.s.recordWorkerDeathProjectionByPerson(person.globalId, "death:canonical");
+                colony.workOrders.remove(worker.id);
+                for (Colony.Site site : colony.sites.values()) {
+                    site.borrowedWorkers.remove(worker.id);
+                    site.releasedWorkers.remove(worker.id);
+                }
                 continue;
             }
             if (person == null) {
