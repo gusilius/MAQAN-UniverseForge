@@ -560,6 +560,19 @@ public class SettleScreen extends Screen {
                 }, "Открыть редактор пользовательского здания. Сохранение выполняется в папку текущего мира.");
         btn(g, x + bw + 112, top, Math.max(80, cw - bw - 112), "Размещение: физический мир", false, mx, my,
                 () -> {}, "Карта поселения служит обзором. Для свободного размещения используйте молоток на нижней панели: призрак перемещается по реальному рельефу Minecraft под лучом активной камеры.");
+        int previewControlY = top + 34;
+        int previewControlW = Math.max(72, (cw - 8) / 3);
+        btn(g, x, previewControlY, previewControlW, "Призрак −/+",
+                true, mx, my, () -> dev.worldforge.settle.mc.client.SettlePreviewRenderer.cycleGhostAlpha(),
+                "Изменить и сохранить прозрачность модели призрака.");
+        btn(g, x + previewControlW + 4, previewControlY, previewControlW, "Помехи −/+",
+                true, mx, my, () -> dev.worldforge.settle.mc.client.SettlePreviewRenderer.cycleObstacleAlpha(),
+                "Изменить и сохранить прозрачность красной подсветки препятствий.");
+        btn(g, x + (previewControlW + 4) * 2, previewControlY, previewControlW, "Цветовая схема",
+                true, mx, my, () -> dev.worldforge.settle.mc.client.SettlePreviewRenderer.cyclePalette(),
+                "Переключить и сохранить палитру свободных блоков и препятствий.");
+        g.drawString(font, dev.worldforge.settle.mc.client.SettlePreviewRenderer.settingsLabel(),
+                x + 4, previewControlY + 16, WFUi.MUTED);
         if (!selectedBuildDef.isBlank()) {
             g.drawString(font, "Выбрано: " + font.plainSubstrByWidth(selectedBuildDef, Math.max(40, cw - 72)),
                     x + 4, top + h - 18, WFUi.GOLD);
@@ -580,9 +593,9 @@ public class SettleScreen extends Screen {
             String category = cats.get(i);
             String label = category.isEmpty() ? "Все" : category.equals("schematic") ? "Схемы" : Defs.categoryName(category);
             int width = font.width(label) + 14;
-            WFUi.button(g, font, cx, top + 18, width, 14, label, true, i == cat, WFUi.over(mx, my, cx, top + 18, width, 14));
+            WFUi.button(g, font, cx, top + 54, width, 14, label, true, i == cat, WFUi.over(mx, my, cx, top + 18, width, 14));
             final int selectedCategory = i;
-            hit(cx, top + 18, width, 14, () -> { cat = selectedCategory; scroll = 0; }, null, null);
+            hit(cx, top + 54, width, 14, () -> { cat = selectedCategory; scroll = 0; }, null, null);
             cx += width + 3;
         }
         List<Defs.Building> list = new ArrayList<>();
@@ -591,12 +604,12 @@ public class SettleScreen extends Screen {
             if (cats.get(cat).equals("schematic") ? schematic : cats.get(cat).isEmpty() || definition.category.equals(cats.get(cat)))
                 list.add(definition);
         }
-        int cardWidth = (cw - 8) / 2, cardHeight = 58, per = 2 * Math.max(1, (h - 62) / (cardHeight + 4));
+        int cardWidth = (cw - 8) / 2, cardHeight = 58, per = 2 * Math.max(1, (h - 98) / (cardHeight + 4));
         scroll = Math.max(0, Math.min(Math.max(0, (list.size() - 1) / 2 * 2), scroll));
-        int rows = Math.max(1, (h - 62) / (cardHeight + 4));
+        int rows = Math.max(1, (h - 98) / (cardHeight + 4));
         for (int i = scroll; i < list.size() && i < scroll + per; i++) {
             Defs.Building definition = list.get(i);
-            int k = i - scroll, px = x + (k % 2) * (cardWidth + 8), py = top + 36 + (k / 2) * (cardHeight + 4);
+            int k = i - scroll, px = x + (k % 2) * (cardWidth + 8), py = top + 72 + (k / 2) * (cardHeight + 4);
             String error = null;
             for (String requirement : definition.requires) {
                 Defs.Building required = s.defs.buildings.get(requirement);
