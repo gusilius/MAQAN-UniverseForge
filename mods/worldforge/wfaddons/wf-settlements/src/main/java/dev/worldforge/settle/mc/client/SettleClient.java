@@ -180,6 +180,7 @@ public final class SettleClient {
     private static void open(String payload) {
         try {
             Map<String, Object> m = (Map<String, Object>) Json.parse(payload);
+            SettlePreviewRenderer.acceptSites(payload);
             Defs d = new Defs();
             for (Object o : (List<Object>) m.get("defs")) d.add((String) o);
             Settlement s = Settlement.fromJson((String) m.get("s"), d);
