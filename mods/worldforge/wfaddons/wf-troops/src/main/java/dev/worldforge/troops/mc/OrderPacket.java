@@ -49,7 +49,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         for(String id:ids)if(id==null||id.isBlank()||id.length()>40||!unique.add(id))return false;
         if(action<ORDER||action>CONSTRUCTION_SITE)return false;
         if(action==CONSTRUCTION_SITE) {
-            if (ids.isEmpty() || ids.size() > 200 || kind != 0 || queue
+            if (ids.isEmpty() || ids.size() > 200 || kind != 0
                     || !target.matches("[1-9][0-9]{0,8}") || arg < -2048 || arg > 4096
                     || !Double.isFinite(x) || !Double.isFinite(z)
                     || Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000) return false;
