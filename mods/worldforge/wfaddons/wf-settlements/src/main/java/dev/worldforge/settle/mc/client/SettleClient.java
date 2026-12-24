@@ -17,8 +17,21 @@ public final class SettleClient {
     public static void register() {
         ClientViews.register(SettleViews.PANEL, SettleClient::open);
         ClientViews.register(SettleViews.EDITOR_RESULT, SettleClient::editorResult);
+        ClientViews.register("wf_settle:building_info", SettleClient::openBuildingInfo);
         ClientViews.register("wf_settle:preview", SettlePreviewRenderer::accept);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseScroll);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseButton);
+    }
+
+    private static void onMouseButton(net.minecraftforge.client.event.InputEvent.MouseButton.Pre event) {
+        if (event.getAction() != org.lwjgl.glfw.GLFW.GLFW_PRESS || event.getButton() != 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || mc.hitResult == null
+                || mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
+                || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)) return;
+        ClientViews.command("wfsettle inspect " + hit.getBlockPos().getX() + " "
+                + hit.getBlockPos().getY() + " " + hit.getBlockPos().getZ());
+        event.setCanceled(true);
     }
 
     private static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
@@ -29,6 +42,70 @@ public final class SettleClient {
         if (!holdingWand) return;
         ClientViews.command("wfsettle wand height-step " + (event.getScrollDelta() > 0.0D ? 1 : -1));
         event.setCanceled(true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void openBuildingInfo(String payload) {
+        try {
+            Map<String, Object> data = (Map<String, Object>) Json.parse(payload);
+            Minecraft.getInstance().setScreen(new BuildingInfoScreen(data));
+        } catch (RuntimeException error) {
+            dev.worldforge.settle.mc.SettleMod.LOGGER.warn("wf_settle: invalid building info: {}", error.toString());
+        }
+    }
+
+    private static final class BuildingInfoScreen extends net.minecraft.client.gui.screens.Screen {
+        private final Map<String, Object> data;
+        private int panelX, panelY, panelW, panelH;
+        private BuildingInfoScreen(Map<String, Object> data) {
+            super(net.minecraft.network.chat.Component.literal("Информация о здании"));
+            this.data = Map.copyOf(data);
+        }
+        private String value(String key, String fallback) {
+            Object value = data.get(key);
+            return value == null ? fallback : String.valueOf(value);
+        }
+        private int number(String key) { return data.get(key) instanceof Number n ? n.intValue() : 0; }
+        @Override public boolean isPauseScreen() { return false; }
+        @Override public void render(net.minecraft.client.gui.GuiGraphics g, int mx, int my, float pt) {
+            this.renderBackground(g);
+            panelW = Math.min(360, this.width - 24);
+            panelH = Math.min(250, this.height - 24);
+            panelX = (this.width - panelW) / 2; panelY = (this.height - panelH) / 2;
+            g.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xF0182028);
+            g.renderOutline(panelX, panelY, panelW, panelH, 0xFFD0B477);
+            int x = panelX + 12, y = panelY + 12;
+            g.drawString(this.font, value("name", "Здание") + "  #" + value("uid", "?"), x, y, 0xFFFFD477);
+            y += 20;
+            g.drawString(this.font, "Состояние: " + value("state", "—"), x, y, 0xFFE6E6E6); y += 14;
+            g.drawString(this.font, "Работа: " + number("progress") + "% · блоки: "
+                    + number("placed") + "/" + number("total"), x, y, 0xFFE6E6E6); y += 14;
+            g.drawString(this.font, "Бригада: " + number("crew_count") + "/" + number("builders_required"), x, y, 0xFFE6E6E6); y += 16;
+            if (data.get("crew") instanceof List<?> crew) for (Object raw : crew) {
+                if (!(raw instanceof Map<?, ?> worker)) continue;
+                String name = String.valueOf(worker.getOrDefault("name", "Рабочий"));
+                String status = String.valueOf(worker.getOrDefault("status", ""));
+                g.drawString(this.font, this.font.plainSubstrByWidth(name + " · " + status, panelW - 24),
+                        x + 4, y, Boolean.TRUE.equals(worker.get("alive")) ? 0xFFB8D89A : 0xFFFF7777);
+                y += 12;
+                if (y > panelY + panelH - 55) break;
+            }
+            String waiting = value("material_wait", "");
+            if (!waiting.isBlank()) { y += 3; g.drawString(this.font, "Ожидание: " + waiting, x, y, 0xFFFFA45C); }
+            String status = value("status", "");
+            if (!status.isBlank()) g.drawString(this.font, this.font.plainSubstrByWidth(status, panelW - 24),
+                    x, panelY + panelH - 36, 0xFFBFC8D0);
+            super.render(g, mx, my, pt);
+        }
+        @Override public boolean mouseClicked(double mx, double my, int button) {
+            if (button == 0 && (mx < panelX || mx >= panelX + panelW || my < panelY || my >= panelY + panelH)) {
+                this.onClose(); return true;
+            }
+            if (button == 0 && mx >= panelX + panelW - 70 && my >= panelY + panelH - 24) {
+                this.onClose(); return true;
+            }
+            return super.mouseClicked(mx, my, button);
+        }
     }
 
     @SuppressWarnings("unchecked")
