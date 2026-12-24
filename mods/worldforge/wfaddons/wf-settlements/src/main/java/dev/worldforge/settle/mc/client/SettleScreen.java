@@ -563,7 +563,7 @@ public class SettleScreen extends Screen {
         if (!selectedBuildDef.isBlank()) {
             g.drawString(font, "Выбрано: " + font.plainSubstrByWidth(selectedBuildDef, Math.max(40, cw - 72)),
                     x + 4, top + h - 18, WFUi.GOLD);
-            g.drawString(font, "Размещайте в мире через молоток RTS; здесь карта только для обзора.",
+            g.drawString(font, "Колесо: высота ±1 · Shift+ПКМ: поворот · молоток: размещение в мире.",
                     x + 4, top + h - 8, WFUi.MUTED);
         }
 
@@ -625,7 +625,12 @@ public class SettleScreen extends Screen {
                     px + 6, py + 45, error == null ? (selected ? WFUi.GOLD : WFUi.GOOD) : WFUi.BAD);
             final String id = definition.id;
             final boolean canSelect = error == null;
-            hit(px, py, cardWidth, cardHeight, () -> { if (canSelect) selectedBuildDef = id; }, null, null);
+            hit(px, py, cardWidth, cardHeight, () -> {
+                if (canSelect) {
+                    selectedBuildDef = id;
+                    cmd.accept("wfsettle wand select " + id);
+                }
+            }, null, null);
         }
         if (list.isEmpty()) g.drawString(font, "Нет построек в этой категории. Для схем положите .litematic/.schem/.nbt в папку мира/worldforge/schematics.", x + 8, top + 48, WFUi.MUTED);
         if (!schematicNames.isEmpty()) {
