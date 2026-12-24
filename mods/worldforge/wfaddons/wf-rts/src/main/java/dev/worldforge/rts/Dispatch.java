@@ -17,6 +17,9 @@ public final class Dispatch {
         try {
             switch (t[1]) {
                 case "assign": s.assign(Integer.parseInt(t[2]), Integer.parseInt(t[3])); return "assign";
+                case "queue-builder": s.queueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3]), false); return "queue-builder";
+                case "urgent-builder": s.queueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3]), true); return "urgent-builder";
+                case "dequeue-builder": s.dequeueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3])); return "dequeue-builder";
                 case "unassign": s.unassign(Integer.parseInt(t[2])); return "unassign";
                 case "profession": s.setProfession(Integer.parseInt(t[2]), t[3]); return "profession";
                 case "build": s.place(t[2], Integer.parseInt(t[3]), Integer.parseInt(t[4])); return "build";
