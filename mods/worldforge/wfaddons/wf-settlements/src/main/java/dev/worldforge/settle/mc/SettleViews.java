@@ -103,6 +103,15 @@ public final class SettleViews {
         m.put("npc_templates", net.minecraftforge.fml.ModList.get().isLoaded("wf_people")
                 ? dev.worldforge.people.mc.NpcTemplateStore.ids(sp.getServer()) : java.util.List.of());
         m.put("s", c.s.toJson());
+        java.util.List<Object> workerDeaths = new java.util.ArrayList<>();
+        for (Settlement.WorkerDeath death : c.s.workerDeaths) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("worker_id", death.workerId()); row.put("person", death.personId());
+            row.put("name", death.name()); row.put("building", death.buildingId());
+            row.put("reason", death.reason()); row.put("world_minute", death.worldMinute());
+            workerDeaths.add(row);
+        }
+        m.put("worker_deaths", workerDeaths);
         m.put("construction_free", c.constructionFree);
         m.put("schematics", new java.util.ArrayList<>(SchemLibrary.names()));
         m.put("race_options", identityOptions(sp, true));
