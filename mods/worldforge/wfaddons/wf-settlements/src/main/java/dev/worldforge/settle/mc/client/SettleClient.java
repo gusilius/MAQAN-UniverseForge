@@ -24,7 +24,8 @@ public final class SettleClient {
     }
 
     private static void onMouseButton(net.minecraftforge.client.event.InputEvent.MouseButton.Pre event) {
-        if (event.getAction() != org.lwjgl.glfw.GLFW.GLFW_PRESS || event.getButton() != 0) return;
+        if (event.getAction() != org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || (event.getButton() != 0 && event.getButton() != 1)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.screen != null || mc.hitResult == null
                 || mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
