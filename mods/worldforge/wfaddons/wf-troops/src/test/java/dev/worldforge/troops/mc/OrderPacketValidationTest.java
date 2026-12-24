@@ -27,6 +27,29 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void acceptsConstructionSiteOrderForSelectedEntitiesAndWorldPosition() {
+        OrderPacket packet = new OrderPacket(OrderPacket.CONSTRUCTION_SITE,
+                List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString()),
+                0, 120.5D, -42.25D, "17", true, 68);
+        assertTrue(packet.valid());
+    }
+
+    @Test
+    void rejectsMalformedConstructionSiteOrders() {
+        String id = UUID.randomUUID().toString();
+        assertFalse(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, List.of(id),
+                0, Double.NaN, 0.0D, "17", false, 68).valid());
+        assertFalse(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, List.of(id),
+                0, 30_000_001D, 0.0D, "17", false, 68).valid());
+        assertFalse(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, List.of(id),
+                0, 0.0D, 0.0D, "0", false, 68).valid());
+        assertFalse(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, List.of(id),
+                1, 0.0D, 0.0D, "17", false, 68).valid());
+        assertFalse(new OrderPacket(OrderPacket.CONSTRUCTION_SITE, List.of(id),
+                0, 0.0D, 0.0D, "17", false, 4097).valid());
+    }
+
+    @Test
     void guardIsAStableSquadCommandKind() {
         assertEquals("GUARD", Squads.Kind.GUARD.name());
         assertNotEquals(Squads.Kind.HOLD, Squads.Kind.GUARD);
