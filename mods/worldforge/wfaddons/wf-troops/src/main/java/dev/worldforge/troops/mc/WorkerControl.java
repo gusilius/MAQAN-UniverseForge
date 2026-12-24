@@ -55,8 +55,6 @@ final class WorkerControl {
         Colony colony = SettleMod.nearest(player.serverLevel(), x + 0.5D, z + 0.5D);
         if (colony == null || !mayControl(player, colony))
             return ActionResult.fail("Нет прав на строительное поселение");
-        if (player.serverLevel().dimension() != colony.level(player.server).dimension())
-            return ActionResult.fail("Площадка находится в другом измерении");
         if (player.blockPosition().distToCenterSqr(new BlockPos(x, y, z)) > 64.0D)
             return ActionResult.fail("Строительный призрак вне радиуса приказа");
         BlockPos hit = new BlockPos(x, y, z);
@@ -122,7 +120,6 @@ final class WorkerControl {
         if (builders + specialists == 0)
             return ActionResult.fail("В выделении нет свободных строителей или подходящих специалистов"
                     + (rejected > 0 ? " · отклонено: " + rejected : ""));
-        SettleMod.persistActionMutation(player.server, colony);
         return ActionResult.ok("Приказ на призрак «" + building.def.name + "» #" + building.uid
                 + " · строителей в очереди: " + builders + " · специалистов расчистки: " + specialists
                 + (rejected > 0 ? " · неподходящих/занятых: " + rejected : ""));
