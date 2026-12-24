@@ -290,6 +290,7 @@ public final class SettleCommands {
                                                                 }
                                                             }
                                                             for (int id : selected) {
+                                                                Worker resident = col.s.worker(id);
                                                                 if (physicalConstruction) {
                                                                     Building oldJob = col.s.building(resident.building);
                                                                     if (resident.building != 0 && oldJob != null
