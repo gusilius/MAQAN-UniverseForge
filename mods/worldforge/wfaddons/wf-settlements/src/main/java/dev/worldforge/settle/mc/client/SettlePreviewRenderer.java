@@ -152,8 +152,8 @@ public final class SettlePreviewRenderer {
                 int sx = Math.max(1, number(row.get("sx"))), sy = Math.max(1, number(row.get("sy")));
                 int sz = Math.max(1, number(row.get("sz")));
                 next.add(new Site(number(row.get("uid")),
-                        String.valueOf(row.getOrDefault("name", "Здание")),
-                        String.valueOf(row.getOrDefault("state", "—")),
+                        String.valueOf(row.containsKey("name") ? row.get("name") : "Здание"),
+                        String.valueOf(row.containsKey("state") ? row.get("state") : "—"),
                         number(row.get("progress")), number(row.get("placed")), number(row.get("total")),
                         number(row.get("builders")), number(row.get("x")), number(row.get("y")),
                         number(row.get("z")), sx, sy, sz, Boolean.TRUE.equals(row.get("paused"))));
