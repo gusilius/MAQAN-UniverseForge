@@ -83,8 +83,8 @@ public final class SettleClient {
             g.drawString(this.font, "Бригада: " + number("crew_count") + "/" + number("builders_required"), x, y, 0xFFE6E6E6); y += 16;
             if (data.get("crew") instanceof List<?> crew) for (Object raw : crew) {
                 if (!(raw instanceof Map<?, ?> worker)) continue;
-                String name = String.valueOf(worker.getOrDefault("name", "Рабочий"));
-                String status = String.valueOf(worker.getOrDefault("status", ""));
+                String name = String.valueOf(worker.containsKey("name") ? worker.get("name") : "Рабочий");
+                String status = String.valueOf(worker.containsKey("status") ? worker.get("status") : "");
                 g.drawString(this.font, this.font.plainSubstrByWidth(name + " · " + status, panelW - 24),
                         x + 4, y, Boolean.TRUE.equals(worker.get("alive")) ? 0xFFB8D89A : 0xFFFF7777);
                 y += 12;
@@ -95,13 +95,29 @@ public final class SettleClient {
             String status = value("status", "");
             if (!status.isBlank()) g.drawString(this.font, this.font.plainSubstrByWidth(status, panelW - 24),
                     x, panelY + panelH - 36, 0xFFBFC8D0);
+            int actionX = panelX + panelW - 152, actionY = panelY + panelH - 24;
+            g.fill(actionX, actionY - 3, actionX + 72, actionY + 13, 0xFF344C3C);
+            g.renderOutline(actionX, actionY - 3, 72, 16, 0xFF9FBF8C);
+            g.drawCenteredString(this.font, Boolean.TRUE.equals(data.get("paused")) ? "Продолжить" : "Пауза",
+                    actionX + 36, actionY, 0xFFFFFFFF);
+            g.drawString(this.font, "Закрыть", panelX + panelW - 68, actionY, 0xFFD0B477);
             super.render(g, mx, my, pt);
         }
         @Override public boolean mouseClicked(double mx, double my, int button) {
             if (button == 0 && (mx < panelX || mx >= panelX + panelW || my < panelY || my >= panelY + panelH)) {
                 this.onClose(); return true;
             }
-            if (button == 0 && mx >= panelX + panelW - 70 && my >= panelY + panelH - 24) {
+            if (button == 0 && mx >= panelX + panelW - 152 && mx < panelX + panelW - 80
+                    && my >= panelY + panelH - 27) {
+                int uid = number("uid");
+                boolean paused = Boolean.TRUE.equals(data.get("paused"));
+                ClientViews.command("wfsettle pause " + uid + " " + !paused);
+                ClientViews.command("wfsettle inspect " + (number("x") + number("sx") / 2) + " "
+                        + (number("y") + Math.max(0, number("sy") / 2)) + " "
+                        + (number("z") + number("sz") / 2));
+                return true;
+            }
+            if (button == 0 && mx >= panelX + panelW - 76 && my >= panelY + panelH - 27) {
                 this.onClose(); return true;
             }
             return super.mouseClicked(mx, my, button);
