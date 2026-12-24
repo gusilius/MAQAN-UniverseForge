@@ -118,7 +118,15 @@ public final class SettleViews {
         data.put("placed", site == null ? 0 : site.placed);
         data.put("total", total);
         data.put("builders_required", Math.max(1, building.def.builders));
+        data.put("crew_count", crew.size());
         data.put("material_wait", site == null ? "" : site.materialWait);
+        data.put("required_resources", new LinkedHashMap<>(building.def.cost));
+        double physicalRate = level == null || site == null ? 0.0D
+                : BuildingSite.estimatedPhysicalBlocksPerSecond(level, colony, building);
+        int remainingBlocks = Math.max(0, total - (site == null ? 0 : site.placed));
+        data.put("blocks_per_second", physicalRate);
+        data.put("eta_seconds", physicalRate > 0.0D ? Math.ceil(remainingBlocks / physicalRate) : -1.0D);
+        data.put("remaining_blocks", remainingBlocks);
         data.put("x", site == null ? colony.worldX(building) - building.def.sizeX / 2 : site.x);
         data.put("y", site == null ? 0 : site.y);
         data.put("z", site == null ? colony.worldZ(building) - building.def.sizeZ / 2 : site.z);
