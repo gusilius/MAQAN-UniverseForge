@@ -4427,7 +4427,7 @@ public final class CommandScreen extends Screen {
                 int targetY = site.y() + Math.max(0, site.sy() / 2);
                 CommandMode.send(new OrderPacket(OrderPacket.CONSTRUCTION_SITE,
                         CommandMode.selected(), 0, targetX + 0.5D, targetZ + 0.5D,
-                        Integer.toString(site.uid()), false, targetY));
+                        Integer.toString(site.uid()), shift, targetY));
                 pendingOrderKind = null;
                 return true;
             }
