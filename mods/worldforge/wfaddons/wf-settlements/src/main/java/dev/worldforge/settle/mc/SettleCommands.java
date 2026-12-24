@@ -393,6 +393,14 @@ public final class SettleCommands {
                                             col.s.unassign(w);
                                             return "Рабочий #" + w + " снят с объекта, очередь очищена, назначение освобождено";
                         }))))
+                .then(Commands.literal("deaths").requires(SettleCommands::op)
+                        .then(Commands.literal("clear")
+                                .then(Commands.argument("worker", IntegerArgumentType.integer(1)).executes(c -> order(c, col -> {
+                                    int workerId = IntegerArgumentType.getInteger(c, "worker");
+                                    if (!col.s.clearWorkerDeath(workerId))
+                                        throw new Settlement.OrderException("Запись о гибели рабочего #" + workerId + " не найдена");
+                                    return "Историческая запись о гибели рабочего #" + workerId + " очищена; это не создаёт нового жителя.";
+                                })))))
                 .then(Commands.literal("profession").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1))
                                 .then(Commands.argument("prof", StringArgumentType.word())
