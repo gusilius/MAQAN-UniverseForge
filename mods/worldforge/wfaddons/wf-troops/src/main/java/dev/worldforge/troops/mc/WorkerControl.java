@@ -55,7 +55,7 @@ final class WorkerControl {
         Colony colony = SettleMod.nearest(player.serverLevel(), x + 0.5D, z + 0.5D);
         if (colony == null || !mayControl(player, colony))
             return ActionResult.fail("Нет прав на строительное поселение");
-        if (player.blockPosition().distToCenterSqr(new BlockPos(x, y, z)) > 64.0D)
+        if (player.distanceToSqr(x + 0.5D, y + 0.5D, z + 0.5D) > 64.0D)
             return ActionResult.fail("Строительный призрак вне радиуса приказа");
         BlockPos hit = new BlockPos(x, y, z);
         if (!isChunkLoaded(player.serverLevel(), hit))
