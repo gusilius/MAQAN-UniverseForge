@@ -525,7 +525,9 @@ public class RtsHud extends Screen {
     /** Щелчок по цели (миникарта или мир): button 0 - выбор/размещение, 1 - приказ. */
     public void click(Target t, int button, boolean shift, boolean ctrl, boolean dbl) {
         if (button == 1) {
-            Orders.Result r = shift && sel.hasWorkers() && t.kind == Target.Kind.BUILDING && pending == null
+            Orders.Result r = shift && sel.hasWorkers() && pending == null && t.kind == Target.Kind.GROUND
+                    ? Orders.unassign(s, sel.workers())
+                    : shift && sel.hasWorkers() && t.kind == Target.Kind.BUILDING && pending == null
                     ? Orders.urgentAssign(s, sel.workers(), t.id)
                     : Orders.rightClick(sel, s, t, pending);
             if (r.isEmpty() && r.message.isEmpty() && pending == null) r.message = sel.isEmpty() ? "" : "Для этого цели приказа нет";
