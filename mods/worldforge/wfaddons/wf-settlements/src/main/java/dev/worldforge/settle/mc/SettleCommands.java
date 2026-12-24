@@ -223,6 +223,7 @@ public final class SettleCommands {
                                                 resident.building = 0;
                                                 resident.assignedProfession = "";
                                             }
+                                            targetSite.releasedWorkers.remove(worker);
                                             col.s.queueBuilder(worker, uid, false);
                                             return "Рабочий #" + worker + " поставлен в очередь площадки #" + uid;
                                         })))))
@@ -290,8 +291,10 @@ public final class SettleCommands {
                                                                 }
                                                             }
                                                             for (int id : selected) {
-                                                                if (physicalConstruction) col.s.queueBuilder(id, target.uid, false);
-                                                                else col.s.assign(id, target.uid);
+                                                                if (physicalConstruction) {
+                                                                    site.releasedWorkers.remove(id);
+                                                                    col.s.queueBuilder(id, target.uid, false);
+                                                                } else col.s.assign(id, target.uid);
                                                             }
                                                             return (physicalConstruction ? "Строители назначены на призрак «" : "Рабочие назначены в «")
                                                                     + target.def.name + "» #" + target.uid + ": " + selected.size();
@@ -339,7 +342,12 @@ public final class SettleCommands {
                 .then(Commands.literal("unassign").requires(SettleCommands::op)
                         .then(Commands.argument("worker", IntegerArgumentType.integer(1)).executes(c -> order(c, col -> {
                             int w = IntegerArgumentType.getInteger(c, "worker");
-                            for (Colony.Site site : col.sites.values()) site.borrowedWorkers.remove(w);
+                            Worker current = col.s.worker(w);
+                                            if (current != null && current.building > 0) {
+                                                Colony.Site activeSite = col.sites.get(current.building);
+                                                if (activeSite != null) activeSite.releasedWorkers.add(w);
+                                            }
+                                            for (Colony.Site site : col.sites.values()) site.borrowedWorkers.remove(w);
                                             col.workOrders.remove(w);
                                             col.s.unassign(w);
                                             return "Рабочий #" + w + " снят с объекта, очередь очищена, назначение освобождено";

@@ -278,17 +278,6 @@ public final class Orders {
      * Рабочие на землю или на рабочего, здание на землю: ничего (сообщения нет).
      */
     public static Result rightClick(Selection sel, Settlement s, Target t, String pendingBuild) {
-        if (pendingBuild == null && sel.hasWorkers() && t.kind == Target.Kind.GROUND) {
-            Result r = new Result();
-            for (int id : sel.workers()) {
-                Worker worker = s.worker(id);
-                if (worker != null && (worker.building != 0 || worker.manualOrder || !worker.constructionQueue.isEmpty()))
-                    r.commands.add(unassignCmd(id));
-            }
-            r.ok = !r.commands.isEmpty();
-            r.message = r.ok ? "Рабочие сняты с объектов и освобождены: " + r.commands.size() : "У выбранных рабочих нет активных назначений";
-            return r;
-        }
         if (pendingBuild != null) {
             if (t.kind != Target.Kind.GROUND) { Result r = Result.none(); r.cancelPending = true; r.message = "Размещение отменено"; return r; }
             return place(s, pendingBuild, t.x, t.z);

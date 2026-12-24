@@ -716,6 +716,11 @@ public final class BuildingSite {
         }
     }
 
+    private static boolean siteReleased(Colony colony, int uid, int workerId) {
+        Colony.Site site = colony.sites.get(uid);
+        return site != null && site.releasedWorkers.contains(workerId);
+    }
+
     private static void ensureBuilder(Colony colony, Building building) {
         int required = Math.max(1, Math.min(32, building.def.builders));
         int assigned = (int) colony.s.workers.stream()
@@ -727,7 +732,8 @@ public final class BuildingSite {
         // their permanent profession and only receive a temporary builder assignment.
         for (Worker worker : colony.s.workers) {
             if (assigned >= required) break;
-            if (worker.building != 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
+            if (siteReleased(colony, building.uid, worker.id)
+                    || worker.building != 0 || worker.manualOrder || worker.manualFollow || worker.manualHauler
                     || !worker.lifeAction.isBlank() || !worker.canPerform("builder")) continue;
             worker.building = building.uid;
             worker.assignedProfession = "builder";
@@ -742,7 +748,8 @@ public final class BuildingSite {
             Worker pick = null;
             int bestStaff = 1;
             for (Worker worker : colony.s.workers) {
-                if (worker.building == 0 || worker.building == building.uid || worker.manualOrder
+                if (siteReleased(colony, building.uid, worker.id)
+                        || worker.building == 0 || worker.building == building.uid || worker.manualOrder
                         || worker.manualFollow || worker.manualHauler || !worker.lifeAction.isBlank()
                         || !worker.canPerform("builder")) continue;
                 Building from = colony.s.building(worker.building);

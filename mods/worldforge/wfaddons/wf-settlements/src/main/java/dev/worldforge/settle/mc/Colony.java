@@ -58,6 +58,8 @@ public final class Colony {
         /** Original workplace restored after temporary physical-construction assistance. */
         public record BorrowedAssignment(int building, String role, String status) {}
         public final Map<Integer, BorrowedAssignment> borrowedWorkers = new LinkedHashMap<>();
+        /** Residents explicitly released by the player must not be auto-recruited again for this site. */
+        public final Set<Integer> releasedWorkers = new LinkedHashSet<>();
     }
     /** Persistent, exact work-area order assigned to one resident. Coordinates are world block coordinates. */
     public record WorkPoint(int x, int y, int z) {}
@@ -321,6 +323,7 @@ public final class Colony {
                 borrowed.add(row);
             }
             o.put("borrowedWorkers", borrowed);
+            o.put("releasedWorkers", new ArrayList<>(st.releasedWorkers));
             l.add(o);
         }
         m.put("sites", l);
@@ -513,6 +516,9 @@ public final class Colony {
                 st.physicalPending = Boolean.TRUE.equals(e.get("physicalPending"));
                 st.wasPaused = Boolean.TRUE.equals(e.get("wasPaused"));
                 st.materialWait=e.get("materialWait") instanceof String wait?wait:"";
+                if (e.get("releasedWorkers") instanceof List<?> released)
+                    for (Object raw : released) if (raw instanceof Number workerId && workerId.intValue() > 0)
+                        st.releasedWorkers.add(workerId.intValue());
                 if (e.get("borrowedWorkers") instanceof List<?> borrowed) for (Object raw : borrowed) {
                     if (!(raw instanceof Map<?, ?> row)
                             || !(row.get("worker") instanceof Number workerId)
