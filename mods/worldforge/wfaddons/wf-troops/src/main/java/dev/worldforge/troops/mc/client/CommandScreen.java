@@ -5,6 +5,7 @@ import dev.worldforge.settle.Defs;
 import dev.worldforge.settle.Building;
 import dev.worldforge.settle.Settlement;
 import dev.worldforge.settle.mc.Colony;
+import dev.worldforge.settle.mc.client.SettlePreviewRenderer;
 import dev.worldforge.troops.BuildGhost;
 import dev.worldforge.troops.CameraRig;
 import dev.worldforge.troops.Formations;
@@ -4411,6 +4412,26 @@ public final class CommandScreen extends Screen {
         BlockPos exactBlock = cursorHit instanceof net.minecraft.world.phys.BlockHitResult blockHit
                 && blockHit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
                 ? blockHit.getBlockPos() : null;
+        // A right-click on the persistent construction ghost is a contextual work
+        // order, not a MOVE order to the floor behind the ghost. Resolve the full
+        // footprint from the authoritative client snapshot and send selected IDs.
+        if (minecraft.player != null && !CommandMode.selected().isEmpty()) {
+            Vec3 groundPoint = clickPick == null ? null : clickPick.point();
+            int targetX = exactBlock != null ? exactBlock.getX()
+                    : groundPoint == null ? Integer.MIN_VALUE : Mth.floor(groundPoint.x);
+            int targetZ = exactBlock != null ? exactBlock.getZ()
+                    : groundPoint == null ? Integer.MIN_VALUE : Mth.floor(groundPoint.z);
+            SettlePreviewRenderer.Site site = targetX == Integer.MIN_VALUE ? null
+                    : SettlePreviewRenderer.siteAtColumn(targetX, targetZ);
+            if (site != null) {
+                int targetY = site.y() + Math.max(0, site.sy() / 2);
+                CommandMode.send(new OrderPacket(OrderPacket.CONSTRUCTION_SITE,
+                        CommandMode.selected(), 0, targetX + 0.5D, targetZ + 0.5D,
+                        Integer.toString(site.uid()), false, targetY));
+                pendingOrderKind = null;
+                return true;
+            }
+        }
         List<String> contextWorkers = selectedWorkerIds();
         List<String> contextNpcs = selectedNpcIds();
         int contextMode = shift && exactBlock != null ? 8 : contextualWorkMode(exactBlock);
