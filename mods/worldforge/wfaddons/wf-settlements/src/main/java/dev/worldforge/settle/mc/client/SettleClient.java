@@ -20,19 +20,6 @@ public final class SettleClient {
         ClientViews.register("wf_settle:building_info", SettleClient::openBuildingInfo);
         ClientViews.register("wf_settle:preview", SettlePreviewRenderer::accept);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseScroll);
-        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(SettleClient::onMouseButton);
-    }
-
-    private static void onMouseButton(net.minecraftforge.client.event.InputEvent.MouseButton.Pre event) {
-        if (event.getAction() != org.lwjgl.glfw.GLFW.GLFW_PRESS
-                || (event.getButton() != 0 && event.getButton() != 1)) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || mc.hitResult == null
-                || mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
-                || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)) return;
-        ClientViews.command("wfsettle inspect " + hit.getBlockPos().getX() + " "
-                + hit.getBlockPos().getY() + " " + hit.getBlockPos().getZ());
-        event.setCanceled(true);
     }
 
     private static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
