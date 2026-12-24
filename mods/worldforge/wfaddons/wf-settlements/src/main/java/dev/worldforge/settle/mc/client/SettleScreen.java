@@ -312,8 +312,8 @@ public class SettleScreen extends Screen {
         }
         String[] heads = {"РЕСУРС", "ЗАПАС", "ДОБЫЧА", "РАСХОД", "ИТОГО/МИН"};
         int[] col = {rx + 8, rx + 92, rx + 196, rx + 250, rx + 296};
-        for (int i = 0; i < heads.length; i++) g.drawString(font, heads[i], col[i], top + 6, WFUi.GOLD_DIM);
-        int ry = top + 20, idx = 0;
+        for (int i = 0; i < heads.length; i++) g.drawString(font, heads[i], col[i], deathY, WFUi.GOLD_DIM);
+        int ry = deathY + 14, idx = 0;
         for (var e : s.defs.resourceNames.entrySet()) {
             if (ry > top + h - 14) break;
             String r = e.getKey();
