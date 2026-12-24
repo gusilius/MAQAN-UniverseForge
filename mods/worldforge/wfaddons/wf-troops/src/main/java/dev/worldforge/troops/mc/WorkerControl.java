@@ -48,6 +48,91 @@ final class WorkerControl {
                 || (colony != null && p.getUUID().toString().equals(colony.owner));
     }
 
+    /** Assign selected settlement workers / their canonical NPC bodies directly to a physical construction ghost. */
+    static ActionResult constructionSite(ServerPlayer player, OrderPacket packet) {
+        if (!ModListLoaded.settlements()) return ActionResult.fail("Для строительства нужен wf_settle");
+        int x = (int) Math.floor(packet.x()), y = packet.arg(), z = (int) Math.floor(packet.z());
+        Colony colony = SettleMod.nearest(player.serverLevel(), x + 0.5D, z + 0.5D);
+        if (colony == null || !mayControl(player, colony))
+            return ActionResult.fail("Нет прав на строительное поселение");
+        if (player.serverLevel().dimension() != colony.level(player.server).dimension())
+            return ActionResult.fail("Площадка находится в другом измерении");
+        if (player.blockPosition().distToCenterSqr(new BlockPos(x, y, z)) > 64.0D)
+            return ActionResult.fail("Строительный призрак вне радиуса приказа");
+        BlockPos hit = new BlockPos(x, y, z);
+        if (!isChunkLoaded(player.serverLevel(), hit))
+            return ActionResult.fail("Чанк строительной площадки не загружен");
+        Building building = colony.buildingAt(x, y, z);
+        Colony.Site site = building == null ? null : colony.sites.get(building.uid);
+        if (building == null || site == null || !site.physicalPending
+                || x < site.x || x >= site.x + site.sx || y < site.y || y >= site.y + site.sy
+                || z < site.z || z >= site.z + site.sz)
+            return ActionResult.fail("Под курсором нет активного строительного призрака");
+        int builders = 0, specialists = 0, rejected = 0;
+        java.util.LinkedHashSet<Integer> resolved = new java.util.LinkedHashSet<>();
+        for (String raw : packet.ids()) {
+            Entity entity;
+            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); }
+            catch (RuntimeException invalid) { entity = null; }
+            if (entity == null || !entity.isAlive()) { rejected++; continue; }
+            Worker resident = null;
+            if (entity instanceof WFWorker body) {
+                if (!mayControl(player, body.colony()) || body.colony() != colony) { rejected++; continue; }
+                resident = body.worker();
+            } else {
+                Squads.MemberRef identity = NpcBodyOrders.memberRef(player, entity);
+                if (identity != null && identity.kind() == Squads.MemberKind.CHARACTER) {
+                    for (Worker candidate : colony.s.workers) {
+                        if (candidate.person != null && candidate.person.equals(identity.id())) {
+                            resident = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (resident == null || !resolved.add(resident.id)) { rejected++; continue; }
+            boolean idleForSpecialty = resident.building == 0 && !resident.manualOrder
+                    && !resident.manualFollow && !resident.manualHauler && !resident.formationHold
+                    && !colony.workOrders.containsKey(resident.id) && resident.lifeAction.isBlank();
+            if (resident.canPerform("builder")) {
+                if (resident.building != 0) {
+                    Building oldJob = colony.s.building(resident.building);
+                    if (oldJob == null || oldJob.state != Building.State.DONE) { rejected++; continue; }
+                    site.borrowedWorkers.putIfAbsent(resident.id, new Colony.Site.BorrowedAssignment(
+                            resident.building, resident.assignedProfession, resident.status));
+                    resident.building = 0;
+                    resident.assignedProfession = "";
+                }
+                site.releasedWorkers.remove(resident.id);
+                try {
+                    colony.s.queueBuilder(resident.id, building.uid, false);
+                    builders++;
+                } catch (RuntimeException invalidAssignment) {
+                    rejected++;
+                }
+            } else if (idleForSpecialty && (resident.canPerform("lumberjack")
+                    || resident.canPerform("stonemason") || resident.canPerform("miner"))) {
+                site.preferredWorkers.add(resident.id);
+                resident.status = "ожидает подходящую задачу расчистки площадки #" + building.uid;
+                specialists++;
+            } else {
+                rejected++;
+            }
+        }
+        if (builders + specialists == 0)
+            return ActionResult.fail("В выделении нет свободных строителей или подходящих специалистов"
+                    + (rejected > 0 ? " · отклонено: " + rejected : ""));
+        SettleMod.persistActionMutation(player.server, colony);
+        return ActionResult.ok("Приказ на призрак «" + building.def.name + "» #" + building.uid
+                + " · строителей в очереди: " + builders + " · специалистов расчистки: " + specialists
+                + (rejected > 0 ? " · неподходящих/занятых: " + rejected : ""));
+    }
+
+    /** Avoid a hard optional-linkage dependency in common order dispatch. */
+    private static final class ModListLoaded {
+        static boolean settlements() { return net.minecraftforge.fml.ModList.get().isLoaded("wf_settle"); }
+    }
+
     private static List<Colony.WorkPoint> collectTreeLogs(ServerLevel level, BlockPos seed) {
         List<Colony.WorkPoint> logs = new ArrayList<>();
         if (!isChunkLoaded(level, seed) || !level.getBlockState(seed).is(BlockTags.LOGS)) return logs;
