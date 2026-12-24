@@ -263,6 +263,25 @@ public final class ExternalMobController {
         return capacity;
     }
 
+    public static int constructionWorkersNear(net.minecraft.server.level.ServerLevel level, String owner,
+                                               String colonyId, int siteUid, BlockPos target) {
+        if (level == null || owner == null || colonyId == null || target == null) return 0;
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 6.0D, target.getY() - 6.0D, target.getZ() - 6.0D,
+                target.getX() + 7.0D, target.getY() + 7.0D, target.getZ() + 7.0D);
+        int count = 0;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    && owner.equals(data.getString(OWNER))
+                    && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid
+                    && mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) <= 36.0D)
+                count++;
+        }
+        return count;
+    }
+
     /** Release only the construction lease; preserve adopted ownership, squad and native mob identity. */
     public static void releaseConstruction(Mob mob, String colonyId, int siteUid) {
         if (mob == null || colonyId == null) return;
