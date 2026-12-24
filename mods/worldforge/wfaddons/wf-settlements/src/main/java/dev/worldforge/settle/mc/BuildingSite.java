@@ -327,6 +327,8 @@ public final class BuildingSite {
                                            BlockPos pos, BlockState obstruction) {
         if (level.getBlockEntity(pos) != null || obstruction.getDestroySpeed(level, pos) < 0.0F)
             return "требуется решение игрока: защищённый или неразрушаемый блок";
+        Colony.Site site = colony.sites.get(building.uid);
+        if (site == null) return "ожидает восстановления строительной площадки";
         String mode;
         String[] roles;
         String label;
