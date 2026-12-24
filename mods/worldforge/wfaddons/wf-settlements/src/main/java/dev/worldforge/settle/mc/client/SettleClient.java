@@ -124,6 +124,38 @@ public final class SettleClient {
                 y += 12;
                 if (y > panelY + panelH - 55) break;
             }
+            if (data.get("clearance") instanceof List<?> clearance) {
+                y += 4;
+                g.drawString(this.font, "Расчистка площадки:", x, y, 0xFFFFC36B); y += 12;
+                for (Object raw : clearance) {
+                    if (!(raw instanceof Map<?, ?> task)) continue;
+                    String worker = String.valueOf(task.containsKey("name") ? task.get("name") : "Рабочий");
+                    String role = String.valueOf(task.containsKey("profession") ? task.get("profession") : "специалист");
+                    String mode = String.valueOf(task.containsKey("mode") ? task.get("mode") : "работа");
+                    int progress = task.get("progress") instanceof Number n ? n.intValue() : 0;
+                    String line = worker + " · " + role + " · " + mode + " · " + progress + "%";
+                    g.drawString(this.font, this.font.plainSubstrByWidth(line, panelW - 24),
+                            x + 4, y, 0xFFE6D0AA);
+                    y += 12;
+                    if (y > panelY + panelH - 74) break;
+                }
+            }
+            if (data.get("available_builders") instanceof List<?> available && !available.isEmpty()) {
+                y += 4;
+                g.drawString(this.font, "Свободные строители (клик — в очередь):", x, y, 0xFFB8D89A); y += 12;
+                int shown = 0;
+                for (Object raw : available) {
+                    if (!(raw instanceof Map<?, ?> worker)) continue;
+                    String name = String.valueOf(worker.containsKey("name") ? worker.get("name") : "Рабочий");
+                    int id = worker.get("id") instanceof Number n ? n.intValue() : 0;
+                    String role = String.valueOf(worker.containsKey("profession") ? worker.get("profession") : "builder");
+                    String label = "[" + id + "] " + name + " · " + role;
+                    g.drawString(this.font, this.font.plainSubstrByWidth(label, panelW - 24),
+                            x + 4, y, 0xFFB8D89A);
+                    y += 12;
+                    if (++shown >= 4 || y > panelY + panelH - 76) break;
+                }
+            }
             String waiting = value("material_wait", "");
             if (!waiting.isBlank()) { y += 3; g.drawString(this.font, "Ожидание: " + waiting, x, y, 0xFFFFA45C); }
             String status = value("status", "");
@@ -140,6 +172,20 @@ public final class SettleClient {
         @Override public boolean mouseClicked(double mx, double my, int button) {
             if (button == 0 && (mx < panelX || mx >= panelX + panelW || my < panelY || my >= panelY + panelH)) {
                 this.onClose(); return true;
+            }
+            if (button == 0 && data.get("available_builders") instanceof List<?> available
+                    && mx >= panelX + 12 && mx < panelX + panelW - 12
+                    && my >= panelY + 94 && my < panelY + panelH - 54) {
+                int row = (int) ((my - (panelY + 94)) / 12.0D);
+                if (row >= 0 && row < available.size() && available.get(row) instanceof Map<?, ?> worker
+                        && worker.get("id") instanceof Number id) {
+                    int uid = number("uid");
+                    ClientViews.command("wfsettle queue-builder " + id.intValue() + " " + uid);
+                    ClientViews.command("wfsettle inspect " + (number("x") + number("sx") / 2) + " "
+                            + (number("y") + Math.max(0, number("sy") / 2)) + " "
+                            + (number("z") + number("sz") / 2));
+                    return true;
+                }
             }
             if (button == 0 && mx >= panelX + panelW - 152 && mx < panelX + panelW - 80
                     && my >= panelY + panelH - 27) {
