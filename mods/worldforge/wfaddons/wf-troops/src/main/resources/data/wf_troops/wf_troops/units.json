@@ -34,9 +34,7 @@
         "wood": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -75,7 +73,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -114,9 +111,7 @@
         "tools": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -157,9 +152,7 @@
         "wood": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -200,7 +193,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -242,7 +234,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -282,7 +273,6 @@
       },
       "eligible_professions": [
         "stablehand",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -324,7 +314,6 @@
       },
       "eligible_professions": [
         "stablehand",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -367,7 +356,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -409,7 +397,8 @@
       "eligible_professions": [
         "siege_engineer",
         "builder",
-        "miner"
+        "miner",
+        "trainer"
       ],
       "required_skills": {
         "engineering": 1
@@ -451,7 +440,8 @@
       "eligible_professions": [
         "siege_engineer",
         "builder",
-        "miner"
+        "miner",
+        "trainer"
       ],
       "required_skills": {
         "engineering": 1
@@ -491,7 +481,7 @@
       "eligible_professions": [
         "healer",
         "priest",
-        "guard"
+        "trainer"
       ],
       "required_skills": {},
       "era_compatibility": [
@@ -525,9 +515,7 @@
         "tools": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -570,9 +558,7 @@
         "tools": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -613,9 +599,7 @@
         "wood": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -657,9 +641,7 @@
         "tools": 2
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -700,7 +682,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -739,7 +720,6 @@
       },
       "eligible_professions": [
         "stablehand",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -779,7 +759,6 @@
       },
       "eligible_professions": [
         "stablehand",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -821,7 +800,7 @@
       "eligible_professions": [
         "healer",
         "priest",
-        "guard"
+        "trainer"
       ],
       "required_skills": {},
       "era_compatibility": [
@@ -856,7 +835,7 @@
       "eligible_professions": [
         "healer",
         "priest",
-        "guard"
+        "trainer"
       ],
       "required_skills": {},
       "era_compatibility": [
@@ -893,7 +872,8 @@
       "eligible_professions": [
         "siege_engineer",
         "builder",
-        "miner"
+        "miner",
+        "trainer"
       ],
       "required_skills": {
         "engineering": 1
@@ -932,7 +912,8 @@
       "eligible_professions": [
         "siege_engineer",
         "builder",
-        "miner"
+        "miner",
+        "trainer"
       ],
       "required_skills": {
         "engineering": 1
@@ -970,9 +951,7 @@
         "tools": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1016,9 +995,7 @@
         "tools": 2
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1063,9 +1040,7 @@
         "tools": 1
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1110,7 +1085,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1155,7 +1129,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1200,7 +1173,6 @@
       },
       "eligible_professions": [
         "stablehand",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1246,9 +1218,7 @@
         "tools": 3
       },
       "eligible_professions": [
-        "farmer",
         "laborer",
-        "guard",
         "trainer"
       ],
       "required_skills": {
@@ -1293,7 +1263,6 @@
       },
       "eligible_professions": [
         "hunter",
-        "guard",
         "trainer"
       ],
       "required_skills": {
