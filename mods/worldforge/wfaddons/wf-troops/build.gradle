@@ -53,6 +53,11 @@ dependencies {
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
     // Squad JSON migration tests execute Json at runtime; compileOnly alone is insufficient.
     testRuntimeOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
+    // Resident eligibility tests compile against the same wf-people artifact as production.
+    testImplementation fileTree(dir: 'libs', include: ['wf_people-*.jar'])
+    testImplementation fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
+    testRuntimeOnly fileTree(dir: 'libs', include: ['wf_people-*.jar'])
+    testRuntimeOnly fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
     // Optional shared person identity for physical soldiers.
     compileOnly fileTree(dir: 'libs', include: ['wf_people-*.jar'])
     compileOnly fileTree(dir: '../wf-people/build/libs', include: ['wf_people-*.jar'])
