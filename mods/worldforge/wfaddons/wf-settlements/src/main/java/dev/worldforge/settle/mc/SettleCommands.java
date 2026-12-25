@@ -41,9 +41,7 @@ public final class SettleCommands {
                 .then(Commands.literal("list").executes(c -> list(c.getSource())))
                 .then(Commands.literal("info").executes(c -> info(c.getSource())))
                 .then(Commands.literal("sites").executes(c -> {
-                    net.minecraft.server.level.ServerPlayer player;
-                    try { player = c.getSource().getPlayer(); }
-                    catch (com.mojang.brigadier.exceptions.CommandSyntaxException unavailable) { return 0; }
+                    net.minecraft.server.level.ServerPlayer player = c.getSource().getPlayer();
                     Colony colony = SettleMod.nearest(player.serverLevel(), player.getX(), player.getZ());
                     if (colony == null) return 0;
                     SettleViews.send(player, colony, "wf_settle:sites");
