@@ -441,6 +441,8 @@ public final class ExternalMobController {
                     && owner.equals(data.getString(OWNER))
                     && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
                     && data.getInt(CONSTRUCTION_SITE) == siteUid
+                    && !data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                    && canBuild(mob)
                     && mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) <= 36.0D)
                 count++;
         }
@@ -464,8 +466,14 @@ public final class ExternalMobController {
                                                 String colonyId, int siteUid, net.minecraft.core.BlockPos min,
                                                 int sx, int sy, int sz) {
         if (level == null || owner == null || colonyId == null || min == null) return;
-        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(min,
-                min.offset(Math.max(1, sx), Math.max(1, sy), Math.max(1, sz)));
+        // Clearance workers can be as far as 48 blocks from the footprint while
+        // travelling to an obstruction. Include that dispatch radius or their leases
+        // would survive a cancelled/completed site until another command replaces them.
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                min.getX() - 49.0D, min.getY() - 25.0D, min.getZ() - 49.0D,
+                min.getX() + Math.max(1, sx) + 49.0D,
+                min.getY() + Math.max(1, sy) + 25.0D,
+                min.getZ() + Math.max(1, sz) + 49.0D);
         for (Mob mob : level.getEntitiesOfClass(Mob.class, bounds, candidate -> true)) {
             CompoundTag data = mob.getPersistentData().getCompound(ROOT);
             if (owner.equals(data.getString(OWNER)) && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
