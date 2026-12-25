@@ -23,6 +23,8 @@ public final class RecruitmentQueue {
             unitId = token(unitId, "unit ID");
             candidateCharacterId = uuid(candidateCharacterId, "candidate Character UUID");
             instructorCharacterId = uuid(instructorCharacterId, "instructor Character UUID");
+            if (candidateCharacterId.equals(instructorCharacterId))
+                throw new IllegalArgumentException("candidate cannot be their own instructor");
             reservedResources = positiveMap(reservedResources);
             if (reservedGold < 0 || progressTicks < 0 || requiredTicks <= 0 || progressTicks > requiredTicks)
                 throw new IllegalArgumentException("invalid recruitment cost or training progress");
