@@ -10,7 +10,7 @@ import java.util.*;
  * and CharacterAuthority remain the authorities for payment and person ownership.
  */
 public final class RecruitmentQueue {
-    public enum Phase { RESERVED, TRAINING, READY, COMMITTED, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
+    public enum Phase { RESERVED, TRAINING, READY, SPAWNING, COMMITTED, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
 
     public record Order(String id, String buildingId, String ownerId, String unitId,
                         String candidateCharacterId, String instructorCharacterId,
@@ -37,7 +37,7 @@ public final class RecruitmentQueue {
 
         public boolean holdsCandidate() {
             return phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
-                    || phase == Phase.BLOCKED_INSTRUCTOR;
+                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING;
         }
 
         public boolean terminal() {
@@ -59,6 +59,8 @@ public final class RecruitmentQueue {
 
     public static final int MAX_ORDERS = 20_000;
     private final Map<String, Order> orders = new LinkedHashMap<>();
+    /** Immutable physical-entity UUID receipt, retained after commit for crash-safe replay. */
+    private final Map<String, String> spawnEntityIds = new LinkedHashMap<>();
 
     /** Returns false for an exact replay; rejects reused IDs and duplicate active candidates. */
     public synchronized boolean enqueue(Order order) {
@@ -77,7 +79,7 @@ public final class RecruitmentQueue {
     }
 
     /** Clears world-scoped runtime state before a different save is loaded. */
-    public synchronized void clear() { orders.clear(); }
+    public synchronized void clear() { orders.clear(); spawnEntityIds.clear(); }
 
     public synchronized Order get(String id) { return orders.get(id); }
     public synchronized List<Order> orders() { return List.copyOf(orders.values()); }
@@ -108,7 +110,10 @@ public final class RecruitmentQueue {
 
     public synchronized boolean cancel(String id) {
         Order order = orders.get(id);
-        if (order == null || order.terminal() || order.phase() == Phase.COMMITTED) return false;
+        // Once a physical entity UUID has been staged, cancellation could release the
+        // resident while a spawned body is waiting for its Character binding to recover.
+        if (order == null || order.terminal() || order.phase() == Phase.SPAWNING
+                || order.phase() == Phase.COMMITTED) return false;
         orders.put(id, order.withPhase(Phase.CANCELLED));
         return true;
     }
@@ -134,13 +139,38 @@ public final class RecruitmentQueue {
         return true;
     }
 
-    /** Commit is an idempotent terminal receipt after the physical troop and Character binding are durable. */
-    public synchronized boolean commit(String id) {
+    /**
+     * Stages the immutable physical entity UUID before spawning. Replays must use the same
+     * UUID; callers persist this transition before addFreshEntity so a restart can discover
+     * the body instead of creating a duplicate.
+     */
+    public synchronized boolean stageSpawn(String id, String entityUuid) {
         Order order = orders.get(id);
-        if (order == null || order.phase() != Phase.READY) return false;
+        if (order == null) return false;
+        String canonical = uuid(entityUuid, "physical troop UUID");
+        String previous = spawnEntityIds.get(id);
+        if (previous != null) return previous.equals(canonical) && order.phase() == Phase.SPAWNING;
+        if (order.phase() != Phase.READY) return false;
+        spawnEntityIds.put(id, canonical);
+        orders.put(id, order.withPhase(Phase.SPAWNING));
+        return true;
+    }
+
+    /** Completes only the exact staged entity after its Character binding and troop snapshot persist. */
+    public synchronized boolean completeSpawn(String id, String entityUuid) {
+        Order order = orders.get(id);
+        String expected = spawnEntityIds.get(id);
+        if (order == null || expected == null || !expected.equals(entityUuid)
+                || order.phase() != Phase.SPAWNING) return false;
         orders.put(id, order.withPhase(Phase.COMMITTED));
         return true;
     }
+
+    public synchronized String spawnEntityId(String id) { return spawnEntityIds.get(id); }
+
+    /** Legacy direct commit is deliberately disabled: physical completion requires a staged entity receipt. */
+    @Deprecated
+    public synchronized boolean commit(String id) { return false; }
 
     private int transitionMatching(java.util.function.Predicate<Order> predicate, Phase phase) {
         int changed = 0;
@@ -164,12 +194,15 @@ public final class RecruitmentQueue {
             row.put("required", o.requiredTicks()); row.put("phase", o.phase().name());
             rows.add(row);
         }
-        return Json.write(Map.of("format", "wf-recruitment-queue/1", "orders", rows));
+        return Json.write(Map.of("format", "wf-recruitment-queue/2", "orders", rows,
+                "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds)));
     }
 
     public synchronized void fromJson(String json) {
         Object parsed = Json.parse(json == null ? "" : json);
-        if (!(parsed instanceof Map<?, ?> root) || !"wf-recruitment-queue/1".equals(root.get("format"))
+        if (!(parsed instanceof Map<?, ?> root)
+                || !("wf-recruitment-queue/1".equals(root.get("format"))
+                    || "wf-recruitment-queue/2".equals(root.get("format")))
                 || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
             throw new IllegalArgumentException("Invalid recruitment queue format");
         Map<String, Order> restored = new LinkedHashMap<>();
@@ -188,8 +221,30 @@ public final class RecruitmentQueue {
             if (order.holdsCandidate() && !activeCandidates.add(candidate))
                 throw new IllegalArgumentException("Candidate reserved by multiple active recruitment orders: " + candidate);
         }
+        Map<String, String> restoredSpawnIds = new LinkedHashMap<>();
+        Object spawnRaw = root.get("spawn_entity_ids"); // absent in v1 snapshots
+        if (spawnRaw != null) {
+            if (!(spawnRaw instanceof Map<?, ?> spawnMap) || spawnMap.size() > MAX_ORDERS)
+                throw new IllegalArgumentException("Invalid recruitment spawn receipts");
+            spawnMap.forEach((key, value) -> {
+                if (!(key instanceof String orderId) || !(value instanceof String entityId)
+                        || !restored.containsKey(orderId))
+                    throw new IllegalArgumentException("Invalid recruitment spawn receipt");
+                Order order = restored.get(orderId);
+                if (order.phase() != Phase.SPAWNING && order.phase() != Phase.COMMITTED)
+                    throw new IllegalArgumentException("Spawn receipt on order outside spawning/committed phase");
+                restoredSpawnIds.put(orderId, uuid(entityId, "physical troop UUID"));
+            });
+        }
+        for (Order order : restored.values()) {
+            if ((order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED)
+                    && !restoredSpawnIds.containsKey(order.id()))
+                throw new IllegalArgumentException("Missing physical troop receipt for " + order.id());
+        }
         orders.clear();
         orders.putAll(restored);
+        spawnEntityIds.clear();
+        spawnEntityIds.putAll(restoredSpawnIds);
     }
 
     private static Map<String, Integer> positiveMap(Map<String, Integer> source) {
