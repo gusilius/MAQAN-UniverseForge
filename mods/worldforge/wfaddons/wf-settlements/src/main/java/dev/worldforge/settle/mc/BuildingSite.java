@@ -116,6 +116,16 @@ public final class BuildingSite {
                 Blueprints.Entry en = plan.blocks().get(site.placed);
                 BlockPos pos = new BlockPos(site.x + en.x(), site.y + en.y(), site.z + en.z());
                 if (!isChunkLoaded(lv, pos)) break;                                                       // чанк выгружен - ждём
+                if (builderCapacity <= 0.0D && !site.assisted.contains(site.placed)) {
+                    // A site with only external specialists must still be able to start
+                    // its clearance phase; otherwise no builder reaches place() and the
+                    // first obstruction can never dispatch a lumberjack/miner/mason.
+                    BlockState obstruction = lv.getBlockState(pos);
+                    if (!obstruction.equals(en.state()) && !obstruction.isAir() && !obstruction.canBeReplaced()) {
+                        b.status = requestClearance(lv, c, b, pos, obstruction);
+                    }
+                    break;
+                }
                 if (builderCapacity > 0.0D && buildersNearBlock(lv, c, b, pos) == 0
                         && !site.assisted.contains(site.placed)) break;                               // не строить через всю площадку из одной точки
                 if (site.assisted.remove(site.placed)) {
