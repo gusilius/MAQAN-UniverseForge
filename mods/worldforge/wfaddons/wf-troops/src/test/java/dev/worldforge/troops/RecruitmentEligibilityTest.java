@@ -1,7 +1,9 @@
-package dev.worldforge.troops;
+package dev.worldforge.people;
 
-import dev.worldforge.people.Character;
-import dev.worldforge.people.PopulationSimulation;
+import dev.worldforge.troops.RecruitmentEligibility;
+import dev.worldforge.troops.RecruitmentQueue;
+import dev.worldforge.troops.TroopDefs;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
