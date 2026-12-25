@@ -179,15 +179,20 @@ public final class TroopDefs {
         }
         if (units.isEmpty()) e.add("нет типов солдат");
         for (var m : armyMap.entrySet()) if (!units.containsKey(m.getValue())) e.add("army_map: нет солдата " + m.getValue() + " для " + m.getKey());
-        Set<String> validRecruitmentBuildings = Set.of("barracks", "archery_range", "stable", "siege_workshop");
         for (var eCost : recruitmentCosts.entrySet()) {
             if (!units.containsKey(eCost.getKey())) e.add("recruitment_cost: нет типа войска " + eCost.getKey());
-            for (var resource : eCost.getValue().entrySet())
+            for (var resource : eCost.getValue().entrySet()) {
+                if (!resource.getKey().matches("[a-z0-9_.:-]{1,96}"))
+                    e.add(eCost.getKey() + ": некорректный идентификатор ресурса " + resource.getKey());
                 if (resource.getValue() < 0) e.add(eCost.getKey() + ": отрицательная стоимость " + resource.getKey());
+            }
         }
+        // Building ids are data-driven: datapacks may register new recruitment facilities.
+        // Validate identifier syntax here; the settlement runtime verifies that the
+        // referenced building actually exists, is completed, physical and staffed.
         for (var entry : recruitmentBuildings.entrySet())
-            if (!units.containsKey(entry.getKey()) || !validRecruitmentBuildings.contains(entry.getValue()))
-                e.add(entry.getKey() + ": неизвестное здание найма " + entry.getValue());
+            if (!units.containsKey(entry.getKey()) || !entry.getValue().matches("[a-z0-9_.:-]{1,96}"))
+                e.add(entry.getKey() + ": некорректный идентификатор здания найма " + entry.getValue());
         return e;
     }
 }
