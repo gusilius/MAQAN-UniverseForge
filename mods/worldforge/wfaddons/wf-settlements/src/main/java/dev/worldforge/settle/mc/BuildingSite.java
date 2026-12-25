@@ -324,6 +324,18 @@ public final class BuildingSite {
      * The existing WFWorker executor performs pathing, tool checks, timed breaking and drops.
      * Unknown/protected blocks are deliberately left for player review.
      */
+    private static String requestExternalClearance(ServerLevel level, Colony colony, Building building,
+                                                       BlockPos pos, String mode) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("wf_troops")) return "none";
+        try {
+            Class<?> api = Class.forName("dev.worldforge.troops.mc.ExternalMobController");
+            Object result = api.getMethod("assignConstructionClearance", ServerLevel.class, String.class,
+                    String.class, int.class, BlockPos.class, String.class)
+                    .invoke(null, level, colony.owner, colony.s.id, building.uid, pos, mode);
+            return result instanceof String text ? text : "none";
+        } catch (ReflectiveOperationException | RuntimeException unavailable) { return "none"; }
+    }
+
     private static String requestClearance(ServerLevel level, Colony colony, Building building,
                                            BlockPos pos, BlockState obstruction) {
         if (level.getBlockEntity(pos) != null || obstruction.getDestroySpeed(level, pos) < 0.0F)
@@ -367,6 +379,10 @@ public final class BuildingSite {
         } else {
             return "препятствие требует решения игрока: " + ForgeRegistries.BLOCKS.getKey(obstruction.getBlock());
         }
+
+        String external = requestExternalClearance(level, colony, building, pos, mode);
+        if (external.equals("assigned")) return "расчистка назначена: " + mode + " · внешний моб";
+        if (external.equals("already")) return "расчистка назначена: " + mode + " · внешний моб";
 
         for (Map.Entry<Integer, Colony.WorkOrder> active : colony.workOrders.entrySet()) {
             Colony.WorkOrder order = active.getValue();
