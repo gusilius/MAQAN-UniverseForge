@@ -229,6 +229,8 @@ public class TroopsMod {
     private static final MilitaryDeathLedger DEATHS = new MilitaryDeathLedger();
     /** Durable strategic roster -> physical troop deployment journal. */
     private static final MilitaryMusterLedger MUSTERS = new MilitaryMusterLedger();
+    /** Durable training orders; active candidate UUIDs are exclusive across all recruitment buildings. */
+    public static final dev.worldforge.troops.RecruitmentQueue RECRUITMENT = new dev.worldforge.troops.RecruitmentQueue();
     /** Loaded stale troop bodies whose strategic return is already durably credited. */
     private static final Map<String, TroopEntity> RETURNED_BODIES_PENDING = new ConcurrentHashMap<>();
     /** Durable outbox for demobilization/desertion; never discard a living Character before acknowledgement. */
@@ -415,6 +417,7 @@ public class TroopsMod {
             DEATHS.clear();
             TRANSITIONS.clear();
             MUSTERS.clear();
+            RECRUITMENT.clear();
             MUSTER_SPAWN_CURSORS.clear();
             lastMusterOperationId = "";
             musterWorkBudget = null;
@@ -439,6 +442,8 @@ public class TroopsMod {
             if (Files.exists(tf)) TRANSITIONS.fromJson(Files.readString(tf));
             Path mf = dir(server).resolve("wf_military_musters.json");
             if (Files.exists(mf)) MUSTERS.fromJson(Files.readString(mf));
+            Path recruitmentFile = dir(server).resolve("wf_recruitment_queue.json");
+            if (Files.exists(recruitmentFile)) RECRUITMENT.fromJson(Files.readString(recruitmentFile));
             Path sf = dir(server).resolve("wf_operational_supply.json");
             if (Files.exists(sf)) SUPPLY.fromJson(Files.readString(sf));
             syncArmyHierarchy();
@@ -504,6 +509,7 @@ public class TroopsMod {
             snapshots.put(root.resolve("wf_military_deaths.json"), DEATHS.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_military_transitions.json"), TRANSITIONS.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_military_musters.json"), MUSTERS.toJson().getBytes(StandardCharsets.UTF_8));
+            snapshots.put(root.resolve("wf_recruitment_queue.json"), RECRUITMENT.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_operational_supply.json"), SUPPLY.toJson().getBytes(StandardCharsets.UTF_8));
             snapshots.put(root.resolve("wf_army_staff.json"), STAFF.toJson().getBytes(StandardCharsets.UTF_8));
             for (Map.Entry<String, CampaignBattleCoordinator> entry : CAMPAIGN_BATTLES.entrySet())
