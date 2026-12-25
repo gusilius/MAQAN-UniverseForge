@@ -1342,6 +1342,50 @@ public class TroopsMod {
         }
     }
 
+    /** Immutable candidate row; the UI never receives or retains a leased Character object. */
+    public record RecruitmentCandidate(String characterId, String name, String profession,
+                                       int combatSkill, int age, String mapId) { }
+
+    /**
+     * Bounded world-wide candidate query over the canonical CharacterAuthority.
+     * Identity pages contain UUID references only; each selected Character is leased and
+     * released inside this method, so screens cannot pin population records across ticks.
+     */
+    public static List<RecruitmentCandidate> recruitmentCandidates(String unitId, String buildingId,
+                                                                     String era, int offset, int limit) {
+        if (offset < 0 || limit < 0 || limit > 128)
+            throw new IllegalArgumentException("candidate page must be between 0 and 128 rows");
+        TroopDefs.Unit unit = DEFS.units.get(unitId);
+        if (unit == null || limit == 0 || !ModList.get().isLoaded("wf_people")) return List.of();
+        var authority = PeopleMod.authority();
+        if (authority == null) return List.of();
+        List<RecruitmentCandidate> result = new ArrayList<>();
+        int count = authority.identityCount();
+        int cursor = offset;
+        while (cursor < count && result.size() < limit) {
+            List<dev.worldforge.people.CharacterIdentity> page =
+                    authority.identityPage(cursor, Math.min(64, count - cursor));
+            if (page.isEmpty()) break;
+            cursor += page.size();
+            for (var identity : page) {
+                if (result.size() >= limit) break;
+                try (var lease = authority.acquire(identity)) {
+                    if (lease == null) continue;
+                    Character person = lease.get();
+                    RecruitmentEligibility.Result eligibility = RecruitmentEligibility.evaluate(
+                            person, unit, DEFS.recruitmentBuilding(unit), buildingId, era,
+                            PeopleMod.YEAR, RECRUITMENT);
+                    if (!eligibility.eligible()) continue;
+                    result.add(new RecruitmentCandidate(person.globalId, person.name,
+                            PopulationSimulation.profession(person),
+                            PopulationSimulation.skillRank(person, "combat"),
+                            PopulationSimulation.age(person, PeopleMod.YEAR), identity.mapId()));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
     /** Shared character identity, soldier duty, profession, combat XP and skill ranks. */
     static void syncPerson(TroopEntity troop) {
         try (PersonBinding binding = bindPerson(troop, true)) {
