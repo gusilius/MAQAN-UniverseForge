@@ -67,6 +67,12 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void candidateCannotBeTheirOwnInstructor() {
+        String same = UUID.randomUUID().toString();
+        assertThrows(IllegalArgumentException.class, () -> order(UUID.randomUUID().toString(), same, same));
+    }
+
+    @Test
     void rejectsDuplicateActiveCandidatesOnRestore() {
         RecruitmentQueue first = new RecruitmentQueue();
         String candidate = UUID.randomUUID().toString();
