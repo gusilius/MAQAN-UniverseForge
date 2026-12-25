@@ -11,7 +11,15 @@ import java.util.*;
  */
 public final class TroopDefs {
     public record Unit(String id, String name, String role, double hp, double dmg, double range, double speed, double armor, double sight,
-                       int cost, double upkeep, String weapon, String offhand, String head, String chest, String legs, String feet, String desc, double aura, double heal, double siege) {}
+                       int cost, double upkeep, String weapon, String offhand, String head, String chest, String legs, String feet, String desc, double aura, double heal, double siege,
+                       Set<String> eligibleProfessions, Map<String, Integer> requiredSkills, Set<String> eras, Set<String> requiredEquipment) {
+        public Unit {
+            eligibleProfessions = Set.copyOf(eligibleProfessions);
+            requiredSkills = Map.copyOf(requiredSkills);
+            eras = Set.copyOf(eras);
+            requiredEquipment = Set.copyOf(requiredEquipment);
+        }
+    }
 
     public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege");
     public final Map<String, Unit> units = new LinkedHashMap<>();
@@ -26,6 +34,42 @@ public final class TroopDefs {
 
     private static double dbl(Object o, double d) { return o instanceof Number n ? n.doubleValue() : d; }
     private static String str(Object o, String d) { return o == null ? d : String.valueOf(o); }
+
+    private static Set<String> stringSet(Object raw, Set<String> fallback, String field, String unitId) {
+        if (raw == null) return Set.copyOf(fallback);
+        if (!(raw instanceof List<?> values)) throw new IllegalArgumentException(unitId + ": " + field + " должен быть массивом строк");
+        Set<String> result = new LinkedHashSet<>();
+        for (Object value : values) {
+            if (!(value instanceof String text) || !text.matches("[a-z0-9_.:-]{1,64}"))
+                throw new IllegalArgumentException(unitId + ": некорректное значение " + field);
+            result.add(text);
+        }
+        return Set.copyOf(result);
+    }
+
+    private static Map<String, Integer> skillRequirements(Object raw, String unitId) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values)) throw new IllegalArgumentException(unitId + ": required_skills должен быть объектом");
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String skill = String.valueOf(entry.getKey());
+            if (!skill.matches("[a-z0-9_.:-]{1,64}") || !(entry.getValue() instanceof Number number)
+                    || number.intValue() < 0 || number.intValue() > 100)
+                throw new IllegalArgumentException(unitId + ": некорректное требование навыка " + skill);
+            result.put(skill, number.intValue());
+        }
+        return Map.copyOf(result);
+    }
+
+    private static Set<String> defaultProfessions(String role) {
+        return switch (role) {
+            case "ranged" -> Set.of("hunter", "guard", "laborer");
+            case "cavalry" -> Set.of("stable_hand", "guard", "laborer");
+            case "support" -> Set.of("healer", "priest", "laborer");
+            case "siege" -> Set.of("engineer", "builder", "miner");
+            default -> Set.of("guard", "laborer", "farmer");
+        };
+    }
 
     @SuppressWarnings("unchecked")
     public void load(String json) {
@@ -81,9 +125,21 @@ public final class TroopDefs {
         // Do not silently inherit a stale building/cost from the previous definition.
         recruitmentBuildings.remove(id);
         recruitmentCosts.remove(id);
-        units.put(id, new Unit(id, str(u.get("name"), id), str(u.get("role"), "melee"), dbl(u.get("hp"), 20), dbl(u.get("dmg"), 3), dbl(u.get("range"), 2), dbl(u.get("speed"), 1),
+        String role = str(u.get("role"), "melee");
+        String weapon = str(u.get("weapon"), ""), offhand = str(u.get("offhand"), "");
+        String head = str(u.get("head"), ""), chest = str(u.get("chest"), "");
+        String legs = str(u.get("legs"), ""), feet = str(u.get("feet"), "");
+        Set<String> equipment = new LinkedHashSet<>();
+        for (String item : List.of(weapon, offhand, head, chest, legs, feet))
+            if (!item.isBlank()) equipment.add(item.contains(":") ? item : "minecraft:" + item);
+        Set<String> explicitEquipment = stringSet(u.get("required_equipment"), equipment, "required_equipment", id);
+        Set<String> professions = stringSet(u.get("eligible_professions"), defaultProfessions(role), "eligible_professions", id);
+        Set<String> eras = stringSet(u.get("era_compatibility"), Set.of("any"), "era_compatibility", id);
+        Map<String, Integer> skills = skillRequirements(u.get("required_skills"), id);
+        units.put(id, new Unit(id, str(u.get("name"), id), role, dbl(u.get("hp"), 20), dbl(u.get("dmg"), 3), dbl(u.get("range"), 2), dbl(u.get("speed"), 1),
                 dbl(u.get("armor"), 0), dbl(u.get("sight"), 24), (int) dbl(u.get("cost"), 10), dbl(u.get("upkeep"), 0.2),
-                str(u.get("weapon"), ""), str(u.get("offhand"), ""), str(u.get("head"), ""), str(u.get("chest"), ""), str(u.get("legs"), ""), str(u.get("feet"), ""), str(u.get("desc"), ""), dbl(u.get("aura"), 0), dbl(u.get("heal"), 0), dbl(u.get("siege"), 0)));
+                weapon, offhand, head, chest, legs, feet, str(u.get("desc"), ""), dbl(u.get("aura"), 0), dbl(u.get("heal"), 0), dbl(u.get("siege"), 0),
+                professions, skills, eras, explicitEquipment));
         String building = str(u.get("recruitment_building"), "");
         if (!building.isEmpty()) recruitmentBuildings.put(id, building);
         if (u.get("recruitment_cost") instanceof Map<?, ?> raw) {
@@ -114,6 +170,10 @@ public final class TroopDefs {
             if (u.role().equals("ranged") && u.range() < 6) e.add(u.id() + ": у стрелка дальность меньше 6");
             if (u.cost() < 0) e.add(u.id() + ": цена не может быть отрицательной");
             if (!recruitmentBuildings.containsKey(u.id())) e.add(u.id() + ": не указано здание найма");
+            if (u.eligibleProfessions().isEmpty()) e.add(u.id() + ": не указаны допустимые профессии");
+            if (u.eras().isEmpty()) e.add(u.id() + ": не указана эпоха совместимости");
+            for (String item : u.requiredEquipment())
+                if (!item.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) e.add(u.id() + ": некорректный предмет экипировки " + item);
             if (!recruitmentCosts.containsKey(u.id()) || recruitmentCosts.get(u.id()).isEmpty())
                 e.add(u.id() + ": не указана стоимость найма");
         }
