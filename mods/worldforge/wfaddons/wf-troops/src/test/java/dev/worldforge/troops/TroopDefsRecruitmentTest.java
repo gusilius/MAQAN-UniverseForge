@@ -16,6 +16,7 @@ class TroopDefsRecruitmentTest {
                   "units": [{
                     "id": "field_archer",
                     "role": "ranged",
+                    "range": 16,
                     "recruitment_building": "archery_range",
                     "recruitment_cost": {"food": 2},
                     "eligible_professions": ["hunter", "guard"],
@@ -32,6 +33,24 @@ class TroopDefsRecruitmentTest {
         assertEquals(Map.of("combat", 2, "archery", 3), unit.requiredSkills());
         assertEquals(Set.of("medieval", "renaissance"), unit.eras());
         assertEquals(Set.of("minecraft:bow", "minecraft:leather_chestplate"), unit.requiredEquipment());
+        assertTrue(defs.validate().isEmpty());
+    }
+
+    @Test
+    void acceptsDatapackDefinedRecruitmentBuildings() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {"units":[{
+                  "id":"field_engineer",
+                  "role":"siege",
+                  "recruitment_building":"my_pack:engineer_guild",
+                  "recruitment_cost":{"iron":3},
+                  "eligible_professions":["engineer"],
+                  "required_skills":{"engineering":2},
+                  "era_compatibility":["renaissance"]
+                }]}
+                """);
+        assertEquals("my_pack:engineer_guild", defs.recruitmentBuilding("field_engineer"));
         assertTrue(defs.validate().isEmpty());
     }
 
