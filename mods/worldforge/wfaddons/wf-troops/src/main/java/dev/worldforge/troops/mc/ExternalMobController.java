@@ -220,6 +220,114 @@ public final class ExternalMobController {
 
     private static final String CONSTRUCTION_COLONY = "construction_colony";
     private static final String CONSTRUCTION_SITE = "construction_site";
+    private static final String CONSTRUCTION_CLEAR_POS = "construction_clear_pos";
+    private static final String CONSTRUCTION_CLEAR_MODE = "construction_clear_mode";
+    private static final String CONSTRUCTION_CLEAR_TICKS = "construction_clear_ticks";
+
+    private static boolean canClear(Mob mob, String mode) {
+        if (mob == null || mode == null || !canConstruct(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        boolean universal = role.equals("general") || role.equals("worker")
+                || role.equals("builder") || role.equals("universal") || role.equals("universal_worker");
+        return switch (mode) {
+            case "wood" -> universal || role.equals("lumberjack");
+            case "ore" -> universal || role.equals("miner");
+            case "stone" -> universal || role.equals("stonemason") || role.equals("miner");
+            case "clear" -> universal;
+            default -> false;
+        };
+    }
+
+    /** Assign one natural obstruction to an adopted mob; returns assigned/already/none. */
+    public static String assignConstructionClearance(net.minecraft.server.level.ServerLevel level,
+            String owner, String colonyId, int siteUid, BlockPos target, String mode) {
+        if (level == null || owner == null || colonyId == null || target == null || siteUid <= 0
+                || !java.util.Set.of("wood", "ore", "stone", "clear").contains(mode)) return "none";
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 48.0D, target.getY() - 24.0D, target.getZ() - 48.0D,
+                target.getX() + 49.0D, target.getY() + 25.0D, target.getZ() + 49.0D);
+        Mob selected = null;
+        double best = Double.MAX_VALUE;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    || !owner.equals(data.getString(OWNER)) || !canClear(mob, mode)) continue;
+            if (colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid
+                    && data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag current = data.getCompound(CONSTRUCTION_CLEAR_POS);
+                if (current.getInt("x") == target.getX() && current.getInt("y") == target.getY()
+                        && current.getInt("z") == target.getZ()) return "already";
+                continue;
+            }
+            if (data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
+            String activeColony = data.getString(CONSTRUCTION_COLONY);
+            if (!activeColony.isBlank() && (!activeColony.equals(colonyId)
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid)) continue;
+            double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+            if (distance < best) { best = distance; selected = mob; }
+        }
+        if (selected == null) return "none";
+        CompoundTag data = selected.getPersistentData().getCompound(ROOT);
+        data.putString(CONSTRUCTION_COLONY, colonyId);
+        data.putInt(CONSTRUCTION_SITE, siteUid);
+        CompoundTag point = new CompoundTag();
+        point.putInt("x", target.getX()); point.putInt("y", target.getY()); point.putInt("z", target.getZ());
+        data.put(CONSTRUCTION_CLEAR_POS, point);
+        data.putString(CONSTRUCTION_CLEAR_MODE, mode);
+        data.putInt(CONSTRUCTION_CLEAR_TICKS, 0);
+        selected.getPersistentData().put(ROOT, data);
+        setDirectOrder(selected, new Squads.Order(Squads.Kind.MOVE,
+                target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+        return "assigned";
+    }
+
+    private static void tickConstructionClearance(net.minecraft.server.level.ServerLevel level,
+            Mob mob, CompoundTag data, String owner, String colonyId, int siteUid) {
+        if (!data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) return;
+        CompoundTag point = data.getCompound(CONSTRUCTION_CLEAR_POS);
+        BlockPos target = new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z"));
+        String mode = data.getString(CONSTRUCTION_CLEAR_MODE);
+        if (!canClear(mob, mode) || !owner.equals(data.getString(OWNER))
+                || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                || data.getInt(CONSTRUCTION_SITE) != siteUid || !level.hasChunkAt(target)) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+            return;
+        }
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(target);
+        if (state.isAir() || state.canBeReplaced()) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+            return;
+        }
+        if (level.getBlockEntity(target) != null || state.getDestroySpeed(level, target) < 0.0F) return;
+        double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+        if (distance > 9.0D) {
+            setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE,
+                    target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+            return;
+        }
+        mob.getLookControl().setLookAt(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+        int requiredTicks = Math.max(5, Math.min(1200, (int) Math.ceil(state.getDestroySpeed(level, target) * 30.0D)));
+        int worked = data.getInt(CONSTRUCTION_CLEAR_TICKS) + 1;
+        data.putInt(CONSTRUCTION_CLEAR_TICKS, worked);
+        mob.getPersistentData().put(ROOT, data);
+        if (worked < requiredTicks) return;
+        if (level.destroyBlock(target, true, mob)) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+        } else {
+            data.putInt(CONSTRUCTION_CLEAR_TICKS, 0);
+            mob.getPersistentData().put(ROOT, data);
+        }
+    }
 
     /** Only adopted generalists/universal workers and explicitly registered builder roles may build. */
     public static boolean canConstruct(Mob mob) {
@@ -258,7 +366,9 @@ public final class ExternalMobController {
             if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
                     || !owner.equals(data.getString(OWNER))
                     || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
-                    || data.getInt(CONSTRUCTION_SITE) != siteUid || !canConstruct(mob)) continue;
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid) continue;
+            tickConstructionClearance(level, mob, data, owner, colonyId, siteUid);
+            if (!canConstruct(mob) || data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
             double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
             if (distance > 36.0D) {
                 // Reuse the external-mob command controller and native navigation; no second AI system.
