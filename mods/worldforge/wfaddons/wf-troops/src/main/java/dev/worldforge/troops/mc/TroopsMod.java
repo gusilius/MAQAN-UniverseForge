@@ -54,6 +54,7 @@ import dev.worldforge.troops.MilitaryPsychology;
 import dev.worldforge.troops.MilitaryMusterLedger;
 import dev.worldforge.troops.OperationalSupply;
 import dev.worldforge.troops.TroopDefs;
+import dev.worldforge.troops.RecruitmentEligibility;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
