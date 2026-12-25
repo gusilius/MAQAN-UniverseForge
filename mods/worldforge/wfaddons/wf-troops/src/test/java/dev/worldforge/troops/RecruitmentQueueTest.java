@@ -37,9 +37,16 @@ class RecruitmentQueueTest {
         RecruitmentQueue restored = new RecruitmentQueue();
         restored.fromJson(first.toJson());
         assertEquals(100, restored.get(id).progressTicks());
-        assertTrue(restored.commit(id));
-        assertFalse(restored.commit(id));
-        assertEquals(RecruitmentQueue.Phase.COMMITTED, restored.get(id).phase());
+        String entityId = UUID.randomUUID().toString();
+        assertTrue(restored.stageSpawn(id, entityId));
+        assertFalse(restored.cancel(id));
+        RecruitmentQueue replay = new RecruitmentQueue();
+        replay.fromJson(restored.toJson());
+        assertEquals(entityId, replay.spawnEntityId(id));
+        assertFalse(replay.stageSpawn(id, UUID.randomUUID().toString()));
+        assertTrue(replay.completeSpawn(id, entityId));
+        assertFalse(replay.completeSpawn(id, entityId));
+        assertEquals(RecruitmentQueue.Phase.COMMITTED, replay.get(id).phase());
     }
 
     @Test
