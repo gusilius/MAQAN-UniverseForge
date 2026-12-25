@@ -1348,6 +1348,78 @@ public class TroopsMod {
                                        int combatSkill, int age, String mapId) { }
 
     /**
+     * Reserves one existing resident for a durable training order.
+     * The queue is the single world-wide reservation authority; no Character is copied,
+     * removed from population, or assigned soldier duty until the physical troop is committed.
+     * Callers must first validate the selected completed/staffed building on the server.
+     */
+    public static synchronized boolean reserveRecruitmentOrder(
+            dev.worldforge.troops.RecruitmentQueue.Order order, String actualBuildingType, String era) {
+        if (order == null || server == null || actionPersistenceBlocked || militaryLoadFailed
+                || !ModList.get().isLoaded("wf_people")) return false;
+        TroopDefs.Unit unit = DEFS.units.get(order.unitId());
+        if (unit == null || !Objects.equals(DEFS.recruitmentBuilding(unit), actualBuildingType)) return false;
+
+        // An exact replay is successful only when the original durable order is still present.
+        var previous = RECRUITMENT.get(order.id());
+        if (previous != null) return previous.equals(order);
+
+        try (PersonBinding candidate = acquirePersonGlobal(order.candidateCharacterId());
+             PersonBinding instructor = acquirePersonGlobal(order.instructorCharacterId())) {
+            if (candidate == null || instructor == null
+                    || candidate.character() == null || instructor.character() == null
+                    || !candidate.character().alive || !instructor.character().alive
+                    || order.candidateCharacterId().equals(order.instructorCharacterId())) return false;
+            RecruitmentEligibility.Result eligibility = RecruitmentEligibility.evaluate(
+                    candidate.character(), unit, DEFS.recruitmentBuilding(unit),
+                    actualBuildingType, era, PeopleMod.YEAR, RECRUITMENT);
+            if (!eligibility.eligible()) return false;
+
+            if (!RECRUITMENT.enqueue(order)) return false;
+            // The reservation must reach the same crash-recoverable military snapshot
+            // as squads and hierarchy before the caller acknowledges the request.
+            if (!saveDurably()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: recruitment reservation {} is in-memory but not durable; blocking further military mutations",
+                        order.id());
+                return false;
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_troops: could not reserve recruitment candidate for order {}: {}",
+                    order.id(), failure.toString(), failure);
+            return false;
+        }
+    }
+
+    /** Durable, idempotent transition from RESERVED to TRAINING. */
+    public static synchronized boolean beginRecruitmentOrder(String orderId) {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return false;
+        if (!RECRUITMENT.begin(orderId)) return false;
+        if (saveDurably()) return true;
+        actionPersistenceBlocked = true;
+        return false;
+    }
+
+    /** Durable monotonic training progress; duplicate/zero work is a no-op. */
+    public static synchronized boolean advanceRecruitmentOrder(String orderId, int workTicks) {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed || workTicks <= 0) return false;
+        if (!RECRUITMENT.advance(orderId, workTicks)) return false;
+        if (saveDurably()) return true;
+        actionPersistenceBlocked = true;
+        return false;
+    }
+
+    /** Durable cancellation receipt. Resource refund is performed only by the settlement payment adapter. */
+    public static synchronized boolean cancelRecruitmentOrder(String orderId) {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return false;
+        if (!RECRUITMENT.cancel(orderId)) return false;
+        if (saveDurably()) return true;
+        actionPersistenceBlocked = true;
+        return false;
+    }
+
+    /**
      * Bounded world-wide candidate query over the canonical CharacterAuthority.
      * Identity pages contain UUID references only; each selected Character is leased and
      * released inside this method, so screens cannot pin population records across ticks.
