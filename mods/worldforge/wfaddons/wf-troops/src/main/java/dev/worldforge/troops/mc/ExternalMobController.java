@@ -223,6 +223,43 @@ public final class ExternalMobController {
     private static final String CONSTRUCTION_CLEAR_POS = "construction_clear_pos";
     private static final String CONSTRUCTION_CLEAR_MODE = "construction_clear_mode";
     private static final String CONSTRUCTION_CLEAR_TICKS = "construction_clear_ticks";
+    private static final String CONSTRUCTION_PREVIOUS_ORDER = "construction_previous_order";
+    private static final String CONSTRUCTION_PREVIOUS_QUEUE = "construction_previous_queue";
+    private static final String CONSTRUCTION_HAD_ORDER = "construction_had_order";
+
+    private static void beginConstructionLease(Mob mob, CompoundTag data) {
+        if (data.contains(CONSTRUCTION_COLONY)) return;
+        if (data.contains(DIRECT_ORDER, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            data.put(CONSTRUCTION_PREVIOUS_ORDER, data.getCompound(DIRECT_ORDER).copy());
+            data.putBoolean(CONSTRUCTION_HAD_ORDER, true);
+        } else data.putBoolean(CONSTRUCTION_HAD_ORDER, false);
+        if (data.contains(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_LIST))
+            data.put(CONSTRUCTION_PREVIOUS_QUEUE, data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND).copy());
+        data.remove(DIRECT_ORDER);
+        data.remove(QUEUED_ORDERS);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
+    private static void restoreConstructionOrder(Mob mob, CompoundTag data) {
+        boolean hadOrder = data.getBoolean(CONSTRUCTION_HAD_ORDER);
+        CompoundTag previous = data.getCompound(CONSTRUCTION_PREVIOUS_ORDER).copy();
+        ListTag queue = data.getList(CONSTRUCTION_PREVIOUS_QUEUE, net.minecraft.nbt.Tag.TAG_COMPOUND).copy();
+        data.remove(DIRECT_ORDER);
+        data.remove(QUEUED_ORDERS);
+        if (hadOrder && decodeOrder(previous) != null) {
+            data.put(DIRECT_ORDER, previous);
+            if (!queue.isEmpty()) data.put(QUEUED_ORDERS, queue);
+        }
+        data.remove(CONSTRUCTION_PREVIOUS_ORDER);
+        data.remove(CONSTRUCTION_PREVIOUS_QUEUE);
+        data.remove(CONSTRUCTION_HAD_ORDER);
+        mob.getPersistentData().put(ROOT, data);
+        if (hadOrder && decodeOrder(previous) != null) attachStandalone(mob, decodeOrder(previous), data.getString(OWNER));
+        else {
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+        }
+    }
 
     private static boolean canClear(Mob mob, String mode) {
         if (mob == null || mode == null || !canConstruct(mob)) return false;
@@ -269,6 +306,7 @@ public final class ExternalMobController {
         }
         if (selected == null) return "none";
         CompoundTag data = selected.getPersistentData().getCompound(ROOT);
+        beginConstructionLease(selected, data);
         data.putString(CONSTRUCTION_COLONY, colonyId);
         data.putInt(CONSTRUCTION_SITE, siteUid);
         CompoundTag point = new CompoundTag();
@@ -354,6 +392,7 @@ public final class ExternalMobController {
                 || !canConstruct(mob) || !owner.equals(mob.getPersistentData().getCompound(ROOT).getString(OWNER)))
             return false;
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        beginConstructionLease(mob, data);
         data.putString(CONSTRUCTION_COLONY, colonyId);
         data.putInt(CONSTRUCTION_SITE, siteUid);
         mob.getPersistentData().put(ROOT, data);
@@ -415,7 +454,10 @@ public final class ExternalMobController {
         if (!colonyId.equals(data.getString(CONSTRUCTION_COLONY)) || data.getInt(CONSTRUCTION_SITE) != siteUid) return;
         data.remove(CONSTRUCTION_COLONY);
         data.remove(CONSTRUCTION_SITE);
-        mob.getPersistentData().put(ROOT, data);
+        data.remove(CONSTRUCTION_CLEAR_POS);
+        data.remove(CONSTRUCTION_CLEAR_MODE);
+        data.remove(CONSTRUCTION_CLEAR_TICKS);
+        restoreConstructionOrder(mob, data);
     }
 
     public static void releaseConstructionSite(net.minecraft.server.level.ServerLevel level, String owner,
