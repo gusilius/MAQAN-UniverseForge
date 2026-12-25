@@ -74,6 +74,9 @@ public final class RecruitmentQueue {
         return true;
     }
 
+    /** Clears world-scoped runtime state before a different save is loaded. */
+    public synchronized void clear() { orders.clear(); }
+
     public synchronized Order get(String id) { return orders.get(id); }
     public synchronized List<Order> orders() { return List.copyOf(orders.values()); }
     public synchronized List<Order> activeForBuilding(String buildingId) {
