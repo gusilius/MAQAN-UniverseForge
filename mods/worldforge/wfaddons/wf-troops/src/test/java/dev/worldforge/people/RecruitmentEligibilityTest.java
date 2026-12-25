@@ -3,6 +3,7 @@ package dev.worldforge.people;
 import dev.worldforge.troops.RecruitmentEligibility;
 import dev.worldforge.troops.RecruitmentQueue;
 import dev.worldforge.troops.TroopDefs;
+import dev.worldforge.people.PopulationSimulation;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -20,7 +21,7 @@ class RecruitmentEligibilityTest {
     }
 
     private static Character candidate(String id) {
-        Character person = new Character(id, UUID.randomUUID().toString(), "Hunter");
+        Character person = new Character(id, "Hunter");
         person.birthYear = 980;
         PopulationSimulation.assignProfession(person, "hunter", 1000);
         PopulationSimulation.setSkillRank(person, "combat", 2);
