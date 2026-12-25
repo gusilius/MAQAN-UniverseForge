@@ -334,6 +334,14 @@ public final class ExternalMobController {
         if (mob == null || !mob.isAlive() || !isControlled(mob)) return false;
         String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
         return role.equals("general") || role.equals("worker") || role.equals("builder")
+                || role.equals("universal") || role.equals("universal_worker")
+                || role.equals("lumberjack") || role.equals("miner") || role.equals("stonemason");
+    }
+
+    private static boolean canBuild(Mob mob) {
+        if (mob == null || !canConstruct(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        return role.equals("general") || role.equals("worker") || role.equals("builder")
                 || role.equals("universal") || role.equals("universal_worker");
     }
 
@@ -368,7 +376,7 @@ public final class ExternalMobController {
                     || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
                     || data.getInt(CONSTRUCTION_SITE) != siteUid) continue;
             tickConstructionClearance(level, mob, data, owner, colonyId, siteUid);
-            if (!canConstruct(mob) || data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
+            if (!canBuild(mob) || data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
             double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
             if (distance > 36.0D) {
                 // Reuse the external-mob command controller and native navigation; no second AI system.
