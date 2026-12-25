@@ -18,7 +18,7 @@ import java.util.function.Consumer;
  * Весь выбор хранится на сервере; окно показывает его и шлёт команды /wfgenesis.
  */
 public class GenesisScreen extends Screen {
-    private static final int W = 960, H = 540, SIDE = 134, PREV = 224;
+    private static final int W = 960, H = 540, SIDE = 124, PREV = 184;
     private static final String[] STEPS = {"Раса", "Внешность", "Происхождение", "Поселение", "Профессии", "Атрибуты", "Класс", "Навыки", "Итог"};
     private Map<String, Object> m = new LinkedHashMap<>();
     private int step, scroll, maxScroll, race0 = -1;
@@ -117,12 +117,45 @@ public class GenesisScreen extends Screen {
 
     // ------------------------------------------------------------------ отрисовка
 
+    private int[] uiBounds() {
+        float fit = dev.worldforge.mod.client.WFUi.fitScale(width, height, W, H, 8);
+        int[] fallback = { (int) Math.round(WFUi.fitOffsetX(width, W, fit)),
+                (int) Math.round(WFUi.fitOffsetY(height, H, fit)),
+                Math.max(1, Math.round(W * fit)), Math.max(1, Math.round(H * fit)) };
+        return WFUi.interfaceElementBounds("wf_genesis", "root", width, height, fallback);
+    }
+
+    private double uiScale() {
+        int[] bounds = uiBounds();
+        return Math.max(0.001D, Math.min(bounds[2] / (double) W, bounds[3] / (double) H));
+    }
+
+    private int uiLeft(double scale) { return uiBounds()[0]; }
+    private int uiTop(double scale) { return uiBounds()[1]; }
+
+    private double toUiX(double mouseX) {
+        return (mouseX - uiLeft(uiScale())) / uiScale();
+    }
+
+    private double toUiY(double mouseY) {
+        return (mouseY - uiTop(uiScale())) / uiScale();
+    }
+
     @Override
-    public void render(GuiGraphics g, int mx, int my, float pt) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float pt) {
+        WFUi.beginInterfaceFrame("wf_genesis", W, H);
         hits.clear();
-        int x = (width - W) / 2, y = (height - H) / 2;
         renderBackground(g);
-        WFUi.panel(g, font, x, y, W, H, "Создание персонажа");
+
+        double scale = uiScale();
+        int mx = (int) Math.floor(toUiX(mouseX));
+        int my = (int) Math.floor(toUiY(mouseY));
+        g.pose().pushPose();
+        g.pose().translate(uiLeft(scale), uiTop(scale), 0.0);
+        g.pose().scale((float) scale, (float) scale, 1.0F);
+
+        int x = 0, y = 0;
+        WFUi.panel(g, font, x, y, W, H, "Создание персонажа", "root_panel");
         // шаги
         int sy = y + 28;
         for (int i = 0; i < STEPS.length; i++) {
@@ -153,8 +186,9 @@ public class GenesisScreen extends Screen {
             default -> summaryStep(g, cx, top - scroll, cw, mx, my, top, bot);
         };
         g.disableScissor();
-        maxScroll = Math.max(0, used + scroll - (bot - top) + 6 - 0);
-        maxScroll = Math.max(0, used - (bot - top) + 6 + 0);
+        // Measure the step content once; the wider center column gives long
+        // origin/start descriptions more room before scrolling is required.
+        maxScroll = Math.max(0, used - (bot - top) + 6);
         if (scroll > maxScroll) scroll = maxScroll;
         if (maxScroll > 0) WFUi.scrollbar(g, cx + cw + 1, top, bot - top, bot - top + maxScroll, scroll);
         // предпросмотр
@@ -181,7 +215,16 @@ public class GenesisScreen extends Screen {
         }
         if (step != 3) { /* поле названия скрыто вне шага поселения */ }
         super.render(g, mx, my, pt);
-        for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) { WFUi.tooltip(g, font, width, height, mx, my, List.of(h.tip)); break; } }
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            Hit h = hits.get(i);
+            if (h.tip != null && WFUi.over(mx, my, h.x, h.y, h.w, h.h)) {
+                WFUi.tooltip(g, font, W, H, mx, my, List.of(h.tip));
+                break;
+            }
+        }
+        WFUi.renderEditor(g,font,"wf_genesis",W,H);
+        g.pose().popPose();
+
     }
 
     private boolean stepDone(int i) {
@@ -346,7 +389,11 @@ public class GenesisScreen extends Screen {
 
     private int lastMx;
 
-    @Override public void mouseMoved(double mx, double my) { lastMx = (int) mx; super.mouseMoved(mx, my); }
+    @Override public void mouseMoved(double mx, double my) {
+        double ux = toUiX(mx), uy = toUiY(my);
+        lastMx = (int) Math.floor(ux);
+        super.mouseMoved(ux, uy);
+    }
 
     private static int parse(String hex) { try { return 0xFF000000 | Integer.parseInt(hex.substring(1), 16); } catch (RuntimeException e) { return 0xFF808080; } }
 
@@ -624,22 +671,51 @@ public class GenesisScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double d) {
+        double ux = toUiX(mx), uy = toUiY(my);
+        int left = SIDE + 18, right = W - PREV - 10;
+        int top = 28, bottom = H - 40;
+        if (ux < left || ux >= right || uy < top || uy >= bottom) return false;
         scroll = Math.max(0, Math.min(maxScroll, scroll - (int) (d * 22)));
         return true;
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int b) {
-        lastMx = (int) mx;
+        double ux = toUiX(mx), uy = toUiY(my);
+        int ix = (int) Math.floor(ux), iy = (int) Math.floor(uy);
+        lastMx = ix;
+        if (WFUi.editorMouseClicked("wf_genesis",ix,iy,b)) return true;
         if (b == 0) {
-            if (nameBox != null && nameBox.visible && nameBox.mouseClicked(mx, my, b)) { setFocused(nameBox); return true; }
-            for (int i = hits.size() - 1; i >= 0; i--) { Hit h = hits.get(i); if (WFUi.over((int) mx, (int) my, h.x, h.y, h.w, h.h) && h.run != null) { h.run.run(); return true; } }
+            if (nameBox != null && nameBox.visible && nameBox.mouseClicked(ux, uy, b)) {
+                setFocused(nameBox);
+                return true;
+            }
+            for (int i = hits.size() - 1; i >= 0; i--) {
+                Hit h = hits.get(i);
+                int[] hb=WFUi.adjustHitBounds("wf_genesis",h.x,h.y,h.w,h.h);
+                if (WFUi.over(ix, iy, hb[0], hb[1], hb[2], hb[3]) && h.run != null) {
+                    h.run.run();
+                    return true;
+                }
+            }
         }
-        return super.mouseClicked(mx, my, b);
+        return super.mouseClicked(ux, uy, b);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        if(WFUi.editorMouseDragged("wf_genesis",toUiX(mx),toUiY(my)))return true;
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
+    @Override
+    public boolean mouseReleased(double mx,double my,int button) {
+        if(WFUi.editorMouseReleased("wf_genesis"))return true;
+        return super.mouseReleased(mx,my,button);
     }
 
     @Override
     public boolean keyPressed(int key, int sc, int mods) {
+        if (WFUi.editorKeyPressed("wf_genesis",key,mods)) return true;
         if (nameBox != null && nameBox.isFocused() && nameBox.visible) {
             if (key == 257 || key == 335) { String t = nameBox.getValue().trim(); if (!t.isEmpty()) cmd.accept("wfgenesis settle " + t); return true; }
             return nameBox.keyPressed(key, sc, mods);

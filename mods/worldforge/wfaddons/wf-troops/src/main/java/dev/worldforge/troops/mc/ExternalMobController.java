@@ -1,0 +1,1621 @@
+package dev.worldforge.troops.mc;
+
+import dev.worldforge.troops.Squads;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.network.chat.Component;
+import dev.worldforge.mod.api.ActionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.ai.goal.Goal;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
+
+import java.util.UUID;
+
+/**
+ * Adapter for existing vanilla and third-party Mob instances.
+ *
+ * It never replaces an entity with TroopEntity: the original EntityType, renderer,
+ * attributes, equipment, AI goals, capabilities and UUID remain owned by its mod.
+ * Only entities explicitly adopted into a WorldForge roster are commanded here.
+ */
+public final class ExternalMobController {
+    private static final String ROOT = "wf_army_member";
+    private static final String OWNER = "owner";
+    private static final String SQUAD = "squad";
+    private static final String ROLE = "role";
+    private static final String LAST_ORDER = "last_order";
+    private static final String PROFILE = "behavior_profile";
+    private static final String CONTROL_MODE = "control_mode";
+    private static final String CONTROL_VANILLA = "VANILLA";
+    private static final String CONTROLLED = "WORLD_FORGE_CONTROLLED";
+    private static final String CONTROL_UNSUPPORTED = "UNSUPPORTED";
+    private static final String DIRECT_ORDER = "direct_order";
+    private static final String QUEUED_ORDERS = "queued_orders";
+    private static final String FORMATION_TARGET = "formation_target";
+    private static final String MOVEMENT_FEEDBACK = "movement_feedback";
+    private static final String FAILED_WAYPOINTS = "failed_waypoints";
+    private static final String LAST_WAYPOINT = "last_waypoint";
+    private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
+    private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
+    private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
+    private static int activeCommandMovementGoals;
+    private static int activeCommandTargetGoals;
+
+    static CommandGoalMetrics commandGoalMetrics() {
+        return new CommandGoalMetrics(COMMAND_GOALS.size(), activeCommandMovementGoals, activeCommandTargetGoals);
+    }
+
+    record CommandGoalMetrics(int attachedLeases, int activeMovementGoals, int activeTargetGoals) {}
+
+    /**
+     * Extension point for mod-specific attacks which are not exposed through
+     * RangedAttackMob/doHurtTarget. Adapters are invoked only on the logical server.
+     */
+    public interface CombatAdapter {
+        String id();
+        boolean supports(Mob mob);
+        default String displayName() { return id(); }
+        default String capabilities() { return "custom attack"; }
+        /** Explicit capability flags used by the server-authoritative mob catalogue. */
+        default boolean supportsMelee(Mob mob) { return false; }
+        default boolean supportsRanged(Mob mob) { return false; }
+        default boolean supportsSpecial(Mob mob) { return true; }
+        /** Optional mod-specific hostility classification for autonomous NPC defense. */
+        default boolean isHostile(Mob observer, LivingEntity candidate) { return false; }
+        /** True only when this adapter can safely suspend a mod's non-GoalSelector AI. */
+        default boolean supportsCustomAi(Mob mob) { return false; }
+        /** Called once when WorldForge takes control; true means native custom AI was suspended. */
+        default boolean beginControl(Mob mob) { return false; }
+        /** Must restore exactly the state captured by beginControl. */
+        default void endControl(Mob mob) {}
+        /** Return true when the adapter handled this attack request. */
+        boolean attack(Mob attacker, LivingEntity target, float distanceFactor);
+    }
+    private static final CopyOnWriteArrayList<CombatAdapter> COMBAT_ADAPTERS = new CopyOnWriteArrayList<>();
+    private record CustomAiLease(Mob mob, java.util.List<CombatAdapter> adapters) {}
+    private static final Map<UUID, CustomAiLease> CUSTOM_AI_LEASES = new ConcurrentHashMap<>();
+
+    public static synchronized void registerCombatAdapter(CombatAdapter adapter) {
+        if (adapter == null || adapter.id() == null || adapter.id().isBlank())
+            throw new IllegalArgumentException("Combat adapter must have a stable id");
+        // Replacing an adapter with the same id must first release leases acquired
+        // by the old instance; otherwise its suspended native AI can remain disabled.
+        unregisterCombatAdapter(adapter.id());
+        COMBAT_ADAPTERS.add(adapter);
+    }
+
+    /**
+     * Unregister on the logical server thread. Active leases are restored immediately;
+     * a failed endControl remains in the lease so server shutdown can retry cleanup.
+     */
+    public static synchronized void unregisterCombatAdapter(String id) {
+        if (id == null || id.isBlank()) return;
+        for (Map.Entry<UUID, CustomAiLease> entry : CUSTOM_AI_LEASES.entrySet()) {
+            CustomAiLease lease = entry.getValue();
+            java.util.List<CombatAdapter> remaining = new java.util.ArrayList<>(lease.adapters());
+            boolean changed = false;
+            for (CombatAdapter active : lease.adapters()) {
+                if (!id.equals(active.id())) continue;
+                try {
+                    active.endControl(lease.mob());
+                    remaining.remove(active);
+                    changed = true;
+                } catch (RuntimeException failure) {
+                    TroopsMod.LOGGER.error("wf_troops: adapter {} failed to restore {} during unregister",
+                            active.id(), lease.mob().getType(), failure);
+                }
+            }
+            if (!changed) continue;
+            if (remaining.isEmpty()) CUSTOM_AI_LEASES.remove(entry.getKey(), lease);
+            else CUSTOM_AI_LEASES.replace(entry.getKey(), lease,
+                    new CustomAiLease(lease.mob(), java.util.List.copyOf(remaining)));
+        }
+        COMBAT_ADAPTERS.removeIf(adapter -> id.equals(adapter.id()));
+    }
+
+    /** Resolve an adopted third-party Mob to the same typed participant identity used by mixed squads. */
+    static Squads.MemberRef memberRef(ServerPlayer player, Entity entity) {
+        if (!(entity instanceof Mob mob) || mob.level() != player.serverLevel() || !mob.isAlive()) return null;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!player.getUUID().toString().equals(data.getString(OWNER)) || !CONTROLLED.equals(data.getString(CONTROL_MODE))) return null;
+        return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+    }
+
+    static Squads.MemberRef memberRefForRoster(Entity entity) {
+        if (!(entity instanceof Mob mob) || !mob.isAlive()) return null;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!CONTROLLED.equals(data.getString(CONTROL_MODE)) || data.getString(OWNER).isBlank()) return null;
+        return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+    }
+
+    /** Direct orders for individually selected adopted mobs; no permanent squad is created. */
+    static ActionResult command(ServerPlayer player, OrderPacket packet) {
+        int accepted = 0, rejected = 0, candidates = 0;
+        List<String> diagnostics = new java.util.ArrayList<>();
+        for (String raw : packet.ids()) {
+            Entity entity;
+            try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); } catch (RuntimeException invalid) { entity = null; }
+            if (!(entity instanceof Mob mob)) continue;
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!player.getUUID().toString().equals(data.getString(OWNER)) || !CONTROLLED.equals(data.getString(CONTROL_MODE))) continue;
+            candidates++;
+            if (packet.kind() < 0 || packet.kind() >= Squads.Kind.values().length) { rejected++; continue; }
+            Squads.Kind kind = Squads.Kind.values()[packet.kind()];
+            String target = packet.target() == null ? "" : packet.target();
+            if (kind == Squads.Kind.ATTACK || ((kind == Squads.Kind.FOLLOW || kind == Squads.Kind.GUARD) && !target.isBlank())) {
+                try {
+                    Entity targetEntity = player.serverLevel().getEntity(UUID.fromString(target));
+                    if (targetEntity == null || !targetEntity.isAlive() || targetEntity == mob || (kind != Squads.Kind.ATTACK && !mayFollow(player, targetEntity))) {
+                        rejected++; if (diagnostics.size() < 4) diagnostics.add(raw + ": цель приказа недоступна"); continue;
+                    }
+                } catch (RuntimeException invalid) { rejected++; if (diagnostics.size() < 4) diagnostics.add(raw + ": неверный UUID цели"); continue; }
+            } else if (kind == Squads.Kind.FOLLOW && target.isBlank()) target = player.getUUID().toString();
+
+            if (!ExternalOrderQueuePolicy.validCoordinates(packet.x(), packet.z())) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(raw + ": координаты приказа некорректны");
+                continue;
+            }
+            if (packet.queue() && !ExternalOrderQueuePolicy.canAppend(data.contains(DIRECT_ORDER),
+                    data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND).size())) {
+                rejected++;
+                if (diagnostics.size() < 4) diagnostics.add(raw + ": очередь приказов заполнена (32)");
+                continue;
+            }
+            setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.z(), target), packet.queue());
+            accepted++;
+        }
+        if (candidates == 0) return null;
+        String message = "Модовые NPC: принято " + accepted + ", отклонено " + rejected + (diagnostics.isEmpty() ? "" : " · " + String.join("; ", diagnostics));
+        player.displayClientMessage(Component.literal(message), true);
+        return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
+    }
+
+    private static boolean mayFollow(ServerPlayer player, Entity target) {
+        if (target == player) return true;
+        if (!(target instanceof LivingEntity living) || !living.isAlive() || target.level() != player.serverLevel()) return false;
+        if (target instanceof Mob mob) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            return player.getUUID().toString().equals(data.getString(OWNER)) || (target instanceof TroopEntity troop && player.getUUID().toString().equals(troop.ownerId()));
+        }
+        return false;
+    }
+
+    /** Apply the same stable formation slots to selected adopted external mobs. */
+    static ActionResult formation(ServerPlayer player, OrderPacket packet, FormationOrders.Context context) {
+        if (context == null) return null;
+        int accepted = 0, rejected = 0, candidates = 0;
+        for (FormationOrders.Participant participant : context.participants) {
+            if (!(participant.entity() instanceof Mob mob) || memberRef(player, mob) == null) continue;
+            candidates++;
+            List<double[]> positions = context.positions(participant.squad());
+            int slot = context.slot(participant);
+            double[] point = dev.worldforge.troops.FormationSlotAvailability.assignedSlot(slot, positions);
+            if (point == null) { rejected++; continue; }
+            if (participant.squad() == null) setDirectOrder(mob, new Squads.Order(Squads.Kind.REFORM, point[0], point[1], ""), false);
+            else {
+                CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+                CompoundTag target = new CompoundTag(); target.putDouble("x", point[0]); target.putDouble("z", point[1]);
+                data.put(FORMATION_TARGET, target); mob.getPersistentData().put(ROOT, data);
+                attach(mob, participant.squad(), new Squads.Order(Squads.Kind.REFORM, point[0], point[1], ""));
+            }
+            accepted++;
+        }
+        if (candidates == 0) return null;
+        String message = "Строй модовых мобов: принято " + accepted + ", отклонено " + rejected;
+        player.displayClientMessage(Component.literal(message), true);
+        return accepted > 0 ? ActionResult.ok(message) : ActionResult.fail(message);
+    }
+
+    private static final String CONSTRUCTION_COLONY = "construction_colony";
+    private static final String CONSTRUCTION_SITE = "construction_site";
+    private static final String CONSTRUCTION_CLEAR_POS = "construction_clear_pos";
+    private static final String CONSTRUCTION_CLEAR_MODE = "construction_clear_mode";
+    private static final String CONSTRUCTION_CLEAR_TICKS = "construction_clear_ticks";
+    private static final String CONSTRUCTION_PREVIOUS_ORDER = "construction_previous_order";
+    private static final String CONSTRUCTION_PREVIOUS_QUEUE = "construction_previous_queue";
+    private static final String CONSTRUCTION_HAD_ORDER = "construction_had_order";
+
+    private static void beginConstructionLease(Mob mob, CompoundTag data) {
+        if (data.contains(CONSTRUCTION_COLONY)) return;
+        if (data.contains(DIRECT_ORDER, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            data.put(CONSTRUCTION_PREVIOUS_ORDER, data.getCompound(DIRECT_ORDER).copy());
+            data.putBoolean(CONSTRUCTION_HAD_ORDER, true);
+        } else data.putBoolean(CONSTRUCTION_HAD_ORDER, false);
+        if (data.contains(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_LIST))
+            data.put(CONSTRUCTION_PREVIOUS_QUEUE, data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND).copy());
+        data.remove(DIRECT_ORDER);
+        data.remove(QUEUED_ORDERS);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
+    private static void restoreConstructionOrder(Mob mob, CompoundTag data) {
+        boolean hadOrder = data.getBoolean(CONSTRUCTION_HAD_ORDER);
+        CompoundTag previous = data.getCompound(CONSTRUCTION_PREVIOUS_ORDER).copy();
+        ListTag queue = data.getList(CONSTRUCTION_PREVIOUS_QUEUE, net.minecraft.nbt.Tag.TAG_COMPOUND).copy();
+        data.remove(DIRECT_ORDER);
+        data.remove(QUEUED_ORDERS);
+        if (hadOrder && decodeOrder(previous) != null) {
+            data.put(DIRECT_ORDER, previous);
+            if (!queue.isEmpty()) data.put(QUEUED_ORDERS, queue);
+        }
+        data.remove(CONSTRUCTION_PREVIOUS_ORDER);
+        data.remove(CONSTRUCTION_PREVIOUS_QUEUE);
+        data.remove(CONSTRUCTION_HAD_ORDER);
+        mob.getPersistentData().put(ROOT, data);
+        if (hadOrder && decodeOrder(previous) != null) attachStandalone(mob, decodeOrder(previous), data.getString(OWNER));
+        else {
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+        }
+    }
+
+    private static boolean canClear(Mob mob, String mode) {
+        if (mob == null || mode == null || !canConstruct(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        boolean universal = role.equals("general") || role.equals("worker")
+                || role.equals("builder") || role.equals("universal") || role.equals("universal_worker");
+        return switch (mode) {
+            case "wood" -> universal || role.equals("lumberjack");
+            case "ore" -> universal || role.equals("miner");
+            case "stone" -> universal || role.equals("stonemason") || role.equals("miner");
+            case "clear" -> universal;
+            default -> false;
+        };
+    }
+
+    /** Assign one natural obstruction to an adopted mob; returns assigned/already/none. */
+    public static String assignConstructionClearance(net.minecraft.server.level.ServerLevel level,
+            String owner, String colonyId, int siteUid, BlockPos target, String mode) {
+        if (level == null || owner == null || colonyId == null || target == null || siteUid <= 0
+                || !java.util.Set.of("wood", "ore", "stone", "clear").contains(mode)) return "none";
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 48.0D, target.getY() - 24.0D, target.getZ() - 48.0D,
+                target.getX() + 49.0D, target.getY() + 25.0D, target.getZ() + 49.0D);
+        Mob selected = null;
+        double best = Double.MAX_VALUE;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    || !owner.equals(data.getString(OWNER)) || !canClear(mob, mode)) continue;
+            if (colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid
+                    && data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag current = data.getCompound(CONSTRUCTION_CLEAR_POS);
+                if (current.getInt("x") == target.getX() && current.getInt("y") == target.getY()
+                        && current.getInt("z") == target.getZ()) return "already";
+                continue;
+            }
+            if (data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
+            String activeColony = data.getString(CONSTRUCTION_COLONY);
+            if (!activeColony.isBlank() && (!activeColony.equals(colonyId)
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid)) continue;
+            double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+            if (distance < best) { best = distance; selected = mob; }
+        }
+        if (selected == null) return "none";
+        CompoundTag data = selected.getPersistentData().getCompound(ROOT);
+        beginConstructionLease(selected, data);
+        data.putString(CONSTRUCTION_COLONY, colonyId);
+        data.putInt(CONSTRUCTION_SITE, siteUid);
+        CompoundTag point = new CompoundTag();
+        point.putInt("x", target.getX()); point.putInt("y", target.getY()); point.putInt("z", target.getZ());
+        data.put(CONSTRUCTION_CLEAR_POS, point);
+        data.putString(CONSTRUCTION_CLEAR_MODE, mode);
+        data.putInt(CONSTRUCTION_CLEAR_TICKS, 0);
+        selected.getPersistentData().put(ROOT, data);
+        setDirectOrder(selected, new Squads.Order(Squads.Kind.MOVE,
+                target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+        return "assigned";
+    }
+
+    private static void tickConstructionClearance(net.minecraft.server.level.ServerLevel level,
+            Mob mob, CompoundTag data, String owner, String colonyId, int siteUid) {
+        if (!data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) return;
+        CompoundTag point = data.getCompound(CONSTRUCTION_CLEAR_POS);
+        BlockPos target = new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z"));
+        String mode = data.getString(CONSTRUCTION_CLEAR_MODE);
+        if (!canClear(mob, mode) || !owner.equals(data.getString(OWNER))
+                || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                || data.getInt(CONSTRUCTION_SITE) != siteUid || !level.hasChunkAt(target)) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+            return;
+        }
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(target);
+        if (state.isAir() || state.canBeReplaced()) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+            return;
+        }
+        if (level.getBlockEntity(target) != null || state.getDestroySpeed(level, target) < 0.0F) return;
+        double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+        if (distance > 9.0D) {
+            setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE,
+                    target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+            return;
+        }
+        mob.getLookControl().setLookAt(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+        int requiredTicks = Math.max(5, Math.min(1200, (int) Math.ceil(state.getDestroySpeed(level, target) * 30.0D)));
+        int worked = data.getInt(CONSTRUCTION_CLEAR_TICKS) + 1;
+        data.putInt(CONSTRUCTION_CLEAR_TICKS, worked);
+        mob.getPersistentData().put(ROOT, data);
+        if (worked < requiredTicks) return;
+        if (level.destroyBlock(target, true, mob)) {
+            data.remove(CONSTRUCTION_CLEAR_POS);
+            data.remove(CONSTRUCTION_CLEAR_MODE);
+            data.remove(CONSTRUCTION_CLEAR_TICKS);
+            mob.getPersistentData().put(ROOT, data);
+        } else {
+            data.putInt(CONSTRUCTION_CLEAR_TICKS, 0);
+            mob.getPersistentData().put(ROOT, data);
+        }
+    }
+
+    /** Only adopted generalists/universal workers and explicitly registered builder roles may build. */
+    public static boolean canConstruct(Mob mob) {
+        if (mob == null || !mob.isAlive() || !isControlled(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        return role.equals("general") || role.equals("worker") || role.equals("builder")
+                || role.equals("universal") || role.equals("universal_worker")
+                || role.equals("lumberjack") || role.equals("miner") || role.equals("stonemason");
+    }
+
+    private static boolean canBuild(Mob mob) {
+        if (mob == null || !canConstruct(mob)) return false;
+        String role = mob.getPersistentData().getCompound(ROOT).getString(ROLE).toLowerCase(java.util.Locale.ROOT);
+        return role.equals("general") || role.equals("worker") || role.equals("builder")
+                || role.equals("universal") || role.equals("universal_worker");
+    }
+
+    /** Assign an already-adopted external Mob to the existing physical site pipeline. */
+    public static boolean assignConstruction(Mob mob, String owner, String colonyId, int siteUid,
+                                             double x, double y, double z) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()
+                || owner == null || owner.isBlank() || colonyId == null || colonyId.isBlank()
+                || siteUid <= 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || !canConstruct(mob) || !owner.equals(mob.getPersistentData().getCompound(ROOT).getString(OWNER)))
+            return false;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        beginConstructionLease(mob, data);
+        data.putString(CONSTRUCTION_COLONY, colonyId);
+        data.putInt(CONSTRUCTION_SITE, siteUid);
+        mob.getPersistentData().put(ROOT, data);
+        setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE, x, z, ""), false);
+        return true;
+    }
+
+    /** Called by wf-settlements through reflection to include external builders in real block placement. */
+    public static double constructionCapacity(net.minecraft.server.level.ServerLevel level, String owner,
+                                              String colonyId, int siteUid, BlockPos target) {
+        if (level == null || owner == null || colonyId == null || target == null) return 0.0D;
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 64.0D, level.getMinBuildHeight(), target.getZ() - 64.0D,
+                target.getX() + 65.0D, level.getMaxBuildHeight(), target.getZ() + 65.0D);
+        double capacity = 0.0D;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (!CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    || !owner.equals(data.getString(OWNER))
+                    || !colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    || data.getInt(CONSTRUCTION_SITE) != siteUid) continue;
+            tickConstructionClearance(level, mob, data, owner, colonyId, siteUid);
+            if (!canBuild(mob) || data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
+            double distance = mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D);
+            if (distance > 36.0D) {
+                // Reuse the external-mob command controller and native navigation; no second AI system.
+                setDirectOrder(mob, new Squads.Order(Squads.Kind.MOVE,
+                        target.getX() + 0.5D, target.getZ() + 0.5D, ""), false);
+            } else {
+                capacity += 0.75D;
+            }
+        }
+        return capacity;
+    }
+
+    public static int constructionWorkersNear(net.minecraft.server.level.ServerLevel level, String owner,
+                                               String colonyId, int siteUid, BlockPos target) {
+        if (level == null || owner == null || colonyId == null || target == null) return 0;
+        net.minecraft.world.phys.AABB scan = new net.minecraft.world.phys.AABB(
+                target.getX() - 6.0D, target.getY() - 6.0D, target.getZ() - 6.0D,
+                target.getX() + 7.0D, target.getY() + 7.0D, target.getZ() + 7.0D);
+        int count = 0;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scan, candidate -> candidate.isAlive())) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (CONTROLLED.equals(data.getString(CONTROL_MODE))
+                    && owner.equals(data.getString(OWNER))
+                    && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid
+                    && !data.contains(CONSTRUCTION_CLEAR_POS, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                    && canBuild(mob)
+                    && mob.distanceToSqr(target.getX() + 0.5D, target.getY() + 0.5D, target.getZ() + 0.5D) <= 36.0D)
+                count++;
+        }
+        return count;
+    }
+
+    /** Release only the construction lease; preserve adopted ownership, squad and native mob identity. */
+    public static void releaseConstruction(Mob mob, String colonyId, int siteUid) {
+        if (mob == null || colonyId == null) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!colonyId.equals(data.getString(CONSTRUCTION_COLONY)) || data.getInt(CONSTRUCTION_SITE) != siteUid) return;
+        data.remove(CONSTRUCTION_COLONY);
+        data.remove(CONSTRUCTION_SITE);
+        data.remove(CONSTRUCTION_CLEAR_POS);
+        data.remove(CONSTRUCTION_CLEAR_MODE);
+        data.remove(CONSTRUCTION_CLEAR_TICKS);
+        restoreConstructionOrder(mob, data);
+    }
+
+    public static void releaseConstructionSite(net.minecraft.server.level.ServerLevel level, String owner,
+                                                String colonyId, int siteUid, net.minecraft.core.BlockPos min,
+                                                int sx, int sy, int sz) {
+        if (level == null || owner == null || colonyId == null || min == null) return;
+        // Clearance workers can be as far as 48 blocks from the footprint while
+        // travelling to an obstruction. Include that dispatch radius or their leases
+        // would survive a cancelled/completed site until another command replaces them.
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                min.getX() - 49.0D, min.getY() - 25.0D, min.getZ() - 49.0D,
+                min.getX() + Math.max(1, sx) + 49.0D,
+                min.getY() + Math.max(1, sy) + 25.0D,
+                min.getZ() + Math.max(1, sz) + 49.0D);
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, bounds, candidate -> true)) {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (owner.equals(data.getString(OWNER)) && colonyId.equals(data.getString(CONSTRUCTION_COLONY))
+                    && data.getInt(CONSTRUCTION_SITE) == siteUid)
+                releaseConstruction(mob, colonyId, siteUid);
+        }
+    }
+
+    private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        CompoundTag encoded = encodeOrder(order);
+        if (order.kind() == Squads.Kind.STOP) {
+            data.remove(DIRECT_ORDER);
+            data.remove(QUEUED_ORDERS);
+            mob.getPersistentData().put(ROOT, data);
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+            return;
+        }
+        if (queued && data.contains(DIRECT_ORDER)) {
+            ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+            CompoundTag tail = queue.isEmpty() ? data.getCompound(DIRECT_ORDER) : queue.getCompound(queue.size() - 1);
+            if (tail.equals(encoded)) return;
+            if (queue.size() < ExternalOrderQueuePolicy.MAX_QUEUED_ORDERS) queue.add(encoded);
+            data.put(QUEUED_ORDERS, queue);
+        } else {
+            if (data.getCompound(DIRECT_ORDER).equals(encoded) && !data.contains(QUEUED_ORDERS)) return;
+            data.put(DIRECT_ORDER, encoded);
+            if (!queued) data.remove(QUEUED_ORDERS);
+        }
+        mob.getPersistentData().put(ROOT, data);
+        attachStandalone(mob, order, data.getString(OWNER));
+    }
+
+    private static CompoundTag encodeOrder(Squads.Order order) {
+        CompoundTag tag = new CompoundTag(); tag.putInt("kind", order.kind().ordinal()); tag.putDouble("x", order.x()); tag.putDouble("z", order.z()); tag.putString("target", order.target() == null ? "" : order.target()); return tag;
+    }
+
+    private static Squads.Order decodeOrder(CompoundTag tag) {
+        int kind = tag.getInt("kind");
+        double x = tag.getDouble("x"), z = tag.getDouble("z");
+        if (!ExternalOrderQueuePolicy.validPersistedOrder(kind, Squads.Kind.values().length,
+                Squads.Kind.STOP.ordinal(), x, z)) return null;
+        return new Squads.Order(Squads.Kind.values()[kind], x, z, tag.getString("target"));
+    }
+
+    private static void advanceDirectQueue(Mob mob) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        ListTag queue = data.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+        Squads.Order nextOrder = null;
+        CompoundTag nextEncoded = null;
+
+        // Old/corrupt saves may contain malformed entries. Never leave the completed
+        // command installed when the next queue item cannot be decoded.
+        while (!queue.isEmpty()) {
+            CompoundTag candidate = queue.getCompound(0).copy();
+            queue.remove(0);
+            Squads.Order decoded = decodeOrder(candidate);
+            if (decoded != null && decoded.kind() != Squads.Kind.STOP) {
+                nextEncoded = candidate;
+                nextOrder = decoded;
+                break;
+            }
+        }
+
+        if (nextOrder == null) {
+            data.remove(DIRECT_ORDER);
+            data.remove(QUEUED_ORDERS);
+            mob.getPersistentData().put(ROOT, data);
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+            return;
+        }
+
+        data.put(DIRECT_ORDER, nextEncoded);
+        if (queue.isEmpty()) data.remove(QUEUED_ORDERS);
+        else data.put(QUEUED_ORDERS, queue);
+        mob.getPersistentData().put(ROOT, data);
+
+        CommandLease lease = COMMAND_GOALS.get(mob.getUUID());
+        if (lease != null) {
+            lease.movement().update(nextOrder, data.getString(ROLE), data.getString(OWNER));
+            lease.targeting().update(nextOrder);
+        }
+    }
+    /** Read-only capability inventory used by the existing mob catalog. */
+    public static java.util.List<String> adapterCapabilitiesFor(Mob mob) {
+        if (mob == null) return java.util.List.of();
+        java.util.List<String> capabilities = new java.util.ArrayList<>();
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob)) {
+                    String label = adapter.displayName();
+                    String details = adapter.capabilities();
+                    capabilities.add((label == null || label.isBlank() ? adapter.id() : label)
+                            + ": " + (details == null || details.isBlank() ? "custom attack" : details));
+                }
+            } catch (RuntimeException failure) {
+                capabilities.add(adapter.id() + ": adapter check failed (see server log)");
+            }
+        }
+        return java.util.List.copyOf(capabilities);
+    }
+
+    private static double attributeValue(Mob mob,
+            net.minecraft.world.entity.ai.attributes.Attribute attribute) {
+        if (mob == null || attribute == null || mob.getAttribute(attribute) == null) return Double.NaN;
+        double value = mob.getAttributeValue(attribute);
+        return Double.isFinite(value) && value >= 0.0D ? value : Double.NaN;
+    }
+
+    /** Build a bounded capability description on the logical server for the selected entity type. */
+    static MobCompatibilityPacket compatibilitySnapshot(Mob mob) {
+        if (mob == null) return new MobCompatibilityPacket("", "нет", "нет", "нет", "нет", "нет", java.util.List.of());
+        boolean navigation = mob.getNavigation() != null;
+        boolean movementAttribute = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) != null;
+        boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+        java.util.List<String> adapters = adapterCapabilitiesFor(mob);
+        boolean adapterMelee = false, adapterRanged = false, adapterSpecial = false, customAi = false;
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (!adapter.supports(mob)) continue;
+                adapterMelee |= adapter.supportsMelee(mob);
+                adapterRanged |= adapter.supportsRanged(mob);
+                adapterSpecial |= adapter.supportsSpecial(mob);
+                customAi |= adapter.supportsCustomAi(mob);
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.warn("wf_troops: compatibility probe failed for adapter {}", adapter.id(), failure);
+            }
+        }
+        String melee = adapterMelee ? "адаптерная оригинальная атака"
+                : "доступен doHurtTarget; особые удары требуют адаптера";
+        String rangedStatus = ranged || adapterRanged ? "поддерживается штатным интерфейсом/адаптером"
+                : "не обнаружен RangedAttackMob или адаптер дальнего боя";
+        String special = adapterSpecial ? "зарегистрирован специальный адаптер"
+                : "специальная атака не обнаружена";
+        String targetControl = mob.targetSelector == null ? "нет стандартного TargetSelector"
+                : customAi ? "GoalSelector + адаптер нестандартного AI"
+                : "стандартный GoalSelector; нестандартный AI требует отдельного адаптера";
+        double maxHealth = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+        double attackDamage = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        double armor = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ARMOR);
+        double movementSpeed = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        double attackSpeed = attributeValue(mob, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED);
+        return new MobCompatibilityPacket(
+                net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()).toString(),
+                navigation && movementAttribute ? "поддерживается (навигация + скорость)" : "ограничено (нет навигации или атрибута скорости)",
+                melee, rangedStatus, special, targetControl, adapters,
+                maxHealth, attackDamage, armor, movementSpeed, attackSpeed);
+    }
+
+    /** Converts the live ATTACK_SPEED attribute into a real server-side attack interval. */
+    private static int attackIntervalTicks(Mob mob, boolean aggressive) {
+        double speed = mob == null ? 1.0D : mob.getAttributeValue(
+                net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_SPEED);
+        if (!Double.isFinite(speed) || speed <= 0.0D) speed = 1.0D;
+        int interval = (int)Math.ceil(20.0D / Math.max(0.25D, Math.min(10.0D, speed)));
+        if (aggressive) interval = (int)Math.ceil(interval * 0.8D);
+        return Math.max(2, Math.min(80, interval));
+    }
+
+    private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(attacker) && adapter.attack(attacker, target, distanceFactor))
+                    return true;
+            } catch (RuntimeException failure) {
+                // A broken optional adapter must not crash the server tick or suppress fallback combat.
+                TroopsMod.LOGGER.error("wf_troops: combat adapter {} failed for {}",
+                        adapter.id(), attacker.getType(), failure);
+            }
+        }
+        return false;
+    }
+
+    private ExternalMobController() {}
+
+    /** Adopt an existing modded mob without changing its physical identity or type. */
+    static boolean adopt(Mob mob, String owner, String role) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()
+                || owner == null || owner.isBlank()) return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String previousOwner = data.getString(OWNER);
+        if (!previousOwner.isBlank() && !previousOwner.equals(owner)) return false;
+        data.putString(OWNER, owner);
+        data.putString(ROLE, normalizeRole(role));
+        String characterGlobalId = mob.getPersistentData().getString("wf_people_character");
+        if (!characterGlobalId.isBlank()) data.putString("character_global_id", characterGlobalId);
+        data.putString(CONTROL_MODE, CONTROLLED);
+        mob.getPersistentData().put(ROOT, data);
+        mob.setPersistenceRequired();
+        attachAutonomousCombat(mob);
+        return true;
+    }
+
+    /** Attach an adopted entity UUID to a permanent mixed squad roster. */
+    static boolean enlist(Mob mob, String owner, String squadId, String role) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()
+                || owner == null || owner.isBlank() || squadId == null || squadId.isBlank()) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || !owner.equals(squad.owner) || squad.transientSelection) return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String previousOwner = data.getString(OWNER);
+        String currentSquad = data.getString(SQUAD);
+        if ((!previousOwner.isBlank() && !previousOwner.equals(owner))
+                || (!currentSquad.isBlank() && !currentSquad.equals(squadId))) return false;
+        Squads.MemberRef ref = new Squads.MemberRef(
+                Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+        if (!TroopsMod.SQUADS.rosterOf(squadId).contains(ref) && !TroopsMod.SQUADS.addMember(squadId, ref)) return false;
+        data.putString(OWNER, owner);
+        data.putString(SQUAD, squadId);
+        data.putString(ROLE, normalizeRole(role));
+        data.putString(CONTROL_MODE, CONTROLLED);
+        // Keep the canonical wf-people identity alongside the physical UUID roster ref.
+        // The mob remains the original entity; this is a cross-system identity pointer,
+        // not a second participant record.
+        String characterGlobalId = mob.getPersistentData().getString("wf_people_character");
+        if (!characterGlobalId.isBlank()) data.putString("character_global_id", characterGlobalId);
+        mob.getPersistentData().put(ROOT, data);
+        mob.setPersistenceRequired();
+        attachAutonomousCombat(mob);
+        return true;
+    }
+
+    /** Rebind a physical external Mob after a canonical mixed-roster split/merge. */
+    static boolean rebindSquad(Mob mob, String owner, String squadId) {
+        if (mob == null || mob.level().isClientSide || owner == null || squadId == null) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || !owner.equals(squad.owner)) return false;
+        Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+        if (!squad.roster.contains(ref)) return false;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (!owner.equals(data.getString(OWNER))) return false;
+        data.putString(SQUAD, squadId);
+        mob.getPersistentData().put(ROOT, data);
+        restore(mob);
+        return true;
+    }
+    /** Release command ownership without killing, replacing, or changing the mob UUID. */
+    static boolean release(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String squadId = data.getString(SQUAD);
+        if (data.getString(OWNER).isBlank()) return false;
+        if (squadId.isBlank()) {
+            detachCommandGoals(mob);
+            restoreCustomAi(mob);
+            data.remove(OWNER); data.remove(ROLE); data.remove(PROFILE); data.remove(CONTROL_MODE);
+            data.remove(DIRECT_ORDER); data.remove(QUEUED_ORDERS); data.remove(FORMATION_TARGET);
+            mob.getPersistentData().put(ROOT, data);
+            return true;
+        }
+        Squads.MemberRef ref = new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
+        if (!TroopsMod.SQUADS.removeMember(squadId, ref)) return false;
+        detachCommandGoals(mob);
+        restoreCustomAi(mob);
+        data.remove(OWNER);
+        data.remove(SQUAD);
+        data.remove(ROLE);
+        data.remove(PROFILE);
+        data.remove(CONTROL_MODE);
+        mob.getPersistentData().put(ROOT, data);
+        return true;
+    }
+
+    static String profile(Mob mob) {
+        if (mob == null) return "balanced";
+        String value = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
+        return java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(value)
+                ? value : "balanced";
+    }
+
+    static boolean setProfile(Mob mob, String profile) {
+        if (mob == null || mob.level().isClientSide || profile == null) return false;
+        String normalized = profile.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(normalized))
+            return false;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        // Standalone adopted NPCs have no permanent squad; their profile is still durable.
+        if (data.getString(OWNER).isBlank()) return false;
+        data.putString(PROFILE, normalized);
+        mob.getPersistentData().put(ROOT, data);
+        return true;
+    }
+
+    /** Reattach command goals as soon as a persisted external mob joins a loaded level. */
+    static void restore(Mob mob) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String squadId = data.getString(SQUAD);
+        String owner = data.getString(OWNER);
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        String controlMode = data.getString(CONTROL_MODE);
+        if (CONTROL_UNSUPPORTED.equals(controlMode)) return;
+        attachAutonomousCombat(mob);
+        if (squadId.isBlank()) {
+            Squads.Order direct = data.contains(DIRECT_ORDER) ? decodeOrder(data.getCompound(DIRECT_ORDER)) : null;
+            if (direct == null || direct.kind() == Squads.Kind.STOP) {
+                if (data.contains(DIRECT_ORDER) || data.contains(QUEUED_ORDERS)) {
+                    data.remove(DIRECT_ORDER);
+                    data.remove(QUEUED_ORDERS);
+                    mob.getPersistentData().put(ROOT, data);
+                }
+                return;
+            }
+            if (!owner.isBlank()) attachStandalone(mob, direct, owner);
+            return;
+        }
+        if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
+                || !TroopsMod.SQUADS.rosterOf(squadId).contains(
+                        new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
+            return;
+        attach(mob, squad, squad.current());
+    }
+
+
+    /** Install one low-priority autonomous combat goal for canonical Characters only. */
+    private static void attachAutonomousCombat(Mob mob) {
+        if (mob == null || mob.level().isClientSide
+                || mob.getPersistentData().getString("wf_people_character").isBlank()
+                || AUTONOMOUS_GOALS.containsKey(mob.getUUID())) return;
+        AutonomousCombatGoal goal = new AutonomousCombatGoal(mob);
+        AUTONOMOUS_GOALS.put(mob.getUUID(), goal);
+        mob.goalSelector.addGoal(4, goal);
+    }
+
+    private static boolean hasExplicitOrders(Mob mob) {
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        if (data.contains(DIRECT_ORDER)) return true;
+        String squadId = data.getString(SQUAD);
+        if (squadId.isBlank()) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        return squad != null && squad.current() != null;
+    }
+
+    private static boolean threatensCharacterGroup(Mob mob, LivingEntity candidate) {
+        if (!(candidate instanceof Mob attacker)) return false;
+        LivingEntity victim = attacker.getTarget();
+        if (victim == null || !victim.isAlive()) return false;
+        if (victim == mob) return true;
+        if (!(victim instanceof Mob ally)) return false;
+        CompoundTag own = mob.getPersistentData().getCompound(ROOT);
+        CompoundTag allyData = ally.getPersistentData().getCompound(ROOT);
+        String owner = own.getString(OWNER);
+        String allyOwner = allyData.getString(OWNER);
+        if (!owner.isBlank() && owner.equals(allyOwner)) return true;
+        String squad = own.getString(SQUAD);
+        return !squad.isBlank() && squad.equals(allyData.getString(SQUAD));
+    }
+
+    private static boolean hostileToCharacter(Mob mob, LivingEntity candidate) {
+        if (candidate == null || candidate == mob || !candidate.isAlive() || candidate.level() != mob.level())
+            return false;
+        if (candidate instanceof Mob other) {
+            CompoundTag own = mob.getPersistentData().getCompound(ROOT);
+            CompoundTag theirs = other.getPersistentData().getCompound(ROOT);
+            String owner = own.getString(OWNER);
+            String otherOwner = theirs.getString(OWNER);
+            if (!owner.isBlank() && owner.equals(otherOwner)) return false;
+            String squad = own.getString(SQUAD);
+            if (!squad.isBlank() && squad.equals(theirs.getString(SQUAD))) return false;
+            if (other.getTarget() == mob) return true;
+        }
+        if (candidate instanceof net.minecraft.world.entity.monster.Enemy) return true;
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob) && adapter.isHostile(mob, candidate)) return true;
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.error("wf_troops: hostility adapter {} failed for {}",
+                        adapter.id(), mob.getType(), failure);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Autonomous defense is deliberately lower priority than player orders. It does not
+     * seize vanilla/modded AI leases: native behavior remains active and can still attack.
+     */
+    private static final class AutonomousCombatGoal extends Goal {
+        private final Mob mob;
+        private LivingEntity target;
+        private int cooldown;
+        private int scanDelay;
+        private BlockPos lastTargetBlock;
+
+        private AutonomousCombatGoal(Mob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        @Override public boolean canUse() {
+            if (!mob.isAlive() || hasExplicitOrders(mob)
+                    || "passive".equals(profile(mob))) return false;
+            boolean defensive = "defensive".equals(profile(mob));
+            LivingEntity current = mob.getTarget();
+            if (current != null && hostileToCharacter(mob, current)
+                    && (!defensive || threatensCharacterGroup(mob, current))) {
+                target = current;
+                return true;
+            }
+            // Defensive NPCs protect themselves and their owner/squad, but do not
+            // initiate fights against unrelated hostiles passing nearby.
+            if (defensive || --scanDelay > 0) return false;
+            scanDelay = 10;
+            double range = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+            if (!Double.isFinite(range) || range < 4.0D) range = 16.0D;
+            range = Math.min("aggressive".equals(profile(mob)) ? 48.0D : 32.0D, range);
+            var box = mob.getBoundingBox().inflate(range, 6.0D, range);
+            target = mob.level().getEntitiesOfClass(LivingEntity.class, box,
+                            candidate -> hostileToCharacter(mob, candidate)).stream()
+                    .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+            return target != null;
+        }
+
+        @Override public boolean canContinueToUse() {
+            return target != null && target.isAlive() && !hasExplicitOrders(mob)
+                    && hostileToCharacter(mob, target) && mob.distanceToSqr(target) <= 48.0D * 48.0D;
+        }
+
+        @Override public void stop() {
+            if (mob.getTarget() == target) mob.setTarget(null);
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            target = null;
+            lastTargetBlock = null;
+        }
+
+        @Override public void tick() {
+            if (target == null || !target.isAlive() || hasExplicitOrders(mob)) return;
+            mob.setTarget(target);
+            mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            double distance = mob.distanceToSqr(target);
+            boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+            double reach = mob.getBbWidth() + target.getBbWidth() + 1.0D;
+            double range = ranged ? Math.min(18.0D, Math.max(8.0D, mob.getAttributeValue(
+                    net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) * 0.65D)) : reach;
+            if (distance > range * range) {
+                BlockPos block = target.blockPosition();
+                if (!block.equals(lastTargetBlock) || mob.getNavigation().isDone()) {
+                    mob.getNavigation().moveTo(target, 1.0D);
+                    lastTargetBlock = block.immutable();
+                }
+                return;
+            }
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            if (cooldown > 0) { cooldown--; return; }
+            mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            if (!executeAdaptedAttack(mob, target, 1.0F)) {
+                if (ranged && distance > reach * reach) {
+                    ((net.minecraft.world.entity.monster.RangedAttackMob) mob).performRangedAttack(target, 1.0F);
+                } else {
+                    mob.doHurtTarget(target);
+                }
+            }
+            cooldown = attackIntervalTicks(mob, "aggressive".equals(profile(mob)));
+        }
+    }
+
+    private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
+        CommandMovementCapabilities.prepare(mob);
+        CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+            acquireCustomAi(mob);
+            CommandGoal movement = new CommandGoal(mob);
+            CommandTargetGoal targeting = new CommandTargetGoal(mob);
+            mob.goalSelector.addGoal(0, movement);
+            mob.targetSelector.addGoal(0, targeting);
+            return new CommandLease(movement, targeting);
+        });
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        lease.movement().update(order, data.getString(ROLE), owner);
+        lease.targeting().update(order);
+    }
+    private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
+        CommandMovementCapabilities.prepare(mob);
+        CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
+            acquireCustomAi(mob);
+            CommandGoal movement = new CommandGoal(mob);
+            CommandTargetGoal targeting = new CommandTargetGoal(mob);
+            mob.goalSelector.addGoal(0, movement);
+            mob.targetSelector.addGoal(0, targeting);
+            return new CommandLease(movement, targeting);
+        });
+        var data = mob.getPersistentData().getCompound(ROOT);
+        lease.movement().update(order, data.getString(ROLE), squad.owner);
+        lease.targeting().update(order);
+    }
+
+    private static void acquireCustomAi(Mob mob) {
+        java.util.List<CombatAdapter> acquired = new java.util.ArrayList<>();
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob) && adapter.supportsCustomAi(mob) && adapter.beginControl(mob))
+                    acquired.add(adapter);
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} could not acquire {}", adapter.id(), mob.getType(), failure);
+            }
+        }
+        if (!acquired.isEmpty()) CUSTOM_AI_LEASES.put(mob.getUUID(), new CustomAiLease(mob, java.util.List.copyOf(acquired)));
+    }
+
+    private static void restoreCustomAi(Mob mob) {
+        if (mob == null) return;
+        UUID id = mob.getUUID();
+        CustomAiLease lease = CUSTOM_AI_LEASES.get(id);
+        if (lease == null) return;
+
+        java.util.List<CombatAdapter> failed = new java.util.ArrayList<>();
+        for (CombatAdapter adapter : lease.adapters()) {
+            try {
+                adapter.endControl(mob);
+            } catch (RuntimeException failure) {
+                failed.add(adapter);
+                TroopsMod.LOGGER.error("wf_troops: custom AI adapter {} failed to restore {}; lease retained for retry",
+                        adapter.id(), mob.getType(), failure);
+            }
+        }
+
+        if (failed.isEmpty()) {
+            CUSTOM_AI_LEASES.remove(id, lease);
+        } else {
+            CUSTOM_AI_LEASES.replace(id, lease,
+                    new CustomAiLease(mob, java.util.List.copyOf(failed)));
+        }
+    }
+
+    private static void detachCommandGoals(Mob mob) {
+        CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
+        if (lease == null) return;
+        mob.goalSelector.removeGoal(lease.movement());
+        mob.targetSelector.removeGoal(lease.targeting());
+        lease.movement().stop();
+        lease.targeting().stop();
+    }
+
+    /** Drop cached controller references when an entity unloads; UUID is stable across reloads. */
+    static void forget(Entity entity) {
+        if (!(entity instanceof Mob mob)) return;
+        // EntityLeaveLevelEvent also fires during dimension transfers. Remove the
+        // old goal instances and restore adapter-owned AI before a fresh lease is attached.
+        CommandLease commandLease = COMMAND_GOALS.get(mob.getUUID());
+        if (commandLease != null) commandLease.movement().persistRecoveryState();
+        detachCommandGoals(mob);
+        AutonomousCombatGoal autonomous = AUTONOMOUS_GOALS.remove(mob.getUUID());
+        if (autonomous != null) mob.goalSelector.removeGoal(autonomous);
+        restoreCustomAi(mob);
+    }
+
+    static void clear() {
+        // Integrated-server restarts can reuse the client process. Remove the
+        // actual Goal instances from their selectors before dropping our UUID maps;
+        // stopping a Goal alone leaves it registered on the still-referenced Mob.
+        for (Map.Entry<UUID, CommandLease> entry : COMMAND_GOALS.entrySet()) {
+            CommandLease lease = entry.getValue();
+            Mob mob = lease.movement().mob;
+            if (mob != null) {
+                mob.goalSelector.removeGoal(lease.movement());
+                mob.targetSelector.removeGoal(lease.targeting());
+                restoreCustomAi(mob);
+            }
+            lease.movement().stop();
+            lease.targeting().stop();
+        }
+        COMMAND_GOALS.clear();
+        for (Map.Entry<UUID, AutonomousCombatGoal> entry : AUTONOMOUS_GOALS.entrySet()) {
+            // Entity references are held by the Goal itself; remove it before dropping the lease.
+            // The goal stores its Mob as a private field, so resolve the live UUID through the server.
+            Mob mob = entry.getValue().mob;
+            mob.goalSelector.removeGoal(entry.getValue());
+            entry.getValue().stop();
+        }
+        AUTONOMOUS_GOALS.clear();
+
+        // Also restore adapter leases acquired before a command goal was installed.
+        for (CustomAiLease lease : CUSTOM_AI_LEASES.values()) {
+            for (CombatAdapter adapter : lease.adapters()) {
+                try { adapter.endControl(lease.mob()); }
+                catch (RuntimeException failure) {
+                    TroopsMod.LOGGER.error("wf_troops: failed to restore custom AI adapter {}", adapter.id(), failure);
+                }
+            }
+        }
+        CUSTOM_AI_LEASES.clear();
+    }
+
+    static void step(MinecraftServer server, Squads.Squad squad) {
+        if (server == null || squad == null) return;
+        long generation = squad.orderGeneration();
+        Squads.Order order = squad.current();
+        for (Squads.MemberRef member : TroopsMod.SQUADS.controlledRosterMembers(squad)) {
+            if (member.kind() != Squads.MemberKind.EXTERNAL_MOB) continue;
+            UUID id;
+            try { id = UUID.fromString(member.id()); }
+            catch (IllegalArgumentException invalid) { continue; }
+            Entity entity = TroopsMod.find(id);
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
+                        new Squads.ParticipantFeedback("WAITING", "Моб не загружен или UUID недоступен", false,
+                                false, false, -1.0D));
+                continue;
+            }
+            var data = mob.getPersistentData().getCompound(ROOT);
+            if (!squad.owner.equals(data.getString(OWNER))) {
+                TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
+                        new Squads.ParticipantFeedback("REJECTED", "Владелец моба не совпадает с владельцем группы",
+                                true, false, true, -1.0D));
+                continue;
+            }
+            if (squad.transientSelection) {
+                if (TroopsMod.SQUADS.transientSquadFor(member) != squad) continue;
+                // Keep the canonical squad link untouched. The temporary overlay is the
+                // exclusive command lease; its expiry lets the canonical controller resume.
+            } else if (!squad.id.equals(data.getString(SQUAD))) continue;
+            Squads.Order memberOrder = order;
+            if (order != null && order.kind() == Squads.Kind.REFORM) {
+                if (data.getBoolean("formation_completed")) memberOrder = null;
+                else if (data.contains(FORMATION_TARGET)) {
+                    CompoundTag formation = data.getCompound(FORMATION_TARGET);
+                    double baseX = formation.getDouble("x"), baseZ = formation.getDouble("z");
+                    double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
+                            mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
+                    CompoundTag active = data.getCompound("formation_active_target");
+                    if (active.isEmpty() || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
+                            || Math.abs(active.getDouble("z") - destination[1]) > 0.05D) {
+                        CompoundTag nextActive = new CompoundTag();
+                        nextActive.putDouble("x", destination[0]);
+                        nextActive.putDouble("z", destination[1]);
+                        data.put("formation_active_target", nextActive);
+                        mob.getPersistentData().put(ROOT, data);
+                    }
+                    memberOrder = new Squads.Order(Squads.Kind.REFORM, destination[0], destination[1], "");
+                }
+            } else {
+                data.remove(FORMATION_TARGET);
+                data.remove("formation_active_target");
+                mob.getPersistentData().remove("wf_troops_formation_recovery");
+                data.remove("formation_completed");
+                mob.getPersistentData().put(ROOT, data);
+            }
+            if (memberOrder == null) { detachCommandGoals(mob); restoreCustomAi(mob); }
+            else attach(mob, squad, memberOrder);
+            // Adapter feedback is authoritative for permanent and temporary groups.
+            // A completed path is not enough: verify the requested destination/target.
+            net.minecraft.world.entity.ai.navigation.PathNavigation navigation = mob.getNavigation();
+            String recoveryState = data.getString(MOVEMENT_FEEDBACK);
+            boolean blocked = memberOrder != null && (navigation == null
+                    || (!navigation.isDone() && navigation.isStuck())
+                    || "STUCK".equals(recoveryState));
+            boolean moving = memberOrder != null && !blocked && navigation != null && !navigation.isDone();
+            // Persistent orders are never "completed" merely because a member is close
+            // to its anchor. STOP/HOLD complete only after commanded navigation has ceased.
+            boolean completed = memberOrder == null || (memberOrder.kind() == Squads.Kind.STOP
+                    || memberOrder.kind() == Squads.Kind.HOLD) && !moving;
+            double distance = -1.0D;
+            String reason = "";
+            if (memberOrder != null) {
+                switch (memberOrder.kind()) {
+                    case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                        distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
+                        completed |= distance <= 1.5D && !moving;
+                    }
+                    case FOLLOW, GUARD -> {
+                        UUID followId = parseUuid(memberOrder.target().isBlank() ? squad.owner : memberOrder.target());
+                        Entity followed = findInMobLevel(mob, followId);
+                        if (followed == null) {
+                            reason = "Ожидается загрузка цели следования";
+                            moving = false;
+                        } else if (!(followed instanceof LivingEntity living) || !living.isAlive() || followed == mob) {
+                            blocked = true;
+                            reason = "Цель следования недействительна";
+                        } else {
+                            distance = Math.sqrt(mob.distanceToSqr(followed));
+                            // FOLLOW/GUARD remain active while in range; this is a wait,
+                            // not completion, so the next target movement is still tracked.
+                            if (distance <= 4.0D) moving = false;
+                            completed = false;
+                        }
+                    }
+                    case ATTACK -> {
+                        Entity target = findInMobLevel(mob, parseUuid(memberOrder.target()));
+                        if (target instanceof LivingEntity living && !living.isAlive()) {
+                            completed = true;
+                            moving = false;
+                        } else if (target == null) {
+                            // A target absent from this loaded dimension may simply be
+                            // unloaded. Do not report STUCK or falsely complete the attack.
+                            reason = "Ожидается загрузка цели атаки";
+                            moving = false;
+                        } else if (!(target instanceof LivingEntity) || target == mob) {
+                            blocked = true;
+                            reason = "Цель атаки не является допустимой живой сущностью";
+                        } else {
+                            LivingEntity livingTarget = (LivingEntity) target;
+                            distance = Math.sqrt(mob.distanceToSqr(livingTarget));
+                            // In melee/ranged reach the navigation path is intentionally
+                            // stopped while CommandGoal performs repeated attacks. Report
+                            // that as active execution rather than an idle WAITING state.
+                            moving = moving || mob.getTarget() == livingTarget;
+                            if (mob.getTarget() == livingTarget && reason.isBlank())
+                                reason = "Моб выполняет атаку назначенной цели";
+                        }
+                    }
+                    default -> { }
+                }
+            }
+            String state = blocked ? "STUCK" : completed ? "COMPLETED"
+                    : "REPATH".equals(recoveryState) ? "REPATH"
+                    : moving ? "EXECUTING" : "WAITING";
+            if ("STUCK".equals(recoveryState)) reason = "Застревание: исчерпаны альтернативные маршруты";
+            else if ("REPATH".equals(recoveryState)) reason = "Застревание обнаружено: строится альтернативный маршрут";
+            else if (blocked && reason.isBlank()) reason = "Навигация моба сообщает о застревании";
+            else if (!blocked && !completed && !moving && reason.isBlank()) reason = "Навигация ожидает следующего шага";
+            TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
+                    new Squads.ParticipantFeedback(state, reason, true, moving, blocked, distance));
+        }
+    }
+
+    /**
+     * Priority-zero movement lease. While a WorldForge order is active this goal owns
+     * MOVE/LOOK, so ordinary wander/follow/avoidance goals cannot pull the mob away.
+     * When the order ends, the goal stops and the original mod AI resumes unchanged.
+     */
+    private static final class CommandGoal extends Goal {
+        private final Mob mob;
+        private Squads.Order order;
+        private int attackCooldown;
+        private String role = "general";
+        private String owner = "";
+        private UUID attackTarget;
+        private int repathDelay;
+        private BlockPos lastNavigationTarget;
+        private UUID lastNavigationEntity;
+        private double lastNavigationSpeed = Double.NaN;
+        private boolean activeGoal;
+        private double progressX = Double.NaN, progressY = Double.NaN, progressZ = Double.NaN;
+        private int noProgressTicks;
+        private int recoveryCooldown;
+        private int recoveryAttempts;
+        private final java.util.LinkedHashSet<BlockPos> failedWaypoints = new java.util.LinkedHashSet<>();
+        private BlockPos lastPlannedWaypoint;
+
+        private CommandGoal(Mob mob) {
+            this.mob = mob;
+            loadRecoveryState();
+            // Hold every ordinary movement/looking action while the mob is enlisted.
+            // TargetSelector is arbitrated separately by CommandTargetGoal below.
+            setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
+        }
+
+        private void update(Squads.Order next, String assignedRole, String assignedOwner) {
+            String normalizedRole = normalizeRole(assignedRole);
+            String normalizedOwner = assignedOwner == null ? "" : assignedOwner;
+            if (java.util.Objects.equals(this.order, next)
+                    && this.role.equals(normalizedRole) && this.owner.equals(normalizedOwner)) return;
+            boolean resumingPersistedOrder = false;
+            if (this.order == null && next != null) {
+                CompoundTag persisted = mob.getPersistentData().getCompound(ROOT);
+                resumingPersistedOrder = persisted.getString(SQUAD).isBlank()
+                        ? persisted.getCompound(DIRECT_ORDER).equals(encodeOrder(next))
+                        : !persisted.getString(SQUAD).isBlank();
+            }
+            this.order = next;
+            this.role = normalizedRole;
+            this.owner = normalizedOwner;
+            if (next != null && next.kind() == Squads.Kind.ATTACK)
+                this.attackTarget = parseUuid(next.target());
+            else this.attackTarget = null;
+            // A genuinely new command must be acted on immediately, not after the
+            // previous command's repath throttle expires.
+            this.repathDelay = 0;
+            this.noProgressTicks = 0;
+            this.recoveryCooldown = 0;
+            if (!resumingPersistedOrder) {
+                this.recoveryAttempts = 0;
+                this.failedWaypoints.clear();
+                this.lastPlannedWaypoint = null;
+                clearRecoveryState();
+            }
+            this.progressX = mob.getX(); this.progressY = mob.getY(); this.progressZ = mob.getZ();
+            this.lastNavigationTarget = null;
+            this.lastNavigationEntity = null;
+            this.lastNavigationSpeed = Double.NaN;
+        }
+
+        private void loadRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            ListTag saved = data.getList(FAILED_WAYPOINTS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i = 0; i < saved.size() && failedWaypoints.size() < 12; i++) {
+                CompoundTag point = saved.getCompound(i);
+                failedWaypoints.add(new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z")));
+            }
+            if (data.contains(LAST_WAYPOINT, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag point = data.getCompound(LAST_WAYPOINT);
+                lastPlannedWaypoint = new BlockPos(point.getInt("x"), point.getInt("y"), point.getInt("z")).immutable();
+            }
+        }
+
+        private void persistRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            ListTag saved = new ListTag();
+            for (BlockPos point : failedWaypoints) {
+                CompoundTag encoded = new CompoundTag();
+                encoded.putInt("x", point.getX()); encoded.putInt("y", point.getY()); encoded.putInt("z", point.getZ());
+                saved.add(encoded);
+            }
+            data.put(FAILED_WAYPOINTS, saved);
+            if (lastPlannedWaypoint != null) {
+                CompoundTag point = new CompoundTag();
+                point.putInt("x", lastPlannedWaypoint.getX());
+                point.putInt("y", lastPlannedWaypoint.getY());
+                point.putInt("z", lastPlannedWaypoint.getZ());
+                data.put(LAST_WAYPOINT, point);
+            } else data.remove(LAST_WAYPOINT);
+            mob.getPersistentData().put(ROOT, data);
+        }
+
+        private void clearRecoveryState() {
+            CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            data.remove(FAILED_WAYPOINTS);
+            data.remove(LAST_WAYPOINT);
+            data.remove(MOVEMENT_FEEDBACK);
+            mob.getPersistentData().put(ROOT, data);
+        }
+
+        // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
+        // including ATTACK. Native wandering/follow/attack movement goals cannot
+        // override a WorldForge order; attacks are issued by the controlled branch below.
+        @Override public boolean canUse() { return isControlled(mob) && order != null; }
+
+        @Override public boolean canContinueToUse() { return isControlled(mob) && order != null; }
+
+        @Override public void start() {
+            repathDelay = 0;
+            if (!activeGoal) {
+                activeGoal = true;
+                activeCommandMovementGoals++;
+            }
+        }
+
+        @Override public void stop() {
+            if (activeGoal) {
+                activeGoal = false;
+                activeCommandMovementGoals = Math.max(0, activeCommandMovementGoals - 1);
+            }
+            // Do not cancel a navigation path created by a native controller after the
+            // WorldForge lease ends. The current commanded path is replaced by native AI.
+            order = null;
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+            noProgressTicks = 0;
+            recoveryCooldown = 0;
+            recoveryAttempts = 0;
+            failedWaypoints.clear();
+            lastPlannedWaypoint = null;
+        }
+
+        private void requestNavigation(double x, double y, double z, double speed, Entity target) {
+            BlockPos destination = BlockPos.containing(x, y, z);
+            UUID targetId = target == null ? null : target.getUUID();
+            if (destination.equals(lastNavigationTarget)
+                    && java.util.Objects.equals(targetId, lastNavigationEntity)
+                    && Math.abs(speed - lastNavigationSpeed) < 0.001
+                    && !mob.getNavigation().isDone()) return;
+
+            // Ground participants use the shared 3D planner to choose a safe next
+            // waypoint, while their native PathNavigation/MoveControl still performs
+            // collision handling, jumping and species-specific motion. Moving targets,
+            // aquatic mobs and flyers remain on their native navigation implementation.
+            if (target == null && mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation) {
+                TraversalProfile traversal = CommandMovementCapabilities.profile(mob);
+                if (traversal.walk()) {
+                    MinecraftTraversalEnvironment environment = new MinecraftTraversalEnvironment(mob, traversal);
+                    for (BlockPos failed : failedWaypoints) environment.exclude(failed);
+                    TraversalPlanner.Result route = environment.findPath(x, z, 640, 12);
+                    if (route.complete() && route.path().size() > 1) {
+                        TraversalPlanner.Node waypoint = route.path().get(1);
+                        lastPlannedWaypoint = new BlockPos(waypoint.x(), waypoint.y(), waypoint.z()).immutable();
+                        failedWaypoints.remove(lastPlannedWaypoint);
+                        persistRecoveryState();
+                        x = waypoint.x() + 0.5D;
+                        y = waypoint.y();
+                        z = waypoint.z() + 0.5D;
+                    }
+                    // If the bounded planner cannot produce a route, preserve the
+                    // existing native navigation fallback instead of freezing a mob.
+                }
+            }
+            if (target == null) mob.getNavigation().moveTo(x, y, z, speed);
+            else mob.getNavigation().moveTo(target, speed);
+            lastNavigationTarget = destination.immutable();
+            lastNavigationEntity = targetId;
+            lastNavigationSpeed = speed;
+        }
+
+        private void stopCommandNavigation() {
+            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            lastNavigationTarget = null;
+            lastNavigationEntity = null;
+            lastNavigationSpeed = Double.NaN;
+        }
+
+        @Override public void tick() {
+            Squads.Order active = order;
+            PathNavigation navigation = mob.getNavigation();
+            String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
+            if (profile.isBlank()) profile = "balanced";
+            if (active == null) {
+                stopCommandNavigation();
+                return;
+            }
+            if (recoveryCooldown > 0) recoveryCooldown--;
+            if (active.kind() == Squads.Kind.MOVE || active.kind() == Squads.Kind.REFORM
+                    || active.kind() == Squads.Kind.RETREAT || active.kind() == Squads.Kind.PATROL
+                    || active.kind() == Squads.Kind.ATTACK_MOVE) {
+                double moved = Double.isFinite(progressX)
+                        ? mob.distanceToSqr(progressX, progressY, progressZ) : Double.MAX_VALUE;
+                if (moved >= 0.04D) {
+                    noProgressTicks = 0;
+                    progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+                    CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                    feedback.remove(MOVEMENT_FEEDBACK);
+                    mob.getPersistentData().put(ROOT, feedback);
+                } else if (!navigation.isDone()) {
+                    noProgressTicks++;
+                }
+                if (noProgressTicks >= 30 && recoveryCooldown == 0) {
+                    BlockPos failed = lastPlannedWaypoint;
+                    if (failed != null && failedWaypoints.size() < 12) failedWaypoints.add(failed.immutable());
+                    persistRecoveryState();
+                    stopCommandNavigation();
+                    noProgressTicks = 0;
+                    recoveryAttempts++;
+                    recoveryCooldown = Math.min(40, 8 + recoveryAttempts * 8);
+                    repathDelay = 0;
+                    progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+                    if (recoveryAttempts >= 4 && failedWaypoints.size() >= 4) {
+                        CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                        feedback.putString(MOVEMENT_FEEDBACK, "STUCK");
+                        mob.getPersistentData().put(ROOT, feedback);
+                    } else {
+                        CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
+                        feedback.putString(MOVEMENT_FEEDBACK, "REPATH");
+                        mob.getPersistentData().put(ROOT, feedback);
+                    }
+                }
+            } else {
+                noProgressTicks = 0;
+                progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
+            }
+            switch (active.kind()) {
+                case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                    if (repathDelay > 0) repathDelay--;
+                    if (repathDelay == 0) {
+                        double x = active.x(), z = active.z();
+                        repathDelay = 10;
+                        requestNavigation(x, mob.getY(), z, movementSpeed(), null);
+                    }
+                    mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
+                }
+                case ATTACK -> {
+                    if ("passive".equals(profile)) {
+                        stopCommandNavigation();
+                        return;
+                    }
+                    Entity target = findInMobLevel(mob, parseUuid(active.target()));
+                    if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
+                        stopCommandNavigation();
+                        return;
+                    }
+                    boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+                    double meleeReach = mob.getBbWidth() + living.getBbWidth() + 1.0;
+                    double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+                    if (!Double.isFinite(followRange) || followRange < 4.0) followRange = 16.0;
+                    double attackRange = ranged ? Math.min(24.0, followRange) : meleeReach;
+                    boolean defensive = "defensive".equals(profile);
+                    if (defensive) attackRange = Math.min(8.0, attackRange);
+                    double distanceSq = mob.distanceToSqr(living);
+                    if (distanceSq > attackRange * attackRange) {
+                        if (defensive) {
+                            // Defensive profile holds its ground instead of chasing beyond its guard radius.
+                            stopCommandNavigation();
+                        } else {
+                            if (repathDelay > 0) repathDelay--;
+                            if (repathDelay == 0) {
+                            repathDelay = 5;
+                            requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
+                            }
+                        }
+                    } else {
+                        stopCommandNavigation();
+                        if (attackCooldown-- <= 0) {
+                            mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                            if (!executeAdaptedAttack(mob, living, 1.0F)) {
+                                if (ranged && distanceSq > meleeReach * meleeReach) {
+                                    ((net.minecraft.world.entity.monster.RangedAttackMob) mob)
+                                            .performRangedAttack(living, 1.0F);
+                                } else {
+                                    mob.doHurtTarget(living);
+                                }
+                            }
+                            attackCooldown = attackIntervalTicks(mob, "aggressive".equals(profile));
+                        }
+                    }
+                    mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
+                }
+                case FOLLOW, GUARD -> {
+                    UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
+                    Entity followed = findInMobLevel(mob, followId);
+                    if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
+                            ) {
+                        if (repathDelay > 0) repathDelay--;
+                        if (repathDelay == 0) {
+                            repathDelay = 10;
+                            requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
+                        }
+                    } else if (followed == null || followed == mob) stopCommandNavigation();
+                    if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
+                }
+                case HOLD, STOP -> stopCommandNavigation();
+                default -> { }
+            }
+            boolean reached = switch (active.kind()) {
+                case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
+                case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
+                default -> false;
+            };
+            if (reached && active.kind() == Squads.Kind.REFORM) {
+                CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+                state.remove(FORMATION_TARGET);
+                if (!state.getString(SQUAD).isBlank()) state.putBoolean("formation_completed", true);
+                mob.getPersistentData().put(ROOT, state);
+                if (!state.getString(SQUAD).isBlank()) { detachCommandGoals(mob); restoreCustomAi(mob); }
+            }
+            if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) advanceDirectQueue(mob);
+        }
+
+        private double movementSpeed() {
+            double base = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+            if (!Double.isFinite(base) || base <= 0.0) base = 0.25;
+            // Roles influence marching pace without replacing species-specific movement.
+            // PathNavigation.moveTo expects a relative speed modifier, not blocks/tick
+            // or the raw MOVEMENT_SPEED attribute. Keep species speed as the base.
+            return switch (role) {
+                case "scout", "cavalry" -> 1.10;
+                case "heavy_infantry", "siege" -> 0.90;
+                default -> 1.0;
+            };
+        }
+    }
+
+    /**
+     * Highest-priority target lease. It prevents vanilla and mod target selectors from
+     * replacing a WorldForge attack/follow target while the entity is enlisted.
+     */
+    private static final class CommandTargetGoal extends Goal {
+        private final Mob mob;
+        private Squads.Order order;
+        private UUID lastCommandedTarget;
+        private boolean activeGoal;
+        private CommandTargetGoal(Mob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.TARGET));
+        }
+        @Override public void start() {
+            if (!activeGoal) {
+                activeGoal = true;
+                activeCommandTargetGoals++;
+            }
+        }
+        private void update(Squads.Order next) {
+            order = next;
+            UUID requested = next != null && next.kind() == Squads.Kind.ATTACK
+                    ? parseUuid(next.target()) : null;
+            if (!java.util.Objects.equals(lastCommandedTarget, requested)) {
+                clearOnlyCommandedTarget();
+                lastCommandedTarget = requested;
+            }
+        }
+        @Override public boolean canUse() {
+            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+        }
+        @Override public boolean canContinueToUse() {
+            return isControlled(mob) && order != null && order.kind() == Squads.Kind.ATTACK;
+        }
+        private void clearOnlyCommandedTarget() {
+            if (lastCommandedTarget != null && mob.getTarget() != null
+                    && lastCommandedTarget.equals(mob.getTarget().getUUID())) mob.setTarget(null);
+        }
+        @Override public void stop() {
+            if (activeGoal) {
+                activeGoal = false;
+                activeCommandTargetGoals = Math.max(0, activeCommandTargetGoals - 1);
+            }
+            clearOnlyCommandedTarget();
+            lastCommandedTarget = null;
+            order = null;
+        }
+        @Override public void tick() {
+            Squads.Order active = order;
+            // Non-attack orders do not seize target selection: a mod's native target
+            // remains available while its own behavior is not in conflict with a command.
+            if (active == null || active.kind() != Squads.Kind.ATTACK) return;
+            Entity target = findInMobLevel(mob, parseUuid(active.target()));
+            LivingEntity authorized = target instanceof LivingEntity living && living.isAlive() && living != mob
+                    ? living : null;
+            if (authorized == null) clearOnlyCommandedTarget();
+            else if (mob.getTarget() != authorized) mob.setTarget(authorized);
+        }
+    }
+
+    private static boolean isControlled(Mob mob) {
+        var data = mob.getPersistentData().getCompound(ROOT);
+        String owner = data.getString(OWNER);
+        String squadId = data.getString(SQUAD);
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        String controlMode = data.getString(CONTROL_MODE);
+        if (!(controlMode.isBlank() || CONTROLLED.equals(controlMode)) || owner.isBlank()) return false;
+        if (squadId.isBlank()) return true;
+        return squad != null && !squad.transientSelection && owner.equals(squad.owner)
+                && TroopsMod.SQUADS.rosterOf(squadId).contains(
+                        new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString()));
+    }
+
+    /**
+     * Command targets must be in the mob's current level to be attackable/followable.
+     * Avoid TroopsMod.find(UUID), which scans every server dimension on every Goal tick.
+     */
+    private static Entity findInMobLevel(Mob mob, UUID id) {
+        if (mob == null || id == null || (id.getMostSignificantBits() == 0L
+                && id.getLeastSignificantBits() == 0L)) return null;
+        if (!(mob.level() instanceof net.minecraft.server.level.ServerLevel serverLevel)) return null;
+        return serverLevel.getEntity(id);
+    }
+
+    private static UUID parseUuid(String value) {
+        try { return UUID.fromString(value); }
+        catch (RuntimeException ignored) { return new UUID(0L, 0L); }
+    }
+
+    private static String normalizeRole(String role) {
+        if (role == null || role.isBlank()) return "general";
+        String normalized = role.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalized.matches("[a-z0-9_.-]{1,32}") ? normalized : "general";
+    }
+}

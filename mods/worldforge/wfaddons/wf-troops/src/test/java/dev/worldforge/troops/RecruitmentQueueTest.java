@@ -1,0 +1,92 @@
+package dev.worldforge.troops;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RecruitmentQueueTest {
+    private static RecruitmentQueue.Order order(String id, String candidate, String instructor) {
+        return new RecruitmentQueue.Order(id, "barracks-1", "owner-1", "spearman",
+                candidate, instructor, Map.of("food", 4, "iron", 2), 3, 0, 100,
+                RecruitmentQueue.Phase.RESERVED);
+    }
+
+    @Test
+    void reservesOneCanonicalCandidateAcrossActiveOrdersAndAllowsReplay() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String candidate = UUID.randomUUID().toString();
+        assertTrue(queue.enqueue(order(UUID.randomUUID().toString(), candidate, UUID.randomUUID().toString())));
+        assertTrue(queue.candidateReserved(candidate));
+        assertThrows(IllegalStateException.class,
+                () -> queue.enqueue(order(UUID.randomUUID().toString(), candidate, UUID.randomUUID().toString())));
+    }
+
+    @Test
+    void persistsProgressAndTerminalReceiptsAcrossRestart() {
+        RecruitmentQueue first = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        first.enqueue(order(id, UUID.randomUUID().toString(), UUID.randomUUID().toString()));
+        assertTrue(first.begin(id));
+        assertTrue(first.advance(id, 45));
+        assertTrue(first.advance(id, 80));
+        assertEquals(RecruitmentQueue.Phase.READY, first.get(id).phase());
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(first.toJson());
+        assertEquals(100, restored.get(id).progressTicks());
+        String entityId = UUID.randomUUID().toString();
+        assertTrue(restored.stageSpawn(id, entityId));
+        assertFalse(restored.cancel(id));
+        RecruitmentQueue replay = new RecruitmentQueue();
+        replay.fromJson(restored.toJson());
+        assertEquals(entityId, replay.spawnEntityId(id));
+        assertFalse(replay.stageSpawn(id, UUID.randomUUID().toString()));
+        assertTrue(replay.completeSpawn(id, entityId));
+        assertFalse(replay.completeSpawn(id, entityId));
+        assertEquals(RecruitmentQueue.Phase.COMMITTED, replay.get(id).phase());
+    }
+
+    @Test
+    void deathAndCancellationReleaseCandidateWithoutDeletingHistory() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String candidate = UUID.randomUUID().toString();
+        queue.enqueue(order(id, candidate, UUID.randomUUID().toString()));
+        assertEquals(1, queue.cancelForDeadCandidate(candidate));
+        assertFalse(queue.candidateReserved(candidate));
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_CANDIDATE, queue.get(id).phase());
+    }
+
+    @Test
+    void deadInstructorBlocksTrainingUntilReplacementIsAssigned() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        queue.enqueue(order(id, UUID.randomUUID().toString(), instructor));
+        assertTrue(queue.begin(id));
+        assertEquals(1, queue.blockForDeadInstructor(instructor));
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR, queue.get(id).phase());
+        assertTrue(queue.replaceInstructor(id, UUID.randomUUID().toString()));
+        assertEquals(RecruitmentQueue.Phase.TRAINING, queue.get(id).phase());
+    }
+
+    @Test
+    void candidateCannotBeTheirOwnInstructor() {
+        String same = UUID.randomUUID().toString();
+        assertThrows(IllegalArgumentException.class, () -> order(UUID.randomUUID().toString(), same, same));
+    }
+
+    @Test
+    void rejectsDuplicateActiveCandidatesOnRestore() {
+        RecruitmentQueue first = new RecruitmentQueue();
+        String candidate = UUID.randomUUID().toString();
+        first.enqueue(order(UUID.randomUUID().toString(), candidate, UUID.randomUUID().toString()));
+        first.enqueue(order(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString()));
+        String corrupt = first.toJson().replace("\"candidate\":\"" + first.orders().get(1).candidateCharacterId() + "\"",
+                "\"candidate\":\"" + candidate + "\"");
+        assertThrows(IllegalArgumentException.class, () -> new RecruitmentQueue().fromJson(corrupt));
+    }
+}

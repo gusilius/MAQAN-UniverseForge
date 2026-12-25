@@ -5,7 +5,8 @@
     "archer": "archer",
     "cavalry": "light_cavalry",
     "knight": "knight",
-    "siege": "ram"
+    "siege": "ram",
+    "scout": "scout"
   },
   "units": [
     {
@@ -31,7 +32,21 @@
       "recruitment_cost": {
         "food": 1,
         "wood": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_spear",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "militia_archer",
@@ -55,7 +70,20 @@
       "recruitment_cost": {
         "food": 1,
         "wood": 1
-      }
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow"
+      ]
     },
     {
       "id": "footman",
@@ -81,7 +109,22 @@
         "food": 2,
         "iron": 1,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate"
+      ]
     },
     {
       "id": "pikeman",
@@ -107,7 +150,22 @@
         "food": 2,
         "iron": 1,
         "wood": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_spear",
+        "minecraft:iron_helmet",
+        "minecraft:chainmail_chestplate"
+      ]
     },
     {
       "id": "archer",
@@ -132,7 +190,22 @@
         "food": 2,
         "wood": 2,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow",
+        "minecraft:leather_helmet",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "crossbowman",
@@ -158,7 +231,22 @@
         "iron": 2,
         "wood": 1,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:crossbow",
+        "minecraft:iron_helmet",
+        "minecraft:chainmail_chestplate"
+      ]
     },
     {
       "id": "light_cavalry",
@@ -182,7 +270,22 @@
       "recruitment_cost": {
         "food": 3,
         "iron": 1
-      }
+      },
+      "eligible_professions": [
+        "stablehand",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 2
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:chainmail_helmet",
+        "minecraft:chainmail_chestplate"
+      ]
     },
     {
       "id": "knight",
@@ -208,7 +311,24 @@
         "food": 4,
         "iron": 3,
         "tools": 2
-      }
+      },
+      "eligible_professions": [
+        "stablehand",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 2
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:diamond_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
     },
     {
       "id": "scout",
@@ -223,6 +343,7 @@
       "cost": 15,
       "upkeep": 0.2,
       "weapon": "bow",
+      "offhand": "spyglass",
       "head": "",
       "chest": "leather_chestplate",
       "legs": "",
@@ -232,7 +353,22 @@
       "recruitment_cost": {
         "food": 2,
         "wood": 1
-      }
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow",
+        "minecraft:spyglass",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "ram",
@@ -257,7 +393,24 @@
       "recruitment_cost": {
         "food": 2,
         "wood": 4
-      }
+      },
+      "eligible_professions": [
+        "siege_engineer",
+        "builder",
+        "miner",
+        "trainer"
+      ],
+      "required_skills": {
+        "engineering": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_axe",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate"
+      ]
     },
     {
       "id": "catapult",
@@ -283,7 +436,23 @@
         "food": 2,
         "wood": 5,
         "iron": 1
-      }
+      },
+      "eligible_professions": [
+        "siege_engineer",
+        "builder",
+        "miner",
+        "trainer"
+      ],
+      "required_skills": {
+        "engineering": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:leather_helmet",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "healer",
@@ -308,7 +477,17 @@
       "recruitment_cost": {
         "food": 2,
         "cloth": 1
-      }
+      },
+      "eligible_professions": [
+        "healer",
+        "priest",
+        "trainer"
+      ],
+      "required_skills": {},
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": []
     },
     {
       "id": "shieldbearer",
@@ -334,7 +513,23 @@
         "food": 2,
         "iron": 2,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings"
+      ]
     },
     {
       "id": "sergeant",
@@ -361,7 +556,23 @@
         "food": 3,
         "iron": 2,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:chainmail_leggings"
+      ]
     },
     {
       "id": "halberdier",
@@ -386,7 +597,24 @@
         "food": 3,
         "iron": 2,
         "wood": 1
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_axe",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
     },
     {
       "id": "greatsword",
@@ -411,7 +639,24 @@
         "food": 4,
         "iron": 4,
         "tools": 2
-      }
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:diamond_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
     },
     {
       "id": "longbowman",
@@ -434,7 +679,22 @@
         "food": 3,
         "wood": 3,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow",
+        "minecraft:leather_helmet",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "horse_archer",
@@ -457,7 +717,22 @@
         "food": 4,
         "wood": 2,
         "iron": 1
-      }
+      },
+      "eligible_professions": [
+        "stablehand",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 2
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow",
+        "minecraft:leather_helmet",
+        "minecraft:leather_chestplate"
+      ]
     },
     {
       "id": "lancer",
@@ -481,7 +756,23 @@
         "food": 4,
         "iron": 3,
         "tools": 1
-      }
+      },
+      "eligible_professions": [
+        "stablehand",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 2
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings"
+      ]
     },
     {
       "id": "banner_guard",
@@ -505,7 +796,21 @@
         "food": 3,
         "wood": 1,
         "iron": 2
-      }
+      },
+      "eligible_professions": [
+        "healer",
+        "priest",
+        "trainer"
+      ],
+      "required_skills": {},
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate"
+      ]
     },
     {
       "id": "field_medic",
@@ -526,7 +831,19 @@
       "recruitment_cost": {
         "food": 3,
         "cloth": 2
-      }
+      },
+      "eligible_professions": [
+        "healer",
+        "priest",
+        "trainer"
+      ],
+      "required_skills": {},
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:stick"
+      ]
     },
     {
       "id": "ballista",
@@ -551,7 +868,24 @@
         "wood": 6,
         "iron": 3,
         "tools": 2
-      }
+      },
+      "eligible_professions": [
+        "siege_engineer",
+        "builder",
+        "miner",
+        "trainer"
+      ],
+      "required_skills": {
+        "engineering": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:crossbow",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate"
+      ]
     },
     {
       "id": "trebuchet",
@@ -574,7 +908,377 @@
         "wood": 8,
         "iron": 2,
         "tools": 3
-      }
+      },
+      "eligible_professions": [
+        "siege_engineer",
+        "builder",
+        "miner",
+        "trainer"
+      ],
+      "required_skills": {
+        "engineering": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:crossbow"
+      ]
+    },
+    {
+      "id": "sword_guard",
+      "name": "Мечник со щитом",
+      "role": "melee",
+      "hp": 34,
+      "dmg": 6,
+      "range": 2.5,
+      "speed": 0.95,
+      "armor": 8,
+      "sight": 26,
+      "cost": 42,
+      "upkeep": 0.65,
+      "weapon": "minecraft:iron_sword",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:iron_helmet",
+      "chest": "minecraft:iron_chestplate",
+      "legs": "minecraft:iron_leggings",
+      "feet": "minecraft:iron_boots",
+      "desc": "Универсальный защитник передней линии со щитом.",
+      "recruitment_building": "barracks",
+      "recruitment_cost": {
+        "food": 3,
+        "iron": 2,
+        "tools": 1
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_sword",
+        "minecraft:shield",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
+    },
+    {
+      "id": "heavy_swordsman",
+      "name": "Тяжёлый мечник",
+      "role": "melee",
+      "hp": 42,
+      "dmg": 9,
+      "range": 2.8,
+      "speed": 0.82,
+      "armor": 12,
+      "sight": 25,
+      "cost": 78,
+      "upkeep": 1.1,
+      "weapon": "minecraft:diamond_sword",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:iron_helmet",
+      "chest": "minecraft:iron_chestplate",
+      "legs": "minecraft:iron_leggings",
+      "feet": "minecraft:iron_boots",
+      "desc": "Тяжёлая бронированная пехота для удержания и прорыва линии.",
+      "recruitment_building": "barracks",
+      "recruitment_cost": {
+        "food": 4,
+        "iron": 4,
+        "tools": 2
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:diamond_sword",
+        "minecraft:shield",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
+    },
+    {
+      "id": "veteran_spearman",
+      "name": "Ветеран-копейщик",
+      "role": "melee",
+      "hp": 36,
+      "dmg": 7,
+      "range": 3.4,
+      "speed": 0.9,
+      "armor": 8,
+      "sight": 28,
+      "cost": 48,
+      "upkeep": 0.78,
+      "weapon": "minecraft:iron_spear",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:iron_helmet",
+      "chest": "minecraft:chainmail_chestplate",
+      "legs": "minecraft:iron_leggings",
+      "feet": "minecraft:iron_boots",
+      "desc": "Опытный копейщик со щитом, надёжный против кавалерии.",
+      "recruitment_building": "barracks",
+      "recruitment_cost": {
+        "food": 3,
+        "iron": 2,
+        "wood": 1,
+        "tools": 1
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:iron_spear",
+        "minecraft:shield",
+        "minecraft:iron_helmet",
+        "minecraft:chainmail_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
+    },
+    {
+      "id": "elite_archer",
+      "name": "Элитный лучник",
+      "role": "ranged",
+      "hp": 26,
+      "dmg": 8,
+      "range": 32,
+      "speed": 1.02,
+      "armor": 2,
+      "sight": 38,
+      "cost": 62,
+      "upkeep": 0.92,
+      "weapon": "minecraft:bow",
+      "head": "minecraft:leather_helmet",
+      "chest": "minecraft:chainmail_chestplate",
+      "legs": "minecraft:leather_leggings",
+      "feet": "minecraft:leather_boots",
+      "desc": "Точный дальнобойный стрелок для огневой поддержки.",
+      "recruitment_building": "archery_range",
+      "recruitment_cost": {
+        "food": 3,
+        "wood": 4,
+        "iron": 1,
+        "tools": 1
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:bow",
+        "minecraft:leather_helmet",
+        "minecraft:chainmail_chestplate",
+        "minecraft:leather_leggings",
+        "minecraft:leather_boots"
+      ]
+    },
+    {
+      "id": "heavy_crossbowman",
+      "name": "Тяжёлый арбалетчик",
+      "role": "ranged",
+      "hp": 30,
+      "dmg": 10,
+      "range": 28,
+      "speed": 0.82,
+      "armor": 6,
+      "sight": 34,
+      "cost": 74,
+      "upkeep": 1.05,
+      "weapon": "minecraft:crossbow",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:iron_helmet",
+      "chest": "minecraft:chainmail_chestplate",
+      "legs": "minecraft:iron_leggings",
+      "feet": "minecraft:iron_boots",
+      "desc": "Бронированный арбалетчик для залпов по тяжёлой пехоте.",
+      "recruitment_building": "archery_range",
+      "recruitment_cost": {
+        "food": 4,
+        "wood": 2,
+        "iron": 3,
+        "tools": 2
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:crossbow",
+        "minecraft:shield",
+        "minecraft:iron_helmet",
+        "minecraft:chainmail_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
+    },
+    {
+      "id": "heavy_cavalry",
+      "name": "Тяжёлая конница",
+      "role": "cavalry",
+      "hp": 48,
+      "dmg": 10,
+      "range": 3,
+      "speed": 1.22,
+      "armor": 12,
+      "sight": 38,
+      "cost": 105,
+      "upkeep": 1.65,
+      "weapon": "minecraft:diamond_sword",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:iron_helmet",
+      "chest": "minecraft:iron_chestplate",
+      "legs": "minecraft:iron_leggings",
+      "feet": "minecraft:iron_boots",
+      "desc": "Бронированный ударный отряд для решающей атаки по флангу.",
+      "recruitment_building": "stable",
+      "recruitment_cost": {
+        "food": 5,
+        "iron": 5,
+        "tools": 2
+      },
+      "eligible_professions": [
+        "stablehand",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 2
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:diamond_sword",
+        "minecraft:shield",
+        "minecraft:iron_helmet",
+        "minecraft:iron_chestplate",
+        "minecraft:iron_leggings",
+        "minecraft:iron_boots"
+      ]
+    },
+    {
+      "id": "royal_guard",
+      "name": "Королевская гвардия",
+      "role": "melee",
+      "hp": 52,
+      "dmg": 11,
+      "range": 2.8,
+      "speed": 0.9,
+      "armor": 14,
+      "sight": 32,
+      "cost": 120,
+      "upkeep": 1.9,
+      "weapon": "minecraft:diamond_sword",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:diamond_helmet",
+      "chest": "minecraft:diamond_chestplate",
+      "legs": "minecraft:diamond_leggings",
+      "feet": "minecraft:diamond_boots",
+      "desc": "Элитная тяжёлая пехота с максимальной защитой и высоким боевым духом.",
+      "aura": 6,
+      "recruitment_building": "barracks",
+      "recruitment_cost": {
+        "food": 6,
+        "iron": 5,
+        "gold": 1,
+        "tools": 3
+      },
+      "eligible_professions": [
+        "laborer",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:diamond_sword",
+        "minecraft:shield",
+        "minecraft:diamond_helmet",
+        "minecraft:diamond_chestplate",
+        "minecraft:diamond_leggings",
+        "minecraft:diamond_boots"
+      ]
+    },
+    {
+      "id": "javelin_skirmisher",
+      "name": "Метатель дротиков",
+      "role": "ranged",
+      "hp": 22,
+      "dmg": 5,
+      "range": 12,
+      "speed": 1.18,
+      "armor": 1,
+      "sight": 30,
+      "cost": 28,
+      "upkeep": 0.42,
+      "weapon": "minecraft:trident",
+      "offhand": "minecraft:shield",
+      "head": "minecraft:leather_helmet",
+      "chest": "minecraft:leather_chestplate",
+      "legs": "minecraft:leather_leggings",
+      "feet": "minecraft:leather_boots",
+      "desc": "Подвижные застрельщики для ослабления противника перед сближением.",
+      "recruitment_building": "archery_range",
+      "recruitment_cost": {
+        "food": 2,
+        "wood": 2,
+        "iron": 1
+      },
+      "eligible_professions": [
+        "hunter",
+        "trainer"
+      ],
+      "required_skills": {
+        "combat": 1
+      },
+      "era_compatibility": [
+        "any"
+      ],
+      "required_equipment": [
+        "minecraft:trident",
+        "minecraft:shield",
+        "minecraft:leather_helmet",
+        "minecraft:leather_chestplate",
+        "minecraft:leather_leggings",
+        "minecraft:leather_boots"
+      ]
     }
   ]
 }

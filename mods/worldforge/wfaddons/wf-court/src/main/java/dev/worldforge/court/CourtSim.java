@@ -4,6 +4,7 @@ import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.CharacterDevelopment;
+import dev.worldforge.people.FamilyPlanning;
 import dev.worldforge.people.Courts;
 import dev.worldforge.people.NameBank;
 import dev.worldforge.people.Role;
@@ -13,6 +14,7 @@ import dev.worldforge.people.Succession;
 import dev.worldforge.mod.Json;
 import dev.worldforge.mod.TitleData;
 import dev.worldforge.mod.TitleEditor;
+import dev.worldforge.mod.WorldAiDifficulty;
 
 import java.util.*;
 
@@ -88,9 +90,45 @@ public final class CourtSim {
     public final int startYear;
     private int nextId = 1;
 
-    public CourtSim(TitleData d, TitleEditor ed, CharacterRegistry reg, RoleDefs defs, NameBank names, long seed, int startYear) {
-        this.d = d; this.ed = ed; this.reg = reg; this.defs = defs; this.names = names; this.seed = seed; this.startYear = startYear;
+    private boolean populationLifecycleInitialized;
+    private static final int YEARLY_LIFE_BUDGET_PER_TICK = 128;
+    private static final class YearlyLifePass {
+        final int populationSize;
+        final int year;
+        int phase;
+        int cursor;
+        YearlyLifePass(int populationSize, int year) {
+            this.populationSize = populationSize;
+            this.year = year;
+        }
     }
+    private YearlyLifePass yearlyLifePass;
+
+
+    public CourtSim(TitleData d, TitleEditor ed, CharacterRegistry reg, RoleDefs defs, NameBank names, long seed, int startYear) {
+        this(d, ed, reg, defs, names, seed, startYear, 0L, reg != null && reg.size() > 0);
+    }
+
+    /** Creates a new court aligned to the world's existing clock, with one catch-up pass when people arrive. */
+    public CourtSim(TitleData d, TitleEditor ed, CharacterRegistry reg, RoleDefs defs, NameBank names,
+                    long seed, int startYear, long initialDay) {
+        this(d, ed, reg, defs, names, seed, startYear, initialDay, false);
+    }
+
+    private CourtSim(TitleData d, TitleEditor ed, CharacterRegistry reg, RoleDefs defs, NameBank names,
+                     long seed, int startYear, long initialDay, boolean lifecycleInitialized) {
+        this.d = d;
+        this.ed = ed;
+        this.reg = Objects.requireNonNull(reg, "character registry");
+        this.defs = defs;
+        this.names = names;
+        this.seed = seed;
+        this.startYear = startYear;
+        this.day = Math.max(0L, initialDay);
+        this.populationLifecycleInitialized = lifecycleInitialized;
+    }
+
+    public boolean populationLifecycleInitialized() { return populationLifecycleInitialized; }
 
     public int year() { return startYear + (int) (day / 365); }
 
@@ -117,59 +155,105 @@ public final class CourtSim {
         return "";
     }
 
+    /** Stable identity lookup used by simulation passes that must not retain live Character references. */
+    public String rulerId(String realm) {
+        Role role = defs.ruler();
+        if (role == null || realm == null || realm.isEmpty()) return "";
+        List<String> holders = reg.holderIds(role.id, Courts.realmPlace(realm));
+        return holders.isEmpty() ? "" : holders.get(0);
+    }
+
+    /** Compatibility accessor for existing UI/test integrations; internal passes should use rulerId(). */
     public Character ruler(String realm) {
-        Role r = defs.ruler();
-        return r == null || realm == null || realm.isEmpty() ? null : reg.holder(r.id, Courts.realmPlace(realm));
+        String id = rulerId(realm);
+        if (id.isEmpty()) return null;
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(id)) {
+            return lease == null ? null : lease.get();
+        }
     }
 
     // ------------------------------------------------------------------ игроки
 
-    public Character playing(String player) { String id = players.get(player); return id == null ? null : reg.get(id); }
+    public String playingId(String player) { return players.getOrDefault(player, ""); }
+
+    /** Compatibility accessor; mutation code must acquire the canonical character by playingId(). */
+    public Character playing(String player) {
+        String id = playingId(player);
+        if (id.isEmpty()) return null;
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(id)) {
+            return lease == null ? null : lease.get();
+        }
+    }
 
     /** Игрок берёт персонажа: живого, совершеннолетнего, не занятого другим игроком. Государство, где он правитель, переходит под управление игроков. */
     public Character play(String player, String charId) {
-        Character c = reg.get(charId);
-        if (c == null || !c.alive) throw new IllegalArgumentException("Нет живого персонажа " + charId);
-        if (year() - c.birthYear < 16) throw new IllegalArgumentException(c.name + " ещё слишком молод");
-        for (Map.Entry<String, String> e : players.entrySet()) if (e.getValue().equals(charId) && !e.getKey().equals(player)) throw new IllegalArgumentException(c.name + " уже под управлением игрока " + e.getKey());
-        release(player);
-        players.put(player, charId);
-        c.props.put("player", player);
-        String realm = realmOf(c);
-        if (!realm.isEmpty() && ruler(realm) == c) humans.add(realm);
-        say(player + " ведёт " + c.name + (realm.isEmpty() ? "" : " (" + realmName(realm) + ")"));
-        return c;
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(charId)) {
+            if (lease == null || !lease.get().alive) throw new IllegalArgumentException("Нет живого персонажа " + charId);
+            Character character = lease.get();
+            if (year() - character.birthYear < 16) throw new IllegalArgumentException(character.name + " ещё слишком молод");
+            for (Map.Entry<String, String> entry : players.entrySet())
+                if (entry.getValue().equals(charId) && !entry.getKey().equals(player))
+                    throw new IllegalArgumentException(character.name + " уже под управлением игрока " + entry.getKey());
+            release(player);
+            players.put(player, charId);
+            character.props.put("player", player);
+            String realm = realmOf(character);
+            if (!realm.isEmpty() && rulerId(realm).equals(character.id)) humans.add(realm);
+            say(player + " ведёт " + character.name + (realm.isEmpty() ? "" : " (" + realmName(realm) + ")"));
+            return character;
+        }
     }
 
     public void release(String player) {
         String id = players.remove(player);
-        Character c = id == null ? null : reg.get(id);
-        if (c == null) return;
-        c.props.remove("player");
-        String realm = realmOf(c);
-        if (!realm.isEmpty() && ruler(realm) == c && players.values().stream().noneMatch(x -> realm.equals(realmOf(reg.get(x))))) humans.remove(realm);
-    }
-
-    /** Наследник героя игрока: старший живой совершеннолетний ребёнок. */
-    private Character heirOf(Character c) {
-        Character best = null;
-        for (String id : c.children) {
-            Character k = reg.get(id);
-            if (k != null && k.alive && year() - k.birthYear >= 16 && (best == null || k.birthYear < best.birthYear)) best = k;
+        if (id == null || id.isBlank()) return;
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(id)) {
+            if (lease == null) return;
+            Character character = lease.get();
+            character.props.remove("player");
+            String realm = realmOf(character);
+            if (!realm.isEmpty() && rulerId(realm).equals(character.id)) {
+                boolean anotherPlayerInRealm = false;
+                for (String otherId : players.values()) try (dev.worldforge.people.CharacterAccessService.Lease other = reg.acquire(otherId)) {
+                    if (other != null && realm.equals(realmOf(other.get()))) { anotherPlayerInRealm = true; break; }
+                }
+                if (!anotherPlayerInRealm) humans.remove(realm);
+            }
         }
-        return best;
     }
 
-    private void handOver(String player, Character dead, Character heir) {
+    /** Старший живой совершеннолетний ребёнок — возвращаем только ID, не незакреплённую ссылку. */
+    private String heirOfId(Character character) {
+        String bestId = "";
+        int bestBirthYear = Integer.MAX_VALUE;
+        for (String childId : character.children) try (dev.worldforge.people.CharacterAccessService.Lease child = reg.acquire(childId)) {
+            if (child == null || !child.get().alive || year() - child.get().birthYear < 16) continue;
+            if (child.get().birthYear < bestBirthYear) {
+                bestBirthYear = child.get().birthYear;
+                bestId = childId;
+            }
+        }
+        return bestId;
+    }
+
+    private void handOver(String player, Character dead, String heirId) {
         players.remove(player);
         dead.props.remove("player");
-        if (heir == null) { say(player + " остался без героя"); hooks.playerDied(player); return; }
-        players.put(player, heir.id);
-        heir.props.put("player", player);
-        String realm = realmOf(heir);
-        if (!realm.isEmpty() && ruler(realm) == heir) humans.add(realm);
-        say(player + " теперь ведёт " + heir.name);
-        hooks.playerHeir(player, dead.id, heir.id);
+        if (heirId == null || heirId.isBlank()) { say(player + " остался без героя"); hooks.playerDied(player); return; }
+        try (dev.worldforge.people.CharacterAccessService.Lease heirLease = reg.acquire(heirId)) {
+            if (heirLease == null || !heirLease.get().alive) {
+                say(player + " остался без героя");
+                hooks.playerDied(player);
+                return;
+            }
+            Character heir = heirLease.get();
+            players.put(player, heir.id);
+            heir.props.put("player", player);
+            String realm = realmOf(heir);
+            if (!realm.isEmpty() && rulerId(realm).equals(heir.id)) humans.add(realm);
+            say(player + " теперь ведёт " + heir.name);
+            hooks.playerHeir(player, dead.id, heir.id);
+        }
     }
 
     public String realmName(String id) { TitleData.Realm r = d.realms.get(id); return r == null ? id : r.name; }
@@ -188,13 +272,18 @@ public final class CourtSim {
     // ------------------------------------------------------------------ ход
 
     public void tick(double days) {
-        long target = day + (long) Math.floor(days);
+        long elapsed = (long) Math.floor(days);
+        long target = day + elapsed;
+        if (!populationLifecycleInitialized && reg.size() > 0 && elapsed > 0
+                && Math.floorDiv(target, 365L) == Math.floorDiv(day, 365L)) yearly();
         while (day < target) {
             day++;
             stepSchemes();
-            if (day % 30 == 0) { monthly(); }
+            if (day % 30 == 0) monthly();
             if (day % 365 == 0) yearly();
         }
+        // CourtMod calls tick(0) between calendar days to advance the annual population cursor.
+        if (yearlyLifePass != null) advanceYearlyLifePass();
     }
 
     private void monthly() {
@@ -206,52 +295,103 @@ public final class CourtSim {
     }
 
     private void yearly() {
-        lifeCycle();
-        Marriages.aiYear(this);
-        if (ed != null) Courts.ensure(d, ed, reg, defs, names, seed + day, year());
+        if (reg.size() > 0) {
+            if (yearlyLifePass == null) {
+                populationLifecycleInitialized = false;
+                reg.prepareKinIndex(day);
+                yearlyLifePass = new YearlyLifePass(reg.size(), year());
+            }
+            advanceYearlyLifePass();
+        } else if (ed != null) {
+            Courts.ensure(d, ed, reg, defs, names, seed + day, year());
+        }
+    }
+
+    private void advanceYearlyLifePass() {
+        YearlyLifePass pass = yearlyLifePass;
+        if (pass == null) return;
+        int budget = YEARLY_LIFE_BUDGET_PER_TICK;
+        while (budget > 0 && pass.phase < 2) {
+            if (pass.cursor >= pass.populationSize) {
+                pass.phase++;
+                pass.cursor = 0;
+                continue;
+            }
+            List<String> ids = characterIdPage(reg, pass.cursor, 1);
+            if (ids.isEmpty()) break;
+            String localId = ids.get(0);
+            final boolean[] resolved = {false};
+            boolean leased = withCharacterLease(reg, localId, character -> {
+                if (character == null) return;
+                resolved[0] = true;
+                if (!character.alive) return;
+                if (pass.phase == 0) {
+                    int age = pass.year - character.birthYear;
+                    if (age <= 16) {
+                        String fatherId = character.father, motherId = character.mother;
+                        withCharacterLease(reg, fatherId, father ->
+                                withCharacterLease(reg, motherId, mother ->
+                                        CharacterDevelopment.upbringingTick(character, father, mother, pass.year)));
+                    }
+                    double probability = age < 50 ? 0.003
+                            : Math.min(0.55, 0.01 + Math.pow(age - 50, 2) * 0.0007);
+                    if (character.traits.contains("craven") || CharacterStats.traits(character).contains("lazy"))
+                        probability *= 1.05;
+                    if (rnd("death", character.id.hashCode() + day).nextDouble() < probability)
+                        die(character, "умер от старости или болезни");
+                    return;
+                }
+                if (!character.gender.equals("f")) return;
+                Object dueValue = character.props.get("family.pregnancy.due_day");
+                long dueDay = dueValue instanceof Number number ? number.longValue() : -1L;
+                if (dueDay >= 0L) {
+                    if (day < dueDay) return;
+                    String fatherId = FamilyPlanning.dueFatherId(character, day);
+                    withCharacterLease(reg, fatherId, biologicalFather -> {
+                        if (biologicalFather == null)
+                            FamilyPlanning.cancel(character, null, "father-unavailable", pass.year);
+                        else bear(biologicalFather, character, pass.year, day);
+                    });
+                    return;
+                }
+                if (character.spouse.isEmpty()) return;
+                String spouseId = character.spouse;
+                int age = pass.year - character.birthYear;
+                if (age < 18 || age > 45) return;
+                withCharacterLease(reg, spouseId, spouse -> {
+                    if (spouse != null && spouse.alive)
+                        FamilyPlanning.tryConceive(character, spouse, pass.year, day, seed);
+                });
+            });
+            if (!leased || !resolved[0]) break;
+            pass.cursor++;
+            budget--;
+        }
+        if (pass.phase >= 2) {
+            yearlyLifePass = null;
+            Marriages.aiYear(this);
+            populationLifecycleInitialized = true;
+            if (ed != null) Courts.ensure(d, ed, reg, defs, names, seed + day, year());
+        }
     }
 
     // ------------------------------------------------------------------ жизнь и смерть
 
-    private void lifeCycle() {
-        int y = year();
-        List<Character> all = new ArrayList<>(reg.all());
-        for (Character c : all) {
-            if (!c.alive) continue;
-            int age = y - c.birthYear;
-            if (age <= 16) CharacterDevelopment.upbringingTick(c,
-                    c.father.isEmpty() ? null : reg.get(c.father),
-                    c.mother.isEmpty() ? null : reg.get(c.mother), y);
-            double p = age < 50 ? 0.003 : Math.min(0.55, 0.01 + Math.pow(age - 50, 2) * 0.0007);
-            if (c.traits.contains("craven") || CharacterStats.traits(c).contains("lazy")) p *= 1.05;
-            if (rnd("death", c.id.hashCode() + day).nextDouble() < p) die(c, "умер от старости или болезни");
-        }
-        for (Character c : all) {
-            if (!c.alive || !c.gender.equals("f") || c.spouse.isEmpty()) continue;
-            Character f = reg.get(c.spouse);
-            int age = y - c.birthYear;
-            if (f == null || !f.alive || age < 18 || age > 40 || c.children.size() >= 6) continue;
-            // ResidentLifeEvents also advances local families on the shared CharacterRegistry.
-            // Both owners consult the same persisted marker so one calendar year cannot create
-            // two births for the same mother when settlement and court ticks run in either order.
-            Object lastBirthValue = c.props.get("family.last_birth_year");
-            int lastBirthYear = lastBirthValue instanceof Number n ? n.intValue() : 0;
-            if (lastBirthYear > 0 && y - lastBirthYear < 2) continue;
-            if (rnd("birth", c.id.hashCode() + day).nextDouble() < 0.24) bear(f, c);
-        }
+    private void bear(Character father, Character mother) {
+        bear(father, mother, year(), day);
     }
 
-    private void bear(Character father, Character mother) {
-        Random r = rnd("child", father.id.hashCode() + mother.id.hashCode() + day);
+    private void bear(Character father, Character mother, int eventYear, long eventDay) {
+        Random r = rnd("child", father.id.hashCode() + mother.id.hashCode() + eventDay);
         NameBank.Pool pool = names.pool(names.culture(father.culture));
         boolean m = r.nextBoolean();
-        List<String> l = m ? pool.male : pool.female;
-        if (l.isEmpty()) return;
-        Character kid = reg.addChild(father, mother, l.get(r.nextInt(l.size())), m ? "m" : "f", year());
+        List<String> l = pool == null ? List.of() : (m ? pool.male : pool.female);
+        String childName = l.isEmpty() ? "Child of " + mother.name + " and " + father.name
+                : l.get(r.nextInt(l.size()));
+        Character kid = reg.addChild(father, mother, childName, m ? "m" : "f", eventYear);
         // Shared with wf-settlements' ResidentLifeEvents pass: birth is one canonical
         // Character lifecycle event, regardless of which domain clock reaches the year first.
-        mother.props.put("family.last_birth_year", year());
-        father.props.put("family.last_birth_year", year());
+        FamilyPlanning.complete(mother, father, eventYear, kid.id);
         String realm = realmOf(father);
         hooks.news("MAQAN_AUTONOMOUS_BIRTH realm=" + realm + " father=" + father.globalId
                 + " mother=" + mother.globalId + " child=" + kid.globalId);
@@ -282,10 +422,10 @@ public final class CourtSim {
         schemes.values().removeIf(s -> s.owner.equals(c.id) || s.target.equals(c.id));
         for (String pl : new ArrayList<>(players.keySet())) {
             if (!players.get(pl).equals(c.id)) continue;
-            Character heir = null;
-            if (wasRuler) { Character nr = ruler(realm); if (nr != null && nr != c) heir = nr; }
-            if (heir == null) heir = heirOf(c);
-            handOver(pl, c, heir);
+            String heirId = wasRuler ? rulerId(realm) : "";
+            if (heirId.equals(c.id)) heirId = "";
+            if (heirId.isBlank()) heirId = heirOfId(c);
+            handOver(pl, c, heirId);
         }
         if (wasRuler && ed != null) syncProps();
     }
@@ -295,39 +435,46 @@ public final class CourtSim {
     public Regency regency(String realm) { return regencies.get(realm); }
 
     /** Adult members of the realm court who can legally serve as regent. */
-    public List<Character> regencyCandidates(String realm) {
+    private static List<String> characterIdsAtPlace(CharacterRegistry registry, String place) {
+        return registry.idsAtPlace(place);
+    }
+
+    private record RegentCandidate(String id, int score) {}
+
+    public List<String> regencyCandidates(String realm) {
         String place = Courts.realmPlace(realm);
         Character sovereign = ruler(realm);
-        List<Character> candidates = new ArrayList<>();
-        for (Character candidate : reg.all()) {
-            if (!candidate.alive || candidate == sovereign || year() - candidate.birthYear < 16
-                    || candidate.posts.stream().noneMatch(post -> post.place.equals(place))) continue;
-            candidates.add(candidate);
+        String sovereignId = sovereign == null ? "" : sovereign.id;
+        List<RegentCandidate> candidates = new ArrayList<>();
+        for (String candidateId : characterIdsAtPlace(reg, place)) {
+            withCharacterLease(reg, candidateId, candidate -> {
+                if (candidate == null || !candidate.alive || candidate.id.equals(sovereignId)
+                        || year() - candidate.birthYear < 16
+                        || candidate.posts.stream().noneMatch(post -> post.place.equals(place))) return;
+                candidates.add(new RegentCandidate(candidate.id, regentScore(realm, candidate, sovereignId)));
+            });
         }
-        candidates.sort(Comparator.comparingInt((Character candidate) -> regentScore(realm, candidate, sovereign)).reversed()
-                .thenComparing(candidate -> candidate.id));
-        return candidates;
+        candidates.sort(Comparator.comparingInt(RegentCandidate::score).reversed()
+                .thenComparing(RegentCandidate::id));
+        return candidates.stream().map(RegentCandidate::id).toList();
     }
 
     /** Number of existing council seats that support a regency candidate (no parallel faction registry). */
     public int regencyCouncilSupport(String realm, Character candidate) {
         if (candidate == null) return 0;
         int support = 0;
-        for (Council.Seat seat : Council.seats(reg, defs, realm)) {
-            Character councillor = seat.holder;
-            if (councillor != null && councillor != candidate && opinion(councillor.id, candidate.id) >= -10)
-                support++;
-        }
+        for (Council.Seat seat : Council.seats(reg, defs, realm))
+            if (seat.occupied() && !seat.holderId.equals(candidate.id) && opinion(seat.holderId, candidate.id) >= -10) support++;
         return support;
     }
 
-    private int regentScore(String realm, Character candidate, Character heir) {
+    private int regentScore(String realm, Character candidate, String heirId) {
         int councilSupport = regencyCouncilSupport(realm, candidate);
         int score = CharacterStats.value(candidate, "diplomacy") * 2
                 + CharacterStats.value(candidate, "stewardship") * 2
                 + CharacterStats.value(candidate, "intrigue")
                 + councilSupport * 12;
-        if (heir != null) score += Math.max(-20, Math.min(20, opinion(candidate.id, heir.id) / 3));
+        if (heirId != null && !heirId.isBlank()) score += Math.max(-20, Math.min(20, opinion(candidate.id, heirId) / 3));
         Set<String> traits = new HashSet<>(CharacterStats.traits(candidate));
         if (traits.contains("just")) score += 5;
         if (traits.contains("honorable") || traits.contains("loyal")) score += 4;
@@ -336,38 +483,49 @@ public final class CourtSim {
     }
 
     private void ensureRegency(String realm) {
-        Character heir = ruler(realm);
-        if (heir == null || !heir.alive || year() - heir.birthYear >= 16) {
-            regencies.remove(realm);
-            return;
+        String heirId = rulerId(realm);
+        if (heirId.isBlank()) { regencies.remove(realm); return; }
+        try (dev.worldforge.people.CharacterAccessService.Lease heirLease = reg.acquire(heirId)) {
+            if (heirLease == null || !heirLease.get().alive || year() - heirLease.get().birthYear >= 16) {
+                regencies.remove(realm);
+                return;
+            }
+            Character heir = heirLease.get();
+            Regency current = regencies.get(realm);
+            if (current != null && current.heir.equals(heir.id)) try (dev.worldforge.people.CharacterAccessService.Lease regentLease = reg.acquire(current.regent)) {
+                if (regentLease != null && regentLease.get().alive && year() - regentLease.get().birthYear >= 16) return;
+            }
+            List<String> candidates = regencyCandidates(realm);
+            if (current != null && current.heir.equals(heir.id) && current.regent.isEmpty() && candidates.isEmpty()) return;
+            String regentId = candidates.isEmpty() ? "" : candidates.get(0);
+            regencies.put(realm, new Regency(realm, heir.id, regentId, current == null ? day : current.startedDay));
+            final String[] regentName = {""};
+            if (!regentId.isEmpty()) withCharacterLease(reg, regentId, regent -> {
+                if (regent != null) regentName[0] = regent.name;
+            });
+            say(regentName[0].isBlank()
+                    ? "В " + realmName(realm) + " началось малолетнее правление " + heir.name + ": двор должен назначить регента"
+                    : regentName[0] + " становится регентом при малолетнем правителе " + heir.name + " (" + realmName(realm) + ")");
         }
-        Regency current = regencies.get(realm);
-        if (current != null && current.heir.equals(heir.id)) {
-            Character regent = reg.get(current.regent);
-            if (regent != null && regent.alive && year() - regent.birthYear >= 16) return;
-        }
-        List<Character> candidates = regencyCandidates(realm);
-        if (current != null && current.heir.equals(heir.id) && current.regent.isEmpty() && candidates.isEmpty()) return;
-        String regentId = candidates.isEmpty() ? "" : candidates.get(0).id;
-        regencies.put(realm, new Regency(realm, heir.id, regentId, current == null ? day : current.startedDay));
-        Character regent = regentId.isEmpty() ? null : reg.get(regentId);
-        say(regent == null
-                ? "В " + realmName(realm) + " началось малолетнее правление " + heir.name + ": двор должен назначить регента"
-                : regent.name + " становится регентом при малолетнем правителе " + heir.name + " (" + realmName(realm) + ")");
     }
 
     /** Explicit appointment is limited to adult members of this realm's existing court. */
     public void appointRegent(String realm, String candidateId) {
-        Character heir = ruler(realm), candidate = reg.get(candidateId);
-        if (heir == null || !heir.alive || year() - heir.birthYear >= 16)
-            throw new TitleEditor.EditException("Регентство сейчас не требуется");
-        if (candidate == null || !candidate.alive || candidate == heir || year() - candidate.birthYear < 16
-                || candidate.posts.stream().noneMatch(post -> post.place.equals(Courts.realmPlace(realm))))
-            throw new TitleEditor.EditException("Регентом может стать только совершеннолетний член этого двора");
-        Regency current = regencies.get(realm);
-        long started = current == null ? day : current.startedDay;
-        regencies.put(realm, new Regency(realm, heir.id, candidate.id, started));
-        say(candidate.name + " назначен регентом " + realmName(realm) + " при " + heir.name);
+        String heirId = rulerId(realm);
+        try (dev.worldforge.people.CharacterAccessService.Lease heirLease = reg.acquire(heirId);
+             dev.worldforge.people.CharacterAccessService.Lease candidateLease = reg.acquire(candidateId)) {
+            if (heirLease == null || !heirLease.get().alive || year() - heirLease.get().birthYear >= 16)
+                throw new TitleEditor.EditException("Регентство сейчас не требуется");
+            if (candidateLease == null || !candidateLease.get().alive || candidateId.equals(heirId)
+                    || year() - candidateLease.get().birthYear < 16
+                    || candidateLease.get().posts.stream().noneMatch(post -> post.place.equals(Courts.realmPlace(realm))))
+                throw new TitleEditor.EditException("Регентом может стать только совершеннолетний член этого двора");
+            Character heir = heirLease.get(), candidate = candidateLease.get();
+            Regency current = regencies.get(realm);
+            long started = current == null ? day : current.startedDay;
+            regencies.put(realm, new Regency(realm, heir.id, candidate.id, started));
+            say(candidate.name + " назначен регентом " + realmName(realm) + " при " + heir.name);
+        }
     }
 
     /**
@@ -378,24 +536,38 @@ public final class CourtSim {
     public boolean negotiateRegencyCrisis(String realm) {
         Regency current = regencies.get(realm);
         if (current == null || current.crisisStage < 1) return false;
-        List<Character> candidates = regencyCandidates(realm);
+        List<String> candidates = regencyCandidates(realm);
         if (candidates.isEmpty()) return false;
-        Character incumbent = reg.get(current.regent);
-        Character successor = candidates.stream()
-                .filter(candidate -> regencyCouncilSupport(realm, candidate) >= 2)
-                .max(Comparator.comparingInt((Character candidate) -> regencyCouncilSupport(realm, candidate))
-                        .thenComparingInt(candidate -> regentScore(realm, candidate, ruler(realm)))
-                        .thenComparing(candidate -> candidate.id, Comparator.reverseOrder()))
+        Character sovereign = ruler(realm);
+        String sovereignId = sovereign == null ? "" : sovereign.id;
+        record RegentChoice(String id, String name, int support, int score) {}
+        List<RegentChoice> choices = new ArrayList<>();
+        for (String candidateId : candidates) withCharacterLease(reg, candidateId, candidate -> {
+            if (candidate == null) return;
+            int support = regencyCouncilSupport(realm, candidate);
+            if (support < 2) return;
+            choices.add(new RegentChoice(candidate.id, candidate.name, support,
+                    regentScore(realm, candidate, sovereignId)));
+        });
+        RegentChoice successor = choices.stream()
+                .max(Comparator.comparingInt(RegentChoice::support)
+                        .thenComparingInt(RegentChoice::score)
+                        .thenComparing(RegentChoice::id, Comparator.reverseOrder()))
                 .orElse(null);
         if (successor == null) return false;
+        final String[] incumbentName = {""};
+        if (!current.regent.isBlank()) withCharacterLease(reg, current.regent, incumbent -> {
+            if (incumbent != null) incumbentName[0] = incumbent.name;
+        });
         int oldPressure = current.crisis;
-        if (incumbent != successor) {
+        if (!current.regent.equals(successor.id)) {
             Regency settled = new Regency(realm, current.heir, successor.id, current.startedDay);
             settled.crisis = Math.max(0, oldPressure - 45);
             settled.crisisStage = settled.crisis >= 60 ? 1 : 0;
             regencies.put(realm, settled);
-            say("Совет добился компромисса в " + realmName(realm) + ": регентом вместо " 
-                    + (incumbent == null ? "вакантного места" : incumbent.name) + " становится " + successor.name);
+            say("Совет добился компромисса в " + realmName(realm) + ": регентом вместо "
+                    + (incumbentName[0].isBlank() ? "вакантного места" : incumbentName[0])
+                    + " становится " + successor.name);
         } else {
             current.crisis = Math.max(0, oldPressure - 35);
             current.crisisStage = current.crisis >= 100 ? 2 : current.crisis >= 60 ? 1 : 0;
@@ -408,9 +580,11 @@ public final class CourtSim {
     private void updateRegencies() {
         for (String realm : new ArrayList<>(regencies.keySet())) ensureRegency(realm);
         for (TitleData.Realm realm : d.realmList()) {
-            Character sovereign = ruler(realm.id);
-            if (sovereign != null && sovereign.alive && year() - sovereign.birthYear < 16
-                    && !regencies.containsKey(realm.id)) ensureRegency(realm.id);
+            String sovereignId = rulerId(realm.id);
+            if (!sovereignId.isBlank()) try (dev.worldforge.people.CharacterAccessService.Lease sovereign = reg.acquire(sovereignId)) {
+                if (sovereign != null && sovereign.get().alive && year() - sovereign.get().birthYear < 16
+                        && !regencies.containsKey(realm.id)) ensureRegency(realm.id);
+            }
         }
         updateRegencyCrises();
     }
@@ -418,18 +592,27 @@ public final class CourtSim {
     /** A regency crisis grows from actual council opposition and recedes when the court reunites. */
     private void updateRegencyCrises() {
         for (Regency regency : regencies.values()) {
-            Character regent = reg.get(regency.regent);
-            int support = regent == null || !regent.alive ? 0 : regencyCouncilSupport(regency.realm, regent);
-            int change = regent == null || !regent.alive ? 15 : support <= 1 ? 8 : support >= 3 ? -12 : -2;
-            if (regent != null && regent.alive
-                    && CharacterStats.traits(regent).stream().anyMatch(t -> t.equals("ambitious") || t.equals("ambitious_schemer")))
-                change += 2;
+            int support = 0;
+            boolean regentAlive = false, ambitious = false;
+            try (dev.worldforge.people.CharacterAccessService.Lease regentLease = reg.acquire(regency.regent)) {
+                if (regentLease != null && regentLease.get().alive) {
+                    Character regent = regentLease.get();
+                    regentAlive = true;
+                    support = regencyCouncilSupport(regency.realm, regent);
+                    ambitious = CharacterStats.traits(regent).stream()
+                            .anyMatch(t -> t.equals("ambitious") || t.equals("ambitious_schemer"));
+                }
+            }
+            int change = !regentAlive ? 15 : support <= 1 ? 8 : support >= 3 ? -12 : -2;
+            if (ambitious) change += 2;
             int previousStage = regency.crisisStage;
             regency.crisis = Math.max(0, Math.min(100, regency.crisis + change));
             int nextStage = regency.crisis >= 100 ? 2 : regency.crisis >= 60 ? 1 : 0;
             if (nextStage != previousStage) {
-                Character heir = reg.get(regency.heir);
-                String subject = heir == null ? realmName(regency.realm) : heir.name + " в " + realmName(regency.realm);
+                String subject = realmName(regency.realm);
+                try (dev.worldforge.people.CharacterAccessService.Lease heirLease = reg.acquire(regency.heir)) {
+                    if (heirLease != null) subject = heirLease.get().name + " в " + subject;
+                }
                 if (nextStage == 1) say("Придворный совет расколот: регентство при " + subject + " переживает кризис");
                 else if (nextStage == 2) say("Открытая борьба за власть вокруг регентства при " + subject);
                 else say("Придворный кризис регентства в " + realmName(regency.realm) + " пошёл на спад");
@@ -484,12 +667,16 @@ public final class CourtSim {
                         + (CharacterDevelopment.temperament(vassalRuler, CharacterDevelopment.Temperament.AMBITION) - 50) * 0.02
                         - (CharacterDevelopment.drive(vassalRuler, CharacterDevelopment.Drive.SECURITY) - 50) * 0.01;
                 Regency regency = regencies.get(liege.id);
-                Character regent = regency == null ? null : reg.get(regency.regent);
-                double regentInfluence = regent == null || !regent.alive ? 0
-                        : (CharacterStats.value(regent, "diplomacy") - 10) * 0.6
-                        + (CharacterStats.value(regent, "stewardship") - 10) * 0.2
-                        + (regencyCouncilSupport(liege.id, regent) - 2) * 2.5
-                        - (regency.crisisStage == 2 ? 12 : regency.crisisStage == 1 ? 5 : 0);
+                double regentInfluence = 0;
+                if (regency != null) try (dev.worldforge.people.CharacterAccessService.Lease regentLease = reg.acquire(regency.regent)) {
+                    if (regentLease != null && regentLease.get().alive) {
+                        Character regent = regentLease.get();
+                        regentInfluence = (CharacterStats.value(regent, "diplomacy") - 10) * 0.6
+                                + (CharacterStats.value(regent, "stewardship") - 10) * 0.2
+                                + (regencyCouncilSupport(liege.id, regent) - 2) * 2.5
+                                - (regency.crisisStage == 2 ? 12 : regency.crisisStage == 1 ? 5 : 0);
+                    }
+                }
                 double adjustedOpinion = opinion(vassalRuler.id, liegeRuler.id) + councilBonus + personalityPressure + regentInfluence
                         + (loyalty - 50) * 0.5
                         - Math.max(0, taxShare - 0.20) * 70.0
@@ -535,7 +722,11 @@ public final class CourtSim {
                 faction.power = totalWeight <= 0 ? 0 : factionWeight / totalWeight;
                 faction.progress = Math.min(100, faction.progress + 2 + faction.power * 25
                         + (faction.members.size() >= 2 ? 2 : 0));
-                if (faction.progress >= 100 && faction.power >= 0.2) strike(faction);
+                // Contractual demands are a political negotiation, not a military secession.
+                // They must reach the political-domain adapter even when the coalition is too
+                // small to win an independence war; the adapter decides whether obligations change.
+                if (faction.progress >= 100
+                        && ("demands".equals(faction.type) || faction.power >= 0.2)) strike(faction);
             }
         }
         factions.values().removeIf(faction -> faction.members.isEmpty());
@@ -599,54 +790,76 @@ public final class CourtSim {
     // ------------------------------------------------------------------ козни
 
     public Scheme startScheme(String owner, String target, Scheme.Kind kind) {
-        Character o = reg.get(owner), t = reg.get(target);
-        if (o == null || !o.alive) throw new TitleEditor.EditException("Заговорщик недоступен");
-        if (t == null || !t.alive) throw new TitleEditor.EditException("Цель недоступна");
-        if (o == t) throw new TitleEditor.EditException("Нельзя плести козни против себя");
-        int mine = 0;
-        for (Scheme s : schemes.values()) if (s.owner.equals(owner)) mine++;
-        if (mine >= 2) throw new TitleEditor.EditException("Не более двух козней одновременно");
-        for (Scheme s : schemes.values()) if (s.owner.equals(owner) && s.target.equals(target) && s.kind == kind) throw new TitleEditor.EditException("Такие козни уже плетутся");
-        Scheme s = new Scheme(nextId++, kind, owner, target, realmOf(o));
-        schemes.put(s.id, s);
-        return s;
+        if (owner == null || owner.isBlank() || target == null || target.isBlank() || owner.equals(target))
+            throw new TitleEditor.EditException("Недопустимая цель козней");
+        try (dev.worldforge.people.CharacterAccessService.Lease ownerLease = reg.acquire(owner);
+             dev.worldforge.people.CharacterAccessService.Lease targetLease = reg.acquire(target)) {
+            if (ownerLease == null || !ownerLease.get().alive) throw new TitleEditor.EditException("Заговорщик недоступен");
+            if (targetLease == null || !targetLease.get().alive) throw new TitleEditor.EditException("Цель недоступна");
+            Character o = ownerLease.get();
+            int mine = 0;
+            for (Scheme scheme : schemes.values()) if (scheme.owner.equals(owner)) mine++;
+            if (mine >= 2) throw new TitleEditor.EditException("Не более двух козней одновременно");
+            for (Scheme scheme : schemes.values())
+                if (scheme.owner.equals(owner) && scheme.target.equals(target) && scheme.kind == kind)
+                    throw new TitleEditor.EditException("Такие козни уже плетутся");
+            Scheme scheme = new Scheme(nextId++, kind, owner, target, realmOf(o));
+            schemes.put(scheme.id, scheme);
+            return scheme;
+        }
     }
 
     public void cancelScheme(int id) { schemes.remove(id); }
 
     /** Шанс успеха, 0..1 (для подсказки в окне). */
     public double schemeChance(Scheme s) {
-        Character o = reg.get(s.owner), t = reg.get(s.target);
-        if (o == null || t == null) return 0;
-        double def = council(realmOf(t)).getOrDefault("plot_defense", 0.0) / 100.0;
-        double daring = (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.RISK) - 50) * 0.0015;
-        double ambition = (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.AMBITION) - 50) * 0.001;
-        double guile = o.traits.contains("deceitful") || o.traits.contains("shrewd") || o.traits.contains("ambitious_schemer") ? 0.035 : 0.0;
-        double vigilance = (CharacterDevelopment.drive(t, CharacterDevelopment.Drive.SECURITY) - 50) * 0.001
-                + (t.traits.contains("paranoid") || t.traits.contains("observant") ? 0.035 : 0.0);
-        return Math.max(0.05, Math.min(0.95, s.kind.base
-                + 0.04 * (CharacterStats.value(o, "intrigue") - CharacterStats.value(t, "intrigue"))
-                + daring + ambition + guile - vigilance - def));
+        if (s == null) return 0;
+        try (dev.worldforge.people.CharacterAccessService.Lease ownerLease = reg.acquire(s.owner);
+             dev.worldforge.people.CharacterAccessService.Lease targetLease = reg.acquire(s.target)) {
+            if (ownerLease == null || targetLease == null) return 0;
+            Character o = ownerLease.get(), t = targetLease.get();
+            if (!o.alive || !t.alive) return 0;
+            double def = council(realmOf(t)).getOrDefault("plot_defense", 0.0) / 100.0;
+            double daring = (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.RISK) - 50) * 0.0015;
+            double ambition = (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.AMBITION) - 50) * 0.001;
+            double guile = o.traits.contains("deceitful") || o.traits.contains("shrewd") || o.traits.contains("ambitious_schemer") ? 0.035 : 0.0;
+            double vigilance = (CharacterDevelopment.drive(t, CharacterDevelopment.Drive.SECURITY) - 50) * 0.001
+                    + (t.traits.contains("paranoid") || t.traits.contains("observant") ? 0.035 : 0.0);
+            return Math.max(0.05, Math.min(0.95, s.kind.base
+                    + 0.04 * (CharacterStats.value(o, "intrigue") - CharacterStats.value(t, "intrigue"))
+                    + daring + ambition + guile - vigilance - def));
+        }
     }
 
     private void stepSchemes() {
-        for (Scheme s : new ArrayList<>(schemes.values())) {
-            Character o = reg.get(s.owner);
-            if (o == null || !o.alive) { schemes.remove(s.id); continue; }
-            double speed = 1 + 0.05 * (CharacterStats.value(o, "intrigue") - 10)
-                    + (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.AMBITION) - 50) * 0.004
-                    + (CharacterDevelopment.temperament(o, CharacterDevelopment.Temperament.DISCIPLINE) - 50) * 0.002
-                    + council(s.ownerRealm).getOrDefault("scheme_power", 0.0) * 0.05;
-            s.progress += Math.max(0.3, speed);
-            double concealment = o.traits.contains("deceitful") || o.traits.contains("ambitious_schemer") ? 0.001 : 0.0;
-            s.secrecy = Math.max(0.05, Math.min(1.0, s.secrecy - 0.003 + concealment));
-            if (s.progress >= s.kind.days) { schemes.remove(s.id); finishScheme(s); }
+        for (Scheme scheme : new ArrayList<>(schemes.values())) {
+            boolean completed = false;
+            try (dev.worldforge.people.CharacterAccessService.Lease ownerLease = reg.acquire(scheme.owner)) {
+                if (ownerLease == null || !ownerLease.get().alive) { schemes.remove(scheme.id); continue; }
+                Character owner = ownerLease.get();
+                double speed = 1 + 0.05 * (CharacterStats.value(owner, "intrigue") - 10)
+                        + (CharacterDevelopment.temperament(owner, CharacterDevelopment.Temperament.AMBITION) - 50) * 0.004
+                        + (CharacterDevelopment.temperament(owner, CharacterDevelopment.Temperament.DISCIPLINE) - 50) * 0.002
+                        + council(scheme.ownerRealm).getOrDefault("scheme_power", 0.0) * 0.05;
+                scheme.progress += Math.max(0.3, speed);
+                double concealment = owner.traits.contains("deceitful") || owner.traits.contains("ambitious_schemer") ? 0.001 : 0.0;
+                scheme.secrecy = Math.max(0.05, Math.min(1.0, scheme.secrecy - 0.003 + concealment));
+                completed = scheme.progress >= scheme.kind.days;
+            }
+            if (completed) { schemes.remove(scheme.id); finishScheme(scheme); }
         }
     }
 
     private void finishScheme(Scheme s) {
-        Character o = reg.get(s.owner), t = reg.get(s.target);
-        if (o == null || t == null || !o.alive || !t.alive) return;
+        try (dev.worldforge.people.CharacterAccessService.Lease ownerLease = reg.acquire(s.owner);
+             dev.worldforge.people.CharacterAccessService.Lease targetLease = reg.acquire(s.target)) {
+            if (ownerLease == null || targetLease == null || !ownerLease.get().alive || !targetLease.get().alive) return;
+            finishScheme(s, ownerLease.get(), targetLease.get());
+        }
+    }
+
+    /** Both canonical participants remain pinned for the entire resolution. */
+    private void finishScheme(Scheme s, Character o, Character t) {
         Random r = rnd("scheme", s.id * 1000L + day);
         boolean ok = r.nextDouble() < schemeChance(s);
         boolean exposed = r.nextDouble() > s.secrecy;
@@ -706,8 +919,20 @@ public final class CourtSim {
                 case "no_trait" -> { if (CharacterStats.traits(c).contains(String.valueOf(v))) return false; }
                 case "min_age" -> { if (year() - c.birthYear < ((Number) v).intValue()) return false; }
                 case "max_age" -> { if (year() - c.birthYear > ((Number) v).intValue()) return false; }
-                case "married" -> { if ((!c.spouse.isEmpty() && reg.get(c.spouse) != null && reg.get(c.spouse).alive) != Boolean.TRUE.equals(v)) return false; }
-                case "children" -> { boolean has = c.children.stream().map(reg::get).anyMatch(k -> k != null && k.alive); if (has != Boolean.TRUE.equals(v)) return false; }
+                case "married" -> {
+                    boolean married = false;
+                    if (!c.spouse.isEmpty()) try (dev.worldforge.people.CharacterAccessService.Lease spouse = reg.acquire(c.spouse)) {
+                        married = spouse != null && spouse.get().alive;
+                    }
+                    if (married != Boolean.TRUE.equals(v)) return false;
+                }
+                case "children" -> {
+                    boolean has = false;
+                    for (String childId : c.children) try (dev.worldforge.people.CharacterAccessService.Lease child = reg.acquire(childId)) {
+                        if (child != null && child.get().alive) { has = true; break; }
+                    }
+                    if (has != Boolean.TRUE.equals(v)) return false;
+                }
                 case "liege" -> { if ((re != null && re.overlordId != null) != Boolean.TRUE.equals(v)) return false; }
                 case "vassals" -> { if ((re != null && !re.subjectIds.isEmpty()) != Boolean.TRUE.equals(v)) return false; }
                 case "at_war" -> { if (hooks.atWar(realm) != Boolean.TRUE.equals(v)) return false; }
@@ -728,10 +953,20 @@ public final class CourtSim {
             for (EventDef e : events.values()) {
                 Character who = rl;
                 if (e.who.equals("council")) {
-                    List<Character> cs = new ArrayList<>();
-                    for (Council.Seat s : Council.seats(reg, defs, re.id)) if (s.holder != null) cs.add(s.holder);
-                    if (cs.isEmpty()) continue;
-                    who = cs.get(r.nextInt(cs.size()));
+                    List<String> councilIds = Council.seats(reg, defs, re.id).stream().filter(Council.Seat::occupied).map(seat -> seat.holderId).toList();
+                    if (councilIds.isEmpty()) continue;
+                    String selectedId = councilIds.get(r.nextInt(councilIds.size()));
+                    final boolean[] handled = {false};
+                    withCharacterLease(reg, selectedId, councillor -> {
+                        if (councillor == null || cooldown.getOrDefault(councillor.id + "|" + e.id, 0) > year()
+                                || !cond(e, councillor, re.id) || r.nextDouble() * 100 >= e.weight) return;
+                        cooldown.put(councillor.id + "|" + e.id, year() + e.cooldownYears);
+                        if (human) { pending.add(new Pending(nextId++, re.id, councillor.id, e.id, day)); say("Событие для " + realmName(re.id) + ": " + e.title); }
+                        else resolveAi(e, councillor, re.id, r);
+                        handled[0] = true;
+                    });
+                    if (handled[0]) break;
+                    continue;
                 }
                 if (cooldown.getOrDefault(who.id + "|" + e.id, 0) > year() || !cond(e, who, re.id)) continue;
                 if (r.nextDouble() * 100 >= e.weight) continue;
@@ -743,18 +978,42 @@ public final class CourtSim {
         }
     }
 
+    /** Difficulty improves consistency when selecting among authored AI event choices; it never changes event effects. */
+    public static double difficultyWeightedAiOption(double authoredWeight) {
+        if (!Double.isFinite(authoredWeight) || authoredWeight <= 0.0) return 0.0;
+        int judgement = WorldAiDifficulty.effectiveSkill(50);
+        double exponent = 0.5 + judgement / 100.0;
+        return Math.pow(authoredWeight, exponent);
+    }
+
     private void resolveAi(EventDef e, Character who, String realm, Random r) {
-        double tot = 0;
-        for (EventDef.Option o : e.options) tot += o.ai;
-        double x = r.nextDouble() * tot;
-        for (EventDef.Option o : e.options) { x -= o.ai; if (x <= 0) { apply(o, who, realm); return; } }
-        apply(e.options.get(0), who, realm);
+        double total = 0.0;
+        double[] weights = new double[e.options.size()];
+        for (int i = 0; i < e.options.size(); i++) {
+            weights[i] = difficultyWeightedAiOption(e.options.get(i).ai);
+            total += weights[i];
+        }
+        if (!(total > 0.0) || !Double.isFinite(total)) {
+            apply(e.options.get(r.nextInt(e.options.size())), who, realm);
+            return;
+        }
+        double choice = r.nextDouble() * total;
+        for (int i = 0; i < e.options.size(); i++) {
+            choice -= weights[i];
+            if (choice < 0.0) { apply(e.options.get(i), who, realm); return; }
+        }
+        apply(e.options.get(e.options.size() - 1), who, realm);
     }
 
     public String text(Pending p) {
+        if (p == null) return "";
         EventDef e = events.get(p.event);
-        Character c = reg.get(p.character);
-        return e == null || c == null ? "" : e.text.replace("{name}", c.name).replace("{realm}", realmName(p.realm));
+        if (e == null) return "";
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = reg.acquire(p.character)) {
+            if (lease == null) return "";
+            Character character = lease.get();
+            return e.text.replace("{name}", character.name).replace("{realm}", realmName(p.realm));
+        }
     }
 
     /** Игрок отвечает на событие. */
@@ -763,10 +1022,11 @@ public final class CourtSim {
         for (Pending x : pending) if (x.id == pendingId) p = x;
         if (p == null) throw new TitleEditor.EditException("Нет такого события");
         EventDef e = events.get(p.event);
-        Character c = reg.get(p.character);
         if (e == null || option < 0 || option >= e.options.size()) throw new TitleEditor.EditException("Нет такого ответа");
         pending.remove(p);
-        if (c != null && c.alive) apply(e.options.get(option), c, p.realm);
+        try (dev.worldforge.people.CharacterAccessService.Lease character = reg.acquire(p.character)) {
+            if (character != null && character.get().alive) apply(e.options.get(option), character.get(), p.realm);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -788,19 +1048,28 @@ public final class CourtSim {
                     String label = String.valueOf(fx.getOrDefault("label", "Событие"));
                     String who = String.valueOf(fx.get("who"));
                     TitleData.Realm re = d.realms.get(realm);
-                    List<Character> from = new ArrayList<>();
+                    Set<String> fromIds = new LinkedHashSet<>();
                     switch (who) {
-                        case "liege" -> { if (re != null && re.overlordId != null) from.add(ruler(re.overlordId)); }
-                        case "vassals" -> { if (re != null) for (String s : re.subjectIds) from.add(ruler(s)); }
-                        case "spouse" -> { if (!c.spouse.isEmpty()) from.add(reg.get(c.spouse)); }
-                        case "council" -> { for (Council.Seat s : Council.seats(reg, defs, realm)) if (s.holder != null && s.holder != c) from.add(s.holder); }
+                        case "liege" -> { if (re != null && re.overlordId != null) { Character f = ruler(re.overlordId); if (f != null) fromIds.add(f.id); } }
+                        case "vassals" -> { if (re != null) for (String id : re.subjectIds) { Character f = ruler(id); if (f != null) fromIds.add(f.id); } }
+                        case "spouse" -> { if (!c.spouse.isEmpty()) fromIds.add(c.spouse); }
+                        case "council" -> { for (Council.Seat seat : Council.seats(reg, defs, realm)) if (seat.occupied() && !seat.holderId.equals(c.id)) fromIds.add(seat.holderId); }
                         default -> { }
                     }
-                    for (Character f : from) if (f != null && f != c) opinions.add(f.id, c.id, label, val, yrs <= 0 ? 0 : year() + yrs);
+                    for (String fromId : fromIds) if (!fromId.equals(c.id)) opinions.add(fromId, c.id, label, val, yrs <= 0 ? 0 : year() + yrs);
                 }
                 case "kill" -> die(c, String.valueOf(fx.getOrDefault("cause", "погиб")));
                 case "gold" -> hooks.gold(realm, ((Number) fx.get("value")).doubleValue());
-                case "child" -> { Character sp = c.spouse.isEmpty() ? null : reg.get(c.spouse); if (sp != null && sp.alive) { Character f = c.gender.equals("m") ? c : sp, m = c.gender.equals("m") ? sp : c; bear(f, m); } }
+                case "child" -> {
+                    if (!c.spouse.isEmpty()) try (dev.worldforge.people.CharacterAccessService.Lease spouse = reg.acquire(c.spouse)) {
+                        if (spouse != null && spouse.get().alive) {
+                            Character partner = spouse.get();
+                            Character father = c.gender.equals("m") ? c : partner;
+                            Character mother = c.gender.equals("m") ? partner : c;
+                            bear(father, mother);
+                        }
+                    }
+                }
                 default -> { }
             }
         }
@@ -826,24 +1095,34 @@ public final class CourtSim {
             ed.setDerivedProp(r.id, "politics.faction_pressure", Math.round(factionPressure * 1000) / 1000.0);
             ed.setDerivedProp(r.id, "politics.faction_count", realmFactions.size());
             Regency activeRegency = regencies.get(r.id);
-            Character regent = activeRegency == null ? null : reg.get(activeRegency.regent);
-            ed.setDerivedProp(r.id, "politics.regency.active",
-                    activeRegency != null && regent != null && regent.alive ? 1 : 0);
-            ed.setDerivedProp(r.id, "politics.regency.heir",
-                    activeRegency == null ? "" : activeRegency.heir);
-            ed.setDerivedProp(r.id, "politics.regency.regent",
-                    regent == null || !regent.alive ? "" : regent.globalId);
+            boolean regentAlive = false;
+            String regentGlobalId = "";
+            int regentSupport = 0;
+            if (activeRegency != null) try (dev.worldforge.people.CharacterAccessService.Lease regentLease = reg.acquire(activeRegency.regent)) {
+                if (regentLease != null && regentLease.get().alive) {
+                    Character regent = regentLease.get();
+                    regentAlive = true;
+                    regentGlobalId = regent.globalId;
+                    regentSupport = regencyCouncilSupport(r.id, regent);
+                }
+            }
+            ed.setDerivedProp(r.id, "politics.regency.active", regentAlive ? 1 : 0);
+            ed.setDerivedProp(r.id, "politics.regency.heir", activeRegency == null ? "" : activeRegency.heir);
+            ed.setDerivedProp(r.id, "politics.regency.regent", regentGlobalId);
             ed.setDerivedProp(r.id, "politics.regency.started_year",
                     activeRegency == null ? 0 : startYear + (int) (activeRegency.startedDay / 365));
-            ed.setDerivedProp(r.id, "politics.regency.council_support",
-                    regent == null || !regent.alive ? 0 : regencyCouncilSupport(r.id, regent));
+            ed.setDerivedProp(r.id, "politics.regency.council_support", regentSupport);
             ed.setDerivedProp(r.id, "politics.regency.crisis", activeRegency == null ? 0 : activeRegency.crisis);
             ed.setDerivedProp(r.id, "politics.regency.crisis_stage", activeRegency == null ? 0 : activeRegency.crisisStage);
 
-            long activeSchemes = schemes.values().stream().filter(sc -> {
-                Character target = reg.get(sc.target);
-                return sc.ownerRealm.equals(r.id) || (target != null && realmOf(target).equals(r.id));
-            }).count();
+            long activeSchemes = 0;
+            for (Scheme scheme : schemes.values()) {
+                boolean targetInRealm = false;
+                try (dev.worldforge.people.CharacterAccessService.Lease target = reg.acquire(scheme.target)) {
+                    targetInRealm = target != null && realmOf(target.get()).equals(r.id);
+                }
+                if (scheme.ownerRealm.equals(r.id) || targetInRealm) activeSchemes++;
+            }
             double intriguePressure = Math.min(1.0, activeSchemes / 3.0);
             ed.setDerivedProp(r.id, "politics.intrigue_pressure", Math.round(intriguePressure * 1000) / 1000.0);
 
@@ -897,22 +1176,25 @@ public final class CourtSim {
     public String[] viewJson(String realm, String player) {
         Set<String> ids = new LinkedHashSet<>();
         String mine = players.getOrDefault(player, "");
-        if (!mine.isEmpty() && reg.get(mine) != null) ids.add(mine);
+        if (!mine.isEmpty()) try (dev.worldforge.people.CharacterAccessService.Lease playerCharacter = reg.acquire(mine)) {
+            if (playerCharacter != null) ids.add(mine);
+        }
         for (TitleData.Realm r : d.realmList()) { Character c = ruler(r.id); if (c != null) ids.add(c.id); }
-        for (Council.Seat st : Council.seats(reg, defs, realm)) if (st.holder != null) ids.add(st.holder.id);
-        for (Character candidate : regencyCandidates(realm)) { if (ids.size() > 48) break; ids.add(candidate.id); }
+        for (Council.Seat st : Council.seats(reg, defs, realm)) if (st.occupied()) ids.add(st.holderId);
+        for (String candidate : regencyCandidates(realm)) { if (ids.size() > 48) break; ids.add(candidate); }
         Character me = ruler(realm);
         for (Scheme sc : schemes.values()) if (me != null && sc.owner.equals(me.id)) { ids.add(sc.owner); ids.add(sc.target); }
         for (Pending p : pending) if (p.realm.equals(realm)) ids.add(p.character);
-        List<Character> own = Marriages.candidates(this, realm);
-        for (int i = 0; i < own.size() && i < 4; i++) ids.add(own.get(i).id);
+        List<String> own = Marriages.candidates(this, realm);
+        for (int i = 0; i < own.size() && i < 4; i++) ids.add(own.get(i));
         for (TitleData.Realm r : d.realmList()) {
             if (r.id.equals(realm)) continue;
-            List<Character> cs = Marriages.candidates(this, r.id);
-            for (int i = 0; i < cs.size() && i < 1; i++) ids.add(cs.get(i).id);
+            List<String> cs = Marriages.candidates(this, r.id);
+            for (int i = 0; i < cs.size() && i < 1; i++) ids.add(cs.get(i));
         }
         CourtSim v = new CourtSim(d, null, reg, defs, names, seed, startYear);
         v.day = day;
+        v.populationLifecycleInitialized = populationLifecycleInitialized;
         v.humans.addAll(humans);
         v.me = mine;
         for (Opinions.Modifier m : opinions.mods) if (ids.contains(m.from) && ids.contains(m.to)) v.opinions.mods.add(m);
@@ -936,7 +1218,9 @@ public final class CourtSim {
     public String toJson() {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("format", "wf-court/1");
-        root.put("day", day); root.put("next", nextId);
+        root.put("day", day);
+        root.put("population_lifecycle_initialized", populationLifecycleInitialized);
+        root.put("next", nextId);
         root.put("humans", new ArrayList<Object>(humans)); root.put("players", new LinkedHashMap<String, Object>(players)); root.put("me", me);
         root.put("cooldown", new LinkedHashMap<String, Object>(cooldown));
         List<Object> mods = new ArrayList<>();
@@ -968,7 +1252,11 @@ public final class CourtSim {
     public void fromJson(String json) {
         Map<String, Object> root = (Map<String, Object>) Json.parse(json);
         if (!"wf-court/1".equals(root.get("format"))) throw new IllegalArgumentException("Неверный формат двора");
-        day = ((Number) root.get("day")).longValue(); nextId = ((Number) root.get("next")).intValue();
+        day = ((Number) root.get("day")).longValue();
+        Object lifecycleFlag = root.get("population_lifecycle_initialized");
+        populationLifecycleInitialized = lifecycleFlag instanceof Boolean value
+                ? value : day > 0L && reg.size() > 0;
+        nextId = ((Number) root.get("next")).intValue();
         humans.clear(); cooldown.clear(); opinions.mods.clear(); factions.clear(); regencies.clear(); schemes.clear(); pending.clear(); news.clear();
         for (Object o : (List<Object>) root.get("humans")) humans.add((String) o);
         players.clear();
@@ -1000,4 +1288,23 @@ public final class CourtSim {
         for (Object o : (List<Object>) root.get("pending")) { List<Object> l = (List<Object>) o; pending.add(new Pending(((Number) l.get(0)).intValue(), (String) l.get(1), (String) l.get(2), (String) l.get(3), ((Number) l.get(4)).longValue())); }
         for (Object o : (List<Object>) root.get("news")) news.add((String) o);
     }
+    /** Bounded ID pages and short leases keep CourtSim's long-running passes UUID-only. */
+    private static List<String> characterIdPage(CharacterRegistry registry, int offset, int limit) {
+        return limit <= 0 ? List.of() : registry.idPage(offset, limit);
+    }
+
+    private static boolean withCharacterLease(CharacterRegistry registry, String localId,
+                                               java.util.function.Consumer<Character> visitor) {
+        if (localId == null || localId.isBlank()) { visitor.accept(null); return true; }
+        try (dev.worldforge.people.CharacterAccessService.Lease lease = registry.acquire(localId)) {
+            if (lease == null) { visitor.accept(null); return false; }
+            visitor.accept(lease.get());
+            return true;
+        }
+    }
+
+
+
+
+
 }

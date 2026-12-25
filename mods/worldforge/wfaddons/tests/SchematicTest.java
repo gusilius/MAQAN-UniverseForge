@@ -99,6 +99,50 @@ public class SchematicTest {
         try { Schematic.parse(new byte[]{1, 2, 3, 4}, "junk.bin"); } catch (IOException e) { bad = true; }
         ok(bad, "мусор -> IOException");
         ok(Schematic.isAir("minecraft:cave_air") && !Schematic.isAir("minecraft:stone[x=1]"), "isAir");
+        Schematic edited = s.withoutBlock(0, 0, 0);
+        ok(Schematic.isAir(edited.stateAt(0, 0, 0)), "editor: удалить один блок, не меняя схему-источник");
+        ok(s.stateAt(0, 0, 0).equals("minecraft:stone"), "editor: исходная схема неизменна");
+        Schematic modded = s.withBlockState(2, 1, 1, "examplemod:reinforced_brick[axis=y]");
+        ok(modded.stateAt(2, 1, 1).equals("examplemod:reinforced_brick[axis=y]"),
+                "editor: сохраняет mod namespace и свойства BlockState");
+        Schematic layer = s.onlyLayer(0);
+        ok(layer.solidCount() == 20 && Schematic.isAir(layer.stateAt(1, 1, 0)),
+                "editor: изоляция одного уровня без изменения размеров");
+        boolean outside = false;
+        try { s.withoutBlock(s.sx, 0, 0); } catch (IndexOutOfBoundsException expected) { outside = true; }
+        ok(outside, "editor: координаты за пределами схемы отклоняются");
+
+        Schematic range = s.onlyLayers(0, 1);
+        ok(range.solidCount() == 21 && Schematic.isAir(range.stateAt(0, 2, 0)),
+                "editor: диапазон этажей сохраняет выбранные слои");
+        Schematic cleared = s.clearBox(0, 0, 0, 1, 0, 1);
+        ok(Schematic.isAir(cleared.stateAt(0, 0, 0)) && cleared.stateAt(2, 0, 0).equals("minecraft:stone"),
+                "editor: очистка области не затрагивает внешние блоки");
+        Schematic replaced = s.replaceBox(0, 0, 0, 3, 0, 4, "minecraft:stone",
+                "examplemod:cut_stone[axis=y]");
+        ok(replaced.stateAt(3, 0, 4).equals("examplemod:cut_stone[axis=y]"),
+                "editor: массовая замена точного состояния с namespace и properties");
+        Schematic placed = s.withoutBlock(0, 0, 0).withBlockState(1, 0, 0, "minecraft:dirt");
+        List<Schematic.Difference> diff = s.comparePlaced(placed);
+        ok(diff.size() == 2 && diff.stream().anyMatch(d -> d.x() == 0 && d.missing())
+                        && diff.stream().anyMatch(d -> d.x() == 1 && !d.missing()),
+                "audit: detects missing and wrong blocks without changing placed schematic");
+        Schematic airOnly = new Schematic("test", s.sx, s.sy, s.sz,
+                List.of("minecraft:air"), new int[s.cells.length]);
+        ok(airOnly.comparePlaced(s).isEmpty(), "audit: air in target blueprint never requests demolition");
+        boolean mismatch = false;
+        try { s.comparePlaced(new Schematic("test", 1, 1, 1, List.of("minecraft:air"), new int[1])); }
+        catch (IllegalArgumentException expected) { mismatch = true; }
+        ok(mismatch, "audit: mismatched dimensions rejected");
+        Schematic extraPlaced = s.withBlockState(0, 2, 0, "minecraft:oak_planks");
+        List<Schematic.VolumeDifference> volume = s.auditVolume(extraPlaced);
+        ok(volume.size() == 1 && volume.get(0).kind() == Schematic.DifferenceKind.EXTRA
+                        && volume.get(0).x() == 0 && volume.get(0).y() == 2,
+                "audit: detects unexpected blocks in blueprint-air cells without demolition");
+        List<Schematic.VolumeDifference> fullAudit = s.auditVolume(placed);
+        ok(fullAudit.stream().anyMatch(d -> d.kind() == Schematic.DifferenceKind.MISSING)
+                        && fullAudit.stream().anyMatch(d -> d.kind() == Schematic.DifferenceKind.WRONG_STATE),
+                "audit: classifies missing and wrong-state cells");
         // стоимость и описание здания
         Defs defs = new Defs();
         defs.add("{\"resources\":{\"wood\":\"Дерево\",\"stone\":\"Камень\",\"food\":\"Еда\"}}");

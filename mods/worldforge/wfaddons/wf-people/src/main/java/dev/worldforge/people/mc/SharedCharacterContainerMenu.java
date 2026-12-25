@@ -4,6 +4,7 @@ import dev.worldforge.mod.api.ActionExecutionService;
 import dev.worldforge.mod.api.WorldForgeApi;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.CharacterInventoryActions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -27,7 +28,15 @@ import java.util.UUID;
 
 /** Server-authoritative vanilla chest screen backed by a Character-owned inventory container. */
 public final class SharedCharacterContainerMenu extends ChestMenu {
+    /** Checks an existing FULL chunk without requesting generation or loading absent chunks. */
+    private static boolean isChunkLoaded(net.minecraft.world.level.LevelReader level,
+                                         net.minecraft.core.BlockPos pos) {
+        return level.getChunk(pos.getX() >> 4, pos.getZ() >> 4,
+                net.minecraft.world.level.chunk.ChunkStatus.FULL, false) != null;
+    }
+
     private final ServerPlayer opener;
+    private final CharacterAccessService.Lease ownerLease;
     private final Character owner;
     private final String containerId;
     private final BlockPos position;
@@ -40,7 +49,13 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
                                         BlockPos partnerPosition, SimpleContainer view) {
         super(MenuType.GENERIC_9x6, id, playerInventory, view, 6);
         this.opener = opener;
-        this.owner = owner;
+        var ownerRegistry = PeopleMod.authority().registryForGlobal(owner.globalId);
+        this.ownerLease = ownerRegistry == null ? null : ownerRegistry.access().acquirePresenceGlobal(owner.globalId);
+        if (this.ownerLease == null || this.ownerLease.get() != owner) {
+            if (this.ownerLease != null) this.ownerLease.close();
+            throw new IllegalStateException("Could not pin canonical Character for the lifetime of its shared inventory menu");
+        }
+        this.owner = this.ownerLease.get();
         this.containerId = containerId;
         this.position = position.immutable();
         this.partnerPosition = partnerPosition == null ? null : partnerPosition.immutable();
@@ -51,18 +66,27 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
     public String ownerGlobalId() { return owner.globalId; }
     public String containerId() { return containerId; }
 
+    /** The open menu is an active inventory operation and pins its owner until it closes. */
+    @Override
+    public void removed(Player player) {
+        try { super.removed(player); }
+        finally { ownerLease.close(); }
+    }
+
     @Override
     public boolean stillValid(Player player) {
-        Character actor = PeopleMod.playerCharacter(opener.getUUID());
-        if (!PeopleMod.identityPartitionsReady()
-                || player != opener || !player.level().hasChunkAt(position)
-                || player.distanceToSqr(position.getX() + 0.5, position.getY() + 0.5,
-                        position.getZ() + 0.5) > 64.0
-                || actor == null || !owner.alive
-                || !CharacterInventory.canAccessContainer(owner, containerId, actor)
-                || !hasMatchingBlockMetadata(player, position)) return false;
-        return partnerPosition == null || player.level().hasChunkAt(partnerPosition)
-                && hasMatchingBlockMetadata(player, partnerPosition);
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(opener.getUUID())) {
+            Character actor = actorLease == null ? null : actorLease.get();
+            if (!PeopleMod.identityPartitionsReady()
+                    || player != opener || !isChunkLoaded(player.level(), position)
+                    || player.distanceToSqr(position.getX() + 0.5, position.getY() + 0.5,
+                            position.getZ() + 0.5) > 64.0
+                    || actor == null || !owner.alive
+                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)
+                    || !hasMatchingBlockMetadata(player, position)) return false;
+            return partnerPosition == null || isChunkLoaded(player.level(), partnerPosition)
+                    && hasMatchingBlockMetadata(player, partnerPosition);
+        }
     }
 
     private boolean hasMatchingBlockMetadata(Player player, BlockPos pos) {
@@ -94,17 +118,19 @@ public final class SharedCharacterContainerMenu extends ChestMenu {
     }
 
     private void performSlotAction(ServerPlayer player, int menuSlot, boolean oneItem) {
-        Character actor = PeopleMod.playerCharacter(player.getUUID());
-        if (!PeopleMod.identityPartitionsReady()) {
-            player.sendSystemMessage(Component.literal("Общее хранилище заблокировано: восстановление реестров персонажей не завершено."));
-            return;
+        try (CharacterAccessService.Lease actorLease = PeopleMod.playerCharacterLease(player.getUUID())) {
+            Character actor = actorLease == null ? null : actorLease.get();
+            if (!PeopleMod.identityPartitionsReady()) {
+                player.sendSystemMessage(Component.literal("Общее хранилище заблокировано: восстановление реестров персонажей не завершено."));
+                return;
+            }
+            if (actor == null || !owner.alive
+                    || !CharacterInventory.canAccessContainer(owner, containerId, actor)) return;
+            if (menuSlot < 54) withdraw(player, actor, menuSlot, oneItem);
+            else deposit(player, actor, menuSlot, oneItem);
+            refreshView();
+            broadcastChanges();
         }
-        if (actor == null || !owner.alive
-                || !CharacterInventory.canAccessContainer(owner, containerId, actor)) return;
-        if (menuSlot < 54) withdraw(player, actor, menuSlot, oneItem);
-        else deposit(player, actor, menuSlot, oneItem);
-        refreshView();
-        broadcastChanges();
     }
 
     private void withdraw(ServerPlayer player, Character actor, int index, boolean oneItem) {

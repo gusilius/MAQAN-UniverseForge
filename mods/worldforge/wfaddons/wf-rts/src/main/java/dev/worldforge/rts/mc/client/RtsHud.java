@@ -66,7 +66,12 @@ public class RtsHud extends Screen {
         this.cmd = cmd;
     }
 
-    public void setModel(Settlement n) { this.s = n; }
+    public void setModel(Settlement n) {
+        this.s = n;
+        // A fresh server snapshot is authoritative; discard optimistic cell values so
+        // remote edits and persisted jobPrio values become visible immediately.
+        this.prio.clearOptimisticOverrides();
+    }
 
     private int refresh;
 
@@ -150,6 +155,7 @@ public class RtsHud extends Screen {
     public void render(GuiGraphics g, int mx, int my, float pt) {
         sel.prune(s);
         publishWorkspaceSelection();
+        RtsClient.publishSelection(sel.workers());
         hits.clear();
         tipTitle = null;
         curX = mx; curY = my;
@@ -495,14 +501,19 @@ public class RtsHud extends Screen {
             g.drawString(font, font.plainSubstrByWidth(wk.name, nameW - 4), x + 12, ry + 2, WFUi.TX);
             for (int i = 0; i < profs.size(); i++) {
                 final String p = profs.get(i);
+                boolean compatible = wk.canPerform(p);
                 int v = prio.get(wk, p), cx = x + 12 + nameW + i * cw;
-                boolean hov = WFUi.over(mx, my, cx, ry - 1, cw - 2, rowH - 1);
-                WFUi.bevel(g, cx + 6, ry, cw - 14, rowH - 3, v > 0 && p.equals(wk.workRole()));
+                boolean hov = compatible && WFUi.over(mx, my, cx, ry - 1, cw - 2, rowH - 1);
+                WFUi.bevel(g, cx + 6, ry, cw - 14, rowH - 3, compatible && v > 0 && p.equals(wk.workRole()));
                 if (hov) g.fill(cx + 8, ry + 2, cx + cw - 10, ry + rowH - 5, WFUi.HOVER);
                 String t = v == 0 ? "-" : String.valueOf(v);
-                g.drawString(font, t, cx + (cw - 2 - font.width(t)) / 2, ry + 2, v == 0 ? 0xFF55575F : v == 1 ? WFUi.GOLD : v == 2 ? WFUi.TX : v == 3 ? WFUi.INFO : WFUi.MUTED);
+                int valueColor = !compatible ? 0xFF44464D : v == 0 ? 0xFF777982 : v == 1 ? WFUi.GOLD : v == 2 ? WFUi.TX : v == 3 ? WFUi.INFO : WFUi.MUTED;
+                g.drawString(font, t, cx + (cw - 2 - font.width(t)) / 2, ry + 2, valueColor);
                 final Worker ww = wk;
-                hit(cx, ry - 1, cw - 2, rowH - 1, () -> cmd.accept(prio.cycle(ww, p, false)), () -> cmd.accept(prio.cycle(ww, p, true)), null, null);
+                if (compatible)
+                    hit(cx, ry - 1, cw - 2, rowH - 1, () -> cmd.accept(prio.cycle(ww, p, false)), () -> cmd.accept(prio.cycle(ww, p, true)), null, null);
+                else
+                    hit(cx, ry - 1, cw - 2, rowH - 1, () -> { }, () -> { }, "Профессия недоступна", List.of("Этот рабочий не обучен такой работе"));
             }
             ry += rowH;
         }
@@ -514,7 +525,11 @@ public class RtsHud extends Screen {
     /** Щелчок по цели (миникарта или мир): button 0 - выбор/размещение, 1 - приказ. */
     public void click(Target t, int button, boolean shift, boolean ctrl, boolean dbl) {
         if (button == 1) {
-            Orders.Result r = Orders.rightClick(sel, s, t, pending);
+            Orders.Result r = shift && sel.hasWorkers() && pending == null && t.kind == Target.Kind.GROUND
+                    ? Orders.unassign(s, sel.workers())
+                    : shift && sel.hasWorkers() && t.kind == Target.Kind.BUILDING && pending == null
+                    ? Orders.urgentAssign(s, sel.workers(), t.id)
+                    : Orders.rightClick(sel, s, t, pending);
             if (r.isEmpty() && r.message.isEmpty() && pending == null) r.message = sel.isEmpty() ? "" : "Для этого цели приказа нет";
             send(r);
             return;
@@ -551,7 +566,7 @@ public class RtsHud extends Screen {
             Target t = mv.pick(s, mx, my);
             boolean dbl = t.kind == Target.Kind.WORKER && lastClickId == t.id && System.currentTimeMillis() - lastClickAt < 400;
             if (button == 0 && t.kind != Target.Kind.GROUND) { click(t, 0, hasShiftDown(), false, dbl); dragX = -1; lastClickId = t.id; lastClickAt = System.currentTimeMillis(); }
-            else if (button == 1) click(t, 1, false, false, false);
+            else if (button == 1) click(t, 1, hasShiftDown(), false, false);
             return true;
         }
         if (button == 1) { pending = null; targetMode = false; menu = CommandCard.ROOT; }

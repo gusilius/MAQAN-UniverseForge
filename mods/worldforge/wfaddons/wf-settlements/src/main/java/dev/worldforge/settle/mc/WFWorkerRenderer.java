@@ -8,7 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Рабочий выглядит как обычный житель (без профессионального слоя). Загружается только на клиенте. */
 public class WFWorkerRenderer extends MobRenderer<WFWorker, VillagerModel<WFWorker>> {
-    private static final ResourceLocation TEXTURE = new ResourceLocation("textures/entity/villager/villager.png");
+    private static final ResourceLocation TEXTURE = ResourceLocation.withDefaultNamespace("textures/entity/villager/villager.png");
 
     public WFWorkerRenderer(EntityRendererProvider.Context ctx) {
         super(ctx, new VillagerModel<>(ctx.bakeLayer(ModelLayers.VILLAGER)), 0.5f);

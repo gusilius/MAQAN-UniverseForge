@@ -19,6 +19,9 @@ public final class Settlement {
     /** Persisted departures bridge settlement population changes to the canonical Character registry. */
     public record WorkerDeparture(String personId, String name, String reason) { }
     public final List<WorkerDeparture> departures = new ArrayList<>();
+    /** Durable death tombstones remain visible until the ruler explicitly clears them. */
+    public record WorkerDeath(int workerId, String personId, String name, int buildingId, String reason, long worldMinute) { }
+    public final List<WorkerDeath> workerDeaths = new ArrayList<>();
     /** Durable idempotency receipts for autonomous placement requests. */
     private final Map<String, String> placementReceipts = new TreeMap<>();
 
@@ -67,12 +70,26 @@ public final class Settlement {
     public final Map<String, Integer> autoSell = new TreeMap<>(), autoBuy = new TreeMap<>();
     public double tradeLeft;
     public double time;
+    /** Periodic operating flows are accrued in memory and posted once per 30 world days. */
+    private static final long ECONOMY_LEDGER_PERIOD_SECONDS = 1800L;
+    private long economyLedgerPeriod;
+    /** Period captured before advancing the current simulation interval. */
+    private long accrualPeriodOverride = -1;
+    /** Autonomous market orders clear at most once per simulated day, not on every two-second step. */
+    private double tradeCheckTimer;
+    /** Key: period|C/D|resource|category. Debit accruals reserve stock before they reach the ledger. */
+    private final Map<String, Double> pendingEconomyAccruals = new TreeMap<>();
     private int nextBuilding = 1, nextWorker = 1;
     public final Flow flow = new Flow();
     public final ResidentTaskGraph taskGraph = new ResidentTaskGraph();
     private double growTimer, starveTimer, leaveTimer;
     /** -1 keeps legacy worker-count semantics; >=0 is the authoritative canonical resident count. */
     private int canonicalPopulation = -1;
+    /** Temporary, owner-authorized Creative construction bypass; never persisted. */
+    private boolean creativeConstructionBypass;
+    public void setCreativeConstructionBypass(boolean enabled) { creativeConstructionBypass = enabled; }
+    public boolean creativeConstructionBypass() { return creativeConstructionBypass; }
+
 
     private static final ThreadLocal<IdentityHashMap<Settlement, MutationState>> ACTIVE_MUTATIONS =
             ThreadLocal.withInitial(IdentityHashMap::new);
@@ -318,7 +335,7 @@ public final class Settlement {
             if (stockLedgerEntries >= 0) {
                 // The settlement file may have been committed after the treasury file.
                 // Decide once per loaded snapshot, before any imports append reconciliation entries.
-                reconcileStockMirror = stockLedgerEntries > ledger.journal().size();
+                reconcileStockMirror = stockLedgerEntries > (ledger.nextSequence() - 1);
             } else {
                 // Legacy snapshots have no sequence marker. Keep their old one-time mirror
                 // reconciliation unless a durable army food transfer proves the ledger is newer.
@@ -330,9 +347,9 @@ public final class Settlement {
         TreasuryLedger.Account account = resourceAccount(resource);
         Double legacyMirror = stock.get(resource);
         // The journal is append-only; TreasuryLedger maintains this predicate as an index.
-        // Never scan the full world-wide journal on every resource read/tick.
-        boolean committedArmyFoodTransfer = ledger.hasArmyFieldRationDebit(sourceAccountId);
-        if (reconcileStockMirror && !committedArmyFoodTransfer
+        // It is needed only for one-time legacy mirror reconciliation. Querying it on every
+        // resource read made every settlement tick contend on the world-wide ledger monitor.
+        if (reconcileStockMirror && !ledger.hasArmyFieldRationDebit(sourceAccountId)
                 && legacyMirror != null && Double.isFinite(legacyMirror)
                 && Math.abs(legacyMirror - account.balance) > 1e-9) {
             double delta = legacyMirror - account.balance;
@@ -345,7 +362,67 @@ public final class Settlement {
             account = resourceAccount(resource);
         }
         stock.put(resource, account.balance);
-        return account.balance;
+        return Math.max(0, account.balance - pendingPeriodicDebits(resource));
+    }
+
+    private long economyPeriod() { return Math.max(0L, (long) Math.floor(time / ECONOMY_LEDGER_PERIOD_SECONDS)); }
+
+    private static String periodicKey(long period, boolean credit, String resource, String category) {
+        return period + "|" + (credit ? "C" : "D") + "|" + resource + "|" + category;
+    }
+
+    private double pendingPeriodicDebits(String resource) {
+        double total = 0;
+        String marker = "|D|" + resource + "|";
+        for (Map.Entry<String, Double> entry : pendingEconomyAccruals.entrySet())
+            if (entry.getKey().contains(marker)) total += entry.getValue();
+        return total;
+    }
+
+    private void accruePeriodic(boolean credit, String resource, double value, String category) {
+        if (!Double.isFinite(value) || value <= 0) return;
+        long period = accrualPeriodOverride >= 0 ? accrualPeriodOverride : economyPeriod();
+        String key = periodicKey(period, credit, resource, category);
+        pendingEconomyAccruals.merge(key, value, Double::sum);
+    }
+
+    /**
+     * Commit a completed 30-day accounting period. Each settlement/resource/category gets one
+     * idempotent receipt; pending debits already reserve stock through amount(), so no later
+     * command can spend the same goods while the period is being accumulated.
+     */
+    private boolean flushPeriodicEconomy() {
+        long currentPeriod = economyPeriod();
+        TreasuryLedger ledger = TreasuryService.current();
+        while (economyLedgerPeriod < currentPeriod) {
+            long closingPeriod = economyLedgerPeriod;
+            List<String> keys = pendingEconomyAccruals.keySet().stream()
+                    .filter(key -> key.startsWith(closingPeriod + "|")).toList();
+            // Close earned income before expenses so that the period's tax revenue can fund its upkeep.
+            for (boolean credit : new boolean[]{true, false}) {
+                for (String key : keys) {
+                    String[] parts = key.split("\\|", 4);
+                    if (parts.length != 4 || ("C".equals(parts[1])) != credit) continue;
+                    double value = pendingEconomyAccruals.getOrDefault(key, 0.0);
+                    if (value <= 1e-9) { pendingEconomyAccruals.remove(key); continue; }
+                    String resource = parts[2], category = parts[3];
+                    String reference = "settlement-period:" + id + ":" + closingPeriod + ":" + (credit ? "credit:" : "debit:")
+                            + resource + ":" + category;
+                    boolean accepted = credit
+                            ? ledger.depositOnce(accountId(resource), value,
+                                    Defs.SILVER.equals(resource) ? TreasuryLedger.Kind.DEPOSIT : TreasuryLedger.Kind.PRODUCTION,
+                                    category, reference, worldMinute(), "settlement periodic income")
+                            : ledger.withdrawOnce(accountId(resource), value,
+                                    Defs.SILVER.equals(resource) ? TreasuryLedger.Kind.UPKEEP : TreasuryLedger.Kind.CONSUMPTION,
+                                    category, reference, worldMinute(), "settlement periodic operating expense");
+                    if (!accepted) return false;
+                    pendingEconomyAccruals.remove(key);
+                }
+            }
+            economyLedgerPeriod++;
+        }
+        syncAllResourceMirrors();
+        return true;
     }
 
     private boolean debitResource(String resource, double value, TreasuryLedger.Kind kind, String category, String reference) {
@@ -353,6 +430,10 @@ public final class Settlement {
         if (value == 0) return true;
         amount(resource);
         resourceAccount(resource);
+        if ("production-input".equals(category)) {
+            accruePeriodic(false, resource, value, "production-input");
+            return true;
+        }
         boolean ok = TreasuryService.current().withdraw(accountId(resource), value, kind, category, reference,
                 worldMinute(), category);
         syncResourceMirror(resource);
@@ -422,16 +503,18 @@ public final class Settlement {
             String reference = "worldgen:" + id + ":" + operationId + ":" + resource;
             TreasuryLedger ledger = TreasuryService.current();
             long beforeVersion = ledger.mutationVersion();
-            boolean alreadyPosted = ledger.hasTransaction(accountId(resource), Defs.SILVER.equals(resource)
-                    ? TreasuryLedger.Kind.DEPOSIT : TreasuryLedger.Kind.IMPORT, reference);
             boolean accepted = ledger.depositOnce(accountId(resource), quantity,
                     Defs.SILVER.equals(resource) ? TreasuryLedger.Kind.DEPOSIT : TreasuryLedger.Kind.IMPORT,
                     "autonomous-settlement-founding", reference, worldMinute(),
                     "one-time founding endowment for " + id);
             if (!accepted) return false;
             syncResourceMirror(resource);
-            if (!alreadyPosted) flow.record(time, resource, quantity, true);
-            if (ledger.mutationVersion() != beforeVersion) markMutation();
+            // depositOnce's idempotency check already distinguishes an existing receipt;
+            // mutationVersion tells us whether this invocation actually appended a posting.
+            if (ledger.mutationVersion() != beforeVersion) {
+                flow.record(time, resource, quantity, true);
+                markMutation();
+            }
             return true;
         });
     }
@@ -798,6 +881,24 @@ public final class Settlement {
         });
     }
 
+    /**
+     * Fast path for a worker reference obtained directly from this settlement's worker list
+     * during the current server-thread pass. The caller guarantees membership; avoiding a
+     * linear identity scan here prevents one O(population) search for every AI action.
+     */
+    public boolean updateWorkerKnownMember(Worker worker, Consumer<Worker> update) {
+        if (worker == null || update == null) throw new IllegalArgumentException("worker update is required");
+        return mutate(() -> {
+            List<Object> before = workerMutationState(worker);
+            try {
+                update.accept(worker);
+            } finally {
+                if (!before.equals(workerMutationState(worker))) markMutation();
+            }
+            return true;
+        });
+    }
+
     private static List<Object> workerMutationState(Worker worker) {
         List<Object> state = new ArrayList<>(25);
         state.add(worker.name);
@@ -814,6 +915,9 @@ public final class Settlement {
         state.add(worker.manualFollowOwner);
         state.add(worker.orderX);
         state.add(worker.orderZ);
+        state.add(worker.formationRecovery);
+        state.add(worker.formationBaseX);
+        state.add(worker.formationBaseZ);
         state.add(new ArrayList<>(worker.orderQueue));
         state.add(worker.lifeAction);
         state.add(worker.lifeTargetX);
@@ -871,7 +975,7 @@ public final class Settlement {
             if (!"builder".equals(requestedRole)) return "";
             int occupied = assignedWith(building.uid, "builder")
                     - (worker.building == building.uid && worker.workRole().equals("builder") ? 1 : 0);
-            return occupied < building.def.builders ? "builder" : "";
+            return occupied < 32 ? "builder" : "";
         }
         if (building.state != Building.State.DONE || !building.def.jobs.containsKey(requestedRole)) return "";
         int occupied = assignedWith(building.uid, requestedRole)
@@ -903,10 +1007,48 @@ public final class Settlement {
         });
     }
 
+    private void recordWorkerDeath(Worker worker, String reason) {
+        if (worker == null) return;
+        String personId = worker.person == null ? "" : worker.person;
+        if (workerDeaths.stream().noneMatch(death -> death.workerId() == worker.id
+                || (!personId.isBlank() && personId.equals(death.personId())))) {
+            workerDeaths.add(new WorkerDeath(worker.id, personId,
+                    worker.name == null ? "" : worker.name, Math.max(0, worker.building),
+                    reason == null || reason.isBlank() ? "death:unknown" : reason, worldMinute()));
+            if (workerDeaths.size() > 2048) workerDeaths.remove(0);
+        }
+    }
+
     private void removeWorker(Worker worker, String reason) {
         if (worker == null || !workers.remove(worker)) return;
+        if (reason != null && reason.startsWith("death:")) recordWorkerDeath(worker, reason);
         departures.add(new WorkerDeparture(worker.person == null ? "" : worker.person,
                 worker.name == null ? "" : worker.name, reason));
+    }
+
+    /** Atomically records a canonical Character death and removes its settlement job projection. */
+    public boolean recordWorkerDeathProjectionByPerson(String personId, String reason) {
+        if (personId == null || personId.isBlank()) return false;
+        return mutate(() -> {
+            for (Worker worker : new ArrayList<>(workers)) {
+                if (!personId.equals(worker.person)) continue;
+                recordWorkerDeath(worker, reason);
+                workers.remove(worker);
+                markMutation();
+                return true;
+            }
+            return workerDeaths.stream().anyMatch(death -> personId.equals(death.personId()));
+        });
+    }
+
+    /** Manual acknowledgement removes only the historical notification, never a living resident. */
+    public boolean clearWorkerDeath(int workerId) {
+        if (workerId <= 0) return false;
+        return mutate(() -> {
+            boolean changed = workerDeaths.removeIf(death -> death.workerId() == workerId);
+            if (changed) markMutation();
+            return changed;
+        });
     }
 
     /** Removes a worker by canonical Character ID and persists the reason for lifecycle reconciliation. */
@@ -1107,6 +1249,132 @@ public final class Settlement {
         say((b.state == Building.State.DONE ? "Снесено: " : "Отменено: ") + b.def.name);
     }
 
+    /** Explicit RTS builder assignment can exceed the recommended crew size; hard cap prevents accidental runaway staffing. */
+    public void assignBuilderCrew(int uid, Collection<Integer> workerIds) {
+        if(workerIds==null||workerIds.isEmpty()||workerIds.size()>32)
+            throw new OrderException("Выберите от 1 до 32 строителей");
+        mutate(() -> {
+            Building building=building(uid);
+            if(building==null||building.state==Building.State.DONE)
+                throw new OrderException("Строительная площадка больше недоступна");
+            LinkedHashSet<Integer> unique=new LinkedHashSet<>(workerIds);
+            if(unique.size()>32)throw new OrderException("В одной бригаде максимум 32 строителя");
+            for(int workerId:unique){
+                Worker worker=worker(workerId);
+                if(worker==null)throw new OrderException("Нет рабочего "+workerId);
+                if(!worker.canPerform("builder"))throw new OrderException(worker.name+" не может выполнять обычные строительные работы");
+            }
+            for(int workerId:unique){
+                Worker worker=worker(workerId);
+                worker.building=uid;
+                worker.assignedProfession="builder";
+                worker.manualHauler=false;
+                clearLifeAction(worker);
+                worker.manualFollow=false;
+                worker.manualFollowOwner="";
+                worker.manualOrder=false;
+                worker.orderQueue.clear();
+                worker.status="назначен в строительную бригаду";
+            }
+            markMutation();
+            return null;
+        });
+    }
+
+    /**
+     * Queue a resident for a physical construction site. One site is active at a time;
+     * urgent reassignment moves the current site to the head of the preserved queue.
+     */
+    public void queueBuilder(int workerId, int uid, boolean urgent) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            Building target = building(uid);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            if (target == null || target.state == Building.State.DONE)
+                throw new OrderException("Строительная площадка больше недоступна");
+            if (!w.canPerform("builder")) throw new OrderException(w.name + " не может строить");
+            if (w.building == uid) {
+                w.constructionQueue.remove(uid);
+                w.assignedProfession = "builder";
+                w.status = "уже работает на этой площадке";
+            } else if (urgent) {
+                int previous = w.building;
+                if (previous > 0 && building(previous) != null && building(previous).state != Building.State.DONE) {
+                    if (!w.constructionQueue.contains(previous)
+                            && w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                        throw new OrderException("Очередь заполнена: нельзя сохранить прерванную площадку");
+                    w.constructionQueue.remove(previous);
+                    w.constructionQueue.addFirst(previous);
+                }
+                w.constructionQueue.remove(uid);
+                w.building = uid;
+                w.assignedProfession = "builder";
+                w.manualReturnBuilding = 0;
+                w.status = "срочно перенаправлен на площадку #" + uid;
+            } else if (w.building == 0) {
+                w.building = uid;
+                w.assignedProfession = "builder";
+                w.manualReturnBuilding = 0;
+                w.status = "назначен на строительную площадку #" + uid;
+            } else if (!w.constructionQueue.contains(uid)) {
+                if (w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES)
+                    throw new OrderException("Очередь строительных площадок заполнена");
+                w.constructionQueue.addLast(uid);
+                w.status = "ожидает площадку #" + uid;
+            }
+            w.constructionQueue.removeIf(site -> site == null || building(site) == null || building(site).state == Building.State.DONE);
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Called after the physical crew is released; activates the next unfinished site. */
+    public boolean advanceConstructionQueue(int workerId, int completedUid) {
+        final boolean[] advanced = {false};
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null || (w.building != 0 && w.building != completedUid)) return null;
+            if (w.building == completedUid) {
+                w.building = 0;
+                w.assignedProfession = "";
+            }
+            while (!w.constructionQueue.isEmpty()) {
+                int next = w.constructionQueue.removeFirst();
+                Building candidate = building(next);
+                if (candidate == null || candidate.state == Building.State.DONE) continue;
+                w.building = next;
+                w.assignedProfession = "builder";
+                w.status = "переходит на следующую площадку #" + next;
+                advanced[0] = true;
+                break;
+            }
+            if (!advanced[0] && w.building == 0) {
+                w.assignedProfession = "";
+                w.status = "очередь строительства завершена";
+            }
+            markMutation();
+            return null;
+        });
+        return advanced[0];
+    }
+
+    /** Remove one future site without disturbing the active job or its physical progress. */
+    public boolean dequeueBuilder(int workerId, int uid) {
+        final boolean[] removed = {false};
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            if (w.building == uid) throw new OrderException("Активную площадку нельзя убрать из очереди; используйте срочное перенаправление или снятие с работы");
+            removed[0] = w.constructionQueue.remove(Integer.valueOf(uid));
+            if (removed[0]) {
+                w.status = "площадка #" + uid + " удалена из очереди";
+                markMutation();
+            }
+            return null;
+        });
+        return removed[0];
+    }
+
     public void assign(int workerId, int uid) { assign(workerId, uid, null); }
 
     /** Assigns a resident to one exact role when requested by a direct dialogue/RTS order. */
@@ -1123,6 +1391,8 @@ public final class Settlement {
                 + ") не подходит для роли " + (requestedRole == null ? "этого здания" : requestedRole)
                 + " или нет свободных мест в " + b.def.name);
         w.assignedProfession = role;
+        w.manualReturnBuilding = 0;
+        w.formationHold = false;
         w.manualHauler = false;
         clearLifeAction(w);
         w.building = uid;
@@ -1140,12 +1410,15 @@ public final class Settlement {
         if (w == null) throw new OrderException("Нет рабочего " + workerId);
         w.building = 0;
         w.assignedProfession = "";
+        w.manualReturnBuilding = 0;
+        w.formationHold = false;
         w.manualHauler = false;
         clearLifeAction(w);
         w.manualFollow = false;
         w.manualFollowOwner = "";
         w.manualOrder = false;
         w.orderQueue.clear();
+        w.constructionQueue.clear();
         w.status = "свободен";
     }
 
@@ -1162,11 +1435,27 @@ public final class Settlement {
             throw new OrderException("Некорректная точка приказа");
         if(queue&&w.manualOrder){
             if(w.orderQueue.size()>=Worker.MAX_MANUAL_ORDERS)throw new OrderException("Очередь рабочего заполнена (максимум "+Worker.MAX_MANUAL_ORDERS+")");
+            // Appending a waypoint explicitly resumes movement after a persistent
+            // formation/hold post. Otherwise WFWorker intentionally suppresses
+            // waypoint advancement while formationHold is active and the queue stalls.
+            w.formationHold = false;
+            w.formationRecovery = false;
+            w.formationBaseX = 0;
+            w.formationBaseZ = 0;
             w.orderQueue.addLast(new Worker.ManualOrder(x,z));
+            w.status = "приказ: очередь маршрута";
             return;
         }
         w.orderQueue.clear();
         w.manualHauler = false;
+        w.formationHold = false;
+        w.formationRecovery = false;
+        w.formationBaseX = 0;
+        w.formationBaseZ = 0;
+        if (w.building > 0) {
+            w.manualReturnBuilding = w.building;
+            w.building = 0;
+        }
         clearLifeAction(w);
         w.manualFollow=false;
         w.manualFollowOwner="";
@@ -1180,13 +1469,84 @@ public final class Settlement {
         Worker w=worker(workerId);
         if(w==null||!w.manualOrder)return false;
         Worker.ManualOrder next=w.orderQueue.pollFirst();
-        if(next==null){w.manualOrder=false;w.status="свободен";return false;}
+        if(next==null){
+            w.manualOrder=false;
+            w.formationHold=false;
+            if (w.manualReturnBuilding > 0 && building(w.manualReturnBuilding) != null) {
+                w.building = w.manualReturnBuilding;
+                w.manualReturnBuilding = 0;
+                w.status = "возвращается к профессии";
+            } else {
+                w.manualReturnBuilding = 0;
+                w.status = "свободен";
+            }
+            return false;
+        }
         w.orderX=next.x();w.orderZ=next.z();w.status="приказ: движение";
         return true;
     }
 
-    /** Stop means hold here and discard all queued waypoints. */
-    public void holdAt(int workerId,double x,double z) { mutate(() -> { moveTo(workerId, x, z, false); Worker w = worker(workerId); w.status = "приказ: удерживать позицию"; markMutation(); return null; }); }
+    /** A formation post remains active after arrival and is persisted with the worker. */
+    public void holdFormationAt(int workerId, double x, double z) {
+        mutate(() -> {
+            moveToInternal(workerId, x, z, false);
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            w.formationHold = true;
+            w.status = "приказ: удерживать место в строю";
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Apply a temporary detour while retaining the canonical formation slot durably. */
+    public void recoverFormationAt(int workerId, double x, double z, double baseX, double baseZ) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            boolean wasRecovering = w.formationRecovery;
+            double canonicalX = wasRecovering ? w.formationBaseX : baseX;
+            double canonicalZ = wasRecovering ? w.formationBaseZ : baseZ;
+            moveToInternal(workerId, x, z, false);
+            w.formationHold = true;
+            w.formationRecovery = true;
+            w.formationBaseX = canonicalX;
+            w.formationBaseZ = canonicalZ;
+            w.status = "приказ: обход препятствия в строю";
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Return a recovered worker to its original canonical slot. */
+    public void restoreFormationSlot(int workerId) {
+        mutate(() -> {
+            Worker w = worker(workerId);
+            if (w == null || !w.formationRecovery) return null;
+            double x = w.formationBaseX, z = w.formationBaseZ;
+            moveToInternal(workerId, x, z, false);
+            w.formationHold = true;
+            w.formationRecovery = false;
+            w.formationBaseX = 0;
+            w.formationBaseZ = 0;
+            w.status = "приказ: возвращается в строй";
+            markMutation();
+            return null;
+        });
+    }
+
+    /** Stop/hold is a persistent post: do not auto-resume the workplace on arrival. */
+    public void holdAt(int workerId,double x,double z) {
+        mutate(() -> {
+            moveToInternal(workerId, x, z, false);
+            Worker w = worker(workerId);
+            if (w == null) throw new OrderException("Нет рабочего " + workerId);
+            w.formationHold = true;
+            w.status = "приказ: удерживать позицию";
+            markMutation();
+            return null;
+        });
+    }
 
     private void holdAtInternal(int workerId,double x,double z) {
         moveTo(workerId,x,z,false);
@@ -1220,7 +1580,7 @@ public final class Settlement {
         if (b == null) throw new OrderException("Нет здания " + uid);
         if (b.state != Building.State.DONE) throw new OrderException(b.def.name + ": пауза только для готового здания");
         b.paused = paused;
-        b.status = paused ? "пауза" : b.def.produces() ? "работает" : "готово";
+        b.status = paused ? "пауза" : b.produces() ? "работает" : "готово";
     }
 
     /** Отправляет нескольких рабочих в здание; кому места не хватило или профессия не подошла - пропускаются. Возвращает, сколько назначено; 0 - ошибка с причиной первого отказа. */
@@ -1304,32 +1664,38 @@ public final class Settlement {
     }
 
     private void step(double dt) {
-        time += dt;
-        decayDemand(dt);
-        eat(dt);
-        economy(dt);
-        grow(dt);
-        startConstruction();
-        if (auto) { autoAssign(); draftBuilders(); }
-        build(dt);
-        produce(dt);
-        haul(dt);
-        raidStep(dt);
-        move(dt);
+        accrualPeriodOverride = economyPeriod();
+        try {
+            time += dt;
+            decayDemand(dt);
+            eat(dt);
+            economy(dt);
+            grow(dt);
+            startConstruction();
+            if (auto) { autoAssign(); draftBuilders(); }
+            build(dt);
+            produce(dt);
+            haul(dt);
+            raidStep(dt);
+            move(dt);
+        } finally {
+            accrualPeriodOverride = -1;
+        }
     }
 
     private void eat(double dt) {
         int residents = population();
         double need = residents * EAT * dt, have = amount("food");
         if (residents == 0) { starveTimer = 0; return; }
-        if (have >= need) {
-            debitResource("food", need, TreasuryLedger.Kind.CONSUMPTION, "population-food", "daily-rations");
-            flow.record(time, "food", need, false);
+        double consumed = Math.min(have, need);
+        if (consumed > 0) {
+            accruePeriodic(false, "food", consumed, "population-food");
+            flow.record(time, "food", consumed, false);
+        }
+        if (have + 1e-9 >= need) {
             starveTimer = 0;
             return;
         }
-        debitResource("food", have, TreasuryLedger.Kind.CONSUMPTION, "population-food", "starvation-rations");
-        flow.record(time, "food", have, false);
         starveTimer += dt;
         if (starveTimer >= STARVE_EVERY) {
             starveTimer = 0;
@@ -1375,10 +1741,15 @@ public final class Settlement {
 
     private void startConstruction() {
         for (Building b : byPriority(x -> x.state == Building.State.PLANNED)) {
-            if (!canPay(b.def.cost)) { b.status = "ждёт материалов"; continue; }
-            if (!pay(b.def.cost, "construction", "building:" + b.uid)) { b.status = "ждёт материалов"; continue; }
-            for (Map.Entry<String,Integer> cost : b.def.cost.entrySet())
-                taskGraph.consume(ResidentTaskGraph.Stage.CONSTRUCTION, b.uid, 0, cost.getKey(), cost.getValue(), time);
+            boolean physicalSchematic=b.def.blueprint!=null&&b.def.blueprint.startsWith("schem:");
+            if (!creativeConstructionBypass && !physicalSchematic) {
+                if (!canPay(b.def.cost)) { b.status = "ждёт материалов"; continue; }
+                if (!pay(b.def.cost, "construction", "building:" + b.uid)) { b.status = "ждёт материалов"; continue; }
+                for (Map.Entry<String,Integer> cost : b.def.cost.entrySet())
+                    taskGraph.consume(ResidentTaskGraph.Stage.CONSTRUCTION, b.uid, 0, cost.getKey(), cost.getValue(), time);
+            } else if(creativeConstructionBypass) {
+                b.status = "Creative: материалы не расходуются";
+            }
             b.state = Building.State.BUILDING;
             b.status = "строится";
             say("Начата стройка: " + b.def.name);
@@ -1424,18 +1795,22 @@ public final class Settlement {
     }
 
     /** Assigns one compatible porter/general worker to each active production buffer. */
+    private static boolean hasHaulStock(Building building) {
+        return building != null && building.localStock.keySet().stream().anyMatch(resource -> !resource.startsWith("unit:"));
+    }
+
     private void autoAssignHaulers() {
         for (Worker worker : workers) {
             if (!worker.workRole().equals("hauler")) continue;
             Building source = building(worker.building);
-            if ((source == null || source.localStock.isEmpty()) && !worker.manualHauler) {
+            if (!hasHaulStock(source) && !worker.manualHauler) {
                 worker.building = 0;
                 worker.assignedProfession = "";
                 if (!worker.manualOrder && !worker.manualFollow && worker.lifeAction.isBlank())
                     worker.status = "свободен";
             }
         }
-        for (Building source : byPriority(b -> b.state == Building.State.DONE && !b.localStock.isEmpty())) {
+        for (Building source : byPriority(b -> b.state == Building.State.DONE && hasHaulStock(b))) {
             if (assignedWith(source.uid, "hauler") > 0) continue;
             Worker pick = null;
             for (Worker worker : workers) {
@@ -1457,7 +1832,7 @@ public final class Settlement {
         Worker worker = worker(workerId);
         Building source = building(buildingId);
         if (worker == null || source == null) throw new OrderException("Нет рабочего или здания");
-        if (source.state != Building.State.DONE || (!source.def.produces() && source.localStock.isEmpty()))
+        if (source.state != Building.State.DONE || (!source.produces() && !hasHaulStock(source)))
             throw new OrderException("Носильщик назначается только на действующее производственное здание");
         if (!worker.canPerform("hauler")) throw new OrderException(worker.name + " не может переносить ресурсы");
         worker.building = buildingId;
@@ -1471,6 +1846,37 @@ public final class Settlement {
         worker.status = "переносит ресурсы";
     }
 
+    /** Refund a unit token when canonical Character/Mob creation fails before recruitment is committed. */
+    public boolean refundUnitOutput(int buildingId, String templateId) {
+        if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
+        return mutate(() -> {
+            Building building = building(buildingId);
+            if (building == null || building.state != Building.State.DONE || !templateId.equals(building.unitTemplate())) return false;
+            String token = "unit:" + templateId;
+            double available = building.localStock.getOrDefault(token, 0.0D);
+            if (available >= LOCAL_BUFFER_CAP) return false;
+            building.localStock.put(token, available + 1.0D);
+            markMutation();
+            return true;
+        });
+    }
+    /** Consume one completed unit token from a production building; called only after owner authorization. */
+    public boolean consumeUnitOutput(int buildingId, String templateId) {
+        if (templateId == null || !templateId.matches("[a-zA-Z0-9_.:-]{1,64}")) return false;
+        return mutate(() -> {
+            Building building = building(buildingId);
+            if (building == null || building.state != Building.State.DONE || building.paused
+                    || !templateId.equals(building.unitTemplate())) return false;
+            String token = "unit:" + templateId;
+            double available = building.localStock.getOrDefault(token, 0.0D);
+            if (available < 1.0D) return false;
+            if (available <= 1.0D) building.localStock.remove(token);
+            else building.localStock.put(token, available - 1.0D);
+            markMutation();
+            return true;
+        });
+    }
+
     /** Executes the haul leg: local production buffers become canonical stock only after a worker delivery. */
     private void haul(double dt) {
         for (Worker worker : workers) {
@@ -1480,10 +1886,11 @@ public final class Settlement {
             worker.haulProgress = Math.min(100, worker.haulProgress + dt * HAUL_RATE * worker.productivity("hauler"));
             int capacity = (int) Math.floor(worker.haulProgress + 1e-9);
             if (capacity <= 0) {
-                worker.status = source.localStock.isEmpty() ? "ждёт груз" : "собирает груз";
+                worker.status = hasHaulStock(source) ? "собирает груз" : "ждёт груз";
                 continue;
             }
             for (String resource : new ArrayList<>(source.localStock.keySet())) {
+                if (resource.startsWith("unit:")) continue; // Unit tokens are consumed only by the owner recruitment order.
                 if (capacity <= 0) break;
                 double available = source.localStock.getOrDefault(resource, 0.0);
                 if (available <= 1e-9) { source.localStock.remove(resource); continue; }
@@ -1534,7 +1941,7 @@ public final class Settlement {
             if (b.progress >= b.def.work) {
                 b.state = Building.State.DONE;
                 b.progress = b.def.work;
-                b.status = b.def.produces() ? "работает" : "готово";
+                b.status = b.produces() ? "работает" : "готово";
                 taskGraph.built(b.uid, workerForRole(b.uid, Set.of("builder")), time);
                 for (Worker w : assigned(b.uid)) { w.building = 0; w.assignedProfession = ""; clearLifeAction(w); w.status = "свободен"; }
                 say("Построено: " + b.def.name);
@@ -1547,19 +1954,21 @@ public final class Settlement {
             if (b.state != Building.State.DONE) continue;
             if (b.paused) { b.status = "пауза"; continue; }
             if (b.unpaid) { b.status = "нет серебра"; continue; }
-            if (!b.def.produces()) continue;
+            if (!b.produces()) continue;
             double slots = b.def.slots(), eff = 0;
             for (Map.Entry<String, Integer> j : b.def.jobs.entrySet())
                 eff += Math.min(assignedEfficiency(b.uid, j.getKey()), j.getValue());
             double rate = (slots == 0 ? 1 : eff / slots) * seasonMult(b);                      // без рабочих мест здание работает само (например, колодец)
             if (rate <= 0) { b.status = "нет работников"; continue; }
             b.cycleTime += dt * rate;
-            while (b.cycleTime >= b.def.cycle) {
-                if (!canPay(b.def.in)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
+            while (b.cycleTime >= b.cycle()) {
+                if (!canPay(b.def.in)) { b.status = "нет сырья"; b.cycleTime = b.cycle(); break; }
                 boolean room = true;
                 for (Map.Entry<String, Integer> o : b.def.out.entrySet())
                     if (b.localStock.getOrDefault(o.getKey(), 0.0) + o.getValue() > LOCAL_BUFFER_CAP + 1e-9) room = false;
-                if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.def.cycle; break; }
+                if (!b.unitTemplate().isBlank()
+                        && b.localStock.getOrDefault("unit:" + b.unitTemplate(), 0.0) + 1.0 > LOCAL_BUFFER_CAP + 1e-9) room = false;
+                if (!room) { b.status = "цеховой буфер полон: нужен носильщик"; b.cycleTime = b.cycle(); break; }
                 if (!pay(b.def.in, "production-input", "building:" + b.uid)) { b.status = "нет сырья"; b.cycleTime = b.def.cycle; break; }
                 for (Map.Entry<String,Integer> input : b.def.in.entrySet())
                     taskGraph.consume(ResidentTaskGraph.Stage.PROCESSED, b.uid, workerForRole(b.uid, b.def.jobs.keySet()), input.getKey(), input.getValue(), time);
@@ -1569,7 +1978,9 @@ public final class Settlement {
                     if (b.def.in.isEmpty()) taskGraph.extract(b.uid, producerId, o.getKey(), o.getValue(), time);
                     else taskGraph.produce(b.uid, producerId, o.getKey(), o.getValue(), time);
                 }
-                b.cycleTime -= b.def.cycle;
+                if (!b.unitTemplate().isBlank())
+                    b.localStock.merge("unit:" + b.unitTemplate(), 1.0D, Double::sum);
+                b.cycleTime -= b.cycle();
                 b.status = "работает";
             }
         }
@@ -1700,34 +2111,51 @@ public final class Settlement {
     public double upkeepPerMin() { double u = 0; for (Building b : buildings) if (b.state == Building.State.DONE && !b.paused) u += b.def.upkeep; return u; }
 
     private void economy(double dt) {
+        // Accrue the complete interval before closing the period. The step-start
+        // period key prevents a boundary-ending interval from drifting forward.
         double tax = taxPerMin() / 60 * dt;
-        if (tax > 0) { double got = add(Defs.SILVER, tax); flow.record(time, Defs.SILVER, got, true); taxCollected += got; }
+        if (tax > 0) {
+            accruePeriodic(true, Defs.SILVER, tax, "population-tax");
+            flow.record(time, Defs.SILVER, tax, true);
+            taxCollected += tax;
+        }
         for (Building b : buildings) {
             b.unpaid = false;
             if (b.state != Building.State.DONE || b.paused || b.def.upkeep <= 0) continue;
             double c = b.def.upkeep / 60 * dt;
-            if (amount(Defs.SILVER) >= c) {
-                if (debitSilver(c, TreasuryLedger.Kind.UPKEEP, "building-upkeep", b.def.id)) flow.record(time, Defs.SILVER, c, false);
-                else b.unpaid = true;
+            if (amount(Defs.SILVER) + 1e-9 >= c) {
+                // One settlement-period receipt for all operating buildings, not one receipt per building.
+                accruePeriodic(false, Defs.SILVER, c, "building-upkeep");
+                flow.record(time, Defs.SILVER, c, false);
             } else b.unpaid = true;
         }
         tradeLeft = Math.min(tradeCap(), tradeLeft + tradePerMin() / 60 * dt);
-        for (var e : autoSell.entrySet()) {
+        tradeCheckTimer += dt;
+        if (tradeCheckTimer >= 60.0) {
+            tradeCheckTimer %= 60.0;
+            for (var e : autoSell.entrySet()) {
             int spare = (int) Math.min(amount(e.getKey()) - e.getValue(), tradeLeft);
             if (spare >= 1 && price(e.getKey()) > 0 && tradePerMin() > 0) { try { sell(e.getKey(), Math.min(spare, 5)); } catch (OrderException ignored) { } }
         }
-        for (var e : autoBuy.entrySet()) {
-            int lack = (int) Math.min(e.getValue() - amount(e.getKey()), tradeLeft);
-            if (lack >= 1 && price(e.getKey()) > 0 && tradePerMin() > 0) { try { buy(e.getKey(), Math.min(lack, 5)); } catch (OrderException ignored) { } }
+            for (var e : autoBuy.entrySet()) {
+                int lack = (int) Math.min(e.getValue() - amount(e.getKey()), tradeLeft);
+                if (lack >= 1 && price(e.getKey()) > 0 && tradePerMin() > 0) { try { buy(e.getKey(), Math.min(lack, 5)); } catch (OrderException ignored) { } }
+            }
         }
         int n = population();
         for (var e : defs.comfort.entrySet()) {
             double c = Math.min(amount(e.getKey()), e.getValue().rate * n * dt);
             if (c > 0) {
-                debitResource(e.getKey(), c, Defs.SILVER.equals(e.getKey())
-                    ? TreasuryLedger.Kind.WITHDRAWAL : TreasuryLedger.Kind.CONSUMPTION, "consumption", "comfort-goods");
-                flow.record(time, e.getKey(), c, false);
+                if (amount(e.getKey()) + 1e-9 >= c) {
+                    accruePeriodic(false, e.getKey(), c, "comfort-goods");
+                    flow.record(time, e.getKey(), c, false);
+                }
             }
+        }
+        // Close only after all income and costs for this step have been accrued.
+        if (!flushPeriodicEconomy()) {
+            for (Building building : buildings)
+                if (building.state == Building.State.DONE && building.def.upkeep > 0) building.unpaid = true;
         }
     }
 
@@ -1767,6 +2195,10 @@ public final class Settlement {
         if (w == null) throw new OrderException("Нет рабочего " + workerId);
         if (!defs.professions.containsKey(prof)) throw new OrderException("Нет профессии " + prof);
         if (n < 0 || n > 4) throw new OrderException("Приоритет 0..4");
+        // A specialist cannot be assigned work outside their permanent profession.
+        // Zero remains allowed so legacy/stale entries can be explicitly cleared.
+        if (n > 0 && !w.canPerform(prof))
+            throw new OrderException(w.name + " не может выполнять работу: " + prof);
         if (w.jobPrio == null) w.jobPrio = new TreeMap<>();
         w.jobPrio.put(prof, n);
     }
@@ -1858,7 +2290,7 @@ public final class Settlement {
                 if (assignedWith(b.uid, "builder") == 0) l.add(new Alert(1, "workers", b.def.name + ": стройка без строителей", b.uid));
             } else if (!b.paused) {
                 if (b.def.slots() > 0 && assigned(b.uid).isEmpty()) l.add(new Alert(1, "workers", b.def.name + " без работников", b.uid));
-                else if (b.def.produces()) {
+                else if (b.produces()) {
                     Chain c = chain(b);
                     if (c.blocker.equals("inputs")) l.add(new Alert(1, "inputs", b.def.name + ": " + c.bottleneck.toLowerCase(), b.uid));
                 }
@@ -1866,7 +2298,7 @@ public final class Settlement {
         }
         Set<String> seen = new HashSet<>();
         for (Building b : buildings) {
-            if (b.state != Building.State.DONE || b.paused || !b.def.produces()) continue;
+            if (b.state != Building.State.DONE || b.paused || !b.produces()) continue;
             for (String r : b.def.out.keySet()) {
                 if (amount(r) >= capacity(r) - 1.5 && seen.add(r)) l.add(new Alert(1, "storage", "Склад полон: " + resourceName(r).toLowerCase() + " (" + (int) amount(r) + "/" + (int) capacity(r) + "), " + b.def.name + " стоит", b.uid));
             }
@@ -1918,20 +2350,24 @@ public final class Settlement {
         }
         double rate = c.slots == 0 ? 1 : (double) c.staffed / c.slots;
         c.efficiency = rate;
-        if (d.produces()) {
-            double perMin = 60 / d.cycle * rate;
+        if (b.produces()) {
+            double perMin = 60 / b.cycle() * rate;
             for (Map.Entry<String, Integer> e : d.in.entrySet()) c.in.put(e.getKey(), e.getValue() * perMin);
             for (Map.Entry<String, Integer> e : d.out.entrySet()) c.out.put(e.getKey(), e.getValue() * perMin);
+            if (!b.unitTemplate().isBlank()) c.out.put("unit:" + b.unitTemplate(), perMin);
         }
         if (b.paused) { c.blocker = "paused"; c.bottleneck = "Пауза"; c.efficiency = 0; }
-        else if (c.slots > 0 && c.staffed == 0) { c.blocker = "workers"; c.bottleneck = "Нет работников: " + lack; c.efficiency = d.produces() ? 0 : 0; }
-        else if (d.produces() && !canPay(d.in)) {
+        else if (c.slots > 0 && c.staffed == 0) { c.blocker = "workers"; c.bottleneck = "Нет работников: " + lack; c.efficiency = b.produces() ? 0 : 0; }
+        else if (b.produces() && !canPay(d.in)) {
             String m = missing(d.in);
             c.blocker = "inputs"; c.bottleneck = "Нет сырья: " + resourceName(m).toLowerCase(); c.efficiency = 0;
-        } else if (d.produces() && !roomFor(d.out)) {
+        } else if (b.produces() && (!roomFor(d.out) || (!b.unitTemplate().isBlank()
+                && b.localStock.getOrDefault("unit:" + b.unitTemplate(), 0.0D) + 1.0D > LOCAL_BUFFER_CAP + 1e-9))) {
             String full = "";
             for (Map.Entry<String, Integer> o : d.out.entrySet()) if (amount(o.getKey()) + o.getValue() > capacity(o.getKey()) + 1e-9) { full = o.getKey(); break; }
-            c.blocker = "storage"; c.bottleneck = "Склад полон: " + resourceName(full).toLowerCase(); c.efficiency = 0;
+            c.blocker = "storage";
+            c.bottleneck = full.isBlank() ? "Буфер готовых юнитов заполнен" : "Склад полон: " + resourceName(full).toLowerCase();
+            c.efficiency = 0;
         } else if (lack.length() > 0) c.bottleneck = "Не хватает работников: " + lack;
         return c;
     }
@@ -1977,11 +2413,11 @@ public final class Settlement {
 
     // ------------------------------------------------------------------ сохранение
 
-    public String toJson() {
+    public Map<String, Object> toMap() {
         for (String resource : new TreeSet<>(stock.keySet())) amount(resource);
         amount(Defs.SILVER);
         syncAllResourceMirrors();
-        stockLedgerEntries = TreasuryService.current().journal().size();
+        stockLedgerEntries = TreasuryService.current().nextSequence() - 1;
         stockReconciliationChecked = true;
         reconcileStockMirror = false;
         Map<String, Object> root = new LinkedHashMap<>();
@@ -1998,12 +2434,17 @@ public final class Settlement {
         root.put("auto_sell", new LinkedHashMap<String, Object>(autoSell)); root.put("auto_buy", new LinkedHashMap<String, Object>(autoBuy));
         root.put("stock", stock);
         root.put("stock_ledger_entries", stockLedgerEntries);
+        root.put("economy_ledger_period", economyLedgerPeriod);
+        root.put("pending_economy_accruals", new TreeMap<>(pendingEconomyAccruals));
+        root.put("trade_check_timer", tradeCheckTimer);
         List<Object> bs = new ArrayList<>();
         for (Building b : buildings) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("uid", b.uid); m.put("def", b.def.id); m.put("x", b.x); m.put("z", b.z); m.put("state", b.state.name());
             m.put("progress", b.progress); m.put("cycle", b.cycleTime); m.put("priority", b.priority); m.put("status", b.status); m.put("paused", b.paused); m.put("external", b.externallyMaterialized);
             m.put("local_stock", new LinkedHashMap<>(b.localStock));
+            if (!b.unitTemplateOverride.isBlank()) m.put("unit_template_override", b.unitTemplateOverride);
+            if (b.unitCycleOverride > 0.0D) m.put("unit_cycle_override", b.unitCycleOverride);
             bs.add(m);
         }
         root.put("buildings", bs);
@@ -2016,10 +2457,13 @@ public final class Settlement {
             m.put("life_social_target", w.lifeSocialTarget); m.put("life_action_duration", w.lifeActionDuration);
             m.put("haul_progress", w.haulProgress);
             m.put("manual_hauler", w.manualHauler);
-            m.put("manual_order", w.manualOrder); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
+            m.put("manual_order", w.manualOrder); m.put("formation_hold", w.formationHold); m.put("manual_return_building", w.manualReturnBuilding); m.put("manual_follow", w.manualFollow); m.put("manual_follow_owner", w.manualFollowOwner); m.put("order_x", w.orderX); m.put("order_z", w.orderZ);
+            m.put("formation_recovery", w.formationRecovery);
+            m.put("formation_base_x", w.formationBaseX); m.put("formation_base_z", w.formationBaseZ);
             List<Object> queuedOrders=new ArrayList<>();
             for(Worker.ManualOrder order:w.orderQueue)queuedOrders.add(Map.of("x",order.x(),"z",order.z()));
             m.put("order_queue",queuedOrders);
+            m.put("construction_queue",new ArrayList<>(w.constructionQueue));
             if (w.jobPrio != null) m.put("prio", new LinkedHashMap<String, Object>(w.jobPrio));
             ws.add(m);
         }
@@ -2031,10 +2475,21 @@ public final class Settlement {
             ds.add(m);
         }
         root.put("departures", ds);
+        List<Object> deaths = new ArrayList<>();
+        for (WorkerDeath death : workerDeaths) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("worker_id", death.workerId()); m.put("person", death.personId());
+            m.put("name", death.name()); m.put("building", death.buildingId());
+            m.put("reason", death.reason()); m.put("world_minute", death.worldMinute());
+            deaths.add(m);
+        }
+        root.put("worker_deaths", deaths);
         root.put("placement_receipts", new TreeMap<>(placementReceipts));
         root.put("log", new ArrayList<Object>(log));
-        return Json.write(root);
+        return root;
     }
+
+    public String toJson() { return Json.write(toMap()); }
 
     public static Settlement fromJson(String json, Defs defs) { return fromJson(json, defs, null); }
 
@@ -2080,6 +2535,21 @@ public final class Settlement {
         for (Map.Entry<String, Object> e : ((Map<String, Object>) root.get("stock")).entrySet()) s.stock.put(e.getKey(), ((Number) e.getValue()).doubleValue());
         if (root.get("stock_ledger_entries") instanceof Number entries)
             s.stockLedgerEntries = Math.max(0, entries.longValue());
+        if (root.get("economy_ledger_period") instanceof Number period)
+            s.economyLedgerPeriod = Math.max(0, period.longValue());
+        else s.economyLedgerPeriod = Math.max(0L, (long) Math.floor(s.time / ECONOMY_LEDGER_PERIOD_SECONDS));
+        if (root.get("pending_economy_accruals") instanceof Map<?, ?> accruals) {
+            if (accruals.size() > 100_000) throw new IllegalArgumentException("Settlement periodic accrual limit exceeded");
+            for (Map.Entry<?, ?> entry : accruals.entrySet()) {
+                if (!(entry.getKey() instanceof String key) || !key.matches("[0-9]+\\|[CD]\\|[a-z0-9_.:-]{1,64}\\|[a-zA-Z0-9_.:-]{1,96}")
+                        || !(entry.getValue() instanceof Number value) || !Double.isFinite(value.doubleValue())
+                        || value.doubleValue() < 0)
+                    throw new IllegalArgumentException("Malformed settlement periodic accrual");
+                s.pendingEconomyAccruals.put(key, value.doubleValue());
+            }
+        }
+        if (root.get("trade_check_timer") instanceof Number timer && Double.isFinite(timer.doubleValue()))
+            s.tradeCheckTimer = Math.max(0, Math.min(60, timer.doubleValue()));
         for (Object o : (List<Object>) root.get("buildings")) {
             Map<String, Object> m = (Map<String, Object>) o;
             Defs.Building d = defs.buildings.get((String) m.get("def"));
@@ -2088,6 +2558,14 @@ public final class Settlement {
             b.state = Building.State.valueOf((String) m.get("state"));
             b.progress = ((Number) m.get("progress")).doubleValue(); b.cycleTime = ((Number) m.get("cycle")).doubleValue();
             b.priority = ((Number) m.get("priority")).intValue(); b.status = (String) m.get("status"); b.paused = Boolean.TRUE.equals(m.get("paused")); b.externallyMaterialized = Boolean.TRUE.equals(m.get("external"));
+            if (m.get("unit_template_override") instanceof String template && !template.isBlank()) {
+                try { b.setUnitTemplate(template); }
+                catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid NPC template override for building " + b.uid, invalid); }
+            }
+            if (m.get("unit_cycle_override") instanceof Number cycle && cycle.doubleValue() > 0.0D) {
+                try { b.setUnitCycle(cycle.doubleValue()); }
+                catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid production cycle override for building " + b.uid, invalid); }
+            }
             if (m.get("local_stock") instanceof Map<?, ?> local)
                 for (Map.Entry<?, ?> entry : local.entrySet())
                     if (entry.getKey() instanceof String resource && entry.getValue() instanceof Number quantity
@@ -2116,9 +2594,12 @@ public final class Settlement {
             if (m.get("haul_progress") instanceof Number hp && Double.isFinite(hp.doubleValue())) w.haulProgress = Math.max(0, Math.min(100, hp.doubleValue()));
             w.manualHauler = Boolean.TRUE.equals(m.get("manual_hauler"));
             if (!Set.of("", "sleeping", "eating", "fleeing", "defending", "socializing").contains(w.lifeAction)) clearLifeAction(w);
-            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
+            w.manualOrder = Boolean.TRUE.equals(m.get("manual_order")); w.formationHold = Boolean.TRUE.equals(m.get("formation_hold")) && w.manualOrder; w.manualReturnBuilding = m.get("manual_return_building") instanceof Number rb ? Math.max(0, rb.intValue()) : 0; w.manualFollow = Boolean.TRUE.equals(m.get("manual_follow")); w.manualFollowOwner = m.get("manual_follow_owner") instanceof String fo ? fo : "";
             if (m.get("order_x") instanceof Number ox) w.orderX = ox.doubleValue();
             if (m.get("order_z") instanceof Number oz) w.orderZ = oz.doubleValue();
+            w.formationRecovery = Boolean.TRUE.equals(m.get("formation_recovery")) && w.manualOrder && w.formationHold;
+            if (m.get("formation_base_x") instanceof Number bx && Double.isFinite(bx.doubleValue())) w.formationBaseX = bx.doubleValue();
+            if (m.get("formation_base_z") instanceof Number bz && Double.isFinite(bz.doubleValue())) w.formationBaseZ = bz.doubleValue();
             if(m.get("order_queue") instanceof List<?> queued){
                 for(Object item:queued){
                     if(w.orderQueue.size()>=Worker.MAX_MANUAL_ORDERS)break;
@@ -2126,6 +2607,15 @@ public final class Settlement {
                     double qxx=qx.doubleValue(),qzz=qz.doubleValue();
                     if(Double.isFinite(qxx)&&Double.isFinite(qzz)&&Math.abs(qxx)<=100000&&Math.abs(qzz)<=100000)
                         w.orderQueue.addLast(new Worker.ManualOrder(qxx,qzz));
+                }
+            }
+            if (m.get("construction_queue") instanceof List<?> sites) {
+                for (Object value : sites) {
+                    if (w.constructionQueue.size() >= Worker.MAX_CONSTRUCTION_SITES) break;
+                    if (!(value instanceof Number n)) continue;
+                    int site = n.intValue();
+                    if (site > 0 && site != w.building && !w.constructionQueue.contains(site))
+                        w.constructionQueue.addLast(site);
                 }
             }
             if (m.get("prio") instanceof Map<?, ?> pm) { w.jobPrio = new TreeMap<>(); for (var e : pm.entrySet()) w.jobPrio.put(String.valueOf(e.getKey()), ((Number) e.getValue()).intValue()); }
@@ -2148,6 +2638,19 @@ public final class Settlement {
             String name = m.get("name") instanceof String v ? v : "";
             String reason = m.get("reason") instanceof String v ? v : "migration:legacy";
             s.departures.add(new WorkerDeparture(person, name, reason));
+        }
+        if (root.get("worker_deaths") instanceof List<?> deaths) for (Object o : deaths) {
+            if (!(o instanceof Map<?, ?> m) || !(m.get("worker_id") instanceof Number workerId)) continue;
+            String person = m.get("person") instanceof String value ? value : "";
+            String name = m.get("name") instanceof String value ? value : "";
+            int building = m.get("building") instanceof Number value ? Math.max(0, value.intValue()) : 0;
+            String reason = m.get("reason") instanceof String value ? value : "death:legacy";
+            long minute = m.get("world_minute") instanceof Number value ? Math.max(0L, value.longValue()) : 0L;
+            if (workerId.intValue() > 0 && reason.startsWith("death:")
+                    && s.workerDeaths.stream().noneMatch(existing -> existing.workerId() == workerId.intValue()
+                    || (!person.isBlank() && person.equals(existing.personId()))))
+                s.workerDeaths.add(new WorkerDeath(workerId.intValue(), person, name, building, reason, minute));
+            if (s.workerDeaths.size() >= 2048) break;
         }
         for (Object o : (List<Object>) root.get("log")) s.log.add((String) o);
         s.syncAllResourceMirrors();

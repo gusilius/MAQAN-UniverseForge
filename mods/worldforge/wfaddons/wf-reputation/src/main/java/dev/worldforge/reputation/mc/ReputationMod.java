@@ -57,8 +57,9 @@ public class ReputationMod {
     private static long ticks;
     private static long autonomousEvents;
 
-    public ReputationMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ReputationMod::commonSetup));
+    public ReputationMod(net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext context) {
+        net.minecraftforge.eventbus.api.IEventBus modEventBus = context.getModEventBus();
+        modEventBus.addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ReputationMod::commonSetup));
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -89,7 +90,9 @@ public class ReputationMod {
         current.add(characterGlobalId, scope, scopeId, delta,
                 reason == null || reason.isBlank() ? "autonomous_npc_event" : reason);
         long eventCount = ++autonomousEvents;
-        if (eventCount % 10 == 0)
+        // Emit the first event so runtime acceptance can distinguish an active bridge
+        // from a quiet interval; thereafter keep diagnostics bounded to every tenth event.
+        if (eventCount == 1 || eventCount % 10 == 0)
             LOGGER.info("wf_reputation: autonomous NPC reputation events={} last_subject={} scope={} reason={}",
                     eventCount, characterGlobalId, target, reason);
         if (scope == ReputationStore.Scope.POLITY)
@@ -217,12 +220,14 @@ public class ReputationMod {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static void collectIds(String json) {
         Object root = Json.parse(json);
-        if (root instanceof Map && ((Map<String, Object>) root).get("factions") instanceof java.util.List) {
-            for (Object o : (java.util.List<Object>) ((Map<String, Object>) root).get("factions")) {
-                if (o instanceof Map && ((Map<String, Object>) o).get("id") != null) KNOWN.add(String.valueOf(((Map<String, Object>) o).get("id")));
+        if (!(root instanceof Map<?, ?> rootMap)) return;
+        Object factionsValue = rootMap.get("factions");
+        if (!(factionsValue instanceof List<?> factions)) return;
+        for (Object factionValue : factions) {
+            if (factionValue instanceof Map<?, ?> faction && faction.get("id") != null) {
+                KNOWN.add(String.valueOf(faction.get("id")));
             }
         }
     }

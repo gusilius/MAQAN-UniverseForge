@@ -7,7 +7,7 @@ import dev.worldforge.origins.OriginDefs;
 import dev.worldforge.origins.Origins;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -49,8 +49,8 @@ public class OriginsMod {
     public static final Origins ORIGINS = new Origins(DEFS);
     private static long ticks;
 
-    public OriginsMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
+    public OriginsMod(FMLJavaModLoadingContext context) {
+        context.getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -114,7 +114,7 @@ public class OriginsMod {
     public void onBreak(BlockEvent.BreakEvent e) {
         if (!(e.getPlayer() instanceof ServerPlayer p)) return;
         BlockState st = e.getState();
-        String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+        String id = ForgeRegistries.BLOCKS.getKey(st.getBlock()).getPath();
         if (id.endsWith("_ore") || id.equals("ancient_debris")) work(p, "miner", 2);
         else if (id.endsWith("_log") || id.endsWith("_stem")) work(p, "woodcutter", 1);
         else if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock c && c.isMaxAge(st)) work(p, "farmer", 1);
@@ -123,7 +123,7 @@ public class OriginsMod {
     @SubscribeEvent
     public void onCraft(PlayerEvent.ItemCraftedEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
-        String id = BuiltInRegistries.ITEM.getKey(e.getCrafting().getItem()).getPath();
+        String id = ForgeRegistries.ITEMS.getKey(e.getCrafting().getItem()).getPath();
         if (id.endsWith("_sword") || id.endsWith("_axe") || id.endsWith("_pickaxe") || id.endsWith("_helmet") || id.endsWith("_chestplate") || id.endsWith("_leggings") || id.endsWith("_boots")) work(p, "smith", 3);
     }
 

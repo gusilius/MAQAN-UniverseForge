@@ -1,0 +1,100 @@
+package dev.worldforge.troops;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TroopDefsRecruitmentTest {
+    @Test
+    void loadsProfessionSkillEraAndEquipmentRequirementsFromJson() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {
+                  "units": [{
+                    "id": "field_archer",
+                    "role": "ranged",
+                    "range": 16,
+                    "recruitment_building": "archery_range",
+                    "recruitment_cost": {"food": 2},
+                    "eligible_professions": ["hunter", "guard"],
+                    "required_skills": {"combat": 2, "archery": 3},
+                    "era_compatibility": ["medieval", "renaissance"],
+                    "required_equipment": ["minecraft:bow", "minecraft:leather_chestplate"]
+                  }]
+                }
+                """);
+
+        TroopDefs.Unit unit = defs.units.get("field_archer");
+        assertNotNull(unit);
+        assertEquals(Set.of("hunter", "guard"), unit.eligibleProfessions());
+        assertEquals(Map.of("combat", 2, "archery", 3), unit.requiredSkills());
+        assertEquals(Set.of("medieval", "renaissance"), unit.eras());
+        assertEquals(Set.of("minecraft:bow", "minecraft:leather_chestplate"), unit.requiredEquipment());
+        assertTrue(defs.validate().isEmpty());
+    }
+
+    @Test
+    void acceptsDatapackDefinedRecruitmentBuildings() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {"units":[{
+                  "id":"field_engineer",
+                  "role":"siege",
+                  "recruitment_building":"my_pack:engineer_guild",
+                  "recruitment_cost":{"iron":3},
+                  "eligible_professions":["engineer"],
+                  "required_skills":{"engineering":2},
+                  "era_compatibility":["renaissance"]
+                }]}
+                """);
+        assertEquals("my_pack:engineer_guild", defs.recruitmentBuilding("field_engineer"));
+        assertTrue(defs.validate().isEmpty());
+    }
+
+    @Test
+    void legacyArchetypesReceiveSafeRoleDefaults() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {
+                  "units": [{
+                    "id": "legacy_scout",
+                    "role": "ranged",
+                    "recruitment_building": "archery_range",
+                    "recruitment_cost": {"food": 1},
+                    "weapon": "bow"
+                  }]
+                }
+                """);
+
+        TroopDefs.Unit unit = defs.units.get("legacy_scout");
+        assertEquals(Set.of("hunter", "guard", "laborer"), unit.eligibleProfessions());
+        assertEquals(Set.of("any"), unit.eras());
+        assertEquals(Set.of("minecraft:bow"), unit.requiredEquipment());
+    }
+
+    @Test
+    void rejectsMalformedRecruitmentMetadata() {
+        TroopDefs defs = new TroopDefs();
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"units":[{
+                  "id":"broken",
+                  "role":"melee",
+                  "recruitment_building":"barracks",
+                  "recruitment_cost":{"food":1},
+                  "eligible_professions":"guard"
+                }]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"units":[{
+                  "id":"broken",
+                  "role":"melee",
+                  "recruitment_building":"barracks",
+                  "recruitment_cost":{"food":1},
+                  "required_skills":{"combat":101}
+                }]}
+                """));
+    }
+}

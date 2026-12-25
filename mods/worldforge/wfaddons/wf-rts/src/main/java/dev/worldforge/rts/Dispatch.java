@@ -17,6 +17,9 @@ public final class Dispatch {
         try {
             switch (t[1]) {
                 case "assign": s.assign(Integer.parseInt(t[2]), Integer.parseInt(t[3])); return "assign";
+                case "queue-builder": s.queueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3]), false); return "queue-builder";
+                case "urgent-builder": s.queueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3]), true); return "urgent-builder";
+                case "dequeue-builder": s.dequeueBuilder(Integer.parseInt(t[2]), Integer.parseInt(t[3])); return "dequeue-builder";
                 case "unassign": s.unassign(Integer.parseInt(t[2])); return "unassign";
                 case "profession": s.setProfession(Integer.parseInt(t[2]), t[3]); return "profession";
                 case "build": s.place(t[2], Integer.parseInt(t[3]), Integer.parseInt(t[4])); return "build";
@@ -24,9 +27,11 @@ public final class Dispatch {
                 case "priority": s.setPriority(Integer.parseInt(t[2]), Integer.parseInt(t[3])); return "priority";
                 case "auto": s.auto = t[2].equals("on"); return "auto";
                 case "priority-work": {
-                    Worker w = s.worker(Integer.parseInt(t[2]));
-                    if (w == null) throw new Settlement.OrderException("Нет рабочего " + t[2]);
-                    if (prios != null) prios.set(w, t[3], Integer.parseInt(t[4]));
+                    int workerId = Integer.parseInt(t[2]);
+                    int priority = Integer.parseInt(t[4]);
+                    s.setWorkPriority(workerId, t[3], priority);
+                    Worker w = s.worker(workerId);
+                    if (prios != null) prios.set(w, t[3], priority);
                     return "priority-work";
                 }
                 default: throw new Settlement.OrderException("Неизвестная команда: " + t[1]);

@@ -19,6 +19,7 @@ public class DialogueScreen extends Screen {
     private byte mode;
     private List<String> choices;
     private final List<int[]> hits = new ArrayList<>();      // x1, y1, x2, y2, индекс ответа
+    private int contentScroll;
 
     public DialogueScreen(DialogueNet.OpenView v) {
         super(Component.literal("Диалог"));
@@ -54,48 +55,85 @@ public class DialogueScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float pt) {
         hits.clear();
-        int w = width - MARGIN * 2, inner = w - PAD * 2;
-        List<FormattedCharSequence> body = font.split(Component.literal(text), inner);
+        int[] fallback = {MARGIN, Math.max(4, height - 220), Math.max(1, width - MARGIN * 2), Math.min(210, Math.max(1, height - 8))};
+        int[] root = WFUi.interfaceElementBounds("wf_dialogue", "root", width, height, fallback);
+        g.enableScissor(root[0], root[1], root[0] + root[2], root[1] + root[3]);
+        g.pose().pushPose();
+        g.pose().translate(root[0], root[1], 0);
+        int w = Math.max(1, root[2]), rootH = Math.max(1, root[3]), inner = Math.max(1, w - PAD * 2);
+        List<FormattedCharSequence> body = font.split(Component.literal(text == null ? "" : text), inner);
         List<String> labels = labels();
         List<List<FormattedCharSequence>> opts = new ArrayList<>();
         int optH = 0;
-        for (int i = 0; i < labels.size(); i++) {
-            List<FormattedCharSequence> l = font.split(Component.literal(labels.get(i)), inner - 28);
-            opts.add(l);
-            optH += l.size() * LINE + 4;
+        for (String label : labels) {
+            List<FormattedCharSequence> lines = font.split(Component.literal(label), Math.max(1, inner - 28));
+            opts.add(lines);
+            optH += Math.max(1, lines.size()) * LINE + 4;
         }
-        int keyW = 18;
-        int h = PAD + LINE + 8 + body.size() * LINE + 8 + optH + PAD;
-        int x = MARGIN, y = Math.max(4, height - h - MARGIN);
+        int headerH = PAD + LINE + 8;
+        int contentH = body.size() * LINE + 8 + optH + PAD;
+        int desiredH = headerH + contentH;
+        int h = Math.max(Math.min(rootH, desiredH), Math.min(rootH, headerH + LINE + PAD));
+        int x = 0, y = rootH - h;
+        int viewportTop = y + headerH;
+        int viewportBottom = y + h - PAD;
+        int viewportH = Math.max(1, viewportBottom - viewportTop);
+        int maxScroll = Math.max(0, contentH - viewportH);
+        contentScroll = Math.max(0, Math.min(contentScroll, maxScroll));
         WFUi.overlay(g, x, y, w, h);
         int cy = y + PAD;
-        g.drawString(font, speaker, x + PAD, cy, WFUi.GOLD);
+        g.drawString(font, WFUi.fitText(font, speaker == null ? "" : speaker, inner), x + PAD, cy, WFUi.GOLD);
         g.fill(x + PAD, cy + LINE, x + w - PAD, cy + LINE + 1, WFUi.LO);
         g.fill(x + PAD, cy + LINE + 1, x + w - PAD, cy + LINE + 2, WFUi.HI);
-        cy += LINE + 8;
-        for (FormattedCharSequence l : body) {
-            g.drawString(font, l, x + PAD, cy, WFUi.TX);
-            cy += LINE;
+        cy += headerH;
+        g.enableScissor(x + PAD, viewportTop, x + w - PAD, viewportBottom);
+        int contentY = cy - contentScroll;
+        for (FormattedCharSequence line : body) {
+            if (contentY + LINE > viewportTop && contentY < viewportBottom)
+                g.drawString(font, line, x + PAD, contentY, WFUi.TX);
+            contentY += LINE;
         }
-        cy += 8;
+        contentY += 8;
         for (int i = 0; i < opts.size(); i++) {
-            int oh = opts.get(i).size() * LINE + 4;
-            boolean hov = WFUi.over(mx, my, x + PAD, cy - 2, w - PAD * 2, oh);
-            if (hov) g.fill(x + PAD, cy - 2, x + w - PAD, cy - 2 + oh, WFUi.HOVER);
-            WFUi.key(g, font, x + PAD + 3, cy - 1, labels().size() == 1 ? "\u21b5" : String.valueOf(i + 1));
-            int ty = cy;
-            for (FormattedCharSequence l : opts.get(i)) {
-                g.drawString(font, l, x + PAD + keyW + 4, ty, hov ? WFUi.TX : WFUi.MUTED);
-                ty += LINE;
+            int optionH = Math.max(1, opts.get(i).size()) * LINE + 4;
+            int visibleTop = contentY, visibleBottom = contentY + optionH;
+            boolean hov = mx >= x + PAD && mx < x + w - PAD && my >= Math.max(viewportTop, visibleTop) && my < Math.min(viewportBottom, visibleBottom);
+            if (hov && visibleBottom > viewportTop && visibleTop < viewportBottom)
+                g.fill(x + PAD, visibleTop - 2, x + w - PAD, visibleBottom - 2, WFUi.HOVER);
+            if (visibleBottom > viewportTop && visibleTop < viewportBottom) {
+                WFUi.key(g, font, x + PAD + 3, contentY - 1, labels.size() == 1 ? "\\u21b5" : String.valueOf(i + 1));
+                int ty = contentY;
+                for (FormattedCharSequence line : opts.get(i)) {
+                    if (ty + LINE > viewportTop && ty < viewportBottom)
+                        g.drawString(font, line, x + PAD + 22, ty, hov ? WFUi.TX : WFUi.MUTED);
+                    ty += LINE;
+                }
+                hits.add(new int[]{x + PAD, Math.max(viewportTop, visibleTop - 2),
+                        x + w - PAD, Math.min(viewportBottom, visibleBottom - 2), i});
             }
-            hits.add(new int[]{x + PAD, cy - 2, x + w - PAD, cy - 2 + oh, i});
-            cy += oh;
+            contentY += optionH;
+        }
+        g.disableScissor();
+        if (maxScroll > 0) {
+            String hint = "▲▼";
+            g.drawString(font, hint, x + w - PAD - font.width(hint), y + h - PAD - LINE + 1, WFUi.MUTED);
         }
         super.render(g, mx, my, pt);
+        g.pose().popPose();
+        g.disableScissor();
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double delta) {
+        contentScroll = Math.max(0, contentScroll - (int)Math.signum(delta) * LINE * 3);
+        return true;
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        int[] fallback = {MARGIN, Math.max(4, height - 220), Math.max(1, width - MARGIN * 2), Math.min(210, Math.max(1, height - 8))};
+        int[] root = WFUi.interfaceElementBounds("wf_dialogue", "root", width, height, fallback);
+        mx -= root[0]; my -= root[1];
         if (button == 0) {
             for (int[] h : hits) {
                 if (mx >= h[0] && mx < h[2] && my >= h[1] && my < h[3]) { pick(h[4]); return true; }
