@@ -1,7 +1,6 @@
 package dev.worldforge.troops;
 
 import dev.worldforge.people.Character;
-import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.PopulationSimulation;
 
 import java.util.ArrayList;
