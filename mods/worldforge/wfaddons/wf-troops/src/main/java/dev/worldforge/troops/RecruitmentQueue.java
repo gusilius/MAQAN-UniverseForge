@@ -1,0 +1,248 @@
+package dev.worldforge.troops;
+
+import dev.worldforge.mod.Json;
+
+import java.util.*;
+
+/**
+ * Durable training orders for existing settlement residents.
+ * This ledger stores reservations and identity claims only; the settlement stock
+ * and CharacterAuthority remain the authorities for payment and person ownership.
+ */
+public final class RecruitmentQueue {
+    public enum Phase { RESERVED, TRAINING, READY, COMMITTED, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
+
+    public record Order(String id, String buildingId, String ownerId, String unitId,
+                        String candidateCharacterId, String instructorCharacterId,
+                        Map<String, Integer> reservedResources, int reservedGold,
+                        int progressTicks, int requiredTicks, Phase phase) {
+        public Order {
+            id = uuid(id, "order UUID");
+            buildingId = token(buildingId, "building ID");
+            ownerId = required(ownerId, "owner ID", 128);
+            unitId = token(unitId, "unit ID");
+            candidateCharacterId = uuid(candidateCharacterId, "candidate Character UUID");
+            instructorCharacterId = uuid(instructorCharacterId, "instructor Character UUID");
+            reservedResources = positiveMap(reservedResources);
+            if (reservedGold < 0 || progressTicks < 0 || requiredTicks <= 0 || progressTicks > requiredTicks)
+                throw new IllegalArgumentException("invalid recruitment cost or training progress");
+            if (phase == null) throw new IllegalArgumentException("recruitment phase is required");
+            if (phase == Phase.READY && progressTicks != requiredTicks)
+                throw new IllegalArgumentException("ready order must have completed training");
+            if (phase == Phase.TRAINING && progressTicks >= requiredTicks)
+                throw new IllegalArgumentException("completed training must be READY");
+        }
+
+        public boolean holdsCandidate() {
+            return phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
+                    || phase == Phase.BLOCKED_INSTRUCTOR;
+        }
+
+        public boolean terminal() {
+            return phase == Phase.COMMITTED || phase == Phase.CANCELLED || phase == Phase.BLOCKED_CANDIDATE;
+        }
+
+        Order withProgress(int next) {
+            Phase nextPhase = next >= requiredTicks ? Phase.READY : Phase.TRAINING;
+            return copy(next, nextPhase);
+        }
+
+        Order withPhase(Phase next) { return copy(progressTicks, next); }
+
+        private Order copy(int progress, Phase next) {
+            return new Order(id, buildingId, ownerId, unitId, candidateCharacterId, instructorCharacterId,
+                    reservedResources, reservedGold, progress, requiredTicks, next);
+        }
+    }
+
+    public static final int MAX_ORDERS = 20_000;
+    private final Map<String, Order> orders = new LinkedHashMap<>();
+
+    /** Returns false for an exact replay; rejects reused IDs and duplicate active candidates. */
+    public synchronized boolean enqueue(Order order) {
+        Objects.requireNonNull(order, "order");
+        Order old = orders.get(order.id());
+        if (old != null) {
+            if (!old.equals(order)) throw new IllegalStateException("recruitment order ID reused with different payload");
+            return false;
+        }
+        if (orders.size() >= MAX_ORDERS) throw new IllegalStateException("recruitment queue capacity reached");
+        if (order.phase() != Phase.RESERVED) throw new IllegalArgumentException("new order must be RESERVED");
+        if (candidateReserved(order.candidateCharacterId()))
+            throw new IllegalStateException("candidate Character is already reserved by another recruitment order");
+        orders.put(order.id(), order);
+        return true;
+    }
+
+    public synchronized Order get(String id) { return orders.get(id); }
+    public synchronized List<Order> orders() { return List.copyOf(orders.values()); }
+    public synchronized List<Order> activeForBuilding(String buildingId) {
+        return orders.values().stream().filter(o -> o.buildingId().equals(buildingId) && !o.terminal()).toList();
+    }
+    public synchronized boolean candidateReserved(String characterId) {
+        return orders.values().stream().anyMatch(o -> o.candidateCharacterId().equals(characterId) && o.holdsCandidate());
+    }
+
+    public synchronized boolean begin(String id) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.RESERVED) return false;
+        orders.put(id, order.withPhase(Phase.TRAINING));
+        return true;
+    }
+
+    /** Progress is monotonic and capped; duplicate tick/replay cannot over-train an order. */
+    public synchronized boolean advance(String id, int workTicks) {
+        if (workTicks <= 0) return false;
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.TRAINING) return false;
+        int next = (int) Math.min((long) order.requiredTicks(), (long) order.progressTicks() + workTicks);
+        if (next == order.progressTicks()) return false;
+        orders.put(id, order.withProgress(next));
+        return true;
+    }
+
+    public synchronized boolean cancel(String id) {
+        Order order = orders.get(id);
+        if (order == null || order.terminal() || order.phase() == Phase.COMMITTED) return false;
+        orders.put(id, order.withPhase(Phase.CANCELLED));
+        return true;
+    }
+
+    public synchronized int cancelForDeadCandidate(String characterId) {
+        return transitionMatching(o -> o.candidateCharacterId().equals(characterId) && !o.terminal(),
+                Phase.BLOCKED_CANDIDATE);
+    }
+
+    public synchronized int blockForDeadInstructor(String characterId) {
+        return transitionMatching(o -> o.instructorCharacterId().equals(characterId)
+                && (o.phase() == Phase.RESERVED || o.phase() == Phase.TRAINING), Phase.BLOCKED_INSTRUCTOR);
+    }
+
+    public synchronized boolean replaceInstructor(String id, String replacementCharacterId) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.BLOCKED_INSTRUCTOR) return false;
+        String replacement = uuid(replacementCharacterId, "replacement instructor UUID");
+        if (replacement.equals(order.candidateCharacterId())) throw new IllegalArgumentException("candidate cannot instruct itself");
+        orders.put(id, new Order(order.id(), order.buildingId(), order.ownerId(), order.unitId(),
+                order.candidateCharacterId(), replacement, order.reservedResources(), order.reservedGold(),
+                order.progressTicks(), order.requiredTicks(), Phase.TRAINING));
+        return true;
+    }
+
+    /** Commit is an idempotent terminal receipt after the physical troop and Character binding are durable. */
+    public synchronized boolean commit(String id) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.READY) return false;
+        orders.put(id, order.withPhase(Phase.COMMITTED));
+        return true;
+    }
+
+    private int transitionMatching(java.util.function.Predicate<Order> predicate, Phase phase) {
+        int changed = 0;
+        for (Order order : new ArrayList<>(orders.values())) {
+            if (predicate.test(order)) {
+                orders.put(order.id(), order.withPhase(phase));
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    public synchronized String toJson() {
+        List<Object> rows = new ArrayList<>();
+        for (Order o : orders.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", o.id()); row.put("building", o.buildingId()); row.put("owner", o.ownerId());
+            row.put("unit", o.unitId()); row.put("candidate", o.candidateCharacterId());
+            row.put("instructor", o.instructorCharacterId()); row.put("resources", o.reservedResources());
+            row.put("gold", o.reservedGold()); row.put("progress", o.progressTicks());
+            row.put("required", o.requiredTicks()); row.put("phase", o.phase().name());
+            rows.add(row);
+        }
+        return Json.write(Map.of("format", "wf-recruitment-queue/1", "orders", rows));
+    }
+
+    public synchronized void fromJson(String json) {
+        Object parsed = Json.parse(json == null ? "" : json);
+        if (!(parsed instanceof Map<?, ?> root) || !"wf-recruitment-queue/1".equals(root.get("format"))
+                || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
+            throw new IllegalArgumentException("Invalid recruitment queue format");
+        Map<String, Order> restored = new LinkedHashMap<>();
+        Set<String> activeCandidates = new HashSet<>();
+        for (Object value : rows) {
+            if (!(value instanceof Map<?, ?> row)) throw new IllegalArgumentException("Invalid recruitment order");
+            String id = string(row, "id"), building = string(row, "building"), owner = string(row, "owner");
+            String unit = string(row, "unit"), candidate = string(row, "candidate"), instructor = string(row, "instructor");
+            int gold = integer(row, "gold"), progress = integer(row, "progress"), required = integer(row, "required");
+            Phase phase;
+            try { phase = Phase.valueOf(string(row, "phase")); }
+            catch (RuntimeException invalid) { throw new IllegalArgumentException("Invalid recruitment phase", invalid); }
+            Order order = new Order(id, building, owner, unit, candidate, instructor,
+                    integerMap(row.get("resources")), gold, progress, required, phase);
+            if (restored.putIfAbsent(id, order) != null) throw new IllegalArgumentException("Duplicate recruitment order " + id);
+            if (order.holdsCandidate() && !activeCandidates.add(candidate))
+                throw new IllegalArgumentException("Candidate reserved by multiple active recruitment orders: " + candidate);
+        }
+        orders.clear();
+        orders.putAll(restored);
+    }
+
+    private static Map<String, Integer> positiveMap(Map<String, Integer> source) {
+        if (source == null || source.size() > 64) throw new IllegalArgumentException("invalid reserved resources");
+        TreeMap<String, Integer> result = new TreeMap<>();
+        source.forEach((key, amount) -> {
+            String clean = token(key, "resource ID");
+            if (amount == null || amount <= 0) throw new IllegalArgumentException("resource reservation must be positive");
+            result.put(clean, amount);
+        });
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static Map<String, Integer> integerMap(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) throw new IllegalArgumentException("resources must be an object");
+        Map<String, Integer> result = new LinkedHashMap<>();
+        raw.forEach((key, amount) -> {
+            if (!(key instanceof String name) || !(amount instanceof Number number)
+                    || number.doubleValue() != Math.rint(number.doubleValue())
+                    || number.intValue() <= 0) throw new IllegalArgumentException("invalid resource reservation");
+            result.put(name, number.intValue());
+        });
+        return result;
+    }
+
+    private static int integer(Map<?, ?> row, String key) {
+        Object value = row.get(key);
+        if (!(value instanceof Number number) || number.doubleValue() != Math.rint(number.doubleValue())
+                || number.doubleValue() < 0 || number.doubleValue() > Integer.MAX_VALUE)
+            throw new IllegalArgumentException("invalid " + key);
+        return number.intValue();
+    }
+
+    private static String string(Map<?, ?> row, String key) {
+        Object value = row.get(key);
+        if (!(value instanceof String text)) throw new IllegalArgumentException("missing " + key);
+        return text;
+    }
+
+    private static String required(String value, String field, int max) {
+        if (value == null || value.isBlank() || value.trim().length() > max)
+            throw new IllegalArgumentException("invalid " + field);
+        return value.trim();
+    }
+
+    private static String token(String value, String field) {
+        String clean = required(value, field, 128);
+        if (!clean.matches("[A-Za-z0-9_.:-]{1,128}")) throw new IllegalArgumentException("invalid " + field);
+        return clean;
+    }
+
+    private static String uuid(String value, String field) {
+        try {
+            String canonical = UUID.fromString(required(value, field, 36)).toString();
+            if (!canonical.equalsIgnoreCase(value.trim())) throw new IllegalArgumentException("non-canonical " + field);
+            return canonical;
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("invalid " + field, invalid);
+        }
+    }
+}
