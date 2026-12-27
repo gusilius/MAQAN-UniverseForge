@@ -2667,6 +2667,12 @@ public class SettleMod {
         if (characterId == null || characterId.isBlank()) return false;
         refreshWorkerOwnershipIndex();
         refreshMilitaryDepartureIndex();
+        // Crash recovery: the settlement worker departure may already be durable while
+        // the canonical Character duty mutation is still pending. Treat that exact
+        // military departure receipt as success instead of requiring the removed worker
+        // projection to exist a second time.
+        Set<String> previousDepartures = MILITARY_DEPARTURE_COLONIES.get(characterId);
+        if (previousDepartures != null && !previousDepartures.isEmpty()) return true;
         String colonyId = WORKER_COLONY_BY_PERSON.get(characterId);
         Colony colony = colonyId == null ? null : COLONIES.get(colonyId);
         if (colony == null || colony.s == null
