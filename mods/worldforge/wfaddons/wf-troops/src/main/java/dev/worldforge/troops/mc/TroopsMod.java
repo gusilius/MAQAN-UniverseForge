@@ -1505,9 +1505,13 @@ public class TroopsMod {
                     troop.getX(), troop.getZ(), List.of(entityId));
             troop.setSquadId(squad.id);
             if (armyRef != null) {
-                ArmyHierarchy.ArmyNode army = HIERARCHY.ensureArmy(
-                        armyRef, "Армия " + armyRef.armyId(), order.ownerId(), realm);
-                ArmyHierarchy.Corps corps = HIERARCHY.defaultCorps(army.ref);
+                // Never synthesize a second strategic army during recruitment. The caller
+                // must pass a reference to an army already present in the canonical hierarchy.
+                ArmyHierarchy.ArmyNode army = HIERARCHY.army(armyRef);
+                if (army == null || !army.owner.equals(order.ownerId())
+                        || !Objects.equals(army.realm, realm == null ? "" : realm)) return false;
+                troop.armyId = armyRef.armyId();
+                ArmyHierarchy.Corps corps = HIERARCHY.defaultCorps(armyRef);
                 if (!HIERARCHY.assignSquad(corps.id, squad.id, SQUADS)) return false;
             }
         } catch (RuntimeException conflict) {
