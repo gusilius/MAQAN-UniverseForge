@@ -1496,6 +1496,16 @@ public class TroopsMod {
         troop.setNoAi(true);
         if (!assignExistingCharacter(troop, order.candidateCharacterId())) return false;
         troop.deferCharacterBinding = false;
+        // The resident is removed from the settlement worker projection by the existing
+        // military-transfer adapter. Persist that side before acknowledging recruitment;
+        // otherwise a reload could count the same UUID as both worker and soldier.
+        if (ModList.get().isLoaded("wf_settle")
+                && !dev.worldforge.settle.mc.SettleMod.persistActionMutation(server)) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: settlement worker departure for recruitment {} is not durable",
+                    order.id());
+            return false;
+        }
 
         String squadId = "recruit-" + order.id();
         Squads.Squad squad;
