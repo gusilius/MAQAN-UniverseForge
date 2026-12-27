@@ -1420,6 +1420,139 @@ public class TroopsMod {
     }
 
     /**
+     * Finalizes a READY recruitment order into one physical soldier while preserving the
+     * resident's global Character UUID. The caller supplies the authoritative building
+     * spawn position on every retry; no chunk is force-loaded.
+     *
+     * SPAWNING is persisted before entity creation. The physical UUID is deterministic
+     * from the order UUID, so a retry in a loaded chunk can only discover/reuse that body.
+     * The optional ArmyRef must identify an already-existing strategic army in this world.
+     */
+    public static synchronized boolean finalizeRecruitmentOrder(
+            String orderId, ServerLevel level, BlockPos spawnPos, String realm,
+            dev.worldforge.troops.ArmyRef armyRef) {
+        if (orderId == null || level == null || level.isClientSide || spawnPos == null
+                || server == null || actionPersistenceBlocked || militaryLoadFailed
+                || !ModList.get().isLoaded("wf_people") || !level.hasChunkAt(spawnPos)) return false;
+        var order = RECRUITMENT.get(orderId);
+        if (order == null || (order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.READY
+                && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING)) return false;
+        TroopDefs.Unit unit = DEFS.units.get(order.unitId());
+        if (unit == null) return false;
+
+        UUID physicalId = UUID.nameUUIDFromBytes(
+                ("wf-recruitment:" + order.id()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String entityId = physicalId.toString();
+        if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.READY) {
+            if (!RECRUITMENT.stageSpawn(order.id(), entityId)) return false;
+            if (!saveDurably()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: could not persist SPAWNING receipt for recruitment {}", order.id());
+                return false;
+            }
+        } else if (!entityId.equals(RECRUITMENT.spawnEntityId(order.id()))) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: recruitment {} has a conflicting physical UUID receipt", order.id());
+            return false;
+        }
+
+        TroopEntity troop = null;
+        for (ServerLevel candidateLevel : server.getAllLevels()) {
+            Entity found = candidateLevel.getEntity(physicalId);
+            if (found == null) continue;
+            if (!(found instanceof TroopEntity existing)
+                    || !order.candidateCharacterId().equals(existing.characterId)
+                    || !order.unitId().equals(existing.unitId())) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: staged recruitment UUID {} is occupied by a conflicting entity", entityId);
+                return false;
+            }
+            troop = existing;
+            break;
+        }
+
+        if (troop == null) {
+            TroopEntity created = TROOP.get().create(level);
+            if (created == null) return false;
+            created.setUUID(physicalId);
+            created.setCharacterId(order.candidateCharacterId());
+            created.deferCharacterBinding = true;
+            created.setNoAi(true);
+            created.setup(unit, order.ownerId());
+            created.realm = realm == null ? "" : realm;
+            created.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(),
+                    spawnPos.getZ() + 0.5D, 0.0F, 0.0F);
+            created.setPersistenceRequired();
+            if (!level.addFreshEntity(created)) {
+                created.discard();
+                return false;
+            }
+            troop = created;
+        }
+
+        // Existing API deliberately binds only an already-existing Character. It also
+        // removes the civilian worker duty and preserves the pre-military profession.
+        troop.setInvulnerable(true);
+        troop.setNoAi(true);
+        if (!assignExistingCharacter(troop, order.candidateCharacterId())) return false;
+        troop.deferCharacterBinding = false;
+
+        String squadId = "recruit-" + order.id();
+        Squads.Squad squad;
+        try {
+            squad = SQUADS.createWithId(squadId, order.ownerId(),
+                    "Новый отряд · " + unit.name(), realm,
+                    troop.getX(), troop.getZ(), List.of(entityId));
+            troop.setSquadId(squad.id);
+            if (armyRef != null) {
+                ArmyHierarchy.ArmyNode army = HIERARCHY.ensureArmy(
+                        armyRef, "Армия " + armyRef.armyId(), order.ownerId(), realm);
+                ArmyHierarchy.Corps corps = HIERARCHY.defaultCorps(army.ref);
+                if (!HIERARCHY.assignSquad(corps.id, squad.id, SQUADS)) return false;
+            }
+        } catch (RuntimeException conflict) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: could not attach recruitment {} to canonical squad/hierarchy: {}",
+                    order.id(), conflict.toString(), conflict);
+            return false;
+        }
+
+        try (PersonBinding binding = acquirePersonGlobal(order.candidateCharacterId())) {
+            if (binding == null || !binding.character().alive
+                    || !PeopleMod.persistCharacter(binding.character(), server)) return false;
+        } catch (RuntimeException failure) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: could not persist recruited Character {}: {}",
+                    order.candidateCharacterId(), failure.toString(), failure);
+            return false;
+        }
+
+        // Persist both canonical people state and physical entity/squad before the queue
+        // is allowed to release its candidate reservation as COMMITTED.
+        if (!saveDurably() || !server.saveEverything(true, true, true)) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: recruitment {} physical/person state is not yet durable", order.id());
+            return false;
+        }
+        troop.setInvulnerable(false);
+        troop.setNoAi(false);
+        if (!RECRUITMENT.completeSpawn(order.id(), entityId) || !saveDurably()) {
+            troop.setInvulnerable(true);
+            troop.setNoAi(true);
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: recruitment {} could not persist COMMITTED receipt", order.id());
+            return false;
+        }
+        return true;
+    }
+
+    /** Convenience overload for a recruit not yet assigned to a strategic army. */
+    public static synchronized boolean finalizeRecruitmentOrder(
+            String orderId, ServerLevel level, BlockPos spawnPos, String realm) {
+        return finalizeRecruitmentOrder(orderId, level, spawnPos, realm, null);
+    }
+
+    /**
      * Bounded world-wide candidate query over the canonical CharacterAuthority.
      * Identity pages contain UUID references only; each selected Character is leased and
      * released inside this method, so screens cannot pin population records across ticks.
