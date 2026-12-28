@@ -1445,7 +1445,7 @@ public class TroopsMod {
         String entityId = physicalId.toString();
         if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.READY) {
             if (!RECRUITMENT.stageSpawn(order.id(), entityId, level.dimension().location().toString(),
-                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ())) return false;
+                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), realm, armyRef)) return false;
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: could not persist SPAWNING receipt for recruitment {}", order.id());
@@ -1458,11 +1458,17 @@ public class TroopsMod {
                 return false;
             }
             var location = RECRUITMENT.spawnLocation(order.id());
-            if (location == null || !location.dimension().equals(level.dimension().location().toString())
+            var context = RECRUITMENT.spawnContext(order.id());
+            if (location == null || context == null
+                    || !location.dimension().equals(level.dimension().location().toString())
                     || location.x() != spawnPos.getX() || location.y() != spawnPos.getY()
-                    || location.z() != spawnPos.getZ()) {
+                    || location.z() != spawnPos.getZ()
+                    || !context.realm().equals(realm == null ? "" : realm.trim())
+                    || !Objects.equals(context.armyWorldId(), armyRef == null ? "" : armyRef.worldId().toString())
+                    || !Objects.equals(context.armyMapId(), armyRef == null ? "" : armyRef.mapId())
+                    || context.armyId() != (armyRef == null ? 0 : armyRef.armyId())) {
                 actionPersistenceBlocked = true;
-                LOGGER.error("wf_troops: recruitment {} retried with a different spawn location", order.id());
+                LOGGER.error("wf_troops: recruitment {} retried with a different spawn location/context", order.id());
                 return false;
             }
         }
