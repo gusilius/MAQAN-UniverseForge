@@ -229,10 +229,12 @@ public final class RecruitmentQueue {
 
     public synchronized void fromJson(String json) {
         Object parsed = Json.parse(json == null ? "" : json);
-        if (!(parsed instanceof Map<?, ?> root)
-                || !("wf-recruitment-queue/1".equals(root.get("format"))
-                    || "wf-recruitment-queue/2".equals(root.get("format"))
-                    || "wf-recruitment-queue/3".equals(root.get("format")))
+        if (!(parsed instanceof Map<?, ?> root))
+            throw new IllegalArgumentException("Invalid recruitment queue format");
+        Object format = root.get("format");
+        boolean locationAwareFormat = "wf-recruitment-queue/3".equals(format);
+        if (!("wf-recruitment-queue/1".equals(format)
+                || "wf-recruitment-queue/2".equals(format) || locationAwareFormat)
                 || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
             throw new IllegalArgumentException("Invalid recruitment queue format");
         Map<String, Order> restored = new LinkedHashMap<>();
@@ -284,7 +286,10 @@ public final class RecruitmentQueue {
             if ((order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED)
                     && !restoredSpawnIds.containsKey(order.id()))
                 throw new IllegalArgumentException("Missing physical troop receipt for " + order.id());
-            if (order.phase() == Phase.COMMITTED && !restoredLocations.containsKey(order.id()))
+            // v1/v2 did not persist spawn coordinates. Preserve their terminal receipts
+            // without fabricating a location; v3 committed records must be complete.
+            if (locationAwareFormat && order.phase() == Phase.COMMITTED
+                    && !restoredLocations.containsKey(order.id()))
                 throw new IllegalArgumentException("Missing committed recruitment spawn location for " + order.id());
         }
         orders.clear();
