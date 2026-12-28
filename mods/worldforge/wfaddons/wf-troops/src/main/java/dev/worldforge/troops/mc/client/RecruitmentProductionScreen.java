@@ -104,10 +104,6 @@ public final class RecruitmentProductionScreen extends Screen {
         if (!(value instanceof List<?> values)) return List.of();
         return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();
     }
-    private static List<String> stringList(Object value) {
-        if (!(value instanceof List<?> values)) return List.of();
-        return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();
-    }
     private UnitRow selected() { return units.isEmpty() ? null : units.get(Math.floorMod(selectedUnit, units.size())); }
     private ProductRow selectedProduct() { return products.isEmpty() ? null : products.get(Math.floorMod(selectedProduct, products.size())); }
 
