@@ -1311,13 +1311,10 @@
       "role": "cavalry",
       "preferred_building": "camel_stable",
       "compatible_buildings": [
-        "camel_stable",
-        "stable",
-        "village_stable"
+        "camel_stable"
       ],
       "eligible_professions": [
-        "camel_handler",
-        "stablehand"
+        "camel_handler"
       ],
       "staff_profession": "camel_handler",
       "cost": {
