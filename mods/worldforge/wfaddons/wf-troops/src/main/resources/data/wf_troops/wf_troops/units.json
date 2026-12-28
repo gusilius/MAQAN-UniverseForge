@@ -473,7 +473,7 @@
       "feet": "",
       "desc": "Лечит раненых рядом.",
       "heal": 2,
-      "recruitment_building": "barracks",
+      "recruitment_building": "field_infirmary",
       "recruitment_cost": {
         "food": 2,
         "cloth": 1
@@ -791,15 +791,14 @@
       "head": "minecraft:iron_helmet",
       "chest": "minecraft:iron_chestplate",
       "desc": "Поддерживает боевой дух и усиливает соседей.",
-      "recruitment_building": "barracks",
+      "recruitment_building": "command_post",
       "recruitment_cost": {
         "food": 3,
         "wood": 1,
         "iron": 2
       },
       "eligible_professions": [
-        "healer",
-        "priest",
+        "guard",
         "trainer"
       ],
       "required_skills": {},
@@ -827,7 +826,7 @@
       "heal": 2.5,
       "weapon": "minecraft:stick",
       "desc": "Восстанавливает здоровье бойцам своего отряда.",
-      "recruitment_building": "barracks",
+      "recruitment_building": "field_infirmary",
       "recruitment_cost": {
         "food": 3,
         "cloth": 2
