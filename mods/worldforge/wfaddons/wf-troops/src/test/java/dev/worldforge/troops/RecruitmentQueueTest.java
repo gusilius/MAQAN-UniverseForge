@@ -88,7 +88,11 @@ class RecruitmentQueueTest {
         queue.enqueue(order(id, candidate, UUID.randomUUID().toString()));
         assertEquals(1, queue.cancelForDeadCandidate(candidate));
         assertFalse(queue.candidateReserved(candidate));
-        assertEquals(RecruitmentQueue.Phase.BLOCKED_CANDIDATE, queue.get(id).phase());
+        assertEquals(RecruitmentQueue.Phase.REFUND_PENDING, queue.get(id).phase());
+        assertFalse(queue.cancel(id), "dead candidate refund must remain owned by the refund outbox");
+        assertTrue(queue.completeRefund(id));
+        assertFalse(queue.candidateReserved(candidate));
+        assertEquals(RecruitmentQueue.Phase.CANCELLED, queue.get(id).phase());
     }
 
     @Test
