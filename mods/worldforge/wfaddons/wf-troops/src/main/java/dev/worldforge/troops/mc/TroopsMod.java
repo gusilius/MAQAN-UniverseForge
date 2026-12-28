@@ -689,7 +689,16 @@ public class TroopsMod {
         // External vanilla/mod mobs keep their canonical UUID and NBT roster link.
         // Reattach the command goals immediately when a chunk brings the mob back.
         Entity joined = e.getEntity();
-        if (joined instanceof Mob externalMob) ExternalMobController.restore(externalMob);
+        if (joined instanceof Mob externalMob) {
+            ExternalMobController.restore(externalMob);
+            String productionProfileId = externalMob.getPersistentData().getString("wf_production_profile");
+            TroopDefs.EntityProduct productionProfile = productionProfileId.isBlank()
+                    ? null : DEFS.entityProducts.get(productionProfileId);
+            if (productionProfile != null && ModList.get().isLoaded("wf_people")) {
+                dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
+                        externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+            }
+        }
         // Canonical non-troop members keep their domain identity in the saved squad
         // roster. Rebuild the runtime physical-UUID binding whenever a chunk loads.
         if (joined instanceof ServerPlayer) return;
@@ -1661,6 +1670,8 @@ public class TroopsMod {
             editableProfile.put("cost",product.cost()); editableProfile.put("required_ticks",product.requiredTicks());
             editableProfile.put("adapter",product.adapter()); editableProfile.put("behavior_profile",product.behaviorProfile());
             editableProfile.put("add_to_squad",product.addToSquad());
+            editableProfile.put("combat_attributes",product.combatAttributes());
+            editableProfile.put("abilities",product.abilities());
             row.put("profileJson",dev.worldforge.mod.Json.write(editableProfile));
             row.put("attached",site.building().productionProfiles.contains(product.id()));
             row.put("recommended",product.preferredBuilding().equals(buildingType)
@@ -2400,6 +2411,10 @@ public class TroopsMod {
         mob.getPersistentData().putString("wf_production_profile",product.id());
         mob.getPersistentData().putString("wf_production_owner",order.ownerId());
         mob.getPersistentData().putString("wf_production_building",order.buildingId());
+        if (ModList.get().isLoaded("wf_people")) {
+            dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
+                    mob, product.combatAttributes(), product.abilities());
+        }
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
                     || !ExternalMobController.adopt(mob,order.ownerId(),product.role())
