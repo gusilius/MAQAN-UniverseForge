@@ -441,7 +441,24 @@ public class SettleScreen extends Screen {
                 () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
         btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
                 () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
-        int workerY = cycleY + 20;
+        btn(g, ix, cycleY + 19, iw, "Открыть военное производство",
+                done, mx, my,
+                () -> cmd.accept("wftroops production " + s.id + " " + selectedBuildingId),
+                "Открыть каталог подразделений, кандидатов и очередь обучения этого здания. Нужен назначенный инструктор.");
+        int trainerY = cycleY + 38;
+        int trainers = 0;
+        for (Worker candidate : s.workers) {
+            if (candidate.building != selectedBuildingId || "trainer".equals(candidate.workRole())) continue;
+            if (trainerY > top + h - 82 || trainers >= 2) break;
+            final int trainerWorkerId = candidate.id;
+            btn(g, ix, trainerY, iw, "Назначить инструктором: #" + trainerWorkerId + " " + candidate.name,
+                    done, mx, my,
+                    () -> cmd.accept("wfsettle assign " + trainerWorkerId + " " + selectedBuildingId + " trainer"),
+                    "Назначить живого жителя инструктором военного производства.");
+            trainerY += 17;
+            trainers++;
+        }
+        int workerY = trainerY + 2;
         g.drawString(font, "РАБОЧАЯ БРИГАДА · " + s.assigned(selectedBuildingId).size(), ix, workerY, WFUi.GOLD_DIM);
         workerY += 12;
         for (Worker w : s.assigned(selectedBuildingId)) {
