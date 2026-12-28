@@ -1628,6 +1628,7 @@ public class TroopsMod {
                 dev.worldforge.settle.mc.SettleMod.ensureProductionStaffRole(player.getServer(),site,product.id(),product.staffProfession());
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("id",product.id()); row.put("name",product.name()); row.put("entityType",product.entityTypeId());
+            row.put("unitClass",product.unitClass());
             row.put("role",product.role()); row.put("preferredBuilding",product.preferredBuilding());
             row.put("compatibleBuildings",product.compatibleBuildings());
             row.put("staffProfession",product.staffProfession()); row.put("eligibleProfessions",product.eligibleProfessions());
