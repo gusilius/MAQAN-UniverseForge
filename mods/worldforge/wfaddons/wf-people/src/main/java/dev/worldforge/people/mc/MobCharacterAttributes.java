@@ -335,7 +335,7 @@ public final class MobCharacterAttributes {
             String raw = data.getString("wf_people_character_abilities");
             java.util.List<String> abilities = raw.isBlank() ? java.util.List.of()
                     : java.util.Arrays.stream(raw.split(","))
-                            .map(String::trim).filter(value -> !value.isBlank()).limit(16).toList();
+                            .map(String::trim).filter(value -> !value.isBlank()).limit(64).toList();
             applyAbilities(mob, abilities);
         }
         CompoundTag storedCombat = data.getCompound("wf_people_combat_values");
