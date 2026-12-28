@@ -52,6 +52,8 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     public boolean tick(Mob mob, LivingEntity target, String abilityId) {
         ActiveCast active = ACTIVE.get(mob.getUUID());
         if (active != null) return advance(mob, active);
+        if (target == null || !target.isAlive() || target.level() != mob.level()
+                || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return false;
 
         long now = mob.level().getGameTime();
         var data = mob.getPersistentData();
@@ -67,8 +69,12 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                     : data.getDouble("wf_people_mana_max");
             if (mana < manaCost) return false;
 
-            Object magicData = Class.forName(PREFIX + "api.magic.MagicData")
-                    .getConstructor(boolean.class).newInstance(true);
+            Class<?> magicDataClass = Class.forName(PREFIX + "api.magic.MagicData");
+            Object magicData = magicDataClass.getConstructor(boolean.class).newInstance(true);
+            Object synced = Class.forName(PREFIX + "capabilities.magic.SyncedSpellData")
+                    .getConstructor(LivingEntity.class).newInstance(mob);
+            call(magicData, "setSyncedData", Class.forName(PREFIX + "capabilities.magic.SyncedSpellData"), synced);
+            call(magicData, "setMana", float.class, (float) mana);
             if (!Boolean.TRUE.equals(call(spell, "checkPreCastConditions",
                     net.minecraft.world.level.Level.class, int.class, LivingEntity.class,
                     Class.forName(PREFIX + "api.magic.MagicData"), mob.level(), level, mob, magicData))) return false;
