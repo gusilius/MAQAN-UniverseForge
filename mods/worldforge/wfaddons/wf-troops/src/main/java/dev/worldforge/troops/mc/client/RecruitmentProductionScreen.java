@@ -15,7 +15,11 @@ import java.util.Map;
 public final class RecruitmentProductionScreen extends Screen {
     private record UnitRow(String id, String name, String role, String building, String cost) { }
     private record CandidateRow(String id, String name, String profession, int age, int skill) { }
-    private record OrderRow(String id, String unit, String candidate, String phase, int progress, int required) { }
+    private record ProductRow(String id, String name, String entityType, String role, String preferredBuilding,
+                              String staffProfession, String cost, int requiredTicks, String adapter,
+                              String behaviorProfile, boolean addToSquad, boolean recommended, boolean staffAvailable) { }
+    private record OrderRow(String id, String unit, String candidate, String name, String kind,
+                             String entityType, String phase, int progress, int required) { }
 
     private final String colonyId;
     private final int buildingUid;
@@ -23,8 +27,10 @@ public final class RecruitmentProductionScreen extends Screen {
     private final String era;
     private final List<UnitRow> units = new ArrayList<>();
     private final List<CandidateRow> candidates = new ArrayList<>();
+    private final List<ProductRow> products = new ArrayList<>();
     private final List<OrderRow> orders = new ArrayList<>();
     private int selectedUnit;
+    private int selectedProduct;
     private String message = "Выберите подразделение и жителя.";
 
     public RecruitmentProductionScreen(String payload) {
@@ -50,9 +56,18 @@ public final class RecruitmentProductionScreen extends Screen {
                             string(row.get("name")), string(row.get("profession")), integer(row.get("age")),
                             integer(row.get("skill"))));
                 }
+                if (root.get("entityProducts") instanceof List<?> rows) for (Object raw : rows) {
+                    if (raw instanceof Map<?, ?> row) products.add(new ProductRow(string(row.get("id")),
+                            string(row.get("name")), string(row.get("entityType")), string(row.get("role")),
+                            string(row.get("preferredBuilding")), string(row.get("staffProfession"),
+                            string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
+                            string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
+                            Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable"))));
+                }
                 if (root.get("orders") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) orders.add(new OrderRow(string(row.get("id")),
-                            string(row.get("unit")), string(row.get("candidate")), string(row.get("phase")),
+                            string(row.get("unit")), string(row.get("candidate")), string(row.get("name")),
+                            string(row.get("kind")), string(row.get("entityType")), string(row.get("phase")),
                             integer(row.get("progress")), integer(row.get("required"))));
                 }
             }
@@ -70,6 +85,7 @@ public final class RecruitmentProductionScreen extends Screen {
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     private static int integer(Object value) { return value instanceof Number n ? n.intValue() : 0; }
     private UnitRow selected() { return units.isEmpty() ? null : units.get(Math.floorMod(selectedUnit, units.size())); }
+    private ProductRow selectedProduct() { return products.isEmpty() ? null : products.get(Math.floorMod(selectedProduct, products.size())); }
 
     @Override public boolean isPauseScreen() { return false; }
 
@@ -77,40 +93,52 @@ public final class RecruitmentProductionScreen extends Screen {
         clearWidgets();
         int cx = width / 2;
         int left = cx - 190;
-        int top = Math.max(42, height / 2 - 105);
-        addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
+        int top = Math.max(38, height / 2 - 130);
+        addRenderableWidget(Button.builder(Component.literal("◀ Подразделение"), b -> {
             if (!units.isEmpty()) selectedUnit = Math.floorMod(selectedUnit - 1, units.size());
             refresh();
-        }).bounds(left, top + 48, 28, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
+        }).bounds(left, top + 55, 120, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Подразделение ▶"), b -> {
             if (!units.isEmpty()) selectedUnit = Math.floorMod(selectedUnit + 1, units.size());
             refresh();
-        }).bounds(left + 330, top + 48, 28, 20).build());
+        }).bounds(left + 240, top + 55, 120, 20).build());
         UnitRow unit = selected();
+        ProductRow product = selectedProduct();
         if (unit != null) {
-            int rowY = top + 104;
-            for (CandidateRow candidate : candidates.subList(0, Math.min(5, candidates.size()))) {
+            int rowY = top + 105;
+            for (CandidateRow candidate : candidates.subList(0, Math.min(3, candidates.size()))) {
                 final String candidateId = candidate.id();
-                addRenderableWidget(Button.builder(Component.literal("Обучать: " + candidate.name()
-                                + " · " + candidate.profession() + " · " + candidate.age()),
+                addRenderableWidget(Button.builder(Component.literal("Нанять жителя: " + candidate.name()
+                                + " · " + candidate.profession()),
                         b -> ClientViews.command("wftroops production reserve " + colonyId + " "
                                 + buildingUid + " " + unit.id() + " " + candidateId + " " + era))
                         .bounds(left, rowY, 360, 20).build());
-                rowY += 23;
-            }
-            if (candidates.isEmpty()) {
-                addRenderableWidget(Button.builder(Component.literal("Нет подходящих жителей — обновить"),
-                        b -> refresh()).bounds(left, rowY, 360, 20).build());
+                rowY += 22;
             }
         }
-        int orderY = top + 230;
+        addRenderableWidget(Button.builder(Component.literal("◀ Моб"), b -> {
+            if (!products.isEmpty()) selectedProduct = Math.floorMod(selectedProduct - 1, products.size());
+            refresh();
+        }).bounds(left, top + 190, 70, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Моб ▶"), b -> {
+            if (!products.isEmpty()) selectedProduct = Math.floorMod(selectedProduct + 1, products.size());
+            refresh();
+        }).bounds(left + 290, top + 190, 70, 20).build());
+        if (product != null && product.staffAvailable()) {
+            addRenderableWidget(Button.builder(Component.literal("Произвести: " + product.name()),
+                    b -> ClientViews.command("wftroops production entity " + colonyId + " "
+                            + buildingUid + " " + product.id()))
+                    .bounds(left, top + 215, 360, 20).build());
+        }
+        int orderY = top + 255;
         for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
-            if (order.phase().equals("SPAWNING") || order.phase().equals("COMMITTED")) continue;
-            String label = "Отмена · " + order.unit() + " · " + order.phase();
+            if (order.phase().equals("SPAWNING") || order.phase().equals("COMMITTED")
+                    || order.phase().equals("CANCELLED")) continue;
+            String label = "Отменить · " + order.name() + " · " + order.phase();
             addRenderableWidget(Button.builder(Component.literal(label),
                     b -> ClientViews.command("wftroops production cancel " + order.id()))
                     .bounds(left, orderY, 360, 20).build());
-            orderY += 23;
+            orderY += 22;
         }
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left, height - 34, 100, 20).build());
@@ -126,23 +154,37 @@ public final class RecruitmentProductionScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
-        int cx = width / 2, left = cx - 190, top = Math.max(42, height / 2 - 105);
-        g.drawCenteredString(font, "ВОЕННОЕ ПРОИЗВОДСТВО · " + buildingName, cx, top, 0xE8C878);
+        int cx = width / 2, left = cx - 190, top = Math.max(38, height / 2 - 130);
+        g.drawCenteredString(font, "ПРОИЗВОДСТВО · " + buildingName, cx, top, 0xE8C878);
+        g.drawCenteredString(font, "Здание: " + colonyId + " / " + buildingUid + " · " + buildingTypeLabel(), cx, top + 18, 0xB8C8D8);
         UnitRow unit = selected();
-        if (unit == null) g.drawString(font, "Для этого здания нет доступных типов подразделений.", left, top + 25, 0xFF7777);
+        ProductRow product = selectedProduct();
+        g.drawString(font, "ОБУЧЕНИЕ ЖИТЕЛЕЙ · " + units.size(), left, top + 40, 0xE8C878);
+        if (unit == null) g.drawString(font, "Нет обычных подразделений этого типа.", left, top + 80, 0xAAAAAA);
         else {
-            g.drawCenteredString(font, unit.name() + " [" + unit.role() + "]", cx, top + 52, 0xFFFFFF);
-            g.drawCenteredString(font, "Здание: " + unit.building() + " · стоимость: " + unit.cost(), cx, top + 72, 0xB8C8D8);
-            g.drawString(font, "КАНДИДАТЫ · " + candidates.size(), left, top + 92, 0xE8C878);
-            g.drawString(font, "ОЧЕРЕДЬ · " + orders.size(), left, top + 218, 0xE8C878);
-            int y = top + 242;
-            for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
-                g.drawString(font, order.unit() + " · " + order.phase() + " · "
-                        + order.progress() + "/" + order.required(), left, y, 0xD0D0D0);
-                y += 12;
-            }
+            g.drawString(font, unit.name() + " [" + unit.role() + "] · " + unit.cost(), left, top + 82, 0xFFFFFF);
+            g.drawString(font, "Подходящие жители: " + candidates.size(), left, top + 94, 0xB8C8D8);
         }
-        g.drawString(font, message, left, height - 48, 0xB8C8D8);
+        g.drawString(font, "ПРОИЗВОДСТВО МОБОВ · " + products.size(), left, top + 175, 0xE8C878);
+        if (product == null) g.drawString(font, "Нет профилей мобов. Добавьте entity_products в TroopDefs.", left, top + 200, 0xAAAAAA);
+        else {
+            g.drawString(font, product.name() + " · " + product.entityType() + " · " + product.role(), left, top + 210, 0xFFFFFF);
+            g.drawString(font, "Специалист: " + product.staffProfession() + (product.staffAvailable() ? " · назначен" : " · не назначен"),
+                    left, top + 222, product.staffAvailable() ? 0x80D080 : 0xFF7777);
+            g.drawString(font, "Стоимость: " + product.cost() + " · время: " + product.requiredTicks()
+                    + " · адаптер: " + product.adapter(), left, top + 234, 0xB8C8D8);
+            g.drawString(font, product.recommended() ? "Рекомендуемое здание" : "Нестандартное подключение профиля",
+                    left, top + 246, 0xB8C8D8);
+        }
+        g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 280, 0xE8C878);
+        int y = top + 294;
+        for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
+            int pct = order.required() <= 0 ? 0 : Math.max(0, Math.min(100, order.progress() * 100 / order.required()));
+            g.drawString(font, order.name() + " · " + order.phase() + " · " + pct + "%", left, y, 0xD0D0D0);
+            y += 12;
+        }
         super.render(g, mx, my, partialTick);
     }
+
+    private String buildingTypeLabel() { return buildingName; }
 }
