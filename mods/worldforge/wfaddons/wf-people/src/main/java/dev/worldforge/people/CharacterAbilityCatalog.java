@@ -23,7 +23,7 @@ public final class CharacterAbilityCatalog {
                              Map<String, Integer> requiredSkills, String effectSummary,
                              MobExecutor executor) {
         public Definition {
-            if (id == null || !id.matches("[A-Za-z0-9_.:-]{1,96}"))
+            if (id == null || !id.matches("[A-Za-z0-9_./:-]{1,128}"))
                 throw new IllegalArgumentException("invalid ability id");
             name = Objects.requireNonNullElse(name, id);
             description = Objects.requireNonNullElse(description, "");
