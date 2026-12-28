@@ -65,7 +65,7 @@ public final class RecruitmentProductionScreen extends Screen {
                     if (raw instanceof Map<?, ?> row) products.add(new ProductRow(string(row.get("id")),
                             string(row.get("name")), string(row.get("entityType")), string(row.get("role")),
                             string(row.get("preferredBuilding")), string(row.get("staffProfession")),
-                            string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
+                            stringList(row.get("eligibleProfessions")), string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
                             string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
                             Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable")),
                             Boolean.TRUE.equals(row.get("attached"))));
@@ -83,7 +83,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 if (root.get("orders") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) orders.add(new OrderRow(string(row.get("id")),
                             string(row.get("unit")), string(row.get("candidate")), string(row.get("name")),
-                            string(row.get("kind")), string(row.get("entityType")), string(row.get("phase")),
+                            string(row.get("kind")), string(row.get("entityType")), string(row.get("profile")), string(row.get("phase")),
                             integer(row.get("progress")), integer(row.get("required"))));
                 }
             }
