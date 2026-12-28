@@ -38,15 +38,23 @@ class RecruitmentQueueTest {
         restored.fromJson(first.toJson());
         assertEquals(100, restored.get(id).progressTicks());
         String entityId = UUID.randomUUID().toString();
-        assertTrue(restored.stageSpawn(id, entityId));
+        assertTrue(restored.stageSpawn(id, entityId, "minecraft:overworld", 120, 64, -35));
         assertFalse(restored.cancel(id));
         RecruitmentQueue replay = new RecruitmentQueue();
         replay.fromJson(restored.toJson());
         assertEquals(entityId, replay.spawnEntityId(id));
-        assertFalse(replay.stageSpawn(id, UUID.randomUUID().toString()));
+        assertEquals(new RecruitmentQueue.SpawnLocation("minecraft:overworld", 120, 64, -35),
+                replay.spawnLocation(id));
+        assertFalse(replay.stageSpawn(id, UUID.randomUUID().toString(),
+                "minecraft:overworld", 120, 64, -35));
+        assertFalse(replay.stageSpawn(id, entityId, "minecraft:the_nether", 120, 64, -35));
         assertTrue(replay.completeSpawn(id, entityId));
         assertFalse(replay.completeSpawn(id, entityId));
         assertEquals(RecruitmentQueue.Phase.COMMITTED, replay.get(id).phase());
+        RecruitmentQueue committedReload = new RecruitmentQueue();
+        committedReload.fromJson(replay.toJson());
+        assertEquals(RecruitmentQueue.Phase.COMMITTED, committedReload.get(id).phase());
+        assertEquals(replay.spawnLocation(id), committedReload.spawnLocation(id));
     }
 
     @Test
