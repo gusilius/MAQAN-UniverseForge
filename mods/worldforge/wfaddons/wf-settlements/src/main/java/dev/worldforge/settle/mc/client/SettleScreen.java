@@ -441,23 +441,36 @@ public class SettleScreen extends Screen {
                 () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " " + Math.min(86400.0D, (b.unitCycleOverride > 0.0D ? b.unitCycleOverride : b.cycle()) + 5.0D)), "Замедлить выпуск: увеличить цикл на 5 секунд");
         btn(g, ix + (bw + 3) * 2, cycleY, bw, "Сброс цикла", b.unitCycleOverride > 0.0D, mx, my,
                 () -> cmd.accept("wfsettle unitcycle " + selectedBuildingId + " 0"), "Вернуть базовый цикл из определения здания");
+        boolean productionBuildingReady = b.state == Building.State.DONE;
         btn(g, ix, cycleY + 19, iw, "Открыть военное производство",
-                done, mx, my,
+                productionBuildingReady, mx, my,
                 () -> cmd.accept("wftroops production " + s.id + " " + selectedBuildingId),
-                "Открыть каталог подразделений, кандидатов и очередь обучения этого здания. Нужен назначенный инструктор.");
+                "Каталог войск, кандидаты и очередь обучения этого здания.");
         int trainerY = cycleY + 38;
-        int trainers = 0;
+        java.util.List<String> instructorRoles = b.def.jobs.keySet().stream()
+                .filter(role -> java.util.Set.of("trainer", "stablehand", "siege_engineer", "healer").contains(role))
+                .sorted().toList();
+        int trainerRows = 0;
         for (Worker candidate : s.workers) {
-            if ((candidate.building != 0 && candidate.building != selectedBuildingId)
-                    || "trainer".equals(candidate.workRole())) continue;
-            if (trainerY > top + h - 82 || trainers >= 2) break;
+            if (candidate.building != 0 && candidate.building != selectedBuildingId) continue;
+            if (trainerY > top + h - 82 || trainerRows >= 2) break;
             final int trainerWorkerId = candidate.id;
-            btn(g, ix, trainerY, iw, "Назначить инструктором: #" + trainerWorkerId + " " + candidate.name,
-                    done, mx, my,
-                    () -> cmd.accept("wfsettle assign " + trainerWorkerId + " " + selectedBuildingId + " trainer"),
-                    "Назначить свободного жителя или сменить роль работника на инструктора военного производства.");
-            trainerY += 17;
-            trainers++;
+            for (String role : instructorRoles) {
+                if (trainerY > top + h - 82) break;
+                if (role.equals(candidate.workRole())) continue;
+                String roleLabel = switch (role) {
+                    case "stablehand" -> "конюх";
+                    case "siege_engineer" -> "осадный инженер";
+                    case "healer" -> "лекарь";
+                    default -> "инструктор";
+                };
+                btn(g, ix, trainerY, iw, "Назначить " + roleLabel + ": #" + trainerWorkerId,
+                        productionBuildingReady, mx, my,
+                        () -> cmd.accept("wfsettle assign " + trainerWorkerId + " " + selectedBuildingId + " " + role),
+                        "Назначить существующего жителя на профильную роль здания.");
+                trainerY += 17;
+            }
+            trainerRows++;
         }
         int workerY = trainerY + 2;
         g.drawString(font, "РАБОЧАЯ БРИГАДА · " + s.assigned(selectedBuildingId).size(), ix, workerY, WFUi.GOLD_DIM);
