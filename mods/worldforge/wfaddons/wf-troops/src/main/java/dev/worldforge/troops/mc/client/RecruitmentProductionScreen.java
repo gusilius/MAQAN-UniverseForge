@@ -16,7 +16,7 @@ import java.util.Map;
 public final class RecruitmentProductionScreen extends Screen {
     private record UnitRow(String id, String name, String role, String building, String cost) { }
     private record CandidateRow(String id, String name, String profession, int age, int skill) { }
-    private record ProductRow(String id, String name, String entityType, String unitClass, String role, String preferredBuilding,
+    private record ProductRow(String id, String name, String entityType, String unitClass, String role, String preferredBuilding, String profileJson,
                               String staffProfession, List<String> eligibleProfessions, String cost,
                               int requiredTicks, String adapter, String behaviorProfile, boolean addToSquad,
                               boolean recommended, boolean staffAvailable, boolean attached) { }
@@ -65,7 +65,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 if (root.get("entityProducts") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) products.add(new ProductRow(string(row.get("id")),
                             string(row.get("name")), string(row.get("entityType")), string(row.get("unitClass")), string(row.get("role")),
-                            string(row.get("preferredBuilding")), string(row.get("staffProfession")),
+                            string(row.get("preferredBuilding")), string(row.get("profileJson")), string(row.get("staffProfession")),
                             stringList(row.get("eligibleProfessions")), string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
                             string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
                             Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable")),
@@ -198,6 +198,12 @@ public final class RecruitmentProductionScreen extends Screen {
                     .bounds(left, orderY, 360, 18).build());
             orderY += 19;
             if (orderY > height - 44) break;
+        }
+        if (product != null && product.attached()) {
+            addRenderableWidget(Button.builder(Component.literal("Редактировать профиль"), b ->
+                    net.minecraft.client.Minecraft.getInstance().setScreen(
+                            new EntityProductEditorScreen(this,colonyId,buildingUid,product.profileJson())))
+                    .bounds(left + 185, top + 265, 175, 20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("＋ Создать профиль моба"), b ->
                 net.minecraft.client.Minecraft.getInstance().setScreen(
