@@ -172,4 +172,30 @@ class TroopDefsRecruitmentTest {
                 """));
     }
 
+    @Test
+    void bundledForgeProductionProfilesKeepHorseAndCamelFacilitiesSeparate() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/data/wf_troops/wf_troops/units.json")) {
+            assertNotNull(stream);
+            TroopDefs defs = new TroopDefs();
+            defs.load(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(defs.validateEntityProducts().isEmpty(), () -> defs.validateEntityProducts().toString());
+
+            var horse = defs.entityProducts.get("horse_cavalry");
+            var camel = defs.entityProducts.get("camel_cavalry");
+            assertNotNull(horse);
+            assertNotNull(camel);
+            assertEquals("minecraft:horse", horse.entityTypeId());
+            assertEquals("stable", horse.preferredBuilding());
+            assertEquals(Set.of("stable", "village_stable"), horse.compatibleBuildings());
+            assertEquals("stablehand", horse.staffProfession());
+            assertEquals("minecraft:camel", camel.entityTypeId());
+            assertEquals("camel_stable", camel.preferredBuilding());
+            assertTrue(camel.compatibleBuildings().contains("camel_stable"));
+            assertEquals("camel_handler", camel.staffProfession());
+            assertTrue(camel.eligibleProfessions().contains("stablehand"));
+            assertNotEquals(horse.staffProfession(), camel.staffProfession());
+        }
+    }
+
+
 }
