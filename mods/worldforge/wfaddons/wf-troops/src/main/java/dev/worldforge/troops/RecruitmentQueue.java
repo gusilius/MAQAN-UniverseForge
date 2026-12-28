@@ -57,10 +57,20 @@ public final class RecruitmentQueue {
         }
     }
 
+    public record SpawnLocation(String dimension, int x, int y, int z) {
+        public SpawnLocation {
+            dimension = required(dimension, "spawn dimension", 256);
+            if (!dimension.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                throw new IllegalArgumentException("invalid spawn dimension");
+        }
+    }
+
     public static final int MAX_ORDERS = 20_000;
     private final Map<String, Order> orders = new LinkedHashMap<>();
     /** Immutable physical-entity UUID receipt, retained after commit for crash-safe replay. */
     private final Map<String, String> spawnEntityIds = new LinkedHashMap<>();
+    /** Exact world position staged atomically with the physical UUID before entity creation. */
+    private final Map<String, SpawnLocation> spawnLocations = new LinkedHashMap<>();
 
     /** Returns false for an exact replay; rejects reused IDs and duplicate active candidates. */
     public synchronized boolean enqueue(Order order) {
@@ -79,7 +89,7 @@ public final class RecruitmentQueue {
     }
 
     /** Clears world-scoped runtime state before a different save is loaded. */
-    public synchronized void clear() { orders.clear(); spawnEntityIds.clear(); }
+    public synchronized void clear() { orders.clear(); spawnEntityIds.clear(); spawnLocations.clear(); }
 
     public synchronized Order get(String id) { return orders.get(id); }
     public synchronized List<Order> orders() { return List.copyOf(orders.values()); }
@@ -144,17 +154,33 @@ public final class RecruitmentQueue {
      * UUID; callers persist this transition before addFreshEntity so a restart can discover
      * the body instead of creating a duplicate.
      */
-    public synchronized boolean stageSpawn(String id, String entityUuid) {
+    public synchronized boolean stageSpawn(String id, String entityUuid,
+                                             String dimension, int x, int y, int z) {
         Order order = orders.get(id);
         if (order == null) return false;
         String canonical = uuid(entityUuid, "physical troop UUID");
+        SpawnLocation location = new SpawnLocation(dimension, x, y, z);
         String previous = spawnEntityIds.get(id);
-        if (previous != null) return previous.equals(canonical) && order.phase() == Phase.SPAWNING;
+        if (previous != null) return previous.equals(canonical)
+                && location.equals(spawnLocations.get(id)) && order.phase() == Phase.SPAWNING;
         if (order.phase() != Phase.READY) return false;
         spawnEntityIds.put(id, canonical);
+        spawnLocations.put(id, location);
         orders.put(id, order.withPhase(Phase.SPAWNING));
         return true;
     }
+
+    /** Legacy queue-only transition; physical finalization must use the location-aware overload. */
+    @Deprecated
+    public synchronized boolean stageSpawn(String id, String entityUuid) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.READY) return false;
+        spawnEntityIds.put(id, uuid(entityUuid, "physical troop UUID"));
+        orders.put(id, order.withPhase(Phase.SPAWNING));
+        return true;
+    }
+
+    public synchronized SpawnLocation spawnLocation(String id) { return spawnLocations.get(id); }
 
     /** Completes only the exact staged entity after its Character binding and troop snapshot persist. */
     public synchronized boolean completeSpawn(String id, String entityUuid) {
@@ -194,15 +220,19 @@ public final class RecruitmentQueue {
             row.put("required", o.requiredTicks()); row.put("phase", o.phase().name());
             rows.add(row);
         }
-        return Json.write(Map.of("format", "wf-recruitment-queue/2", "orders", rows,
-                "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds)));
+        Map<String, Object> locations = new LinkedHashMap<>();
+        spawnLocations.forEach((id, location) -> locations.put(id, Map.of(
+                "dimension", location.dimension(), "x", location.x(), "y", location.y(), "z", location.z())));
+        return Json.write(Map.of("format", "wf-recruitment-queue/3", "orders", rows,
+                "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds), "spawn_locations", locations));
     }
 
     public synchronized void fromJson(String json) {
         Object parsed = Json.parse(json == null ? "" : json);
         if (!(parsed instanceof Map<?, ?> root)
                 || !("wf-recruitment-queue/1".equals(root.get("format"))
-                    || "wf-recruitment-queue/2".equals(root.get("format")))
+                    || "wf-recruitment-queue/2".equals(root.get("format"))
+                    || "wf-recruitment-queue/3".equals(root.get("format")))
                 || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
             throw new IllegalArgumentException("Invalid recruitment queue format");
         Map<String, Order> restored = new LinkedHashMap<>();
@@ -236,15 +266,33 @@ public final class RecruitmentQueue {
                 restoredSpawnIds.put(orderId, uuid(entityId, "physical troop UUID"));
             });
         }
+        Map<String, SpawnLocation> restoredLocations = new LinkedHashMap<>();
+        Object locationsRaw = root.get("spawn_locations");
+        if (locationsRaw != null) {
+            if (!(locationsRaw instanceof Map<?, ?> locationMap) || locationMap.size() > MAX_ORDERS)
+                throw new IllegalArgumentException("Invalid recruitment spawn locations");
+            locationMap.forEach((key, value) -> {
+                if (!(key instanceof String orderId) || !(value instanceof Map<?, ?> row)
+                        || !restoredSpawnIds.containsKey(orderId))
+                    throw new IllegalArgumentException("Invalid recruitment spawn location");
+                restoredLocations.put(orderId, new SpawnLocation(string(row, "dimension"),
+                        signedInteger(row, "x"), signedInteger(row, "y"),
+                        signedInteger(row, "z")));
+            });
+        }
         for (Order order : restored.values()) {
             if ((order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED)
                     && !restoredSpawnIds.containsKey(order.id()))
                 throw new IllegalArgumentException("Missing physical troop receipt for " + order.id());
+            if (order.phase() == Phase.COMMITTED && !restoredLocations.containsKey(order.id()))
+                throw new IllegalArgumentException("Missing committed recruitment spawn location for " + order.id());
         }
         orders.clear();
         orders.putAll(restored);
         spawnEntityIds.clear();
         spawnEntityIds.putAll(restoredSpawnIds);
+        spawnLocations.clear();
+        spawnLocations.putAll(restoredLocations);
     }
 
     private static Map<String, Integer> positiveMap(Map<String, Integer> source) {
@@ -268,6 +316,14 @@ public final class RecruitmentQueue {
             result.put(name, number.intValue());
         });
         return result;
+    }
+
+    private static int signedInteger(Map<?, ?> row, String key) {
+        Object value = row.get(key);
+        if (!(value instanceof Number number) || number.doubleValue() != Math.rint(number.doubleValue())
+                || number.doubleValue() < Integer.MIN_VALUE || number.doubleValue() > Integer.MAX_VALUE)
+            throw new IllegalArgumentException("invalid " + key);
+        return number.intValue();
     }
 
     private static int integer(Map<?, ?> row, String key) {
