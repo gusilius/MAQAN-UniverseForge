@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.TreeSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Live browser of entity types contributed by every installed Forge mod.
@@ -48,6 +49,14 @@ public final class MobCatalogScreen extends Screen {
     private List<String> capabilityLines = List.of();
     private static final Map<String, MobCompatibilityPacket> SERVER_COMPATIBILITY = new ConcurrentHashMap<>();
     private String requestedCompatibility = "";
+    private final Consumer<String> productionTypeConsumer;
+    private final Screen returnScreen;
+
+    public MobCatalogScreen() { this(null,null); }
+    private MobCatalogScreen(Consumer<String> consumer, Screen returnScreen) {
+        super(Component.literal("Каталог существ установленных модов"));
+        this.productionTypeConsumer=consumer;
+        this.returnScreen=returnScreen;
     public static void acceptCompatibility(MobCompatibilityPacket packet) {
         if (packet == null || packet.entityType().isBlank()) return;
         SERVER_COMPATIBILITY.put(packet.entityType(), packet);
@@ -71,8 +80,7 @@ public final class MobCatalogScreen extends Screen {
             "general", "infantry", "archer", "heavy_infantry", "cavalry", "scout", "support", "siege"
     };
 
-    public MobCatalogScreen() {
-        super(Component.literal("Каталог существ установленных модов"));
+    private void initializeRegistry() {
         for (var type : ForgeRegistries.ENTITY_TYPES.getValues()) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(type);
             if (id == null || id.getPath().equals("player")) continue;
@@ -87,6 +95,10 @@ public final class MobCatalogScreen extends Screen {
         for (Entry entry : all) namespaces.add(entry.modId());
         mods.addAll(namespaces);
         rebuild();
+    }
+
+    public static void openForProduction(Screen parent, Consumer<String> consumer) {
+        Minecraft.getInstance().setScreen(new MobCatalogScreen(consumer,parent));
     }
 
     public static void open(String payload) {
@@ -181,10 +193,26 @@ public final class MobCatalogScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Роль: " + ROLES[roleIndex]), b -> {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ И ВКЛЮЧИТЬ"), b -> create())
+        addRenderableWidget(Button.builder(Component.literal(productionTypeConsumer == null
+                        ? "СОЗДАТЬ И ВКЛЮЧИТЬ" : "ВЫБРАТЬ ЭТОТ MOB"),
+                b -> { if (productionTypeConsumer == null) create(); else selectForProduction(); })
                 .bounds(x + 236, y + 244, 118, 24).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(x + 10, y + 278, 344, 18).build());
+    }
+
+    private void selectForProduction() {
+        if (productionTypeConsumer == null || filtered.isEmpty() || !(preview instanceof Mob)) {
+            message = "Выберите поддерживаемый Mob из реестра Forge.";
+            return;
+        }
+        String id=filtered.get(selected).id().toString();
+        Screen back=returnScreen;
+        Consumer<String> callback=productionTypeConsumer;
+        if (preview != null) preview.discard();
+        preview=null;
+        Minecraft.getInstance().setScreen(back);
+        callback.accept(id);
     }
 
     private void create() {
@@ -278,5 +306,6 @@ public final class MobCatalogScreen extends Screen {
     @Override public void onClose() {
         if (preview != null) preview.discard();
         super.onClose();
+        if (returnScreen != null) Minecraft.getInstance().setScreen(returnScreen);
     }
 }
