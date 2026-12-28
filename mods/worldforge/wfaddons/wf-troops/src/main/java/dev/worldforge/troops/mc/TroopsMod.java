@@ -2050,6 +2050,19 @@ public class TroopsMod {
         return finalizeRecruitmentOrder(orderId, level, spawnPos, realm, null);
     }
 
+    /** Select an existing owner/realm/map-scoped army only when the match is unambiguous. */
+    private static ArmyRef compatibleExistingProductionArmy(ServerLevel level, String owner, String realm) {
+        if (level == null || owner == null || owner.isBlank()) return null;
+        MapData map = EditorManager.dataFor(level);
+        if (map == null || map.name == null || map.name.isBlank()) return null;
+        List<ArmyHierarchy.ArmyNode> matches = HIERARCHY.armies().stream()
+                .filter(army -> owner.equals(army.owner)
+                        && Objects.equals(army.realm, realm == null ? "" : realm)
+                        && army.ref.mapId().equals(map.name))
+                .toList();
+        return matches.size() == 1 ? matches.get(0).ref : null;
+    }
+
     /** Crash-safe physical spawn of the original Forge Mob EntityType. */
     public static synchronized boolean finalizeEntityProductionOrder(
             String orderId, ServerLevel level, BlockPos spawnPos, String realm) {
@@ -2067,9 +2080,12 @@ public class TroopsMod {
         UUID physicalId = UUID.nameUUIDFromBytes(
                 ("wf-entity-production:" + order.id()).getBytes(StandardCharsets.UTF_8));
         String entityId = physicalId.toString();
+        ArmyRef stagedArmy = null;
         if (order.phase() == RecruitmentQueue.Phase.READY) {
+            stagedArmy = product.addToSquad() && "external_mob".equals(product.adapter())
+                    ? compatibleExistingProductionArmy(level,order.ownerId(),realm) : null;
             if (!RECRUITMENT.stageSpawn(order.id(), entityId, level.dimension().location().toString(),
-                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), realm, null)) return false;
+                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), realm, stagedArmy)) return false;
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: could not persist entity SPAWNING receipt for {}", order.id());
@@ -2081,9 +2097,28 @@ public class TroopsMod {
             if (!entityId.equals(RECRUITMENT.spawnEntityId(order.id())) || location == null || context == null
                     || !location.dimension().equals(level.dimension().location().toString())
                     || location.x() != spawnPos.getX() || location.y() != spawnPos.getY() || location.z() != spawnPos.getZ()
-                    || !context.realm().equals(realm == null ? "" : realm.trim()) || context.hasArmy()) {
+                    || !context.realm().equals(realm == null ? "" : realm.trim())) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: entity production {} retried with a conflicting spawn receipt", order.id());
+                return false;
+            }
+        }
+        var savedContext = RECRUITMENT.spawnContext(order.id());
+        ArmyRef stagedArmyRef = null;
+        if (savedContext != null && savedContext.hasArmy()) {
+            try {
+                dev.worldforge.mod.identity.WorldId worldId =
+                        dev.worldforge.mod.identity.WorldId.parse(savedContext.armyWorldId());
+                if (!Objects.equals(worldId,WorldForgeMod.worldId())) return false;
+                stagedArmyRef = new ArmyRef(worldId,savedContext.armyMapId(),savedContext.armyId());
+                ArmyHierarchy.ArmyNode army = HIERARCHY.army(stagedArmyRef);
+                MapData map = EditorManager.dataFor(level);
+                if (army == null || !army.owner.equals(order.ownerId())
+                        || !Objects.equals(army.realm,realm == null ? "" : realm)
+                        || map == null || !map.name.equals(stagedArmyRef.mapId())) return false;
+            } catch (RuntimeException invalidContext) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: entity production {} has invalid saved army context",order.id(),invalidContext);
                 return false;
             }
         }
@@ -2128,6 +2163,13 @@ public class TroopsMod {
                 Squads.Squad squad = SQUADS.createExternalOnlyWithId(squadId,order.ownerId(),
                         product.name(),realm,mob.getX(),mob.getZ());
                 if (!ExternalMobController.enlist(mob,order.ownerId(),squad.id,product.role())) return false;
+                if (stagedArmyRef != null) {
+                    ArmyHierarchy.ArmyNode army = HIERARCHY.army(stagedArmyRef);
+                    if (army == null || !army.owner.equals(order.ownerId())
+                            || !Objects.equals(army.realm,realm == null ? "" : realm)) return false;
+                    ArmyHierarchy.Corps corps = HIERARCHY.defaultCorps(stagedArmyRef);
+                    if (!HIERARCHY.assignSquad(corps.id,squad.id,SQUADS)) return false;
+                }
             }
         }
         if (!saveDurably() || !server.saveEverything(true,true,true)) {
