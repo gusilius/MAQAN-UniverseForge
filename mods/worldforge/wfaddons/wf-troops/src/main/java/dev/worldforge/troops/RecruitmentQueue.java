@@ -149,10 +149,12 @@ public final class RecruitmentQueue {
         Order order = orders.get(id);
         // Once a physical entity UUID has been staged, cancellation could release the
         // resident while a spawned body is waiting for its Character binding to recover.
-        if (order == null || order.terminal() || order.phase() == Phase.PAYMENT_PENDING
-                || order.phase() == Phase.REFUND_PENDING || order.phase() == Phase.SPAWNING
-                || order.phase() == Phase.COMMITTED) return false;
-        orders.put(id, order.withPhase(Phase.REFUND_PENDING));
+        if (order == null || order.terminal() || order.phase() == Phase.REFUND_PENDING
+                || order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED) return false;
+        // A pending payment has no completed debit receipt; cancellation releases the
+        // candidate directly and must not enqueue a stock refund.
+        orders.put(id, order.withPhase(order.phase() == Phase.PAYMENT_PENDING
+                ? Phase.CANCELLED : Phase.REFUND_PENDING));
         return true;
     }
 
