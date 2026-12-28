@@ -202,6 +202,7 @@ public class PeopleMod {
             }
         });
         ENTITIES.register(bus);
+        EpicFightIntegration.install(bus, () -> NPC.get());
         bus.addListener(PeopleMod::onAttributes);
         bus.addListener(PeopleMod::onCommonSetup);
         MinecraftForge.EVENT_BUS.register(this);
