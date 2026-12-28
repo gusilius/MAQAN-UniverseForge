@@ -276,13 +276,16 @@ public final class TroopDefs {
         String behavior = str(raw.get("behavior_profile"), "balanced");
         if (!Set.of("balanced", "aggressive", "defensive", "passive").contains(behavior))
             throw new IllegalArgumentException(id + ": некорректный behavior_profile");
+        Map<String, String> authoredEquipment = equipment(raw.get("equipment"), id);
+        Map<String, List<EnchantmentProfile>> authoredEnchantments = enchantments(raw.get("enchantments"), id);
+        if (!authoredEquipment.keySet().containsAll(authoredEnchantments.keySet()))
+            throw new IllegalArgumentException(id + ": зачарование задано для слота без экипировки");
         entityProducts.put(id, new EntityProduct(id, str(raw.get("name"), id), entityType, unitClass, role,
                 preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
                 combatAttributes(raw.get("combat_attributes"), id),
                 stringSet(raw.get("abilities"), Set.of(), "abilities", id),
-                equipment(raw.get("equipment"), id), enchantments(raw.get("enchantments"), id),
-                effects(raw.get("effects"), id)));
+                authoredEquipment, authoredEnchantments, effects(raw.get("effects"), id)));
     }
 
     public List<String> validateEntityProducts() {
