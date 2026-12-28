@@ -26,6 +26,7 @@ final class ModEntityNpcFactory {
                       String role, String behavior, String rawAttributes, String rawAbilities,
                       String rawSkills, String rawEquipment, String rawCombatStats) {
         if (player == null || player.getServer() == null) return 0;
+        dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         final java.util.UUID uuid;
         try { uuid = java.util.UUID.fromString(rawUuid); }
         catch (RuntimeException invalid) {
@@ -550,6 +551,7 @@ final class ModEntityNpcFactory {
             source.sendFailure(Component.literal("Характеристики должны быть целыми числами от 0 до 20."));
             return 0;
         }
+        dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         String abilityList = rawAbilities == null ? "" : rawAbilities.trim();
         final java.util.List<String> parsedAbilities = new java.util.ArrayList<>();
         if (!abilityList.isBlank() && !abilityList.equalsIgnoreCase("none")) {
