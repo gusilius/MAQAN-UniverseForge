@@ -22,6 +22,7 @@ public final class RecruitmentProductionScreen extends Screen {
     private record StaffRow(int id, String name, String profession, String role, int building) { }
     private record OrderRow(String id, String unit, String candidate, String name, String kind,
                              String entityType, String phase, int progress, int required) { }
+    private record ReadyRow(String uuid, String profile, String name, String entityType, int x, int y, int z) { }
 
     private final String colonyId;
     private final int buildingUid;
@@ -32,6 +33,7 @@ public final class RecruitmentProductionScreen extends Screen {
     private final List<ProductRow> products = new ArrayList<>();
     private final List<OrderRow> orders = new ArrayList<>();
     private final List<StaffRow> staff = new ArrayList<>();
+    private final List<ReadyRow> readyEntities = new ArrayList<>();
     private int selectedUnit;
     private int selectedProduct;
     private String message = "Выберите подразделение и жителя.";
@@ -73,6 +75,11 @@ public final class RecruitmentProductionScreen extends Screen {
                             string(row.get("name")), string(row.get("profession")), string(row.get("role")),
                             integer(row.get("building"))));
                 }
+                if (root.get("readyEntities") instanceof List<?> rows) for (Object raw : rows) {
+                    if (raw instanceof Map<?, ?> row) readyEntities.add(new ReadyRow(string(row.get("uuid")),
+                            string(row.get("profile")), string(row.get("name")), string(row.get("entityType")),
+                            integer(row.get("x")), integer(row.get("y")), integer(row.get("z"))));
+                }
                 if (root.get("orders") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) orders.add(new OrderRow(string(row.get("id")),
                             string(row.get("unit")), string(row.get("candidate")), string(row.get("name")),
@@ -102,7 +109,7 @@ public final class RecruitmentProductionScreen extends Screen {
         clearWidgets();
         int cx = width / 2;
         int left = cx - 190;
-        int top = Math.max(38, height / 2 - 130);
+        int top = Math.max(24, Math.min(48, height / 12));
         addRenderableWidget(Button.builder(Component.literal("◀ Подразделение"), b -> {
             if (!units.isEmpty()) selectedUnit = Math.floorMod(selectedUnit - 1, units.size());
             refresh();
@@ -159,14 +166,15 @@ public final class RecruitmentProductionScreen extends Screen {
             }
         }
         int orderY = top + 305;
-        for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
-            if (order.phase().equals("SPAWNING") || order.phase().equals("COMMITTED")
-                    || order.phase().equals("CANCELLED")) continue;
+        for (OrderRow order : orders) {
+            if (!List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR", "BLOCKED_CANDIDATE")
+                    .contains(order.phase())) continue;
             String label = "Отменить · " + order.name() + " · " + order.phase();
             addRenderableWidget(Button.builder(Component.literal(label),
                     b -> ClientViews.command("wftroops production cancel " + order.id()))
-                    .bounds(left, orderY, 360, 20).build());
-            orderY += 22;
+                    .bounds(left, orderY, 360, 18).build());
+            orderY += 19;
+            if (orderY > height - 44) break;
         }
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left, height - 34, 100, 20).build());
@@ -182,7 +190,7 @@ public final class RecruitmentProductionScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
-        int cx = width / 2, left = cx - 190, top = Math.max(38, height / 2 - 130);
+        int cx = width / 2, left = cx - 190, top = Math.max(24, Math.min(48, height / 12));
         g.drawCenteredString(font, "ПРОИЗВОДСТВО · " + buildingName, cx, top, 0xE8C878);
         g.drawCenteredString(font, "Здание: " + colonyId + " / " + buildingUid + " · " + buildingTypeLabel(), cx, top + 18, 0xB8C8D8);
         UnitRow unit = selected();
@@ -207,10 +215,17 @@ public final class RecruitmentProductionScreen extends Screen {
         }
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 280, 0xE8C878);
         int y = top + 294;
-        for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
+        for (OrderRow order : orders.subList(0, Math.min(3, orders.size()))) {
             int pct = order.required() <= 0 ? 0 : Math.max(0, Math.min(100, order.progress() * 100 / order.required()));
             g.drawString(font, order.name() + " · " + order.phase() + " · " + pct + "%", left, y, 0xD0D0D0);
             y += 12;
+        }
+        g.drawString(font, "ГОТОВЫЕ МОБЫ · " + readyEntities.size(), left, top + 340, 0xE8C878);
+        int readyY = top + 354;
+        for (ReadyRow ready : readyEntities.subList(0, Math.min(2, readyEntities.size()))) {
+            String line = ready.name() + " · " + ready.entityType() + " · " + ready.x() + ", " + ready.y() + ", " + ready.z();
+            g.drawString(font, font.plainSubstrByWidth(line, 360), left, readyY, 0xB8D8B8);
+            readyY += 12;
         }
         super.render(g, mx, my, partialTick);
     }
