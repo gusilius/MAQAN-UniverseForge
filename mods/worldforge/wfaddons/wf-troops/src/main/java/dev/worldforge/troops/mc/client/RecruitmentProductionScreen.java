@@ -100,6 +100,10 @@ public final class RecruitmentProductionScreen extends Screen {
 
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     private static int integer(Object value) { return value instanceof Number n ? n.intValue() : 0; }
+    private static List<String> stringList(Object value) {
+        if (!(value instanceof List<?> values)) return List.of();
+        return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+    }
     private UnitRow selected() { return units.isEmpty() ? null : units.get(Math.floorMod(selectedUnit, units.size())); }
     private ProductRow selectedProduct() { return products.isEmpty() ? null : products.get(Math.floorMod(selectedProduct, products.size())); }
 
@@ -156,11 +160,12 @@ public final class RecruitmentProductionScreen extends Screen {
             for (StaffRow worker : staff) {
                 if (shown >= 2) break;
                 if (worker.building() != 0 && worker.building() != buildingUid) continue;
+                if (!product.eligibleProfessions().contains(worker.profession())) continue;
                 final int workerId = worker.id();
                 addRenderableWidget(Button.builder(Component.literal("Назначить " + worker.name()
                                 + " · " + worker.profession() + " → " + product.staffProfession()),
                         b -> ClientViews.command("wftroops production staffassign " + colonyId + " "
-                                + buildingUid + " " + workerId + " " + product.staffProfession()))
+                                + buildingUid + " " + workerId + " " + product.id()))
                         .bounds(left, staffY, 360, 18).build());
                 staffY += 19; shown++;
             }
@@ -208,8 +213,9 @@ public final class RecruitmentProductionScreen extends Screen {
             g.drawString(font, "Профиль: " + (product.attached() ? "подключён" : "не подключён")
                     + " · специалист: " + product.staffProfession() + (product.staffAvailable() ? " · назначен" : " · не назначен"),
                     left, top + 222, product.staffAvailable() ? 0x80D080 : 0xFF7777);
+            g.drawString(font, "Специалисты: " + String.join(", ",product.eligibleProfessions()), left, top + 234, 0xB8C8D8);
             g.drawString(font, "Стоимость: " + product.cost() + " · время: " + product.requiredTicks()
-                    + " · адаптер: " + product.adapter(), left, top + 234, 0xB8C8D8);
+                    + " · адаптер: " + product.adapter(), left, top + 246, 0xB8C8D8);
             g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
                     left, top + 246, 0xB8C8D8);
         }
