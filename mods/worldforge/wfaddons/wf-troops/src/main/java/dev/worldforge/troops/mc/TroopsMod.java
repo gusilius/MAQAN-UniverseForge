@@ -1453,6 +1453,154 @@ public class TroopsMod {
         }
     }
 
+    private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
+                                                   int buildingUid, String unitId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Производство доступно только игроку")); return 0; }
+        if (!ModList.get().isLoaded("wf_settle") || !ModList.get().isLoaded("wf_people")) {
+            src.sendFailure(Component.literal("Для военного производства нужны wf_settle и wf_people")); return 0;
+        }
+        var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
+        if (site == null) { src.sendFailure(Component.literal("Здание не готово, не принадлежит вам или в нём нет живого инструктора")); return 0; }
+        String buildingType = site.building().def.id;
+        List<Object> units = new ArrayList<>();
+        for (TroopDefs.Unit unit : DEFS.units.values()) {
+            if (!DEFS.recruitmentBuilding(unit).equals(buildingType)) continue;
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id",unit.id()); row.put("name",unit.name()); row.put("role",unit.role());
+            row.put("building",DEFS.recruitmentBuilding(unit)); row.put("cost",DEFS.recruitmentCost(unit).toString());
+            units.add(row);
+        }
+        if (unitId != null && !unitId.isBlank() && DEFS.units.containsKey(unitId)
+                && DEFS.recruitmentBuilding(unitId).equals(buildingType)) {
+            units.removeIf(row -> !unitId.equals(((Map<?,?>)row).get("id")));
+            List<RecruitmentCandidate> page = recruitmentCandidates(unitId, buildingType, "any", 0, 20);
+            List<Object> candidates = new ArrayList<>();
+            for (RecruitmentCandidate person : page) {
+                Map<String,Object> row = new LinkedHashMap<>();
+                row.put("id",person.characterId()); row.put("name",person.name());
+                row.put("profession",person.profession()); row.put("age",person.age()); row.put("skill",person.combatSkill());
+                candidates.add(row);
+            }
+            List<Object> orders = new ArrayList<>();
+            for (var order : RECRUITMENT.activeForBuilding(colonyId + "." + buildingUid)) {
+                Map<String,Object> row = new LinkedHashMap<>();
+                row.put("id",order.id()); row.put("unit",order.unitId()); row.put("candidate",order.candidateCharacterId());
+                row.put("phase",order.phase().name()); row.put("progress",order.progressTicks()); row.put("required",order.requiredTicks());
+                orders.add(row);
+            }
+            Map<String,Object> payload = new LinkedHashMap<>();
+            payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
+            payload.put("buildingName",site.building().def.name); payload.put("era","any");
+            payload.put("units",units); payload.put("candidates",candidates); payload.put("orders",orders);
+            WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
+        } else {
+            Map<String,Object> payload = new LinkedHashMap<>();
+            payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
+            payload.put("buildingName",site.building().def.name); payload.put("era","any");
+            payload.put("units",units); payload.put("candidates",List.of()); payload.put("orders",List.of());
+            WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
+        }
+        return 1;
+    }
+
+    private static int reserveProductionCommand(CommandSourceStack src, String colonyId, int buildingUid,
+                                                String unitId, String candidateId, String era) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        String orderId = createPaidRecruitmentOrder(player,colonyId,buildingUid,unitId,candidateId,era);
+        if (orderId.isBlank()) {
+            src.sendFailure(Component.literal("Заказ не создан: проверьте здание, инструктора, кандидата и склад поселения"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Заказ обучения создан: " + orderId), false);
+        return 1;
+    }
+
+    private static int cancelProductionCommand(CommandSourceStack src, String orderId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        var order = RECRUITMENT.get(orderId);
+        if (order == null || !order.ownerId().equals(player.getUUID().toString())
+                || !cancelRecruitmentOrder(orderId)) {
+            src.sendFailure(Component.literal("Отмена заказа отклонена")); return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Заказ переведён в очередь возврата ресурсов"), false);
+        return 1;
+    }
+
+    /** Idempotent refunds use the settlement's existing treasury receipt API, not an in-memory stock edit. */
+    private static boolean refundRecruitmentOrder(dev.worldforge.troops.RecruitmentQueue.Order order) {
+        if (order == null || order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.REFUND_PENDING
+                || !ModList.get().isLoaded("wf_settle")) return false;
+        int split = order.buildingId().lastIndexOf('.');
+        if (split <= 0) return false;
+        String colonyId = order.buildingId().substring(0,split);
+        var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
+        if (colony == null || colony.s == null) return false;
+        for (var entry : order.reservedResources().entrySet()) {
+            if (!colony.s.addOnce(entry.getKey(),entry.getValue(),"recruitment-refund:"+order.id())) return false;
+        }
+        if (!dev.worldforge.settle.mc.SettleMod.persistActionMutation(server,colony)) return false;
+        if (!RECRUITMENT.completeRefund(order.id()) || !saveDurably()) {
+            actionPersistenceBlocked = true;
+            return false;
+        }
+        return true;
+    }
+
+    private static void processRecruitmentTraining() {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed
+                || !ModList.get().isLoaded("wf_settle")) return;
+        int budget = 4;
+        for (var order : RECRUITMENT.orders()) {
+            if (budget <= 0) break;
+            if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.REFUND_PENDING) {
+                budget--; refundRecruitmentOrder(order); continue;
+            }
+            if (order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.TRAINING
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.RESERVED
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.READY) continue;
+            int split = order.buildingId().lastIndexOf('.');
+            if (split <= 0) continue;
+            String colonyId = order.buildingId().substring(0,split);
+            int uid;
+            try { uid = Integer.parseInt(order.buildingId().substring(split+1)); }
+            catch (NumberFormatException invalid) { continue; }
+            var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
+            if (colony == null || colony.s == null) continue;
+            ServerLevel level = colony.level(server);
+            if (level == null) continue;
+            var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                    level,order.ownerId(),colonyId,uid);
+            if (site == null || !order.instructorCharacterId().equals(
+                    dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site))) {
+                if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.TRAINING
+                        && RECRUITMENT.blockForDeadInstructor(order.instructorCharacterId()) > 0) saveDurably();
+                continue;
+            }
+            budget--;
+            if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.RESERVED) {
+                beginRecruitmentOrder(order.id()); continue;
+            }
+            if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.TRAINING) {
+                advanceRecruitmentOrder(order.id(),10);
+                var updated = RECRUITMENT.get(order.id());
+                if (updated != null && updated.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.READY)
+                    saveDurably();
+            }
+            var ready = RECRUITMENT.get(order.id());
+            if (ready != null && ready.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.READY) {
+                finalizeRecruitmentOrder(ready.id(),level,site.spawn(),
+                        dev.worldforge.settle.mc.SettleMod.realmOf(colony),null);
+            }
+        }
+    }
+
     /** Durable, idempotent transition from RESERVED to TRAINING. */
     public static synchronized boolean beginRecruitmentOrder(String orderId) {
         if (server == null || actionPersistenceBlocked || militaryLoadFailed) return false;
@@ -2668,6 +2816,7 @@ public class TroopsMod {
             TroopController.stepImmediate(server);
         }
         if (ticks % 10 == 0) {
+            processRecruitmentTraining();
             processPendingRecruitmentSpawns();
             // External mobs are processed once per squad inside TroopController.step,
             // alongside native troops, so their shared roster is never advanced twice.
