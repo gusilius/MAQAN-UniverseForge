@@ -147,6 +147,14 @@ public final class RecruitmentQueue {
     public synchronized List<Order> activeForBuilding(String buildingId) {
         return orders.values().stream().filter(o -> o.buildingId().equals(buildingId) && !o.terminal()).toList();
     }
+
+    /** A profile cannot be mutated while a paid or in-flight entity order still depends on it. */
+    public synchronized boolean hasActiveEntityProductOrders(String profileId) {
+        if (profileId == null || profileId.isBlank()) return false;
+        return orders.values().stream().anyMatch(order ->
+                order.productKind() == ProductKind.ENTITY_TYPE
+                        && profileId.equals(order.productionProfileId()) && !order.terminal());
+    }
     public synchronized boolean candidateReserved(String characterId) {
         return characterId != null && !characterId.isBlank() && orders.values().stream()
                 .anyMatch(o -> o.candidateCharacterId().equals(characterId) && o.holdsCandidate());
