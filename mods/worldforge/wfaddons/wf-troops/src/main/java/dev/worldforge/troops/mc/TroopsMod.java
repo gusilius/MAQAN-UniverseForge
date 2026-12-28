@@ -1579,11 +1579,18 @@ public class TroopsMod {
                 try (PersonBinding candidate = acquirePersonGlobal(order.candidateCharacterId())) {
                     candidateAlive = candidate != null && candidate.character() != null && candidate.character().alive;
                 } catch (RuntimeException unavailable) { candidateAlive = false; }
-                if (!candidateAlive) {
+                if (!candidateAlive && order.phase()
+                        != dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING) {
                     RECRUITMENT.cancelForDeadCandidate(order.candidateCharacterId());
-                    if (!saveDurably()) actionPersistenceBlocked = true;
+                    if (!saveDurably()) {
+                        actionPersistenceBlocked = true;
+                        return;
+                    }
                     continue;
                 }
+                // PAYMENT_PENDING must still replay its treasury operation even if the
+                // candidate died: only after the debit receipt is durable can the next
+                // pass move the order into REFUND_PENDING without losing or duplicating funds.
             }
             if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING) {
                 int split = order.buildingId().lastIndexOf('.');
