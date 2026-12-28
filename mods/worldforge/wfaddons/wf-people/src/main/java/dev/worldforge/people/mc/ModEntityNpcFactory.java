@@ -260,12 +260,15 @@ final class ModEntityNpcFactory {
             character.props.put("npc.combat_stats", new java.util.TreeMap<>(combatStats));
             CharacterRegistry.recordCharacterMutation(character);
             MobCharacterAttributes.apply(mob, character);
-            mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", abilities));
+            String abilityProjection = String.join(",", abilities);
+            mob.getPersistentData().putString("wf_people_character_abilities", abilityProjection);
+            mob.getPersistentData().putString("wf_people_external_abilities", abilityProjection);
             if (!PeopleMod.persistCharacter(character, player.getServer())) {
                 character.name = previousName;
                 character.props.clear();
                 character.props.putAll(deepCopyProperties(previousProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", previousAbilityProjection);
+                mob.getPersistentData().putString("wf_people_external_abilities", previousAbilityProjection);
                 CharacterRegistry.recordCharacterMutation(character);
                 MobCharacterAttributes.apply(mob, character);
                 player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения отменены в памяти; повторите сохранение после восстановления хранилища."));
@@ -294,6 +297,7 @@ final class ModEntityNpcFactory {
                 rollbackCharacter.props.clear();
                 rollbackCharacter.props.putAll(deepCopyProperties(rollbackProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", rollbackAbilityProjection);
+                mob.getPersistentData().putString("wf_people_external_abilities", rollbackAbilityProjection);
                 CharacterRegistry.recordCharacterMutation(rollbackCharacter);
                 try {
                     MobCharacterAttributes.apply(mob, rollbackCharacter);
@@ -696,7 +700,9 @@ final class ModEntityNpcFactory {
         MobCharacterAttributes.apply(mob, parsedAttributes);
         MobCharacterAttributes.applyEquipment(mob, character);
         MobCharacterAttributes.applyAbilities(mob, parsedAbilities);
-        mob.getPersistentData().putString("wf_people_character_abilities", String.join(",", parsedAbilities));
+        String abilityProjection = String.join(",", parsedAbilities);
+        mob.getPersistentData().putString("wf_people_character_abilities", abilityProjection);
+        mob.getPersistentData().putString("wf_people_external_abilities", abilityProjection);
         if (!registry.bindEntity(character.id, "npc", mob.getUUID().toString())) {
             character.alive = false;
             CharacterRegistry.recordCharacterMutation(character);
