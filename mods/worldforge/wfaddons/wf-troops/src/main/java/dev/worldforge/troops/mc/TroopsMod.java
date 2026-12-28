@@ -1489,7 +1489,7 @@ public class TroopsMod {
         if (site == null || !site.building().productionProfiles.contains(product.id())
                 || !site.building().productionStaffSlots.containsKey(product.staffProfession())) return "";
         String instructorId = dev.worldforge.settle.mc.SettleMod
-                .recruitmentInstructorGlobalId(site, product.staffProfession());
+                .recruitmentInstructorGlobalId(site, product.staffProfession(), product.eligibleProfessions());
         if (instructorId.isBlank()) return "";
         try (PersonBinding instructor = acquirePersonGlobal(instructorId)) {
             if (instructor == null || instructor.character() == null || !instructor.character().alive) return "";
@@ -1554,14 +1554,15 @@ public class TroopsMod {
             row.put("id",product.id()); row.put("name",product.name()); row.put("entityType",product.entityTypeId());
             row.put("role",product.role()); row.put("preferredBuilding",product.preferredBuilding());
             row.put("compatibleBuildings",product.compatibleBuildings());
-            row.put("staffProfession",product.staffProfession()); row.put("cost",product.cost().toString());
+            row.put("staffProfession",product.staffProfession()); row.put("eligibleProfessions",product.eligibleProfessions());
+            row.put("cost",product.cost().toString());
             row.put("requiredTicks",product.requiredTicks()); row.put("adapter",product.adapter());
             row.put("behaviorProfile",product.behaviorProfile()); row.put("addToSquad",product.addToSquad());
             row.put("attached",site.building().productionProfiles.contains(product.id()));
             row.put("recommended",product.preferredBuilding().equals(buildingType)
                     || product.compatibleBuildings().contains(buildingType));
             row.put("staffAvailable",!dev.worldforge.settle.mc.SettleMod
-                    .recruitmentInstructorGlobalId(site,product.staffProfession()).isBlank());
+                    .recruitmentInstructorGlobalId(site,product.staffProfession(),product.eligibleProfessions()).isBlank());
             entityProducts.add(row);
         }
         List<Object> candidates = new ArrayList<>();
@@ -1637,7 +1638,7 @@ public class TroopsMod {
     }
 
     private static int assignProductionStaffCommand(CommandSourceStack src, String colonyId,
-                                                        int buildingUid, int workerId, String role) {
+                                                        int buildingUid, int workerId, String productId) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
@@ -1650,9 +1651,15 @@ public class TroopsMod {
         }
         var building = colony.s.building(buildingUid);
         var worker = colony.s.worker(workerId);
-        if (building == null || worker == null || building.state != dev.worldforge.settle.Building.State.DONE
-                || !building.productionStaffSlots.containsKey(role)) {
-            src.sendFailure(Component.literal("Здание, житель или профильная роль не найдены"));
+        TroopDefs.EntityProduct product = DEFS.entityProducts.get(productId);
+        String role = product == null ? "" : product.staffProfession();
+        if (building == null || worker == null || product == null
+                || building.state != dev.worldforge.settle.Building.State.DONE
+                || !building.productionProfiles.contains(product.id())
+                || !building.productionStaffSlots.containsKey(role)
+                || !product.eligibleProfessions().contains(worker.permanentProfession())
+                || !worker.canPerform(role)) {
+            src.sendFailure(Component.literal("Этот житель не подходит для профильной должности данного производства"));
             return 0;
         }
         try {
@@ -6106,12 +6113,12 @@ public class TroopsMod {
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
                                                 .then(Commands.argument("worker", IntegerArgumentType.integer(1))
-                                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                        .then(Commands.argument("product", StringArgumentType.word())
                                                                 .executes(ctx -> assignProductionStaffCommand(ctx.getSource(),
                                                                         StringArgumentType.getString(ctx,"colony"),
                                                                         IntegerArgumentType.getInteger(ctx,"building"),
                                                                         IntegerArgumentType.getInteger(ctx,"worker"),
-                                                                        StringArgumentType.getString(ctx,"role"))))))))
+                                                                        StringArgumentType.getString(ctx,"product"))))))))
                         .then(Commands.literal("attach")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
