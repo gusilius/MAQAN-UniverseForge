@@ -59,7 +59,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 if (root.get("entityProducts") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) products.add(new ProductRow(string(row.get("id")),
                             string(row.get("name")), string(row.get("entityType")), string(row.get("role")),
-                            string(row.get("preferredBuilding")), string(row.get("staffProfession"),
+                            string(row.get("preferredBuilding")), string(row.get("staffProfession")),
                             string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
                             string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
                             Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable"))));
