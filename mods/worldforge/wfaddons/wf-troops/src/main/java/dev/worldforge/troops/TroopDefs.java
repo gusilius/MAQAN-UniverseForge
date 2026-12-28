@@ -80,6 +80,19 @@ public final class TroopDefs {
         return Set.copyOf(result);
     }
 
+    private static Set<String> abilitySet(Object raw, String profileId) {
+        if (raw == null) return Set.of();
+        if (!(raw instanceof List<?> values) || values.size() > 64)
+            throw new IllegalArgumentException(profileId + ": abilities должен быть массивом до 64 ID");
+        Set<String> result = new LinkedHashSet<>();
+        for (Object value : values) {
+            if (!(value instanceof String id) || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || id.length() > 128)
+                throw new IllegalArgumentException(profileId + ": некорректный namespaced ability ID");
+            result.add(id);
+        }
+        return Set.copyOf(result);
+    }
+
     private static Map<String, Integer> skillRequirements(Object raw, String unitId) {
         if (raw == null) return Map.of();
         if (!(raw instanceof Map<?, ?> values)) throw new IllegalArgumentException(unitId + ": required_skills должен быть объектом");
@@ -311,7 +324,7 @@ public final class TroopDefs {
                 preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
                 combatAttributes(raw.get("combat_attributes"), id),
-                stringSet(raw.get("abilities"), Set.of(), "abilities", id),
+                abilitySet(raw.get("abilities"), id),
                 authoredEquipment, authoredEnchantments, effects(raw.get("effects"), id),
                 loadoutVariants(raw.get("loadout_variants"), id)));
     }
