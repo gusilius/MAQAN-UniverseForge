@@ -679,7 +679,7 @@ public final class CharacterDevelopment {
         Object value=c.props.get(key);return value==null?fallback:String.valueOf(value);
     }
     private static String id(String value,String field){
-        if(value==null||value.isBlank()||value.length()>96||!value.matches("[A-Za-z0-9_.:-]+"))
+        if(value==null||value.isBlank()||value.length()>128||!value.matches("[A-Za-z0-9_./:-]+"))
             throw new IllegalArgumentException("invalid "+field+" id");
         return value;
     }
