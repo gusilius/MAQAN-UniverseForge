@@ -171,7 +171,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 staffY += 19; shown++;
             }
         }
-        int replacementY = top + 278, replacementsShown = 0;
+        int replacementY = top + 260, replacementsShown = 0;
         for (OrderRow order : orders) {
             if (!"BLOCKED_INSTRUCTOR".equals(order.phase()) || !"ENTITY_TYPE".equals(order.kind())) continue;
             ProductRow blockedProduct = products.stream().filter(p -> p.id().equals(order.profile())).findFirst().orElse(null);
@@ -202,7 +202,7 @@ public final class RecruitmentProductionScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("＋ Создать профиль моба"), b ->
                 net.minecraft.client.Minecraft.getInstance().setScreen(
                         new EntityProductEditorScreen(this,colonyId,buildingUid)))
-                .bounds(left, top + 300, 360, 20).build());
+                .bounds(left, top + 305, 360, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left, height - 34, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
@@ -240,6 +240,23 @@ public final class RecruitmentProductionScreen extends Screen {
                     + " · адаптер: " + product.adapter(), left, top + 246, 0xB8C8D8);
             g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
                     left, top + 258, 0xB8C8D8);
+        }
+        boolean hasBlockedInstructor = orders.stream().anyMatch(order ->
+                "BLOCKED_INSTRUCTOR".equals(order.phase()) && "ENTITY_TYPE".equals(order.kind()));
+        if (!hasBlockedInstructor) {
+            g.drawString(font, "НАЗНАЧЕННЫЕ СПЕЦИАЛИСТЫ · "
+                    + staff.stream().filter(worker -> worker.building() == buildingUid).count(),
+                    left, top + 270, 0xE8C878);
+            int staffLine = top + 282, shownStaff = 0;
+            for (StaffRow worker : staff) {
+                if (worker.building() != buildingUid || shownStaff >= 2) continue;
+                String line = worker.name() + " · " + worker.profession() + " / " + worker.role();
+                g.drawString(font, font.plainSubstrByWidth(line, 360), left, staffLine, 0xB8C8D8);
+                staffLine += 12;
+                shownStaff++;
+            }
+            if (shownStaff == 0)
+                g.drawString(font, "Специалисты ещё не назначены этому зданию.", left, staffLine, 0xFFB08080);
         }
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 325, 0xE8C878);
         int y = top + 339;
