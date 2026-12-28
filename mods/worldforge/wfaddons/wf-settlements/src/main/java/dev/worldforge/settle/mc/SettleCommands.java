@@ -261,6 +261,7 @@ public final class SettleCommands {
                                                             IntegerArgumentType.getInteger(c, "uid"));
                                                     if (building == null) return b.buildFuture();
                                                     java.util.Set<String> roles = new java.util.TreeSet<>(building.def.jobs.keySet());
+                                                    roles.addAll(building.productionStaffSlots.keySet());
                                                     if (building.state == Building.State.BUILDING) roles.add("builder");
                                                     return SharedSuggestionProvider.suggest(roles, b);
                                                 })
