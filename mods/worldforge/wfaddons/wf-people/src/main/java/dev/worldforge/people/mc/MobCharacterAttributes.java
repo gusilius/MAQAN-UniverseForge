@@ -46,7 +46,9 @@ public final class MobCharacterAttributes {
         for (int i = 0; i < attributes.length; i++)
             values[i] = dev.worldforge.people.CharacterStats.value(character, attributes[i]);
         apply(mob, values);
-        applyAbilities(mob, dev.worldforge.people.CharacterDevelopment.abilities(character));
+        java.util.List<String> learnedAbilities = dev.worldforge.people.CharacterDevelopment.abilities(character);
+        applyAbilities(mob, learnedAbilities);
+        persistExternalAbilities(mob, learnedAbilities);
         applyEquipment(mob, character);
         applyCombatProfile(mob, combatProfile(character));
     }
@@ -234,7 +236,17 @@ public final class MobCharacterAttributes {
                                                     java.util.Collection<String> abilities) {
         if (mob == null || mob.level().isClientSide) return;
         applyCombatProfile(mob, attributes == null ? java.util.Map.of() : attributes);
-        applyAbilities(mob, abilities == null ? java.util.List.of() : abilities);
+        java.util.Collection<String> selected = abilities == null ? java.util.List.of() : abilities;
+        applyAbilities(mob, selected);
+        persistExternalAbilities(mob, selected);
+    }
+
+    private static void persistExternalAbilities(Mob mob, java.util.Collection<String> abilities) {
+        if (mob == null || mob.level().isClientSide) return;
+        String encoded = abilities == null ? "" : abilities.stream().filter(java.util.Objects::nonNull)
+                .map(String::trim).filter(id -> id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                .distinct().sorted().limit(64).collect(java.util.stream.Collectors.joining(","));
+        mob.getPersistentData().putString("wf_people_external_abilities", encoded);
     }
 
     private static void install(Mob mob, Attribute attribute, UUID id, String name, double amount) {
