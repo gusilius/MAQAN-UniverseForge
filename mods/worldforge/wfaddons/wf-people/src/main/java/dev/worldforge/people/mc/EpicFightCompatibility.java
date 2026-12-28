@@ -4,27 +4,74 @@ import net.minecraft.world.entity.Mob;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Method;
+import java.util.Set;
 
-/** Soft Epic Fight bridge. Uses Epic Fight's public capability accessor without linking it at compile time. */
+/** Soft Epic Fight bridge. Never links the optional mod from wf-people's class signature. */
 public final class EpicFightCompatibility {
     public enum State { NOT_INSTALLED, PATCHED, NOT_PATCHED, API_UNAVAILABLE }
-    private static final System.Logger LOGGER = System.getLogger(EpicFightCompatibility.class.getName());
-    private EpicFightCompatibility() {}
+    public enum PatchKind { NONE, GLOBAL_STUN_ONLY, HUMANOID_COMBAT, MOB_COMBAT, OTHER }
 
-    public static State state(Mob mob) {
-        if (!ModList.get().isLoaded("epicfight")) return State.NOT_INSTALLED;
-        if (mob == null) return State.API_UNAVAILABLE;
-        try {
-            Class<?> api = Class.forName("yesman.epicfight.world.capabilities.EpicFightCapabilities");
-            Class<?> patch = Class.forName("yesman.epicfight.world.capabilities.entitypatch.EntityPatch");
-            Method getter = api.getMethod("getEntityPatch", net.minecraft.world.entity.Entity.class, Class.class);
-            Object result = getter.invoke(null, mob, patch);
-            return result == null ? State.NOT_PATCHED : State.PATCHED;
-        } catch (ReflectiveOperationException | LinkageError failure) {
-            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight capability API not available: {0}", failure.toString());
-            return State.API_UNAVAILABLE;
+    public record Diagnostic(State state, PatchKind kind, String implementation) {
+        public Diagnostic {
+            implementation = implementation == null ? "" : implementation;
+        }
+        public boolean hasAnimatedHumanoidCombat() { return kind == PatchKind.HUMANOID_COMBAT; }
+        public boolean hasAnyMobCombatPatch() {
+            return kind == PatchKind.HUMANOID_COMBAT || kind == PatchKind.MOB_COMBAT;
         }
     }
 
+    private static final String API = "yesman.epicfight.world.capabilities.EpicFightCapabilities";
+    private static final String ENTITY_PATCH = "yesman.epicfight.world.capabilities.entitypatch.EntityPatch";
+    private static final String HUMANOID_PATCH = "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch";
+    private static final String MOB_PATCH = "yesman.epicfight.world.capabilities.entitypatch.MobPatch";
+    private static final String GLOBAL_PATCH = "yesman.epicfight.world.capabilities.entitypatch.GlobalMobPatch";
+    private static final System.Logger LOGGER = System.getLogger(EpicFightCompatibility.class.getName());
+
+    private EpicFightCompatibility() {}
+
+    public static State state(Mob mob) { return inspect(mob).state(); }
+
+    public static Diagnostic inspect(Mob mob) {
+        if (!ModList.get().isLoaded("epicfight"))
+            return new Diagnostic(State.NOT_INSTALLED, PatchKind.NONE, "");
+        if (mob == null)
+            return new Diagnostic(State.API_UNAVAILABLE, PatchKind.NONE, "");
+        try {
+            ClassLoader loader = EpicFightCompatibility.class.getClassLoader();
+            Class<?> api = Class.forName(API, false, loader);
+            Class<?> patchType = Class.forName(ENTITY_PATCH, false, loader);
+            Method getter = api.getMethod("getEntityPatch", net.minecraft.world.entity.Entity.class, Class.class);
+            Object patch = getter.invoke(null, mob, patchType);
+            if (patch == null)
+                return new Diagnostic(State.NOT_PATCHED, PatchKind.NONE, "");
+            Class<?> humanoid = Class.forName(HUMANOID_PATCH, false, loader);
+            Class<?> mobPatch = Class.forName(MOB_PATCH, false, loader);
+            Class<?> global = Class.forName(GLOBAL_PATCH, false, loader);
+            PatchKind kind = humanoid.isInstance(patch) ? PatchKind.HUMANOID_COMBAT
+                    : mobPatch.isInstance(patch) ? PatchKind.MOB_COMBAT
+                    : global.isInstance(patch) ? PatchKind.GLOBAL_STUN_ONLY
+                    : PatchKind.OTHER;
+            return new Diagnostic(State.PATCHED, kind, patch.getClass().getName());
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight capability API not available: {0}", failure.toString());
+            return new Diagnostic(State.API_UNAVAILABLE, PatchKind.NONE, "");
+        }
+    }
+
+    /** True only when Epic Fight attached its humanoid animation/combat patch, not GlobalMobPatch. */
+    public static boolean hasAnimatedHumanoidCombat(Mob mob) {
+        return inspect(mob).hasAnimatedHumanoidCombat();
+    }
+
     public static boolean isPatched(Mob mob) { return state(mob) == State.PATCHED; }
+
+    /** Package-visible pure classifier used by regression tests and diagnostics. */
+    static PatchKind classifyHierarchy(Set<String> classNames) {
+        if (classNames == null || classNames.isEmpty()) return PatchKind.NONE;
+        if (classNames.contains(HUMANOID_PATCH)) return PatchKind.HUMANOID_COMBAT;
+        if (classNames.contains(MOB_PATCH)) return PatchKind.MOB_COMBAT;
+        if (classNames.contains(GLOBAL_PATCH)) return PatchKind.GLOBAL_STUN_ONLY;
+        return PatchKind.OTHER;
+    }
 }
