@@ -1444,16 +1444,27 @@ public class TroopsMod {
                 ("wf-recruitment:" + order.id()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String entityId = physicalId.toString();
         if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.READY) {
-            if (!RECRUITMENT.stageSpawn(order.id(), entityId)) return false;
+            if (!RECRUITMENT.stageSpawn(order.id(), entityId, level.dimension().location().toString(),
+                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ())) return false;
             if (!saveDurably()) {
                 actionPersistenceBlocked = true;
                 LOGGER.error("wf_troops: could not persist SPAWNING receipt for recruitment {}", order.id());
                 return false;
             }
-        } else if (!entityId.equals(RECRUITMENT.spawnEntityId(order.id()))) {
-            actionPersistenceBlocked = true;
-            LOGGER.error("wf_troops: recruitment {} has a conflicting physical UUID receipt", order.id());
-            return false;
+        } else {
+            if (!entityId.equals(RECRUITMENT.spawnEntityId(order.id()))) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: recruitment {} has a conflicting physical UUID receipt", order.id());
+                return false;
+            }
+            var location = RECRUITMENT.spawnLocation(order.id());
+            if (location == null || !location.dimension().equals(level.dimension().location().toString())
+                    || location.x() != spawnPos.getX() || location.y() != spawnPos.getY()
+                    || location.z() != spawnPos.getZ()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: recruitment {} retried with a different spawn location", order.id());
+                return false;
+            }
         }
 
         TroopEntity troop = null;
@@ -1472,6 +1483,13 @@ public class TroopsMod {
         }
 
         if (troop == null) {
+            // A saved SPAWNING receipt can outlive a crash before entity insertion. Recreate
+            // only in its original dimension and exact block position; never teleport a
+            // partially finalized recruit to whichever building called the retry.
+            var staged = RECRUITMENT.spawnLocation(order.id());
+            if (staged == null || !staged.dimension().equals(level.dimension().location().toString())
+                    || staged.x() != spawnPos.getX() || staged.y() != spawnPos.getY()
+                    || staged.z() != spawnPos.getZ()) return false;
             TroopEntity created = TROOP.get().create(level);
             if (created == null) return false;
             created.setUUID(physicalId);
