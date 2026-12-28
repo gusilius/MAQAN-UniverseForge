@@ -21,7 +21,7 @@ public final class RecruitmentProductionScreen extends Screen {
                               boolean recommended, boolean staffAvailable, boolean attached) { }
     private record StaffRow(int id, String name, String profession, String role, int building) { }
     private record OrderRow(String id, String unit, String candidate, String name, String kind,
-                             String entityType, String phase, int progress, int required) { }
+                             String entityType, String profile, String phase, int progress, int required) { }
     private record ReadyRow(String uuid, String profile, String name, String entityType, int x, int y, int z) { }
 
     private final String colonyId;
@@ -170,7 +170,24 @@ public final class RecruitmentProductionScreen extends Screen {
                 staffY += 19; shown++;
             }
         }
-        int orderY = top + 305;
+        int replacementY = top + 278, replacementsShown = 0;
+        for (OrderRow order : orders) {
+            if (!"BLOCKED_INSTRUCTOR".equals(order.phase()) || !"ENTITY_TYPE".equals(order.kind())) continue;
+            ProductRow blockedProduct = products.stream().filter(p -> p.id().equals(order.profile())).findFirst().orElse(null);
+            if (blockedProduct == null) continue;
+            for (StaffRow worker : staff) {
+                if (replacementsShown >= 2) break;
+                if (!blockedProduct.eligibleProfessions().contains(worker.profession())
+                        || (worker.building() != 0 && worker.building() != buildingUid)) continue;
+                addRenderableWidget(Button.builder(Component.literal("Возобновить · " + worker.name()
+                                + " → " + blockedProduct.staffProfession()),
+                        b -> ClientViews.command("wftroops production instructor " + order.id() + " " + worker.id()))
+                        .bounds(left, replacementY, 360, 18).build());
+                replacementY += 19; replacementsShown++;
+            }
+            if (replacementsShown >= 2) break;
+        }
+        int orderY = top + 325;
         for (OrderRow order : orders) {
             if (!List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR", "BLOCKED_CANDIDATE")
                     .contains(order.phase())) continue;
