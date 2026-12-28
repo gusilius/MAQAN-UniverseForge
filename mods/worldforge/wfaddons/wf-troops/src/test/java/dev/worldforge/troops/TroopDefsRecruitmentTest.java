@@ -157,6 +157,28 @@ class TroopDefsRecruitmentTest {
     }
 
     @Test
+    void bundledForgeProductionProfilesCoverCombatCivilianAndWorkerRoles() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/data/wf_troops/wf_troops/units.json")) {
+            assertNotNull(stream);
+            TroopDefs defs = new TroopDefs();
+            defs.load(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(defs.validateEntityProducts().isEmpty(), () -> defs.validateEntityProducts().toString());
+            assertEquals("melee", defs.entityProducts.get("iron_golem_guard").role());
+            assertEquals("ranged", defs.entityProducts.get("skeleton_archer").role());
+            assertEquals("support", defs.entityProducts.get("witch_alchemist").role());
+            assertEquals("civilian", defs.entityProducts.get("villager_civilian").role());
+            assertEquals("worker", defs.entityProducts.get("allay_worker").role());
+            assertEquals("guard", defs.entityProducts.get("iron_golem_guard").staffProfession());
+            assertEquals("trainer", defs.entityProducts.get("skeleton_archer").staffProfession());
+            assertEquals("alchemist", defs.entityProducts.get("witch_alchemist").staffProfession());
+            assertEquals("laborer", defs.entityProducts.get("villager_civilian").staffProfession());
+            assertEquals("porter", defs.entityProducts.get("allay_worker").staffProfession());
+            assertFalse(defs.entityProducts.get("villager_civilian").addToSquad());
+            assertFalse(defs.entityProducts.get("allay_worker").addToSquad());
+        }
+    }
+
+    @Test
     void rejectsMalformedForgeEntityProductionProfiles() {
         TroopDefs defs = new TroopDefs();
         assertThrows(IllegalArgumentException.class, () -> defs.load("""
