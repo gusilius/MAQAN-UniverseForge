@@ -29,7 +29,8 @@ public final class TroopDefs {
                                 Map<String, Integer> cost, int requiredTicks,
                                 String adapter, String behaviorProfile, boolean addToSquad,
                                 Map<String, Double> combatAttributes, Set<String> abilities,
-                                Map<String, String> equipment, List<EffectProfile> effects) {
+                                Map<String, String> equipment, Map<String, List<EnchantmentProfile>> enchantments,
+                                List<EffectProfile> effects) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
@@ -37,11 +38,15 @@ public final class TroopDefs {
             combatAttributes = Map.copyOf(combatAttributes);
             abilities = Set.copyOf(abilities);
             equipment = Map.copyOf(equipment);
+            Map<String, List<EnchantmentProfile>> enchantmentCopy = new LinkedHashMap<>();
+            enchantments.forEach((slot, values) -> enchantmentCopy.put(slot, List.copyOf(values)));
+            enchantments = Map.copyOf(enchantmentCopy);
             effects = List.copyOf(effects);
         }
     }
 
     public record EffectProfile(String id, int duration, int amplifier) {}
+    public record EnchantmentProfile(String id, int level) {}
 
     public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege", "worker", "civilian", "mount");
     public final Map<String, Unit> units = new LinkedHashMap<>();
@@ -215,6 +220,30 @@ public final class TroopDefs {
         return List.copyOf(result);
     }
 
+    private static Map<String, List<EnchantmentProfile>> enchantments(Object raw, String profileId) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values)) throw new IllegalArgumentException(profileId + ": enchantments должен быть объектом");
+        Set<String> slots = Set.of("mainhand", "offhand", "head", "chest", "legs", "feet");
+        Map<String, List<EnchantmentProfile>> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String slot = String.valueOf(entry.getKey());
+            if (!slots.contains(slot) || !(entry.getValue() instanceof List<?> list) || list.size() > 16)
+                throw new IllegalArgumentException(profileId + ": некорректный слот/список enchantments " + slot);
+            List<EnchantmentProfile> parsed = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (Object value : list) {
+                if (!(value instanceof Map<?, ?> enchantment)) throw new IllegalArgumentException(profileId + ": enchantment должен быть объектом");
+                String id = str(enchantment.get("id"), "");
+                int level = (int) dbl(enchantment.get("level"), 1);
+                if (!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || level < 1 || level > 10 || !seen.add(id))
+                    throw new IllegalArgumentException(profileId + ": некорректное зачарование " + id);
+                parsed.add(new EnchantmentProfile(id, level));
+            }
+            result.put(slot, List.copyOf(parsed));
+        }
+        return Map.copyOf(result);
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -252,7 +281,8 @@ public final class TroopDefs {
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
                 combatAttributes(raw.get("combat_attributes"), id),
                 stringSet(raw.get("abilities"), Set.of(), "abilities", id),
-                equipment(raw.get("equipment"), id), effects(raw.get("effects"), id)));
+                equipment(raw.get("equipment"), id), enchantments(raw.get("enchantments"), id),
+                effects(raw.get("effects"), id)));
     }
 
     public List<String> validateEntityProducts() {
