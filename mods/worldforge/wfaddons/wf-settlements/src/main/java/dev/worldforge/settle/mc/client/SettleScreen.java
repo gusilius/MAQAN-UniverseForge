@@ -1243,7 +1243,9 @@ public class SettleScreen extends Screen {
         @Override protected void init() {
             fields.clear();
             int left = Math.max(12, (width - 360) / 2), y = 38;
-            String[][] defaults = {{"ID", "custom_building"}, {"Название", "Моё здание"}, {"Эпоха (ID; пусто — любая)", ""}};
+            String[][] defaults = {{"ID", "custom_building"}, {"Название", "Моё здание"},
+                    {"Эпоха (ID; пусто — любая)", ""},
+                    {"Профили производства (ID через запятую)", ""}};
             for (String[] entry : defaults) {
                 addRenderableWidget(new StringWidget(left, y - 10, 360, 9, Component.literal(entry[0]), font));
                 EditBox box = new EditBox(font, left, y, 360, 16, Component.literal(entry[0]));
@@ -1299,6 +1301,9 @@ public class SettleScreen extends Screen {
             if (!selectedRace.isBlank()) definition.put("race_compatibility", List.of(selectedRace));
             if (!selectedCulture.isBlank()) definition.put("culture_compatibility", List.of(selectedCulture));
             if (!era.isBlank()) definition.put("era_compatibility", List.of(era));
+            List<String> productionProfiles = java.util.Arrays.stream(fields.get(3).getValue().split("[,;\\s]+"))
+                    .map(String::trim).filter(value -> !value.isBlank()).distinct().toList();
+            if (!productionProfiles.isEmpty()) definition.put("production_profiles", productionProfiles);
             String payload = dev.worldforge.mod.Json.write(Map.of("buildings", Map.of(id, definition)));
             pendingRequest = java.util.UUID.randomUUID().toString().replace("-", "");
             command.accept("wfsettle custombuilding_json " + pendingRequest + " " + payload);
