@@ -157,6 +157,57 @@ class TroopDefsRecruitmentTest {
     }
 
     @Test
+    void entityProductionProfilesLoadBoundedCombatAttributesAndAbilities() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {
+                  "entity_products": [{
+                    "id": "arcane_guard",
+                    "entity_type": "minecraft:zombie",
+                    "role": "melee",
+                    "eligible_professions": ["guard"],
+                    "staff_profession": "guard",
+                    "cost": {"iron": 4},
+                    "combat_attributes": {
+                      "max_health": 60,
+                      "attack_damage": 9,
+                      "armor": 8,
+                      "mana_max": 120,
+                      "mana_regen": 1.5
+                    },
+                    "abilities": ["power_strike", "iron_skin", "swift"]
+                  }]
+                }
+                """);
+        var profile = defs.entityProducts.get("arcane_guard");
+        assertNotNull(profile);
+        assertEquals(60.0D, profile.combatAttributes().get("max_health"));
+        assertEquals(9.0D, profile.combatAttributes().get("attack_damage"));
+        assertEquals(120.0D, profile.combatAttributes().get("mana_max"));
+        assertEquals(Set.of("power_strike", "iron_skin", "swift"), profile.abilities());
+        assertTrue(defs.validateEntityProducts().isEmpty());
+    }
+
+    @Test
+    void entityProductionProfilesRejectUnknownOrUnsafeCombatAttributes() {
+        TroopDefs defs = new TroopDefs();
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"bad_stat","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":1},
+                  "combat_attributes":{"creative_flight":1}
+                }]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"bad_health","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":1},
+                  "combat_attributes":{"max_health":0}
+                }]}
+                """));
+    }
+
+    @Test
     void bundledForgeProductionProfilesCoverCombatCivilianAndWorkerRoles() throws Exception {
         try (var stream = getClass().getResourceAsStream("/data/wf_troops/wf_troops/units.json")) {
             assertNotNull(stream);
