@@ -109,8 +109,8 @@ class TroopDefsRecruitmentTest {
             assertEquals("barracks", defs.recruitmentBuilding("footman"));
             assertEquals("archery_range", defs.recruitmentBuilding("archer"));
             assertEquals("stable", defs.recruitmentBuilding("knight"));
-            assertEquals("field_infirmary", defs.recruitmentBuilding("healer"));
-            assertEquals("command_post", defs.recruitmentBuilding("banner_guard"));
+            assertEquals("hospital", defs.recruitmentBuilding("healer"));
+            assertEquals("militia_camp", defs.recruitmentBuilding("banner_guard"));
             assertEquals("siege_workshop", defs.recruitmentBuilding("catapult"));
             assertTrue(defs.units.values().stream().filter(u -> defs.recruitmentBuilding(u).equals("barracks"))
                     .allMatch(u -> u.role().equals("melee")), "barracks must produce infantry only");
