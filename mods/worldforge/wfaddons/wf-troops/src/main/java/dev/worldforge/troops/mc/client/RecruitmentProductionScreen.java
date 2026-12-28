@@ -17,7 +17,9 @@ public final class RecruitmentProductionScreen extends Screen {
     private record CandidateRow(String id, String name, String profession, int age, int skill) { }
     private record ProductRow(String id, String name, String entityType, String role, String preferredBuilding,
                               String staffProfession, String cost, int requiredTicks, String adapter,
-                              String behaviorProfile, boolean addToSquad, boolean recommended, boolean staffAvailable) { }
+                              String behaviorProfile, boolean addToSquad, boolean recommended, boolean staffAvailable,
+                              boolean attached) { }
+    private record StaffRow(int id, String name, String profession, String role, int building) { }
     private record OrderRow(String id, String unit, String candidate, String name, String kind,
                              String entityType, String phase, int progress, int required) { }
 
@@ -29,6 +31,7 @@ public final class RecruitmentProductionScreen extends Screen {
     private final List<CandidateRow> candidates = new ArrayList<>();
     private final List<ProductRow> products = new ArrayList<>();
     private final List<OrderRow> orders = new ArrayList<>();
+    private final List<StaffRow> staff = new ArrayList<>();
     private int selectedUnit;
     private int selectedProduct;
     private String message = "Выберите подразделение и жителя.";
@@ -62,7 +65,13 @@ public final class RecruitmentProductionScreen extends Screen {
                             string(row.get("preferredBuilding")), string(row.get("staffProfession")),
                             string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
                             string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
-                            Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable"))));
+                            Boolean.TRUE.equals(row.get("recommended")), Boolean.TRUE.equals(row.get("staffAvailable")),
+                            Boolean.TRUE.equals(row.get("attached"))));
+                }
+                if (root.get("staff") instanceof List<?> rows) for (Object raw : rows) {
+                    if (raw instanceof Map<?, ?> row) staff.add(new StaffRow(integer(row.get("id")),
+                            string(row.get("name")), string(row.get("profession")), string(row.get("role")),
+                            integer(row.get("building"))));
                 }
                 if (root.get("orders") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) orders.add(new OrderRow(string(row.get("id")),
@@ -124,11 +133,30 @@ public final class RecruitmentProductionScreen extends Screen {
             if (!products.isEmpty()) selectedProduct = Math.floorMod(selectedProduct + 1, products.size());
             refresh();
         }).bounds(left + 290, top + 190, 70, 20).build());
-        if (product != null && product.staffAvailable()) {
+        if (product != null && !product.attached()) {
+            addRenderableWidget(Button.builder(Component.literal("Подключить профиль: " + product.name()),
+                    b -> ClientViews.command("wftroops production attach " + colonyId + " "
+                            + buildingUid + " " + product.id()))
+                    .bounds(left, top + 215, 360, 20).build());
+        } else if (product != null && product.staffAvailable()) {
             addRenderableWidget(Button.builder(Component.literal("Произвести: " + product.name()),
                     b -> ClientViews.command("wftroops production entity " + colonyId + " "
                             + buildingUid + " " + product.id()))
                     .bounds(left, top + 215, 360, 20).build());
+        }
+        if (product != null && product.attached() && !product.staffAvailable()) {
+            int staffY = top + 238, shown = 0;
+            for (StaffRow worker : staff) {
+                if (shown >= 2) break;
+                if (worker.building() != 0 && worker.building() != buildingUid) continue;
+                final int workerId = worker.id();
+                addRenderableWidget(Button.builder(Component.literal("Назначить " + worker.name()
+                                + " · " + worker.profession() + " → " + product.staffProfession()),
+                        b -> ClientViews.command("wftroops production staffassign " + colonyId + " "
+                                + buildingUid + " " + workerId + " " + product.staffProfession()))
+                        .bounds(left, staffY, 360, 18).build());
+                staffY += 19; shown++;
+            }
         }
         int orderY = top + 255;
         for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
@@ -169,11 +197,12 @@ public final class RecruitmentProductionScreen extends Screen {
         if (product == null) g.drawString(font, "Нет профилей мобов. Добавьте entity_products в TroopDefs.", left, top + 200, 0xAAAAAA);
         else {
             g.drawString(font, product.name() + " · " + product.entityType() + " · " + product.role(), left, top + 210, 0xFFFFFF);
-            g.drawString(font, "Специалист: " + product.staffProfession() + (product.staffAvailable() ? " · назначен" : " · не назначен"),
+            g.drawString(font, "Профиль: " + (product.attached() ? "подключён" : "не подключён")
+                    + " · специалист: " + product.staffProfession() + (product.staffAvailable() ? " · назначен" : " · не назначен"),
                     left, top + 222, product.staffAvailable() ? 0x80D080 : 0xFF7777);
             g.drawString(font, "Стоимость: " + product.cost() + " · время: " + product.requiredTicks()
                     + " · адаптер: " + product.adapter(), left, top + 234, 0xB8C8D8);
-            g.drawString(font, product.recommended() ? "Рекомендуемое здание" : "Нестандартное подключение профиля",
+            g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
                     left, top + 246, 0xB8C8D8);
         }
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 280, 0xE8C878);
