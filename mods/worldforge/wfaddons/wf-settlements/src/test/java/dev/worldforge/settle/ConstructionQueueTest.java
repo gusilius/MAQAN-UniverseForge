@@ -79,6 +79,7 @@ class ConstructionQueueTest {
                 """);
         Settlement settlement = new Settlement("production-test", "Тест", defs);
         Building building = settlement.place("custom_desert_hall", 0, 0);
+        building.state = Building.State.DONE;
         building.productionStaffSlots.put("camel_handler", 1);
         assertTrue(building.productionProfiles.contains("camel_cavalry"));
 
