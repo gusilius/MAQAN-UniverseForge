@@ -36,7 +36,9 @@ public final class EntityProductEditorScreen extends Screen {
             {"behavior_profile","Поведение (balanced/aggressive/defensive/passive)","balanced"},
             {"add_to_squad","Добавить в отряд (true/false)","true"},
             {"combat_attributes","Боевые параметры key:value (max_health:40,attack_damage:8,armor:4,mana_max:100,mana_regen:1)","max_health:40,attack_damage:8,armor:4"},
-            {"abilities","Способности через запятую (power_strike,iron_skin,swift,vitality)","power_strike"}
+            {"abilities","Способности через запятую (power_strike,iron_skin,swift,vitality)","power_strike"},
+            {"equipment","Экипировка slot:item через запятую","mainhand:minecraft:iron_sword,head:minecraft:iron_helmet"},
+            {"effects","Эффекты id:duration:amplifier через запятую","minecraft:strength:1200:0"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -74,9 +76,9 @@ public final class EntityProductEditorScreen extends Screen {
                 MobCatalogScreen.openForProduction(this,id -> {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
-                })).bounds(left,top+9*rowHeight+8,270,20).build());
+                })).bounds(left,top+10*rowHeight+8,270,20).build());
         addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
-                .bounds(left,top+9*rowHeight+32,270,20).build());
+                .bounds(left,top+10*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
                 .bounds(left+278,top+9*rowHeight+32,102,20).build());
     }
@@ -107,6 +109,28 @@ public final class EntityProductEditorScreen extends Screen {
             }
             profile.put("combat_attributes",combatAttributes);
             profile.put("abilities",tokens(value("abilities")));
+            Map<String,String> equipment=new LinkedHashMap<>();
+            for(String token:value("equipment").split("[,;]")) {
+                if(token.isBlank()) continue;
+                String[] pair=token.trim().split(":",2);
+                if(pair.length!=2 || !pair[0].matches("mainhand|offhand|head|chest|legs|feet")
+                        || !pair[1].matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                    throw new IllegalArgumentException("Экипировка: slot:item, например mainhand:minecraft:iron_sword");
+                equipment.put(pair[0],pair[1]);
+            }
+            profile.put("equipment",equipment);
+            List<Map<String,Object>> effects=new ArrayList<>();
+            for(String token:value("effects").split("[,;]")) {
+                if(token.isBlank()) continue;
+                String[] parts=token.trim().split(":");
+                if(parts.length!=5) throw new IllegalArgumentException("Эффект: namespace:id:duration:amplifier");
+                String effectId=parts[0]+":"+parts[1];
+                int duration=Integer.parseInt(parts[2]), amplifier=Integer.parseInt(parts[3]);
+                if(duration<1 || duration>72000 || amplifier<0 || amplifier>10)
+                    throw new IllegalArgumentException("Длительность эффекта 1..72000, усиление 0..10");
+                effects.add(Map.of("id",effectId,"duration",duration,"amplifier",amplifier));
+            }
+            profile.put("effects",effects);
             int duration=Integer.parseInt(value("required_ticks"));
             if(duration<1 || duration>20_000_000) throw new IllegalArgumentException("Время производства должно быть от 1 до 20000000 тиков");
             profile.put("required_ticks",duration);
@@ -160,7 +184,7 @@ public final class EntityProductEditorScreen extends Screen {
             int col=i%2,row=i/2;
             g.drawString(font,FIELD_DATA[i][1],left+col*194,top+row*31,0xD8D8D8);
         }
-        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+8*31+3,0xAFC7D8);
+        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+9*31+3,0xAFC7D8);
         if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+9*31-4,0xFF7777);
         super.render(g,mouseX,mouseY,partialTick);
     }
