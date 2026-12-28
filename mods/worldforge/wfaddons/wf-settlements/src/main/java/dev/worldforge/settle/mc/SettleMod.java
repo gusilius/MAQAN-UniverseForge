@@ -1166,8 +1166,8 @@ public class SettleMod {
 
     /** Ensure a definition-default profile has its per-instance specialist slot. */
     public static synchronized boolean ensureProductionStaffRole(
-            RecruitmentSite site, String profileId, String staffRole) {
-        if (site == null || site.colony() == null || site.building() == null
+            MinecraftServer server, RecruitmentSite site, String profileId, String staffRole) {
+        if (server == null || site == null || site.colony() == null || site.building() == null
                 || !site.building().productionProfiles.contains(profileId)
                 || staffRole == null || !staffRole.matches("[a-z0-9_.:-]{1,64}")) return false;
         Integer old = site.building().productionStaffSlots.put(staffRole,
