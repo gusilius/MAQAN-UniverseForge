@@ -231,6 +231,26 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void profileCannotBeMutatedWhileEntityOrderIsActiveButCanAfterCommit() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "stable-7", "owner-7",
+                "horse_cavalry", "minecraft:horse", "horse_cavalry", instructor,
+                Map.of("food", 4, "leather", 2), 0, 20, RecruitmentQueue.Phase.RESERVED);
+        assertTrue(queue.enqueue(order));
+        assertTrue(queue.hasActiveEntityProductOrders("horse_cavalry"));
+        assertFalse(queue.hasActiveEntityProductOrders("camel_cavalry"));
+        assertTrue(queue.begin(id));
+        assertTrue(queue.advance(id, 20));
+        String physicalUuid = UUID.nameUUIDFromBytes(
+                ("wf-entity-production:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        assertTrue(queue.stageSpawn(id, physicalUuid, "minecraft:overworld", 0, 64, 0, "", null));
+        assertTrue(queue.completeSpawn(id, physicalUuid));
+        assertFalse(queue.hasActiveEntityProductOrders("horse_cavalry"));
+    }
+
+    @Test
     void entityProductionCancellationUsesRefundOutboxAndPersistsAcrossRestart() {
         RecruitmentQueue queue = new RecruitmentQueue();
         String id = UUID.randomUUID().toString();
