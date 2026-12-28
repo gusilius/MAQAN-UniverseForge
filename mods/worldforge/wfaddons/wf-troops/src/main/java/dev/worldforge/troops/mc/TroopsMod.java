@@ -1549,7 +1549,7 @@ public class TroopsMod {
                         product.id(),product.staffProfession());
             }
             if (site.building().productionProfiles.contains(product.id()))
-                dev.worldforge.settle.mc.SettleMod.ensureProductionStaffRole(site,product.id(),product.staffProfession());
+                dev.worldforge.settle.mc.SettleMod.ensureProductionStaffRole(player.getServer(),site,product.id(),product.staffProfession());
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("id",product.id()); row.put("name",product.name()); row.put("entityType",product.entityTypeId());
             row.put("role",product.role()); row.put("preferredBuilding",product.preferredBuilding());
