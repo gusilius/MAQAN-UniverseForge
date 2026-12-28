@@ -1156,12 +1156,18 @@ public class SettleMod {
                 || staffRole == null || !staffRole.matches("[a-z0-9_.:-]{1,64}")) return false;
         RecruitmentSite site = recruitmentSiteByUid(player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
         if (site == null || !site.colony().owner.equals(player.getUUID().toString())) return false;
-        boolean changed = site.building().productionProfiles.add(profileId);
-        Integer oldSlots = site.building().productionStaffSlots.put(staffRole,
-                Math.max(1, site.building().productionStaffSlots.getOrDefault(staffRole, 0)));
-        changed |= oldSlots == null || oldSlots < 1;
-        if (!changed) return true;
-        return persistActionMutation(player.getServer(), site.colony());
+        boolean profileAdded = site.building().productionProfiles.add(profileId);
+        Integer oldSlots = site.building().productionStaffSlots.get(staffRole);
+        boolean slotChanged = oldSlots == null || oldSlots < 1;
+        if (slotChanged) site.building().productionStaffSlots.put(staffRole, 1);
+        if (!profileAdded && !slotChanged) return true;
+        if (persistActionMutation(player.getServer(), site.colony())) return true;
+        // Keep the live projection consistent with the durable save: a failed checkpoint
+        // must not expose a profile/slot that will disappear after a restart.
+        if (profileAdded) site.building().productionProfiles.remove(profileId);
+        if (oldSlots == null) site.building().productionStaffSlots.remove(staffRole);
+        else site.building().productionStaffSlots.put(staffRole, oldSlots);
+        return false;
     }
 
     /** Ensure a definition-default profile has its per-instance specialist slot. */
@@ -1170,10 +1176,13 @@ public class SettleMod {
         if (server == null || site == null || site.colony() == null || site.building() == null
                 || !site.building().productionProfiles.contains(profileId)
                 || staffRole == null || !staffRole.matches("[a-z0-9_.:-]{1,64}")) return false;
-        Integer old = site.building().productionStaffSlots.put(staffRole,
-                Math.max(1, site.building().productionStaffSlots.getOrDefault(staffRole, 0)));
+        Integer old = site.building().productionStaffSlots.get(staffRole);
         if (old != null && old >= 1) return true;
-        return persistActionMutation(server, site.colony());
+        site.building().productionStaffSlots.put(staffRole, 1);
+        if (persistActionMutation(server, site.colony())) return true;
+        if (old == null) site.building().productionStaffSlots.remove(staffRole);
+        else site.building().productionStaffSlots.put(staffRole, old);
+        return false;
     }
 
     /** Returns the canonical UUID of a living instructor assigned to the requested building role. */
