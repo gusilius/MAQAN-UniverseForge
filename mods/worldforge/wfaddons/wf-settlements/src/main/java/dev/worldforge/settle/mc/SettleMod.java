@@ -1147,6 +1147,35 @@ public class SettleMod {
         return new RecruitmentSite(colony, building, colony.workPoint(level, building));
     }
 
+    /** Attach a reusable troop production profile to one exact owned physical building. */
+    public static synchronized boolean attachProductionProfile(
+            net.minecraft.server.level.ServerPlayer player, String colonyId, int buildingUid,
+            String profileId, String staffRole) {
+        if (player == null || player.isRemoved() || actionsBlocked()
+                || profileId == null || !profileId.matches("[a-z0-9_.-]{1,64}")
+                || staffRole == null || !staffRole.matches("[a-z0-9_.:-]{1,64}")) return false;
+        RecruitmentSite site = recruitmentSiteByUid(player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
+        if (site == null || !site.colony().owner.equals(player.getUUID().toString())) return false;
+        boolean changed = site.building().productionProfiles.add(profileId);
+        Integer oldSlots = site.building().productionStaffSlots.put(staffRole,
+                Math.max(1, site.building().productionStaffSlots.getOrDefault(staffRole, 0)));
+        changed |= oldSlots == null || oldSlots < 1;
+        if (!changed) return true;
+        return persistActionMutation(player.getServer(), site.colony());
+    }
+
+    /** Ensure a definition-default profile has its per-instance specialist slot. */
+    public static synchronized boolean ensureProductionStaffRole(
+            RecruitmentSite site, String profileId, String staffRole) {
+        if (site == null || site.colony() == null || site.building() == null
+                || !site.building().productionProfiles.contains(profileId)
+                || staffRole == null || !staffRole.matches("[a-z0-9_.:-]{1,64}")) return false;
+        Integer old = site.building().productionStaffSlots.put(staffRole,
+                Math.max(1, site.building().productionStaffSlots.getOrDefault(staffRole, 0)));
+        if (old != null && old >= 1) return true;
+        return persistActionMutation(server, site.colony());
+    }
+
     /** Returns the canonical UUID of a living instructor assigned to the requested building role. */
     public static String recruitmentInstructorGlobalId(RecruitmentSite site, String requiredRole) {
         if (site == null || site.colony() == null || site.building() == null
