@@ -1465,17 +1465,70 @@ public class TroopsMod {
         }
     }
 
+    /** Creates an entity-type production order through the same durable payment and recruitment queue. */
+    public static synchronized String createPaidEntityProductionOrder(
+            ServerPlayer player, String colonyId, int buildingUid, String productId) {
+        if (player == null || player.isRemoved() || actionPersistenceBlocked || militaryLoadFailed
+                || server == null || !ModList.get().isLoaded("wf_settle") || !ModList.get().isLoaded("wf_people")) return "";
+        TroopDefs.EntityProduct product = DEFS.entityProducts.get(productId);
+        if (product == null || !Set.of("none", "external_mob").contains(product.adapter())
+                || (product.addToSquad() && !product.adapter().equals("external_mob"))) return "";
+        ResourceLocation entityKey = ResourceLocation.tryParse(product.entityTypeId());
+        EntityType<?> entityType = entityKey == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(entityKey);
+        if (entityType == null || !product.entityTypeId().equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(entityType))))
+            return "";
+        Entity preview = entityType.create(player.serverLevel());
+        if (!(preview instanceof Mob)) {
+            if (preview != null) preview.discard();
+            return "";
+        }
+        preview.discard();
+        var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
+        if (site == null || !site.building().def.jobs.containsKey(product.staffProfession())) return "";
+        String instructorId = dev.worldforge.settle.mc.SettleMod
+                .recruitmentInstructorGlobalId(site, product.staffProfession());
+        if (instructorId.isBlank()) return "";
+        try (PersonBinding instructor = acquirePersonGlobal(instructorId)) {
+            if (instructor == null || instructor.character() == null || !instructor.character().alive) return "";
+        } catch (RuntimeException unavailable) { return ""; }
+        Map<String,Integer> payment = new LinkedHashMap<>(product.cost());
+        if (payment.isEmpty() || !site.colony().s.canPay(payment)) return "";
+        String buildingKey = colonyId + "." + buildingUid;
+        String orderId = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(orderId, buildingKey,
+                player.getUUID().toString(), product.id(), product.entityTypeId(), product.id(),
+                instructorId, payment, 0, product.requiredTicks(), RecruitmentQueue.Phase.PAYMENT_PENDING);
+        try {
+            if (!RECRUITMENT.enqueue(order) || !saveDurably()) {
+                actionPersistenceBlocked = true;
+                return "";
+            }
+            if (!dev.worldforge.settle.mc.SettleMod.payRecruitmentOnce(
+                    colonyId, payment, "recruitment:" + orderId, server)) return "";
+            if (!RECRUITMENT.markPaid(orderId) || !saveDurably()) {
+                actionPersistenceBlocked = true;
+                return "";
+            }
+            return orderId;
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_troops: entity production order creation failed for {}: {}",
+                    orderId, failure.toString(), failure);
+            return "";
+        }
+    }
+
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
                                                    int buildingUid, String unitId) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception failure) { src.sendFailure(Component.literal("Производство доступно только игроку")); return 0; }
         if (!ModList.get().isLoaded("wf_settle") || !ModList.get().isLoaded("wf_people")) {
-            src.sendFailure(Component.literal("Для военного производства нужны wf_settle и wf_people")); return 0;
+            src.sendFailure(Component.literal("Для производства нужны wf_settle и wf_people")); return 0;
         }
         var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
                 player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
-        if (site == null) { src.sendFailure(Component.literal("Здание не готово, не принадлежит вам или в нём нет живого инструктора")); return 0; }
+        if (site == null) { src.sendFailure(Component.literal("Здание не готово, не принадлежит вам или ещё не материализовано")); return 0; }
         String buildingType = site.building().def.id;
         List<Object> units = new ArrayList<>();
         for (TroopDefs.Unit unit : DEFS.units.values()) {
@@ -1485,36 +1538,53 @@ public class TroopsMod {
             row.put("building",DEFS.recruitmentBuilding(unit)); row.put("cost",DEFS.recruitmentCost(unit).toString());
             units.add(row);
         }
+        if (unitId != null && !unitId.isBlank()) units.removeIf(row -> !unitId.equals(((Map<?,?>)row).get("id")));
+        List<Object> entityProducts = new ArrayList<>();
+        for (TroopDefs.EntityProduct product : DEFS.entityProducts.values()) {
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id",product.id()); row.put("name",product.name()); row.put("entityType",product.entityTypeId());
+            row.put("role",product.role()); row.put("preferredBuilding",product.preferredBuilding());
+            row.put("compatibleBuildings",product.compatibleBuildings());
+            row.put("staffProfession",product.staffProfession()); row.put("cost",product.cost().toString());
+            row.put("requiredTicks",product.requiredTicks()); row.put("adapter",product.adapter());
+            row.put("behaviorProfile",product.behaviorProfile()); row.put("addToSquad",product.addToSquad());
+            row.put("recommended",product.preferredBuilding().equals(buildingType)
+                    || product.compatibleBuildings().contains(buildingType));
+            row.put("staffAvailable",!dev.worldforge.settle.mc.SettleMod
+                    .recruitmentInstructorGlobalId(site,product.staffProfession()).isBlank());
+            entityProducts.add(row);
+        }
+        List<Object> candidates = new ArrayList<>();
         if (unitId != null && !unitId.isBlank() && DEFS.units.containsKey(unitId)
                 && DEFS.recruitmentBuilding(unitId).equals(buildingType)) {
-            units.removeIf(row -> !unitId.equals(((Map<?,?>)row).get("id")));
-            List<RecruitmentCandidate> page = recruitmentCandidates(unitId, buildingType, "any", 0, 20);
-            List<Object> candidates = new ArrayList<>();
-            for (RecruitmentCandidate person : page) {
+            for (RecruitmentCandidate person : recruitmentCandidates(unitId, buildingType, "any", 0, 20)) {
                 Map<String,Object> row = new LinkedHashMap<>();
                 row.put("id",person.characterId()); row.put("name",person.name());
                 row.put("profession",person.profession()); row.put("age",person.age()); row.put("skill",person.combatSkill());
                 candidates.add(row);
             }
-            List<Object> orders = new ArrayList<>();
-            for (var order : RECRUITMENT.activeForBuilding(colonyId + "." + buildingUid)) {
-                Map<String,Object> row = new LinkedHashMap<>();
-                row.put("id",order.id()); row.put("unit",order.unitId()); row.put("candidate",order.candidateCharacterId());
-                row.put("phase",order.phase().name()); row.put("progress",order.progressTicks()); row.put("required",order.requiredTicks());
-                orders.add(row);
-            }
-            Map<String,Object> payload = new LinkedHashMap<>();
-            payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
-            payload.put("buildingName",site.building().def.name); payload.put("era","any");
-            payload.put("units",units); payload.put("candidates",candidates); payload.put("orders",orders);
-            WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
-        } else {
-            Map<String,Object> payload = new LinkedHashMap<>();
-            payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
-            payload.put("buildingName",site.building().def.name); payload.put("era","any");
-            payload.put("units",units); payload.put("candidates",List.of()); payload.put("orders",List.of());
-            WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
         }
+        List<Object> orders = new ArrayList<>();
+        String buildingKey = colonyId + "." + buildingUid;
+        for (var order : RECRUITMENT.orders()) {
+            if (!buildingKey.equals(order.buildingId())) continue;
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id",order.id()); row.put("unit",order.unitId());
+            row.put("candidate",order.candidateCharacterId()); row.put("kind",order.productKind().name());
+            row.put("entityType",order.entityTypeId()); row.put("profile",order.productionProfileId());
+            row.put("phase",order.phase().name()); row.put("progress",order.progressTicks());
+            row.put("required",order.requiredTicks());
+            TroopDefs.EntityProduct product = DEFS.entityProducts.get(order.productionProfileId());
+            TroopDefs.Unit troopUnit = DEFS.units.get(order.unitId());
+            row.put("name",product != null ? product.name() : troopUnit != null ? troopUnit.name() : order.unitId());
+            orders.add(row);
+        }
+        Map<String,Object> payload = new LinkedHashMap<>();
+        payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
+        payload.put("buildingName",site.building().def.name); payload.put("buildingType",buildingType);
+        payload.put("era","any"); payload.put("units",units); payload.put("entityProducts",entityProducts);
+        payload.put("candidates",candidates); payload.put("orders",orders);
+        WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
         return 1;
     }
 
@@ -1529,6 +1599,20 @@ public class TroopsMod {
             return 0;
         }
         src.sendSuccess(() -> Component.literal("Заказ обучения создан: " + orderId), false);
+        return 1;
+    }
+
+    private static int reserveEntityProductionCommand(CommandSourceStack src, String colonyId,
+                                                       int buildingUid, String productId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        String orderId = createPaidEntityProductionOrder(player,colonyId,buildingUid,productId);
+        if (orderId.isBlank()) {
+            src.sendFailure(Component.literal("Заказ не создан: проверьте здание, специалиста, профиль и склад поселения"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Производство сущности запущено: " + orderId), false);
         return 1;
     }
 
@@ -1572,7 +1656,8 @@ public class TroopsMod {
         int budget = 4;
         for (var order : RECRUITMENT.orders()) {
             if (budget <= 0) break;
-            if (ModList.get().isLoaded("wf_people")
+            if (order.productKind() == RecruitmentQueue.ProductKind.RESIDENT_TROOP
+                    && ModList.get().isLoaded("wf_people")
                     && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING
                     && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.COMMITTED) {
                 boolean candidateAlive;
@@ -1623,6 +1708,38 @@ public class TroopsMod {
             if (level == null) continue;
             var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
                     level,order.ownerId(),colonyId,uid);
+            if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE) {
+                TroopDefs.EntityProduct product = DEFS.entityProducts.get(order.productionProfileId());
+                if (site == null || product == null || !product.entityTypeId().equals(order.entityTypeId())) continue;
+                String currentInstructor = site.building().def.jobs.containsKey(product.staffProfession())
+                        ? dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site,product.staffProfession()) : "";
+                if (currentInstructor.isBlank() || !order.instructorCharacterId().equals(currentInstructor)) {
+                    if (RECRUITMENT.blockOrderForUnavailableInstructor(order.id()) && !saveDurably()) {
+                        actionPersistenceBlocked = true;
+                        LOGGER.error("wf_troops: could not persist entity production staff block for {}", order.id());
+                        return;
+                    }
+                    continue;
+                }
+                budget--;
+                if (order.phase() == RecruitmentQueue.Phase.RESERVED) {
+                    beginRecruitmentOrder(order.id());
+                    continue;
+                }
+                if (order.phase() == RecruitmentQueue.Phase.TRAINING) {
+                    advanceRecruitmentOrder(order.id(),10);
+                    var updated = RECRUITMENT.get(order.id());
+                    if (updated != null && updated.phase() == RecruitmentQueue.Phase.READY && !saveDurably()) {
+                        actionPersistenceBlocked = true;
+                        return;
+                    }
+                }
+                var readyEntity = RECRUITMENT.get(order.id());
+                if (readyEntity != null && readyEntity.phase() == RecruitmentQueue.Phase.READY)
+                    finalizeEntityProductionOrder(readyEntity.id(),level,site.spawn(),
+                            dev.worldforge.settle.mc.SettleMod.realmOf(colony));
+                continue;
+            }
             TroopDefs.Unit trainingUnit = DEFS.units.get(order.unitId());
             String instructorRole = trainingUnit == null ? "" : switch (trainingUnit.role()) {
                 case "cavalry" -> "stablehand";
@@ -1860,6 +1977,99 @@ public class TroopsMod {
     public static synchronized boolean finalizeRecruitmentOrder(
             String orderId, ServerLevel level, BlockPos spawnPos, String realm) {
         return finalizeRecruitmentOrder(orderId, level, spawnPos, realm, null);
+    }
+
+    /** Crash-safe physical spawn of the original Forge Mob EntityType. */
+    public static synchronized boolean finalizeEntityProductionOrder(
+            String orderId, ServerLevel level, BlockPos spawnPos, String realm) {
+        if (orderId == null || level == null || level.isClientSide || spawnPos == null || server == null
+                || actionPersistenceBlocked || militaryLoadFailed || !level.hasChunkAt(spawnPos)) return false;
+        RecruitmentQueue.Order order = RECRUITMENT.get(orderId);
+        if (order == null || order.productKind() != RecruitmentQueue.ProductKind.ENTITY_TYPE
+                || (order.phase() != RecruitmentQueue.Phase.READY && order.phase() != RecruitmentQueue.Phase.SPAWNING))
+            return false;
+        TroopDefs.EntityProduct product = DEFS.entityProducts.get(order.productionProfileId());
+        if (product == null || !product.entityTypeId().equals(order.entityTypeId())) return false;
+        ResourceLocation key = ResourceLocation.tryParse(order.entityTypeId());
+        EntityType<?> type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
+        if (type == null || !order.entityTypeId().equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(type)))) return false;
+        UUID physicalId = UUID.nameUUIDFromBytes(
+                ("wf-entity-production:" + order.id()).getBytes(StandardCharsets.UTF_8));
+        String entityId = physicalId.toString();
+        if (order.phase() == RecruitmentQueue.Phase.READY) {
+            if (!RECRUITMENT.stageSpawn(order.id(), entityId, level.dimension().location().toString(),
+                    spawnPos.getX(), spawnPos.getY(), spawnPos.getZ(), realm, null)) return false;
+            if (!saveDurably()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: could not persist entity SPAWNING receipt for {}", order.id());
+                return false;
+            }
+        } else {
+            var location = RECRUITMENT.spawnLocation(order.id());
+            var context = RECRUITMENT.spawnContext(order.id());
+            if (!entityId.equals(RECRUITMENT.spawnEntityId(order.id())) || location == null || context == null
+                    || !location.dimension().equals(level.dimension().location().toString())
+                    || location.x() != spawnPos.getX() || location.y() != spawnPos.getY() || location.z() != spawnPos.getZ()
+                    || !context.realm().equals(realm == null ? "" : realm.trim()) || context.hasArmy()) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: entity production {} retried with a conflicting spawn receipt", order.id());
+                return false;
+            }
+        }
+        Mob mob = null;
+        for (ServerLevel candidateLevel : server.getAllLevels()) {
+            Entity found = candidateLevel.getEntity(physicalId);
+            if (found == null) continue;
+            if (!(found instanceof Mob existing)
+                    || !order.entityTypeId().equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(existing.getType())))) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: entity production UUID {} is occupied by a different entity type", entityId);
+                return false;
+            }
+            mob = existing;
+            break;
+        }
+        if (mob == null) {
+            var location = RECRUITMENT.spawnLocation(order.id());
+            if (location == null || !location.dimension().equals(level.dimension().location().toString())
+                    || location.x() != spawnPos.getX() || location.y() != spawnPos.getY() || location.z() != spawnPos.getZ())
+                return false;
+            Entity created = type.create(level);
+            if (!(created instanceof Mob createdMob)) {
+                if (created != null) created.discard();
+                return false;
+            }
+            createdMob.setUUID(physicalId);
+            createdMob.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D, 0.0F, 0.0F);
+            createdMob.setPersistenceRequired();
+            if (!level.addFreshEntity(createdMob)) {
+                createdMob.discard();
+                return false;
+            }
+            mob = createdMob;
+        }
+        if (!"none".equals(product.adapter())) {
+            if (!"external_mob".equals(product.adapter())
+                    || !ExternalMobController.adopt(mob,order.ownerId(),product.role())
+                    || !ExternalMobController.setProfile(mob,product.behaviorProfile())) return false;
+            if (product.addToSquad()) {
+                String squadId = "entity.production." + order.id();
+                Squads.Squad squad = SQUADS.createExternalOnlyWithId(squadId,order.ownerId(),
+                        product.name(),realm,mob.getX(),mob.getZ());
+                if (!ExternalMobController.enlist(mob,order.ownerId(),squad.id,product.role())) return false;
+            }
+        }
+        if (!saveDurably() || !server.saveEverything(true,true,true)) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: entity production {} physical entity/roster is not durable yet",order.id());
+            return false;
+        }
+        if (!RECRUITMENT.completeSpawn(order.id(),entityId) || !saveDurably()) {
+            actionPersistenceBlocked = true;
+            LOGGER.error("wf_troops: entity production {} could not persist COMMITTED receipt",order.id());
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -2851,7 +3061,9 @@ public class TroopsMod {
             }
             budget--;
             try {
-                finalizeRecruitmentOrder(order.id(), level, pos, context.realm(), armyRef);
+                if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE)
+                    finalizeEntityProductionOrder(order.id(),level,pos,context.realm());
+                else finalizeRecruitmentOrder(order.id(), level, pos, context.realm(), armyRef);
             } catch (RuntimeException failure) {
                 LOGGER.error("wf_troops: staged recruitment {} recovery deferred after failure",
                         order.id(), failure);
