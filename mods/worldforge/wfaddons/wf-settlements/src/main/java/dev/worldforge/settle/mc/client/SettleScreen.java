@@ -447,9 +447,10 @@ public class SettleScreen extends Screen {
                 () -> cmd.accept("wftroops production " + s.id + " " + selectedBuildingId),
                 "Каталог войск, кандидаты и очередь обучения этого здания.");
         int trainerY = cycleY + 38;
-        java.util.List<String> instructorRoles = b.def.jobs.keySet().stream()
-                .filter(role -> java.util.Set.of("trainer", "stablehand", "siege_engineer", "healer").contains(role))
-                .sorted().toList();
+        java.util.Set<String> productionRoles = new java.util.TreeSet<>(b.def.jobs.keySet());
+        productionRoles.addAll(b.productionStaffSlots.keySet());
+        java.util.List<String> instructorRoles = productionRoles.stream().sorted().toList();
+        g.drawString(font, "ПРОФИЛИ ПРОИЗВОДСТВА · " + b.productionProfiles.size(), ix, trainerY - 10, WFUi.GOLD_DIM);
         int trainerRows = 0;
         for (Worker candidate : s.workers) {
             if (candidate.building != 0 && candidate.building != selectedBuildingId) continue;
@@ -462,7 +463,8 @@ public class SettleScreen extends Screen {
                     case "stablehand" -> "конюх";
                     case "siege_engineer" -> "осадный инженер";
                     case "healer" -> "лекарь";
-                    default -> "инструктор";
+                    case "camel_handler" -> "погонщик верблюдов";
+                    default -> role;
                 };
                 btn(g, ix, trainerY, iw, "Назначить " + roleLabel + ": #" + trainerWorkerId,
                         productionBuildingReady, mx, my,
