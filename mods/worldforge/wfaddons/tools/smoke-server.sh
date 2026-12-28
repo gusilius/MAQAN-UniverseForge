@@ -3,7 +3,7 @@
 set -euo pipefail
 JARS="$(cd "$1" && pwd)"
 WORK="$(mktemp -d)"
-FORGE="1.20.1-47.3.0"
+FORGE="1.20.1-47.4.28"
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ]; then
