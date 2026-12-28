@@ -75,7 +75,6 @@ public final class ExternalAbilityBridge {
     public static List<Ability> discover() {
         installBuiltins();
         List<Ability> result = new ArrayList<>();
-        ACTIVE_CASTS.remove(mob.getUUID());
         for (Adapter adapter : ADAPTERS.values()) {
             if (!adapter.isAvailable()) continue;
             try { result.addAll(adapter.discover()); }
@@ -93,7 +92,6 @@ public final class ExternalAbilityBridge {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
         installBuiltins();
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
-        if (raw.isBlank()) return;
         LivingEntity target = mob.getTarget();
         if (ACTIVE_CASTS.contains(mob.getUUID())) {
             for (Adapter adapter : ADAPTERS.values()) {
@@ -109,6 +107,7 @@ public final class ExternalAbilityBridge {
             }
             ACTIVE_CASTS.remove(mob.getUUID());
         }
+        if (raw.isBlank()) return;
         if (target == null || !target.isAlive() || target.level() != mob.level()
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)
                 || mob.distanceToSqr(target) > 32.0D * 32.0D) return;
@@ -136,6 +135,7 @@ public final class ExternalAbilityBridge {
 
     public static void onEntityUnload(Mob mob) {
         if (mob == null) return;
+        ACTIVE_CASTS.remove(mob.getUUID());
         for (Adapter adapter : ADAPTERS.values()) {
             try { adapter.onEntityUnload(mob); }
             catch (RuntimeException failure) {
