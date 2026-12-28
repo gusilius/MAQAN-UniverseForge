@@ -68,4 +68,46 @@ class ConstructionQueueTest {
         assertTrue(restoredWorker.constructionQueue.isEmpty());
     }
 
+    @Test
+    void attachedProductionProfilesAndDynamicSpecialistSlotsSurviveSettlementReload() {
+        Defs defs = new Defs();
+        defs.add("""
+                {"resources":{"food":"Еда"},"buildings":{
+                  "custom_desert_hall":{"name":"Пустынный двор","blueprint":"minecraft:sandstone",
+                    "category":"military","jobs":{"guard":1},"production_profiles":["camel_cavalry"]}
+                }}
+                """);
+        Settlement settlement = new Settlement("production-test", "Тест", defs);
+        Building building = settlement.place("custom_desert_hall", 0, 0);
+        building.productionStaffSlots.put("camel_handler", 1);
+        assertTrue(building.productionProfiles.contains("camel_cavalry"));
+
+        Worker generalist = settlement.addWorker("Универсальный рабочий");
+        settlement.assign(generalist.id, building.uid, "camel_handler");
+        assertEquals("camel_handler", generalist.workRole());
+
+        Settlement restored = Settlement.fromJson(settlement.toJson(), defs);
+        Building restoredBuilding = restored.building(building.uid);
+        Worker restoredWorker = restored.worker(generalist.id);
+        assertNotNull(restoredBuilding);
+        assertNotNull(restoredWorker);
+        assertTrue(restoredBuilding.productionProfiles.contains("camel_cavalry"));
+        assertEquals(1, restoredBuilding.productionStaffSlots.get("camel_handler"));
+        assertEquals("camel_handler", restoredWorker.workRole());
+    }
+
+    @Test
+    void customBuildingCanAttachNonDefaultProductionProfileAfterCreation() {
+        Defs defs = definitions();
+        Settlement settlement = new Settlement("custom-production-test", "Тест", defs);
+        Building building = settlement.place("hut", 0, 0);
+        assertTrue(building.attachProductionProfile("camel_cavalry"));
+        building.addProductionStaffRole("camel_handler");
+        assertFalse(building.attachProductionProfile("camel_cavalry"));
+        assertThrows(IllegalArgumentException.class, () -> building.attachProductionProfile("../invalid"));
+        Settlement restored = Settlement.fromJson(settlement.toJson(), defs);
+        assertTrue(restored.building(building.uid).productionProfiles.contains("camel_cavalry"));
+        assertEquals(1, restored.building(building.uid).productionStaffSlots.get("camel_handler"));
+    }
+
 }
