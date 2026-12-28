@@ -189,6 +189,59 @@ class TroopDefsRecruitmentTest {
     }
 
     @Test
+    void entityProductionProfilesLoadWeightedPersistentLoadoutVariants() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {"entity_products":[{
+                  "id":"royal_guard","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":2},
+                  "equipment":{"offhand":"minecraft:shield"},
+                  "loadout_variants":[
+                    {"id":"veteran","weight":3,"equipment":{"mainhand":"minecraft:iron_sword","head":"minecraft:iron_helmet"}},
+                    {"id":"scout","weight":1,"equipment":{"mainhand":"minecraft:bow","feet":"minecraft:leather_boots"}}
+                  ]
+                }]}
+                """);
+        var profile = defs.entityProducts.get("royal_guard");
+        assertNotNull(profile);
+        assertEquals(2, profile.loadoutVariants().size());
+        assertEquals("veteran", profile.loadoutVariants().get(0).id());
+        assertEquals(3, profile.loadoutVariants().get(0).weight());
+        assertEquals("minecraft:iron_sword", profile.loadoutVariants().get(0).equipment().get("mainhand"));
+        assertEquals("minecraft:shield", profile.equipment().get("offhand"));
+        assertTrue(defs.validateEntityProducts().isEmpty());
+    }
+
+    @Test
+    void entityProductionProfilesRejectDuplicateOrInvalidWeightedLoadoutVariants() {
+        TroopDefs defs = new TroopDefs();
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"bad_variants","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":1},
+                  "loadout_variants":[
+                    {"id":"same","weight":1,"equipment":{"mainhand":"minecraft:iron_sword"}},
+                    {"id":"same","weight":2,"equipment":{"mainhand":"minecraft:stone_sword"}}
+                  ]
+                }]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"bad_weight","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":1},
+                  "loadout_variants":[{"id":"heavy","weight":0,"equipment":{"mainhand":"minecraft:iron_sword"}}]
+                }]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"empty_variant","entity_type":"minecraft:zombie","role":"melee",
+                  "eligible_professions":["guard"],"cost":{"iron":1},
+                  "loadout_variants":[{"id":"empty","weight":1,"equipment":{}}]
+                }]}
+                """));
+    }
+
+    @Test
     void entityProductionProfilesRejectUnknownOrUnsafeCombatAttributes() {
         TroopDefs defs = new TroopDefs();
         assertThrows(IllegalArgumentException.class, () -> defs.load("""
