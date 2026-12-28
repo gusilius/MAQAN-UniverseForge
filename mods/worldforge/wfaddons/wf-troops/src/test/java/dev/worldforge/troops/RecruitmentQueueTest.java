@@ -58,6 +58,29 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void stagedRecruitmentPersistsRealmAndStrategicArmyContext() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        queue.enqueue(order(id, UUID.randomUUID().toString(), UUID.randomUUID().toString()));
+        queue.begin(id);
+        queue.advance(id, 100);
+        String entityId = UUID.randomUUID().toString();
+        var world = dev.worldforge.mod.identity.WorldId.parse("00000000-0000-0000-0000-000000000001");
+        var army = new ArmyRef(world, "test-map", 17);
+        assertTrue(queue.stageSpawn(id, entityId, "minecraft:overworld", 10, 70, -4,
+                "realm:test", army));
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertEquals(new RecruitmentQueue.SpawnContext("realm:test", world.toString(), "test-map", 17),
+                restored.spawnContext(id));
+        assertFalse(restored.stageSpawn(id, entityId, "minecraft:overworld", 10, 70, -4,
+                "another-realm", army));
+        assertFalse(restored.stageSpawn(id, entityId, "minecraft:overworld", 10, 70, -4,
+                "realm:test", new ArmyRef(world, "other-map", 17)));
+    }
+
+    @Test
     void deathAndCancellationReleaseCandidateWithoutDeletingHistory() {
         RecruitmentQueue queue = new RecruitmentQueue();
         String id = UUID.randomUUID().toString();
