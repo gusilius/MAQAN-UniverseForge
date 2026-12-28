@@ -1542,8 +1542,8 @@ public class TroopsMod {
             }
             String id = String.valueOf(profile.getOrDefault("id",""));
             String entityId = String.valueOf(profile.getOrDefault("entity_type",""));
-            if (!id.matches("[a-z0-9_.-]{1,64}") || DEFS.entityProducts.containsKey(id))
-                throw new IllegalArgumentException("ID пустой, некорректный или уже занят");
+            if (!id.matches("[a-z0-9_.-]{1,64}"))
+                throw new IllegalArgumentException("ID пустой или некорректный");
             ResourceLocation key = ResourceLocation.tryParse(entityId);
             EntityType<?> type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
             if (type == null || !entityId.equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(type))))
@@ -1575,9 +1575,20 @@ public class TroopsMod {
             }
             List<Object> products = new ArrayList<>();
             if (document.get("entity_products") instanceof List<?> oldProducts) products.addAll(oldProducts);
-            for (Object old : products) if (old instanceof Map<?,?> map && id.equals(String.valueOf(map.get("id"))))
-                throw new IllegalArgumentException("Профиль с таким ID уже сохранён в мире");
-            products.add(profile);
+            int existingIndex = -1;
+            for (int i=0;i<products.size();i++) {
+                Object old = products.get(i);
+                if (old instanceof Map<?,?> map && id.equals(String.valueOf(map.get("id")))) {
+                    existingIndex = i;
+                    break;
+                }
+            }
+            if (existingIndex >= 0) products.set(existingIndex,profile);
+            else {
+                if (DEFS.entityProducts.containsKey(id))
+                    throw new IllegalArgumentException("Базовый профиль нельзя заменить через редактор мира; выберите другой ID");
+                products.add(profile);
+            }
             document.put("entity_products",products);
             Files.createDirectories(root);
             AtomicFileBatch.commit(root,Map.of(profileFile,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
@@ -1635,6 +1646,17 @@ public class TroopsMod {
             row.put("cost",product.cost().toString());
             row.put("requiredTicks",product.requiredTicks()); row.put("adapter",product.adapter());
             row.put("behaviorProfile",product.behaviorProfile()); row.put("addToSquad",product.addToSquad());
+            Map<String,Object> editableProfile = new LinkedHashMap<>();
+            editableProfile.put("id",product.id()); editableProfile.put("name",product.name());
+            editableProfile.put("entity_type",product.entityTypeId()); editableProfile.put("unit_class",product.unitClass());
+            editableProfile.put("role",product.role()); editableProfile.put("preferred_building",product.preferredBuilding());
+            editableProfile.put("compatible_buildings",product.compatibleBuildings());
+            editableProfile.put("staff_profession",product.staffProfession());
+            editableProfile.put("eligible_professions",product.eligibleProfessions());
+            editableProfile.put("cost",product.cost()); editableProfile.put("required_ticks",product.requiredTicks());
+            editableProfile.put("adapter",product.adapter()); editableProfile.put("behavior_profile",product.behaviorProfile());
+            editableProfile.put("add_to_squad",product.addToSquad());
+            row.put("profileJson",Json.write(editableProfile));
             row.put("attached",site.building().productionProfiles.contains(product.id()));
             row.put("recommended",product.preferredBuilding().equals(buildingType)
                     || product.compatibleBuildings().contains(buildingType));
