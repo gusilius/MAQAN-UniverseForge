@@ -1909,6 +1909,37 @@ public class TroopsMod {
         int budget = 4;
         for (var order : RECRUITMENT.orders()) {
             if (budget <= 0) break;
+            if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE
+                    && order.phase() != RecruitmentQueue.Phase.PAYMENT_PENDING
+                    && order.phase() != RecruitmentQueue.Phase.REFUND_PENDING
+                    && order.phase() != RecruitmentQueue.Phase.SPAWNING
+                    && order.phase() != RecruitmentQueue.Phase.COMMITTED) {
+                TroopDefs.EntityProduct referenced = DEFS.entityProducts.get(order.productionProfileId());
+                ResourceLocation referencedKey = ResourceLocation.tryParse(order.entityTypeId());
+                EntityType<?> referencedType = referencedKey == null ? null
+                        : ForgeRegistries.ENTITY_TYPES.getValue(referencedKey);
+                if (referenced == null || !referenced.entityTypeId().equals(order.entityTypeId())
+                        || referencedType == null) {
+                    if (RECRUITMENT.cancel(order.id())) {
+                        budget--;
+                        if (!saveDurably()) {
+                            actionPersistenceBlocked = true;
+                            LOGGER.error("wf_troops: could not persist refund transition for unavailable entity profile/order {}",order.id());
+                            return;
+                        }
+                    }
+                    continue;
+                }
+            }
+            if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE
+                    && order.phase() == RecruitmentQueue.Phase.SPAWNING) {
+                TroopDefs.EntityProduct stagedProfile = DEFS.entityProducts.get(order.productionProfileId());
+                if (stagedProfile == null || !stagedProfile.entityTypeId().equals(order.entityTypeId())) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: SPAWNING order {} references a missing/changed profile; refusing refund or duplicate spawn",order.id());
+                    return;
+                }
+            }
             if (order.productKind() == RecruitmentQueue.ProductKind.RESIDENT_TROOP
                     && ModList.get().isLoaded("wf_people")
                     && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING
