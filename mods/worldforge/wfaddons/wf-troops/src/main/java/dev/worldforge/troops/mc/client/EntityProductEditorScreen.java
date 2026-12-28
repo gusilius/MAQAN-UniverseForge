@@ -176,8 +176,21 @@ public final class EntityProductEditorScreen extends Screen {
     private String initialValue(String key,String fallback) {
         Object value=existingProfile.get(key);
         if(value==null) return fallback;
-        if(value instanceof Map<?,?> map && key.equals("cost"))
+        if(value instanceof Map<?,?> map && (key.equals("cost") || key.equals("equipment")))
             return map.entrySet().stream().map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
+        if(value instanceof Map<?,?> map && key.equals("enchantments")) {
+            List<String> tokens=new ArrayList<>();
+            for(var entry:map.entrySet()) if(entry.getValue() instanceof List<?> list)
+                for(Object raw:list) if(raw instanceof Map<?,?> enchantment)
+                    tokens.add(entry.getKey()+":"+enchantment.get("id")+":"+enchantment.get("level"));
+            return String.join(",",tokens);
+        }
+        if(value instanceof List<?> list && key.equals("effects")) {
+            List<String> tokens=new ArrayList<>();
+            for(Object raw:list) if(raw instanceof Map<?,?> effect)
+                tokens.add(effect.get("id")+":"+effect.get("duration")+":"+effect.get("amplifier"));
+            return String.join(",",tokens);
+        }
         if(value instanceof List<?> list)
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         return String.valueOf(value);
