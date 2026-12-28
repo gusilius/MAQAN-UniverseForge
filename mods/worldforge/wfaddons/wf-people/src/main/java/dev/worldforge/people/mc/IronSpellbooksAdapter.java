@@ -86,6 +86,8 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             Class<?> castSourceClass = Class.forName(PREFIX + "api.spells.CastSource");
             @SuppressWarnings({"unchecked", "rawtypes"})
             Object mobSource = Enum.valueOf((Class<? extends Enum>) castSourceClass.asSubclass(Enum.class), "MOB");
+            Object emptyCastData = call(spell, "getEmptyCastData");
+            if (emptyCastData != null) callCompatible(magicData, "setAdditionalCastData", emptyCastData);
             call(magicData, "initiateCast",
                     Class.forName(PREFIX + "api.spells.AbstractSpell"), int.class, int.class,
                     castSourceClass, String.class, spell, level, castTime, mobSource, "mainhand");
@@ -161,6 +163,16 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
         Object registry = ((java.util.function.Supplier<?>) supplier).get();
         ResourceLocation key = ResourceLocation.tryParse(id);
         return key == null ? null : call(registry, "getValue", ResourceLocation.class, key);
+    }
+
+    private static Object callCompatible(Object receiver, String name, Object argument)
+            throws ReflectiveOperationException {
+        for (Method method : receiver.getClass().getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == 1
+                    && method.getParameterTypes()[0].isAssignableFrom(argument.getClass()))
+                return method.invoke(receiver, argument);
+        }
+        throw new NoSuchMethodException(receiver.getClass().getName() + "." + name);
     }
 
     private static Object callStatic(Class<?> type, String name) throws ReflectiveOperationException {
