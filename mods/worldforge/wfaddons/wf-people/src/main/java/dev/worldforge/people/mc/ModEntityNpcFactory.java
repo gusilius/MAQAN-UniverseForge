@@ -85,7 +85,7 @@ final class ModEntityNpcFactory {
                 String id = token.trim();
                 if (id.isBlank() || abilities.contains(id)
                         || dev.worldforge.people.CharacterAbilityCatalog.find(id).isEmpty()
-                        || abilities.size() >= 16) {
+                        || abilities.size() >= 64) {
                     player.sendSystemMessage(Component.literal("Способность неизвестна, повторяется или превышен лимит: " + id));
                     return 0;
                 }
@@ -554,15 +554,15 @@ final class ModEntityNpcFactory {
         final java.util.List<String> parsedAbilities = new java.util.ArrayList<>();
         if (!abilityList.isBlank() && !abilityList.equalsIgnoreCase("none")) {
             String[] selectedAbilities = abilityList.split(",", -1);
-            if (selectedAbilities.length > 16) {
+            if (selectedAbilities.length > 64) {
                 mob.discard();
-                source.sendFailure(Component.literal("Можно назначить не более 16 способностей."));
+                source.sendFailure(Component.literal("Можно назначить не более 64 способностей."));
                 return 0;
             }
             java.util.Set<String> uniqueAbilities = new java.util.HashSet<>();
             for (String rawAbility : selectedAbilities) {
                 String ability = rawAbility.trim();
-                if (!ability.matches("[A-Za-z0-9_.:-]{1,96}") || !uniqueAbilities.add(ability)) {
+                if (!ability.matches("[A-Za-z0-9_./:-]{1,128}") || !uniqueAbilities.add(ability)) {
                     mob.discard();
                     source.sendFailure(Component.literal("Некорректный или повторяющийся ID способности."));
                     return 0;
