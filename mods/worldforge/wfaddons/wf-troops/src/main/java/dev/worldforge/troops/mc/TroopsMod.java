@@ -1620,6 +1620,40 @@ public class TroopsMod {
         return 1;
     }
 
+    private static int assignProductionStaffCommand(CommandSourceStack src, String colonyId,
+                                                        int buildingUid, int workerId, String role) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
+        if (colony == null || colony.s == null || !colony.owner.equals(player.getUUID().toString())
+                || !colony.dim.equals(player.serverLevel().dimension().location().toString())
+                || colony.actionPersistenceBlocked) {
+            src.sendFailure(Component.literal("Поселение недоступно или не принадлежит игроку"));
+            return 0;
+        }
+        var building = colony.s.building(buildingUid);
+        var worker = colony.s.worker(workerId);
+        if (building == null || worker == null || building.state != dev.worldforge.settle.Building.State.DONE
+                || !building.productionStaffSlots.containsKey(role)) {
+            src.sendFailure(Component.literal("Здание, житель или профильная роль не найдены"));
+            return 0;
+        }
+        try {
+            colony.s.assign(workerId,buildingUid,role);
+        } catch (RuntimeException rejected) {
+            src.sendFailure(Component.literal("Назначение отклонено: " + rejected.getMessage()));
+            return 0;
+        }
+        if (!dev.worldforge.settle.mc.SettleMod.persistActionMutation(player.getServer(),colony)) {
+            src.sendFailure(Component.literal("Не удалось сохранить назначение; операции поселения заблокированы до восстановления"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal(worker.name + " назначен: " + role
+                + " в " + building.def.name), false);
+        return openRecruitmentProduction(src,colonyId,buildingUid,"");
+    }
+
     private static int attachEntityProductionCommand(CommandSourceStack src, String colonyId,
                                                        int buildingUid, String productId) {
         ServerPlayer player;
@@ -6005,6 +6039,16 @@ public class TroopsMod {
                                                                                 StringArgumentType.getString(ctx, "unit"),
                                                                                 StringArgumentType.getString(ctx, "candidate"),
                                                                                 StringArgumentType.getString(ctx, "era")))))))))
+                        .then(Commands.literal("staffassign")
+                                .then(Commands.argument("colony", StringArgumentType.word())
+                                        .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                                        .then(Commands.argument("role", StringArgumentType.word())
+                                                                .executes(ctx -> assignProductionStaffCommand(ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx,"colony"),
+                                                                        IntegerArgumentType.getInteger(ctx,"building"),
+                                                                        IntegerArgumentType.getInteger(ctx,"worker"),
+                                                                        StringArgumentType.getString(ctx,"role"))))))))
                         .then(Commands.literal("attach")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
