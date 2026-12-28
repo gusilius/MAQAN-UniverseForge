@@ -28,6 +28,7 @@ public final class ExternalAbilityBridge {
         Collection<Ability> discover();
         /** Returns true when an ability started or advanced a cast and the caller must not try another. */
         boolean tick(Mob caster, LivingEntity target, String abilityId);
+        default boolean isBusy(Mob mob) { return false; }
         default void onEntityUnload(Mob mob) {}
     }
 
@@ -94,10 +95,23 @@ public final class ExternalAbilityBridge {
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
         if (raw.isBlank()) return;
         LivingEntity target = mob.getTarget();
-        boolean hasActiveCast = ACTIVE_CASTS.contains(mob.getUUID());
-        if (!hasActiveCast && (target == null || !target.isAlive() || target.level() != mob.level()
+        if (ACTIVE_CASTS.contains(mob.getUUID())) {
+            for (Adapter adapter : ADAPTERS.values()) {
+                if (!adapter.isAvailable() || !adapter.isBusy(mob)) continue;
+                try {
+                    if (adapter.tick(mob, target, "")) return;
+                } catch (RuntimeException failure) {
+                    LOGGER.log(System.Logger.Level.WARNING, "Active external cast failed for {0}: {1}",
+                            mob.getUUID(), failure.toString());
+                }
+                ACTIVE_CASTS.remove(mob.getUUID());
+                return;
+            }
+            ACTIVE_CASTS.remove(mob.getUUID());
+        }
+        if (target == null || !target.isAlive() || target.level() != mob.level()
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)
-                || mob.distanceToSqr(target) > 32.0D * 32.0D)) return;
+                || mob.distanceToSqr(target) > 32.0D * 32.0D) return;
 
         Set<String> ids = new LinkedHashSet<>();
         for (String token : raw.split(",")) {
@@ -109,7 +123,10 @@ public final class ExternalAbilityBridge {
             Adapter adapter = ADAPTERS.get(namespace);
             if (adapter == null || !adapter.isAvailable()) continue;
             try {
-                if (adapter.tick(mob, target, id)) { ACTIVE_CASTS.add(mob.getUUID()); break; }
+                if (adapter.tick(mob, target, id)) {
+                    if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
+                    break;
+                }
             } catch (RuntimeException failure) {
                 LOGGER.log(System.Logger.Level.WARNING, "External ability {0} failed for mob {1}: {2}",
                         id, mob.getUUID(), failure.toString());
