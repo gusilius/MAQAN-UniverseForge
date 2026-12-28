@@ -980,7 +980,9 @@ public final class Settlement {
         if (building.state != Building.State.DONE || !building.def.jobs.containsKey(requestedRole)) return "";
         int occupied = assignedWith(building.uid, requestedRole)
                 - (worker.building == building.uid && worker.workRole().equals(requestedRole) ? 1 : 0);
-        return occupied < building.def.jobs.get(requestedRole) ? requestedRole : "";
+        int capacity = Math.max(building.def.jobs.getOrDefault(requestedRole, 0),
+                building.productionStaffSlots.getOrDefault(requestedRole, 0));
+        return capacity > 0 && occupied < capacity ? requestedRole : "";
     }
 
     private String availableRole(Worker worker, Building building) {
@@ -2447,6 +2449,7 @@ public final class Settlement {
             if (!b.productionProfiles.equals(b.def.productionProfiles))
                 m.put("production_profiles", new ArrayList<>(b.productionProfiles));
             if (b.unitCycleOverride > 0.0D) m.put("unit_cycle_override", b.unitCycleOverride);
+            if (!b.productionStaffSlots.isEmpty()) m.put("production_staff_slots", new TreeMap<>(b.productionStaffSlots));
             bs.add(m);
         }
         root.put("buildings", bs);
@@ -2560,6 +2563,14 @@ public final class Settlement {
             b.state = Building.State.valueOf((String) m.get("state"));
             b.progress = ((Number) m.get("progress")).doubleValue(); b.cycleTime = ((Number) m.get("cycle")).doubleValue();
             b.priority = ((Number) m.get("priority")).intValue(); b.status = (String) m.get("status"); b.paused = Boolean.TRUE.equals(m.get("paused")); b.externallyMaterialized = Boolean.TRUE.equals(m.get("external"));
+            if (m.get("production_staff_slots") instanceof Map<?, ?> staffSlots) {
+                for (Map.Entry<?, ?> entry : staffSlots.entrySet()) {
+                    if (!(entry.getKey() instanceof String role) || !role.matches("[a-z0-9_.:-]{1,64}")
+                            || !(entry.getValue() instanceof Number count) || count.intValue() < 1 || count.intValue() > 32)
+                        throw new IllegalArgumentException("Invalid production staff slot for building " + b.uid);
+                    b.productionStaffSlots.put(role, count.intValue());
+                }
+            }
             if (m.get("production_profiles") instanceof List<?> profiles) {
                 b.productionProfiles.clear();
                 for (Object profile : profiles) {
