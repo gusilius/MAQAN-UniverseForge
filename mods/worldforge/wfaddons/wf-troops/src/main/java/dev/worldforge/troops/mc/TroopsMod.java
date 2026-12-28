@@ -1682,7 +1682,9 @@ public class TroopsMod {
                 if (split <= 0) continue;
                 String colonyId = order.buildingId().substring(0,split);
                 var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
-                if (colony == null || colony.s == null || !colony.s.canPay(order.reservedResources())) continue;
+                if (colony == null || colony.s == null) continue;
+                // Always replay the stable treasury receipt. A prior debit may already be
+                // reflected in stock even though PAYMENT_PENDING was not checkpointed.
                 budget--;
                 if (dev.worldforge.settle.mc.SettleMod.payRecruitmentOnce(
                         colonyId,order.reservedResources(),"recruitment:"+order.id(),server)) {
@@ -5969,6 +5971,16 @@ public class TroopsMod {
                                                                                 StringArgumentType.getString(ctx, "unit"),
                                                                                 StringArgumentType.getString(ctx, "candidate"),
                                                                                 StringArgumentType.getString(ctx, "era")))))))))
+                        .then(Commands.literal("entity")
+                                .then(Commands.argument("colony", StringArgumentType.word())
+                                        .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("product", StringArgumentType.word())
+                                                        .suggests((ctx,builder) -> SharedSuggestionProvider.suggest(
+                                                                DEFS.entityProducts.keySet(),builder))
+                                                        .executes(ctx -> reserveEntityProductionCommand(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx,"colony"),
+                                                                IntegerArgumentType.getInteger(ctx,"building"),
+                                                                StringArgumentType.getString(ctx,"product")))))))
                         .then(Commands.literal("cancel")
                                 .then(Commands.argument("order", StringArgumentType.word())
                                         .executes(ctx -> cancelProductionCommand(ctx.getSource(),
