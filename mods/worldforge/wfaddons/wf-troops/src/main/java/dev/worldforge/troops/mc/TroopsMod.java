@@ -998,15 +998,7 @@ public class TroopsMod {
             row.put("leadership_rank", squad.leadershipRank); row.put("initial", squad.initial);
             row.put("morale", squad.morale); row.put("routed", squad.routed);
             row.put("center", List.of(finiteSnapshot(squad.cx), finiteSnapshot(squad.cz), finiteSnapshot(squad.yaw)));
-            List<Object> staff = new ArrayList<>();
-        for (var worker : site.colony().s.workers) {
-            if (worker.building != 0 && worker.building != buildingUid) continue;
-            Map<String,Object> row = new LinkedHashMap<>();
-            row.put("id",worker.id); row.put("name",worker.name); row.put("profession",worker.profession);
-            row.put("role",worker.workRole()); row.put("building",worker.building);
-            staff.add(row);
-        }
-        List<Object> orders = new ArrayList<>();
+            List<Object> orders = new ArrayList<>();
             for (Squads.Order order : squad.queue) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("kind", order.kind().name()); item.put("x", order.x()); item.put("z", order.z());
@@ -1582,6 +1574,14 @@ public class TroopsMod {
                 candidates.add(row);
             }
         }
+        List<Object> staff = new ArrayList<>();
+        for (var worker : site.colony().s.workers) {
+            if (worker.building != 0 && worker.building != buildingUid) continue;
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id",worker.id); row.put("name",worker.name); row.put("profession",worker.profession);
+            row.put("role",worker.workRole()); row.put("building",worker.building);
+            staff.add(row);
+        }
         List<Object> orders = new ArrayList<>();
         String buildingKey = colonyId + "." + buildingUid;
         for (var order : RECRUITMENT.orders()) {
@@ -1781,7 +1781,8 @@ public class TroopsMod {
             if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE) {
                 TroopDefs.EntityProduct product = DEFS.entityProducts.get(order.productionProfileId());
                 if (site == null || product == null || !product.entityTypeId().equals(order.entityTypeId())) continue;
-                String currentInstructor = site.building().def.jobs.containsKey(product.staffProfession())
+                String currentInstructor = (site.building().def.jobs.containsKey(product.staffProfession())
+                        || site.building().productionStaffSlots.containsKey(product.staffProfession()))
                         ? dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site,product.staffProfession()) : "";
                 if (currentInstructor.isBlank() || !order.instructorCharacterId().equals(currentInstructor)) {
                     if (RECRUITMENT.blockOrderForUnavailableInstructor(order.id()) && !saveDurably()) {
