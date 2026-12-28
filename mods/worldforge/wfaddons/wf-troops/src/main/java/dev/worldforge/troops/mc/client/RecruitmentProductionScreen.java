@@ -187,7 +187,7 @@ public final class RecruitmentProductionScreen extends Screen {
             }
             if (replacementsShown >= 2) break;
         }
-        int orderY = top + 325;
+        int orderY = top + 420;
         for (OrderRow order : orders) {
             if (!List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR", "BLOCKED_CANDIDATE")
                     .contains(order.phase())) continue;
@@ -236,15 +236,15 @@ public final class RecruitmentProductionScreen extends Screen {
             g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
                     left, top + 258, 0xB8C8D8);
         }
-        g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 280, 0xE8C878);
-        int y = top + 294;
+        g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 325, 0xE8C878);
+        int y = top + 339;
         for (OrderRow order : orders.subList(0, Math.min(3, orders.size()))) {
             int pct = order.required() <= 0 ? 0 : Math.max(0, Math.min(100, order.progress() * 100 / order.required()));
             g.drawString(font, order.name() + " · " + order.phase() + " · " + pct + "%", left, y, 0xD0D0D0);
             y += 12;
         }
-        g.drawString(font, "ГОТОВЫЕ МОБЫ · " + readyEntities.size(), left, top + 340, 0xE8C878);
-        int readyY = top + 354;
+        g.drawString(font, "ГОТОВЫЕ МОБЫ · " + readyEntities.size(), left, top + 380, 0xE8C878);
+        int readyY = top + 394;
         for (ReadyRow ready : readyEntities.subList(0, Math.min(2, readyEntities.size()))) {
             String line = ready.name() + " · " + ready.entityType() + " · " + ready.x() + ", " + ready.y() + ", " + ready.z();
             g.drawString(font, font.plainSubstrByWidth(line, 360), left, readyY, 0xB8D8B8);
