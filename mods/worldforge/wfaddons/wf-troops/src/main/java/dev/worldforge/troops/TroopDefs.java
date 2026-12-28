@@ -27,11 +27,14 @@ public final class TroopDefs {
                                 String preferredBuilding, Set<String> compatibleBuildings,
                                 Set<String> eligibleProfessions, String staffProfession,
                                 Map<String, Integer> cost, int requiredTicks,
-                                String adapter, String behaviorProfile, boolean addToSquad) {
+                                String adapter, String behaviorProfile, boolean addToSquad,
+                                Map<String, Double> combatAttributes, Set<String> abilities) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
             cost = Map.copyOf(cost);
+            combatAttributes = Map.copyOf(combatAttributes);
+            abilities = Set.copyOf(abilities);
         }
     }
 
@@ -148,6 +151,32 @@ public final class TroopDefs {
         return Map.copyOf(result);
     }
 
+    private static final Set<String> COMBAT_ATTRIBUTE_KEYS = Set.of(
+            "max_health", "attack_damage", "armor", "armor_toughness", "knockback_resistance",
+            "movement_speed", "follow_range", "attack_speed", "mana_max", "mana_regen",
+            "stamina_max", "stamina_regen");
+
+    private static Map<String, Double> combatAttributes(Object raw, String profileId) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values))
+            throw new IllegalArgumentException(profileId + ": combat_attributes должен быть объектом");
+        Map<String, Double> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if (!COMBAT_ATTRIBUTE_KEYS.contains(key) || !(entry.getValue() instanceof Number number))
+                throw new IllegalArgumentException(profileId + ": неизвестный или нечисловой combat attribute " + key);
+            double value = number.doubleValue();
+            double max = key.equals("knockback_resistance") ? 1.0D
+                    : key.equals("movement_speed") ? 2.0D
+                    : key.endsWith("_regen") ? 1000.0D : 100_000.0D;
+            if (!Double.isFinite(value) || value < 0.0D || value > max
+                    || (key.equals("max_health") && value < 1.0D))
+                throw new IllegalArgumentException(profileId + ": значение combat attribute вне диапазона: " + key);
+            result.put(key, value);
+        }
+        return Map.copyOf(result);
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -182,7 +211,9 @@ public final class TroopDefs {
             throw new IllegalArgumentException(id + ": некорректный behavior_profile");
         entityProducts.put(id, new EntityProduct(id, str(raw.get("name"), id), entityType, unitClass, role,
                 preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
-                adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b));
+                adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
+                combatAttributes(raw.get("combat_attributes"), id),
+                stringSet(raw.get("abilities"), Set.of(), "abilities", id)));
     }
 
     public List<String> validateEntityProducts() {
