@@ -237,8 +237,9 @@ public class PeopleMod {
                     if (lease != null) {
                         Character character = lease.get();
                         MobCharacterAttributes.apply(mob, character);
-                        mob.getPersistentData().putString("wf_people_character_abilities",
-                                String.join(",", CharacterDevelopment.abilities(character)));
+                        String learnedAbilities = String.join(",", CharacterDevelopment.abilities(character));
+                        mob.getPersistentData().putString("wf_people_character_abilities", learnedAbilities);
+                        mob.getPersistentData().putString("wf_people_external_abilities", learnedAbilities);
                         return;
                     }
                 } catch (RuntimeException failure) {
@@ -289,7 +290,7 @@ public class PeopleMod {
 
     private static void tickExternalMobAbilities(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
         if (event == null || event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
-        if (!mob.getPersistentData().contains("wf_people_external_abilities", net.minecraft.nbt.Tag.TAG_STRING)) return;
+        if (!ExternalAbilityBridge.hasAssignments(mob)) return;
         ExternalAbilityBridge.tick(mob);
     }
 
