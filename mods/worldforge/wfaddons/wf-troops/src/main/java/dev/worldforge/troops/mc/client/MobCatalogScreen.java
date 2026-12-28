@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -40,6 +41,9 @@ public final class MobCatalogScreen extends Screen {
     private int scroll = 0;
     private int roleIndex = 0;
     private int profileIndex = 0;
+    /** 0=all, 1=Mob, 2=other LivingEntity, 3=non-living Entity. */
+    private int entityFilter = 0;
+    private final Map<String,Integer> entityKinds = new HashMap<>();
     private EditBox search;
     private EditBox squad;
     private String message = "Выберите мод, существо и постоянный отряд.";
@@ -116,10 +120,44 @@ public final class MobCatalogScreen extends Screen {
             if (!mod.equals("Все моды") && !entry.modId().equals(mod)) continue;
             if (!query.isEmpty() && !entry.name().toLowerCase(Locale.ROOT).contains(query)
                     && !entry.modId().toLowerCase(Locale.ROOT).contains(query)) continue;
+            if (entityFilter != 0 && classifyEntity(entry) != entityFilter) continue;
             filtered.add(entry);
         }
         selected = filtered.isEmpty() ? 0 : Math.min(selected, filtered.size() - 1);
         refreshPreview();
+    }
+
+    private int classifyEntity(Entry entry) {
+        String key=entry.id().toString();
+        Integer cached=entityKinds.get(key);
+        if(cached!=null) return cached;
+        var level=Minecraft.getInstance().level;
+        if(level==null) return -1;
+        var type=ForgeRegistries.ENTITY_TYPES.getValue(entry.id());
+        if(type==null) { entityKinds.put(key,-1); return -1; }
+        int kind=-1;
+        Entity probe=null;
+        try {
+            probe=type.create(level);
+            if(probe instanceof Mob) kind=1;
+            else if(probe instanceof LivingEntity) kind=2;
+            else if(probe!=null) kind=3;
+        } catch(RuntimeException ignored) {
+            kind=-1;
+        } finally {
+            if(probe!=null) probe.discard();
+        }
+        entityKinds.put(key,kind);
+        return kind;
+    }
+
+    private String entityFilterLabel() {
+        return switch(entityFilter) {
+            case 1 -> "Тип: Mob";
+            case 2 -> "Тип: Living";
+            case 3 -> "Тип: прочие";
+            default -> "Тип: все";
+        };
     }
 
     private void refreshPreview() {
@@ -189,6 +227,11 @@ public final class MobCatalogScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Мод ▶"), b -> {
             selectedMod = Math.floorMod(selectedMod + 1, mods.size()); selected = 0; scroll = 0; rebuild();
         }).bounds(x + 112, y + 54, 94, 18).build());
+        addRenderableWidget(Button.builder(Component.literal(entityFilterLabel()), b -> {
+            entityFilter = (entityFilter + 1) % 4;
+            selected = 0; scroll = 0; rebuild();
+            b.setMessage(Component.literal(entityFilterLabel()));
+        }).bounds(x + 214, y + 54, 216, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Профиль: " + PROFILES[profileIndex]), b -> {
             profileIndex = (profileIndex + 1) % PROFILES.length;
             b.setMessage(Component.literal("Профиль: " + PROFILES[profileIndex]));
@@ -246,7 +289,7 @@ public final class MobCatalogScreen extends Screen {
         g.fill(x, y, x + 440, y + 2, 0xFFD4AD68);
         g.drawString(font, "КАТАЛОГ МОБОВ · ВСЕ УСТАНОВЛЕННЫЕ МОДЫ", x + 10, y + 10, 0xFFF1D9A4);
         String mod = mods.isEmpty() ? "Нет модов" : mods.get(Math.min(selectedMod, mods.size() - 1));
-        g.drawString(font, mod + " · " + filtered.size() + " существ", x + 10, y + 78, 0xFFB9C7D8);
+        g.drawString(font, mod + " · " + filtered.size() + " типов · " + entityFilterLabel(), x + 10, y + 78, 0xFFB9C7D8);
         int listY = y + 98;
         for (int i = scroll; i < Math.min(filtered.size(), scroll + 8); i++) {
             Entry entry = filtered.get(i);
