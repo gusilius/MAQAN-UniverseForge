@@ -1572,6 +1572,19 @@ public class TroopsMod {
         int budget = 4;
         for (var order : RECRUITMENT.orders()) {
             if (budget <= 0) break;
+            if (ModList.get().isLoaded("wf_people")
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.COMMITTED) {
+                boolean candidateAlive;
+                try (PersonBinding candidate = acquirePersonGlobal(order.candidateCharacterId())) {
+                    candidateAlive = candidate != null && candidate.character() != null && candidate.character().alive;
+                } catch (RuntimeException unavailable) { candidateAlive = false; }
+                if (!candidateAlive) {
+                    RECRUITMENT.cancelForDeadCandidate(order.candidateCharacterId());
+                    if (!saveDurably()) actionPersistenceBlocked = true;
+                    continue;
+                }
+            }
             if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING) {
                 int split = order.buildingId().lastIndexOf('.');
                 if (split <= 0) continue;
