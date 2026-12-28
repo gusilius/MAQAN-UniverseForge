@@ -190,9 +190,11 @@ class TroopDefsRecruitmentTest {
             assertEquals("stablehand", horse.staffProfession());
             assertEquals("minecraft:camel", camel.entityTypeId());
             assertEquals("camel_stable", camel.preferredBuilding());
-            assertTrue(camel.compatibleBuildings().contains("camel_stable"));
+            assertEquals(Set.of("camel_stable"), camel.compatibleBuildings());
             assertEquals("camel_handler", camel.staffProfession());
-            assertTrue(camel.eligibleProfessions().contains("stablehand"));
+            assertEquals(Set.of("camel_handler"), camel.eligibleProfessions());
+            assertFalse(camel.compatibleBuildings().contains("stable"));
+            assertFalse(camel.eligibleProfessions().contains("stablehand"));
             assertNotEquals(horse.staffProfession(), camel.staffProfession());
         }
     }
