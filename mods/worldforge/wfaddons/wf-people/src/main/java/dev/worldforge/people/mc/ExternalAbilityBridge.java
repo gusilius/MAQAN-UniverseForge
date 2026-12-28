@@ -87,11 +87,22 @@ public final class ExternalAbilityBridge {
         return List.copyOf(result);
     }
 
+    /** True when a mob has a persisted ability projection worth inspecting. */
+    public static boolean hasAssignments(Mob mob) {
+        if (mob == null) return false;
+        return !mob.getPersistentData().getString("wf_people_external_abilities").isBlank()
+                || !mob.getPersistentData().getString("wf_people_character_abilities").isBlank();
+    }
+
     /** Call from the server-side living tick event. No work is done for ordinary mobs. */
     public static void tick(Mob mob) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
         installBuiltins();
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
+        // Canonical Character abilities are the durable source of truth. Older and newly
+        // authored NPCs may only have this projection; accept it without requiring a
+        // second, independently maintained assignment list.
+        if (raw.isBlank()) raw = mob.getPersistentData().getString("wf_people_character_abilities");
         LivingEntity target = mob.getTarget();
         if (ACTIVE_CASTS.contains(mob.getUUID())) {
             for (Adapter adapter : ADAPTERS.values()) {
