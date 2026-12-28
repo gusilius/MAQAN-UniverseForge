@@ -1,0 +1,74 @@
+package dev.worldforge.people.mc;
+
+import net.minecraft.world.entity.EntityType;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.IEventBus;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * Optional Epic Fight 1.20.1 bridge. It is deliberately reflection-only so wf-people
+ * does not acquire a hard dependency on Epic Fight. WFNpc receives Epic Fight's
+ * generic GlobalMobPatch: hit/stun capability and Epic Fight lifecycle, while the
+ * source entity renderer/model remains untouched.
+ *
+ * A humanoid animated combat patch is a separate capability and is not falsely
+ * advertised here: Epic Fight's HumanoidMobPatch is abstract and its concrete
+ * implementations impose faction/AI semantics that are not safe to borrow blindly.
+ */
+public final class EpicFightIntegration {
+    private static final String EVENT = "yesman.epicfight.api.forgeevent.EntityPatchRegistryEvent";
+    private static final String PATCH = "yesman.epicfight.world.capabilities.entitypatch.GlobalMobPatch";
+    private static final AtomicBoolean INSTALLED = new AtomicBoolean();
+    private static final System.Logger LOGGER = System.getLogger(EpicFightIntegration.class.getName());
+
+    private EpicFightIntegration() {}
+
+    public static void install(IEventBus modBus, Supplier<EntityType<?>> npcType) {
+        if (modBus == null || npcType == null || !INSTALLED.compareAndSet(false, true)) return;
+        try {
+            Class<?> eventClass = Class.forName(EVENT, false, EpicFightIntegration.class.getClassLoader());
+            Method addListener = modBus.getClass().getMethod("addListener",
+                    EventPriority.class, boolean.class, Class.class, Consumer.class);
+            Consumer<Object> listener = event -> registerNpcPatch(event, npcType.get());
+            addListener.invoke(modBus, EventPriority.NORMAL, false, eventClass, listener);
+            LOGGER.log(System.Logger.Level.INFO, "Epic Fight optional EntityPatchRegistryEvent listener installed");
+        } catch (ClassNotFoundException absent) {
+            INSTALLED.set(false);
+            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight not installed; optional bridge inactive");
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            INSTALLED.set(false);
+            LOGGER.log(System.Logger.Level.WARNING, "Could not install Epic Fight compatibility listener: {0}",
+                    failure.toString());
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void registerNpcPatch(Object event, EntityType<?> npcType) {
+        if (event == null || npcType == null) return;
+        try {
+            Object raw = event.getClass().getMethod("getTypeEntry").invoke(event);
+            if (!(raw instanceof Map entries)) return;
+            Class<?> patchClass = Class.forName(PATCH, true, EpicFightIntegration.class.getClassLoader());
+            Constructor<?> constructor = patchClass.getConstructor();
+            Function provider = entity -> (Supplier) () -> {
+                try {
+                    return constructor.newInstance();
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
+                }
+            };
+            entries.put(npcType, provider);
+            LOGGER.log(System.Logger.Level.INFO, "Registered WFNpc with Epic Fight GlobalMobPatch");
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not register WFNpc Epic Fight patch: {0}",
+                    failure.toString());
+        }
+    }
+}
