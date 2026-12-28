@@ -37,7 +37,7 @@ public final class RecruitmentQueue {
 
         public boolean holdsCandidate() {
             return phase == Phase.PAYMENT_PENDING || phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
-                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING || phase == Phase.REFUND_PENDING;
+                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING;
         }
 
         public boolean terminal() {
@@ -170,8 +170,10 @@ public final class RecruitmentQueue {
         int changed = 0;
         for (Order order : new ArrayList<>(orders.values())) {
             if (!order.candidateCharacterId().equals(characterId) || order.terminal()
-                    || order.phase() == Phase.REFUND_PENDING) continue;
-            // PAYMENT_PENDING has no acknowledged debit yet. Never mint a refund for it.
+                    || order.phase() == Phase.REFUND_PENDING || order.phase() == Phase.SPAWNING
+                    || order.phase() == Phase.COMMITTED) continue;
+            // A dead resident cannot remain reserved while the refund outbox is retried.
+            // PAYMENT_PENDING has no acknowledged debit yet, so it is cancelled without refund.
             Phase next = order.phase() == Phase.PAYMENT_PENDING ? Phase.CANCELLED : Phase.REFUND_PENDING;
             orders.put(order.id(), order.withPhase(next));
             changed++;
