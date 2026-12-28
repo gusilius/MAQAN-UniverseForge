@@ -18,6 +18,16 @@ public final class Building {
     /** Per-building owner override; blank means use the data-pack definition. */
     public String unitTemplateOverride = "";
     public double unitCycleOverride;
+    /** Per-instance production profiles: starts with the definition defaults, then can be customized in-world. */
+    public final java.util.Set<String> productionProfiles = new java.util.LinkedHashSet<>();
+    public boolean attachProductionProfile(String profileId) {
+        if (profileId == null || !profileId.matches("[a-z0-9_.-]{1,64}"))
+            throw new IllegalArgumentException("Некорректный ID профиля производства");
+        return productionProfiles.add(profileId);
+    }
+    public boolean detachProductionProfile(String profileId) {
+        return profileId != null && productionProfiles.remove(profileId);
+    }
     public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : "__disabled__".equals(unitTemplateOverride) ? "" : unitTemplateOverride; }
     public double cycle() { return unitCycleOverride > 0.0D ? unitCycleOverride : def.cycle; }
     public boolean produces() { return cycle() > 0.0D && (!def.out.isEmpty() || !unitTemplate().isBlank()); }
@@ -35,5 +45,8 @@ public final class Building {
     /** Produced goods waiting for a resident hauler to deliver them to the shared settlement store. */
     public final java.util.Map<String, Double> localStock = new java.util.TreeMap<>();
 
-    Building(int uid, Defs.Building def, int x, int z) { this.uid = uid; this.def = def; this.x = x; this.z = z; }
+    Building(int uid, Defs.Building def, int x, int z) {
+        this.uid = uid; this.def = def; this.x = x; this.z = z;
+        this.productionProfiles.addAll(def.productionProfiles);
+    }
 }
