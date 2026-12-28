@@ -97,4 +97,28 @@ class TroopDefsRecruitmentTest {
                 }]}
                 """));
     }
+
+    @Test
+    void bundledRecruitmentArchetypesUseDedicatedBuildingTypes() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/data/wf_troops/wf_troops/units.json")) {
+            assertNotNull(stream, "bundled unit catalogue must be available to tests");
+            TroopDefs defs = new TroopDefs();
+            defs.load(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            assertTrue(defs.validate().isEmpty(), () -> defs.validate().toString());
+            assertEquals("barracks", defs.recruitmentBuilding("pikeman"));
+            assertEquals("barracks", defs.recruitmentBuilding("footman"));
+            assertEquals("archery_range", defs.recruitmentBuilding("archer"));
+            assertEquals("stable", defs.recruitmentBuilding("knight"));
+            assertEquals("field_infirmary", defs.recruitmentBuilding("healer"));
+            assertEquals("command_post", defs.recruitmentBuilding("banner_guard"));
+            assertEquals("siege_workshop", defs.recruitmentBuilding("catapult"));
+            assertTrue(defs.units.values().stream().filter(u -> defs.recruitmentBuilding(u).equals("barracks"))
+                    .allMatch(u -> u.role().equals("melee")), "barracks must produce infantry only");
+            assertTrue(defs.units.values().stream().filter(u -> defs.recruitmentBuilding(u).equals("archery_range"))
+                    .allMatch(u -> u.role().equals("ranged")), "archery range must produce ranged units only");
+            assertTrue(defs.units.values().stream().filter(u -> defs.recruitmentBuilding(u).equals("stable"))
+                    .allMatch(u -> u.role().equals("cavalry")), "horse stable must produce cavalry only");
+        }
+    }
+
 }
