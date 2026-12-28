@@ -256,5 +256,11 @@
     "name": "Пивовар",
     "category": "specialist",
     "required_skills": {}
+  },
+  {
+    "id": "camel_handler",
+    "name": "Погонщик верблюдов",
+    "category": "specialist",
+    "required_skills": {}
   }
 ]
