@@ -94,6 +94,18 @@ public final class ExternalAbilityBridge {
                 || !mob.getPersistentData().getString("wf_people_character_abilities").isBlank();
     }
 
+    static List<String> assignedIds(String primary, String canonicalFallback) {
+        String raw = primary == null || primary.isBlank() ? canonicalFallback : primary;
+        if (raw == null || raw.isBlank()) return List.of();
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (String token : raw.split(",")) {
+            String id = token.trim();
+            if (id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) ids.add(id);
+            if (ids.size() >= 64) break;
+        }
+        return List.copyOf(ids);
+    }
+
     /** Call from the server-side living tick event. No work is done for ordinary mobs. */
     public static void tick(Mob mob) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
@@ -123,12 +135,7 @@ public final class ExternalAbilityBridge {
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)
                 || mob.distanceToSqr(target) > 32.0D * 32.0D) return;
 
-        Set<String> ids = new LinkedHashSet<>();
-        for (String token : raw.split(",")) {
-            String id = token.trim();
-            if (id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) ids.add(id);
-        }
-        for (String id : ids) {
+        for (String id : assignedIds(raw, null)) {
             String namespace = id.substring(0, id.indexOf(':'));
             Adapter adapter = ADAPTERS.get(namespace);
             if (adapter == null || !adapter.isAvailable()) continue;
