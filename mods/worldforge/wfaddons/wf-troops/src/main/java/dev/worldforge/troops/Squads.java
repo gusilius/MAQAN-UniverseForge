@@ -231,6 +231,26 @@ public final class Squads {
         return squad;
     }
 
+    /** Idempotent one-or-more external-Mob roster creation; original Mob UUID remains the roster identity. */
+    public Squad createExternalOnlyWithId(String stableId, String owner, String name, String realm,
+                                          double centerX, double centerZ) {
+        if (stableId == null || !stableId.matches("[A-Za-z0-9_.:-]{1,128}")
+                || owner == null || owner.isBlank() || !Double.isFinite(centerX) || !Double.isFinite(centerZ))
+            throw new IllegalArgumentException("external-only squad identity/owner/center is invalid");
+        Squad squad = squads.get(stableId);
+        if (squad != null && !owner.equals(squad.owner))
+            throw new IllegalStateException("stable external squad ID belongs to another owner");
+        if (squad == null) {
+            squad = new Squad(stableId, name == null || name.isBlank() ? "Внешний отряд" : name, owner);
+            squads.put(stableId, squad);
+        }
+        squad.name = name == null || name.isBlank() ? squad.name : name;
+        squad.realm = realm == null ? "" : realm;
+        squad.cx = centerX;
+        squad.cz = centerZ;
+        return squad;
+    }
+
     public Squad create(String owner, String name, Collection<String> members) {
         if (owner == null || owner.isBlank()) throw new IllegalArgumentException("owner is required");
         if (members == null) throw new IllegalArgumentException("members are required");
