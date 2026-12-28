@@ -1279,5 +1279,55 @@
         "minecraft:leather_boots"
       ]
     }
+  ],
+  "entity_products": [
+    {
+      "id": "horse_cavalry",
+      "name": "Конный всадник",
+      "entity_type": "minecraft:horse",
+      "role": "cavalry",
+      "preferred_building": "stable",
+      "compatible_buildings": [
+        "stable",
+        "village_stable"
+      ],
+      "eligible_professions": [
+        "stablehand"
+      ],
+      "staff_profession": "stablehand",
+      "cost": {
+        "food": 4,
+        "leather": 2
+      },
+      "required_ticks": 2400,
+      "adapter": "external_mob",
+      "behavior_profile": "balanced",
+      "add_to_squad": true
+    },
+    {
+      "id": "camel_cavalry",
+      "name": "Верблюжий всадник",
+      "entity_type": "minecraft:camel",
+      "role": "cavalry",
+      "preferred_building": "camel_stable",
+      "compatible_buildings": [
+        "camel_stable",
+        "stable",
+        "village_stable"
+      ],
+      "eligible_professions": [
+        "camel_handler",
+        "stablehand"
+      ],
+      "staff_profession": "camel_handler",
+      "cost": {
+        "food": 6,
+        "leather": 3
+      },
+      "required_ticks": 3600,
+      "adapter": "external_mob",
+      "behavior_profile": "balanced",
+      "add_to_squad": true
+    }
   ]
 }
