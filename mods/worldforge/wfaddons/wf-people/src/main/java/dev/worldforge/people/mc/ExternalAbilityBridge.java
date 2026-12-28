@@ -1,0 +1,127 @@
+package dev.worldforge.people.mc;
+
+import dev.worldforge.people.CharacterAbilityCatalog;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Optional-mod ability SPI. Integrations own their API-specific discovery and execution;
+ * wf-people owns target safety, NPC assignment persistence and the common server tick hook.
+ */
+public final class ExternalAbilityBridge {
+    public record Ability(String id, String name, String description, String category) {
+        public Ability {
+            if (id == null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                throw new IllegalArgumentException("External ability id must be namespaced");
+            name = Objects.requireNonNullElse(name, id);
+            description = Objects.requireNonNullElse(description, "");
+            category = Objects.requireNonNullElse(category, "MAGIC");
+        }
+    }
+
+    public interface Adapter {
+        String modId();
+        default boolean isAvailable() { return net.minecraftforge.fml.ModList.get().isLoaded(modId()); }
+        Collection<Ability> discover();
+        /** Returns true when an ability started or advanced a cast and the caller must not try another. */
+        boolean tick(Mob caster, LivingEntity target, String abilityId);
+        default void onEntityUnload(Mob mob) {}
+    }
+
+    private static final Map<String, Adapter> ADAPTERS = new ConcurrentHashMap<>();
+    private static volatile boolean builtinsInstalled;
+    private static final System.Logger LOGGER = System.getLogger(ExternalAbilityBridge.class.getName());
+
+    private ExternalAbilityBridge() {}
+
+    /** Optional integrations register once during common setup; replacing the same mod adapter is deterministic. */
+    public static void register(Adapter adapter) {
+        Objects.requireNonNull(adapter, "adapter");
+        if (adapter.modId() == null || !adapter.modId().matches("[a-z0-9_.-]+"))
+            throw new IllegalArgumentException("Invalid adapter mod id");
+        ADAPTERS.put(adapter.modId(), adapter);
+        publish(adapter);
+    }
+
+    private static void installBuiltins() {
+        if (builtinsInstalled) return;
+        synchronized (ExternalAbilityBridge.class) {
+            if (builtinsInstalled) return;
+            register(new IronSpellbooksAdapter());
+            builtinsInstalled = true;
+        }
+    }
+
+    private static void publish(Adapter adapter) {
+        if (!adapter.isAvailable()) return;
+        try {
+            for (Ability ability : adapter.discover()) {
+                CharacterAbilityCatalog.register(new CharacterAbilityCatalog.Definition(
+                        ability.id(), ability.name(), ability.description(),
+                        CharacterAbilityCatalog.Category.MAGIC, 1, Map.of(), Map.of(),
+                        "Источник: " + adapter.modId(), null));
+            }
+        } catch (RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not discover abilities from {0}: {1}",
+                    adapter.modId(), failure.toString());
+        }
+    }
+
+    public static List<Ability> discover() {
+        installBuiltins();
+        List<Ability> result = new ArrayList<>();
+        for (Adapter adapter : ADAPTERS.values()) {
+            if (!adapter.isAvailable()) continue;
+            try { result.addAll(adapter.discover()); }
+            catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Ability discovery failed for {0}: {1}",
+                        adapter.modId(), failure.toString());
+            }
+        }
+        result.sort(Comparator.comparing(Ability::category).thenComparing(Ability::name).thenComparing(Ability::id));
+        return List.copyOf(result);
+    }
+
+    /** Call from the server-side living tick event. No work is done for ordinary mobs. */
+    public static void tick(Mob mob) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
+        installBuiltins();
+        String raw = mob.getPersistentData().getString("wf_people_external_abilities");
+        if (raw.isBlank()) return;
+        LivingEntity target = mob.getTarget();
+        if (target == null || !target.isAlive() || target.level() != mob.level()
+                || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return;
+        if (mob.distanceToSqr(target) > 32.0D * 32.0D) return;
+
+        Set<String> ids = new LinkedHashSet<>();
+        for (String token : raw.split(",")) {
+            String id = token.trim();
+            if (id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) ids.add(id);
+        }
+        for (String id : ids) {
+            String namespace = id.substring(0, id.indexOf(':'));
+            Adapter adapter = ADAPTERS.get(namespace);
+            if (adapter == null || !adapter.isAvailable()) continue;
+            try {
+                if (adapter.tick(mob, target, id)) break;
+            } catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "External ability {0} failed for mob {1}: {2}",
+                        id, mob.getUUID(), failure.toString());
+            }
+        }
+    }
+
+    public static void onEntityUnload(Mob mob) {
+        if (mob == null) return;
+        for (Adapter adapter : ADAPTERS.values()) {
+            try { adapter.onEntityUnload(mob); }
+            catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Ability adapter cleanup failed for {0}: {1}",
+                        adapter.modId(), failure.toString());
+            }
+        }
+    }
+}
