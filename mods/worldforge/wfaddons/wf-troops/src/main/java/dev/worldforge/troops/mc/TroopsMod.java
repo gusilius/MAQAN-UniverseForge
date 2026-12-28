@@ -1914,6 +1914,39 @@ public class TroopsMod {
         return true;
     }
 
+    /** Applies the authored physical loadout/effects to the actual Forge Mob; safe to replay after chunk reload. */
+    private static void applyEntityProductLoadout(Mob mob, TroopDefs.EntityProduct product) {
+        if (mob == null || product == null || mob.level().isClientSide) return;
+        Map<String, net.minecraft.world.entity.EquipmentSlot> slots = Map.of(
+                "mainhand", net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                "offhand", net.minecraft.world.entity.EquipmentSlot.OFFHAND,
+                "head", net.minecraft.world.entity.EquipmentSlot.HEAD,
+                "chest", net.minecraft.world.entity.EquipmentSlot.CHEST,
+                "legs", net.minecraft.world.entity.EquipmentSlot.LEGS,
+                "feet", net.minecraft.world.entity.EquipmentSlot.FEET);
+        for (var entry : slots.entrySet()) {
+            String itemId = product.equipment().get(entry.getKey());
+            if (itemId == null) continue;
+            ResourceLocation key = ResourceLocation.tryParse(itemId);
+            net.minecraft.world.item.Item item = key == null ? null : ForgeRegistries.ITEMS.getValue(key);
+            if (item == null || item == net.minecraft.world.item.Items.AIR) {
+                LOGGER.warn("wf_troops: profile {} references unavailable equipment {}", product.id(), itemId);
+                continue;
+            }
+            mob.setItemSlot(entry.getValue(), new net.minecraft.world.item.ItemStack(item));
+        }
+        for (TroopDefs.EffectProfile effect : product.effects()) {
+            ResourceLocation key = ResourceLocation.tryParse(effect.id());
+            net.minecraft.world.effect.MobEffect type = key == null ? null : ForgeRegistries.MOB_EFFECTS.getValue(key);
+            if (type == null) {
+                LOGGER.warn("wf_troops: profile {} references unavailable effect {}", product.id(), effect.id());
+                continue;
+            }
+            mob.addEffect(new net.minecraft.world.effect.MobEffectInstance(type, effect.duration(), effect.amplifier(),
+                    false, true, true));
+        }
+    }
+
     private static void processRecruitmentTraining() {
         if (server == null || actionPersistenceBlocked || militaryLoadFailed
                 || !ModList.get().isLoaded("wf_settle")) return;
@@ -2414,6 +2447,7 @@ public class TroopsMod {
         if (ModList.get().isLoaded("wf_people")) {
             dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
                     mob, product.combatAttributes(), product.abilities());
+        applyEntityProductLoadout(mob, product);
         }
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
