@@ -1,0 +1,199 @@
+package dev.worldforge.people.mc;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraftforge.fml.ModList;
+
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Soft integration for Iron's Spells 'n Spellbooks 1.20.1.
+ * Reflection keeps wf-people loadable when the optional mod is absent and avoids a hard dependency.
+ * The execution order mirrors Iron's AbstractSpellCastingMob: pre-cast, cast ticks, onCast, complete.
+ */
+final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
+    private static final String PREFIX = "io.redspace.ironsspellbooks.";
+    private static final Map<UUID, ActiveCast> ACTIVE = new ConcurrentHashMap<>();
+    private static final System.Logger LOGGER = System.getLogger(IronSpellbooksAdapter.class.getName());
+    private static volatile boolean discoveryLogged;
+
+    private record ActiveCast(Object spell, Object magicData, int level, String castType, int tick) {
+        ActiveCast withTick(int next) { return new ActiveCast(spell, magicData, level, castType, next); }
+    }
+
+    @Override public String modId() { return "irons_spellbooks"; }
+    @Override public boolean isAvailable() { return ModList.get().isLoaded(modId()); }
+
+    @Override
+    public Collection<ExternalAbilityBridge.Ability> discover() {
+        if (!isAvailable()) return List.of();
+        List<ExternalAbilityBridge.Ability> result = new ArrayList<>();
+        try {
+            Object spells = callStatic(Class.forName(PREFIX + "api.registry.SpellRegistry"), "getEnabledSpells");
+            if (spells instanceof Iterable<?> values) for (Object spell : values) {
+                String id = String.valueOf(call(spell, "getSpellId"));
+                String name = id;
+                try { name = String.valueOf(call(spell, "getSpellName")); } catch (ReflectiveOperationException ignored) {}
+                result.add(new ExternalAbilityBridge.Ability(id, name, "Заклинание Iron's Spells 'n Spellbooks", "MAGIC"));
+            }
+            discoveryLogged = true;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            if (!discoveryLogged) LOGGER.log(System.Logger.Level.WARNING,
+                    "Iron's Spells registry discovery unavailable; check the installed 1.20.1 API version: {0}", failure.toString());
+            discoveryLogged = true;
+        }
+        return List.copyOf(result);
+    }
+
+    @Override
+    public boolean tick(Mob mob, LivingEntity target, String abilityId) {
+        ActiveCast active = ACTIVE.get(mob.getUUID());
+        if (active != null) return advance(mob, active);
+
+        long now = mob.level().getGameTime();
+        var data = mob.getPersistentData();
+        var cooldowns = data.getCompound("wf_external_ability_cooldowns");
+        if (cooldowns.getLong(abilityId) > now) return false;
+
+        try {
+            Object spell = findSpell(abilityId);
+            if (spell == null || Boolean.FALSE.equals(call(spell, "isEnabled"))) return false;
+            int level = 1;
+            int manaCost = ((Number) call(spell, "getManaCost", int.class, level)).intValue();
+            double mana = data.contains("wf_people_mana") ? data.getDouble("wf_people_mana")
+                    : data.getDouble("wf_people_mana_max");
+            if (mana < manaCost) return false;
+
+            Object magicData = Class.forName(PREFIX + "api.magic.MagicData")
+                    .getConstructor(boolean.class).newInstance(true);
+            if (!Boolean.TRUE.equals(call(spell, "checkPreCastConditions",
+                    net.minecraft.world.level.Level.class, int.class, LivingEntity.class,
+                    Class.forName(PREFIX + "api.magic.MagicData"), mob.level(), level, mob, magicData))) return false;
+
+            Object castTypeValue = call(spell, "getCastType");
+            String castType = String.valueOf(castTypeValue);
+            int castTime = ((Number) call(spell, "getEffectiveCastTime",
+                    int.class, LivingEntity.class, level, mob)).intValue();
+            Class<?> castSourceClass = Class.forName(PREFIX + "api.spells.CastSource");
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object mobSource = Enum.valueOf((Class<? extends Enum>) castSourceClass.asSubclass(Enum.class), "MOB");
+            call(magicData, "initiateCast",
+                    Class.forName(PREFIX + "api.spells.AbstractSpell"), int.class, int.class,
+                    castSourceClass, String.class, spell, level, castTime, mobSource, "mainhand");
+            call(spell, "onServerPreCast", net.minecraft.world.level.Level.class, int.class,
+                    LivingEntity.class, Class.forName(PREFIX + "api.magic.MagicData"),
+                    mob.level(), level, mob, magicData);
+            data.putDouble("wf_people_mana", Math.max(0.0D, mana - manaCost));
+            mob.lookAt(target, 30.0F, 30.0F);
+            ACTIVE.put(mob.getUUID(), new ActiveCast(spell, magicData, level, castType, 0));
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not start Iron's spell {0}: {1}",
+                    abilityId, failure.toString());
+            return false;
+        }
+    }
+
+    private boolean advance(Mob mob, ActiveCast active) {
+        try {
+            Object spell = active.spell();
+            Object magicData = active.magicData();
+            call(magicData, "handleCastDuration");
+            if (Boolean.TRUE.equals(call(magicData, "isCasting")))
+                call(spell, "onServerCastTick", net.minecraft.world.level.Level.class, int.class,
+                        LivingEntity.class, Class.forName(PREFIX + "api.magic.MagicData"),
+                        mob.level(), active.level(), mob, magicData);
+
+            int remaining = ((Number) call(magicData, "getCastDurationRemaining")).intValue();
+            int nextTick = active.tick() + 1;
+            if (remaining <= 0) {
+                if ("LONG".equals(active.castType()) || "INSTANT".equals(active.castType()))
+                    performCast(mob, spell, active.level(), magicData);
+                complete(mob, spell, active.level(), magicData, false);
+                int cooldown = ((Number) call(spell, "getSpellCooldown")).intValue();
+                var cooldowns = mob.getPersistentData().getCompound("wf_external_ability_cooldowns");
+                cooldowns.putLong(String.valueOf(call(spell, "getSpellId")), mob.level().getGameTime() + Math.max(1, cooldown));
+                mob.getPersistentData().put("wf_external_ability_cooldowns", cooldowns);
+                ACTIVE.remove(mob.getUUID());
+            } else {
+                if ("CONTINUOUS".equals(active.castType()) && (remaining + 1) % 10 == 0)
+                    performCast(mob, spell, active.level(), magicData);
+                ACTIVE.put(mob.getUUID(), active.withTick(nextTick));
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            ACTIVE.remove(mob.getUUID());
+            LOGGER.log(System.Logger.Level.WARNING, "Iron's spell tick failed for mob {0}: {1}",
+                    mob.getUUID(), failure.toString());
+            return false;
+        }
+    }
+
+    private static void performCast(Mob mob, Object spell, int level, Object magicData)
+            throws ReflectiveOperationException {
+        Class<?> sourceClass = Class.forName(PREFIX + "api.spells.CastSource");
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        Object mobSource = Enum.valueOf((Class<? extends Enum>) sourceClass.asSubclass(Enum.class), "MOB");
+        call(spell, "onCast", net.minecraft.world.level.Level.class, int.class,
+                LivingEntity.class, sourceClass, Class.forName(PREFIX + "api.magic.MagicData"),
+                mob.level(), level, mob, mobSource, magicData);
+    }
+
+    private static void complete(Mob mob, Object spell, int level, Object magicData, boolean cancelled)
+            throws ReflectiveOperationException {
+        call(spell, "onServerCastComplete", net.minecraft.world.level.Level.class, int.class,
+                LivingEntity.class, Class.forName(PREFIX + "api.magic.MagicData"), boolean.class,
+                mob.level(), level, mob, magicData, cancelled);
+    }
+
+    private static Object findSpell(String id) throws ReflectiveOperationException {
+        Class<?> registryClass = Class.forName(PREFIX + "api.registry.SpellRegistry");
+        Object supplier = registryClass.getField("REGISTRY").get(null);
+        Object registry = ((java.util.function.Supplier<?>) supplier).get();
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        return key == null ? null : call(registry, "getValue", ResourceLocation.class, key);
+    }
+
+    private static Object callStatic(Class<?> type, String name) throws ReflectiveOperationException {
+        return type.getMethod(name).invoke(null);
+    }
+
+    private static Object call(Object receiver, String name) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name).invoke(receiver);
+    }
+
+    private static Object call(Object receiver, String name, Class<?> p0, Object a0) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name, p0).invoke(receiver, a0);
+    }
+
+    private static Object call(Object receiver, String name, Class<?> p0, Class<?> p1,
+                               Object a0, Object a1) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name, p0, p1).invoke(receiver, a0, a1);
+    }
+
+    private static Object call(Object receiver, String name, Class<?> p0, Class<?> p1, Class<?> p2,
+                               Object a0, Object a1, Object a2) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name, p0, p1, p2).invoke(receiver, a0, a1, a2);
+    }
+
+    private static Object call(Object receiver, String name, Class<?> p0, Class<?> p1, Class<?> p2, Class<?> p3,
+                               Object a0, Object a1, Object a2, Object a3) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name, p0, p1, p2, p3).invoke(receiver, a0, a1, a2, a3);
+    }
+
+    private static Object call(Object receiver, String name, Class<?> p0, Class<?> p1, Class<?> p2, Class<?> p3, Class<?> p4,
+                               Object a0, Object a1, Object a2, Object a3, Object a4) throws ReflectiveOperationException {
+        return receiver.getClass().getMethod(name, p0, p1, p2, p3, p4).invoke(receiver, a0, a1, a2, a3, a4);
+    }
+
+    @Override
+    public void onEntityUnload(Mob mob) {
+        ActiveCast active = ACTIVE.remove(mob.getUUID());
+        if (active == null) return;
+        try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
+        catch (ReflectiveOperationException | RuntimeException ignored) {}
+    }
+}
