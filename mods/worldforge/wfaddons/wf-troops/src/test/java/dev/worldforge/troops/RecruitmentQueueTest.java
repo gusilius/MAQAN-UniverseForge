@@ -109,6 +109,28 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void unavailableInstructorBlocksReservedOrderWithoutBlockingOtherOrders() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String instructor = UUID.randomUUID().toString();
+        String reservedId = UUID.randomUUID().toString();
+        String trainingId = UUID.randomUUID().toString();
+        queue.enqueue(order(reservedId, UUID.randomUUID().toString(), instructor));
+        queue.enqueue(order(trainingId, UUID.randomUUID().toString(), instructor));
+        assertTrue(queue.begin(trainingId));
+
+        assertTrue(queue.blockOrderForUnavailableInstructor(reservedId));
+        assertTrue(queue.blockOrderForUnavailableInstructor(trainingId));
+        assertFalse(queue.blockOrderForUnavailableInstructor(reservedId));
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR, queue.get(reservedId).phase());
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR, queue.get(trainingId).phase());
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR, restored.get(reservedId).phase());
+        assertEquals(RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR, restored.get(trainingId).phase());
+    }
+
+    @Test
     void candidateCannotBeTheirOwnInstructor() {
         String same = UUID.randomUUID().toString();
         assertThrows(IllegalArgumentException.class, () -> order(UUID.randomUUID().toString(), same, same));
