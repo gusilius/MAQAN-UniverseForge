@@ -1586,7 +1586,8 @@ public class TroopsMod {
         for (Entity entity : player.serverLevel().getAllEntities()) {
             if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
             var data = mob.getPersistentData();
-            if (!player.getUUID().toString().equals(data.getString("wf_production_owner"))) continue;
+            if (!player.getUUID().toString().equals(data.getString("wf_production_owner"))
+                    || !(colonyId + "." + buildingUid).equals(data.getString("wf_production_building"))) continue;
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("uuid",mob.getUUID().toString());
             row.put("profile",data.getString("wf_production_profile"));
@@ -2172,6 +2173,7 @@ public class TroopsMod {
         mob.getPersistentData().putString("wf_production_order",order.id());
         mob.getPersistentData().putString("wf_production_profile",product.id());
         mob.getPersistentData().putString("wf_production_owner",order.ownerId());
+        mob.getPersistentData().putString("wf_production_building",order.buildingId());
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
                     || !ExternalMobController.adopt(mob,order.ownerId(),product.role())
