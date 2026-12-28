@@ -1623,11 +1623,20 @@ public class TroopsMod {
                 case "support" -> site != null && site.building().def.jobs.containsKey("trainer") ? "trainer" : "healer";
                 default -> "trainer";
             };
-            if (site == null || instructorRole.isBlank() || !site.building().def.jobs.containsKey(instructorRole)
-                    || !order.instructorCharacterId().equals(
-                    dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site,instructorRole))) {
-                if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.TRAINING
-                        && RECRUITMENT.blockForDeadInstructor(order.instructorCharacterId()) > 0) saveDurably();
+            // A missing/unloaded building is a temporary world-availability condition:
+            // do not misclassify it as instructor death. Once the exact building is available,
+            // however, a missing/reassigned instructor blocks this order in both RESERVED
+            // and TRAINING so the candidate cannot remain silently reserved forever.
+            if (site == null) continue;
+            String currentInstructor = instructorRole.isBlank() || !site.building().def.jobs.containsKey(instructorRole)
+                    ? "" : dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site,instructorRole);
+            if (currentInstructor.isBlank()
+                    || !order.instructorCharacterId().equals(currentInstructor)) {
+                if (RECRUITMENT.blockOrderForUnavailableInstructor(order.id()) && !saveDurably()) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: could not persist instructor block for recruitment {}", order.id());
+                    return;
+                }
                 continue;
             }
             budget--;
