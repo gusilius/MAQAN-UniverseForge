@@ -1559,6 +1559,13 @@ public class TroopsMod {
             TroopDefs.EntityProduct product = staged.entityProducts.get(id);
             if (product == null || staged.validateEntityProducts().stream().anyMatch(error -> error.startsWith(id + ":")))
                 throw new IllegalArgumentException("Профиль не прошёл проверку стоимости и профессий");
+            TroopDefs.EntityProduct previousProfile = DEFS.entityProducts.get(id);
+            if (previousProfile != null && !previousProfile.equals(product)
+                    && RECRUITMENT.orders().stream().anyMatch(order ->
+                            order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE
+                                    && id.equals(order.productionProfileId()) && !order.terminal())) {
+                throw new IllegalArgumentException("Нельзя менять профиль, пока по нему есть незавершённые заказы. Дождитесь завершения или отмените их.");
+            }
             if (!Set.of("none","external_mob").contains(product.adapter())
                     || (product.addToSquad() && !"external_mob".equals(product.adapter())))
                 throw new IllegalArgumentException("Для отряда требуется адаптер external_mob");
