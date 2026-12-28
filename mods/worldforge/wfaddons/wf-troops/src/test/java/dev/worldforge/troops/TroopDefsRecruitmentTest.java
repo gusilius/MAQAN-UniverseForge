@@ -121,4 +121,55 @@ class TroopDefsRecruitmentTest {
         }
     }
 
+    @Test
+    void loadsFlexibleForgeEntityProductionProfilesWithoutHardBuildingLocks() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {
+                  "entity_products": [{
+                    "id": "camel_rider",
+                    "name": "Верблюжий всадник",
+                    "entity_type": "minecraft:camel",
+                    "role": "cavalry",
+                    "preferred_building": "stable",
+                    "compatible_buildings": ["stable", "my_pack:desert_camp"],
+                    "eligible_professions": ["stablehand", "trainer"],
+                    "staff_profession": "stablehand",
+                    "cost": {"food": 8, "leather": 3},
+                    "required_ticks": 2400,
+                    "adapter": "external_mob",
+                    "behavior_profile": "balanced",
+                    "add_to_squad": true
+                  }]
+                }
+                """);
+        var product = defs.entityProducts.get("camel_rider");
+        assertNotNull(product);
+        assertEquals("minecraft:camel", product.entityTypeId());
+        assertEquals("stable", product.preferredBuilding());
+        assertTrue(product.compatibleBuildings().contains("my_pack:desert_camp"));
+        assertEquals("stablehand", product.staffProfession());
+        assertEquals(Map.of("food", 8, "leather", 3), product.cost());
+        assertEquals(2400, product.requiredTicks());
+        assertEquals("external_mob", product.adapter());
+        assertTrue(product.addToSquad());
+        assertTrue(defs.validateEntityProducts().isEmpty());
+    }
+
+    @Test
+    void rejectsMalformedForgeEntityProductionProfiles() {
+        TroopDefs defs = new TroopDefs();
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{"id":"bad","entity_type":"camel"}]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{"id":"bad","entity_type":"minecraft:camel",
+                  "role":"invalid","cost":{"food":1}}]}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{"id":"bad","entity_type":"minecraft:camel",
+                  "role":"cavalry","required_ticks":0,"cost":{"food":1}}]}
+                """));
+    }
+
 }
