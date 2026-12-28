@@ -203,7 +203,7 @@ public final class RecruitmentProductionScreen extends Screen {
             addRenderableWidget(Button.builder(Component.literal("Редактировать профиль"), b ->
                     net.minecraft.client.Minecraft.getInstance().setScreen(
                             new EntityProductEditorScreen(this,colonyId,buildingUid,product.profileJson())))
-                    .bounds(left + 185, top + 265, 175, 20).build());
+                    .bounds(left + 185, top + 275, 175, 20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("＋ Создать профиль моба"), b ->
                 net.minecraft.client.Minecraft.getInstance().setScreen(
@@ -249,21 +249,6 @@ public final class RecruitmentProductionScreen extends Screen {
         }
         boolean hasBlockedInstructor = orders.stream().anyMatch(order ->
                 "BLOCKED_INSTRUCTOR".equals(order.phase()) && "ENTITY_TYPE".equals(order.kind()));
-        if (!hasBlockedInstructor) {
-            g.drawString(font, "НАЗНАЧЕННЫЕ СПЕЦИАЛИСТЫ · "
-                    + staff.stream().filter(worker -> worker.building() == buildingUid).count(),
-                    left, top + 270, 0xE8C878);
-            int staffLine = top + 282, shownStaff = 0;
-            for (StaffRow worker : staff) {
-                if (worker.building() != buildingUid || shownStaff >= 2) continue;
-                String line = worker.name() + " · " + worker.profession() + " / " + worker.role();
-                g.drawString(font, font.plainSubstrByWidth(line, 360), left, staffLine, 0xB8C8D8);
-                staffLine += 12;
-                shownStaff++;
-            }
-            if (shownStaff == 0)
-                g.drawString(font, "Специалисты ещё не назначены этому зданию.", left, staffLine, 0xFFB08080);
-        }
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 325, 0xE8C878);
         int y = top + 339;
         for (OrderRow order : orders.subList(0, Math.min(3, orders.size()))) {
