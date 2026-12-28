@@ -21,8 +21,23 @@ public final class TroopDefs {
         }
     }
 
-    public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege");
+    /** Flexible production profile for an original Forge EntityType. Building/profession lists are defaults,
+     * not global hard bans: a profile may be explicitly attached to any custom or existing building. */
+    public record EntityProduct(String id, String name, String entityTypeId, String role,
+                                String preferredBuilding, Set<String> compatibleBuildings,
+                                Set<String> eligibleProfessions, String staffProfession,
+                                Map<String, Integer> cost, int requiredTicks,
+                                String adapter, String behaviorProfile, boolean addToSquad) {
+        public EntityProduct {
+            compatibleBuildings = Set.copyOf(compatibleBuildings);
+            eligibleProfessions = Set.copyOf(eligibleProfessions);
+            cost = Map.copyOf(cost);
+        }
+    }
+
+    public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege", "worker", "civilian", "mount");
     public final Map<String, Unit> units = new LinkedHashMap<>();
+    public final Map<String, EntityProduct> entityProducts = new LinkedHashMap<>();
     /** Соответствие типов армии wf-army типам солдат (секция "army_map"); пусто - Muster.defaultMap(). */
     public final Map<String, String> armyMap = new LinkedHashMap<>();
     /** Реальные производственные здания и расход материалов для найма каждого архетипа. */
@@ -86,6 +101,14 @@ public final class TroopDefs {
                 staged.add((Map<String, Object>) entry);
             }
         }
+        Object rawProducts = raw.get("entity_products");
+        if (rawProducts != null) {
+            if (!(rawProducts instanceof List<?> list)) throw new IllegalArgumentException("entity_products должен быть массивом");
+            for (Object value : list) {
+                if (!(value instanceof Map<?, ?> entry)) throw new IllegalArgumentException("Некорректный профиль entity production");
+                staged.addEntityProduct((Map<String, Object>) entry);
+            }
+        }
         Object rawArmyMap = raw.get("army_map");
         if (rawArmyMap != null) {
             if (!(rawArmyMap instanceof Map<?, ?> map)) throw new IllegalArgumentException("army_map должен быть объектом");
@@ -101,6 +124,7 @@ public final class TroopDefs {
             recruitmentCosts.remove(id);
         }
         units.putAll(staged.units);
+        entityProducts.putAll(staged.entityProducts);
         for (String id : staged.units.keySet()) {
             if (staged.recruitmentBuildings.containsKey(id)) recruitmentBuildings.put(id, staged.recruitmentBuildings.get(id));
             if (staged.recruitmentCosts.containsKey(id)) recruitmentCosts.put(id, staged.recruitmentCosts.get(id));
@@ -109,6 +133,59 @@ public final class TroopDefs {
     }
 
     public Map<String, String> armyTypes() { return armyMap.isEmpty() ? Muster.defaultMap() : armyMap; }
+
+    private static Map<String, Integer> resourceCost(Object raw, String profileId) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values)) throw new IllegalArgumentException(profileId + ": cost должен быть объектом");
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String id = String.valueOf(entry.getKey());
+            if (!id.matches("[a-z0-9_.:-]{1,96}") || !(entry.getValue() instanceof Number n)
+                    || n.intValue() < 0 || n.intValue() > 1_000_000)
+                throw new IllegalArgumentException(profileId + ": некорректная стоимость " + id);
+            if (n.intValue() > 0) result.put(id, n.intValue());
+        }
+        return Map.copyOf(result);
+    }
+
+    public void addEntityProduct(Map<String, Object> raw) {
+        String id = str(raw.get("id"), "");
+        if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
+        String entityType = str(raw.get("entity_type"), "");
+        if (!entityType.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+            throw new IllegalArgumentException(id + ": некорректный entity_type");
+        String role = str(raw.get("role"), "civilian");
+        if (!ROLES.contains(role)) throw new IllegalArgumentException(id + ": неизвестная роль " + role);
+        String preferred = str(raw.get("preferred_building"), "");
+        if (!preferred.isBlank() && !preferred.matches("[a-z0-9_.:-]{1,96}"))
+            throw new IllegalArgumentException(id + ": некорректное preferred_building");
+        Set<String> buildings = stringSet(raw.get("compatible_buildings"), Set.of(), "compatible_buildings", id);
+        Set<String> professions = stringSet(raw.get("eligible_professions"), Set.of("laborer"), "eligible_professions", id);
+        String staff = str(raw.get("staff_profession"), professions.stream().findFirst().orElse("laborer"));
+        if (!staff.matches("[a-z0-9_.:-]{1,64}")) throw new IllegalArgumentException(id + ": некорректная staff_profession");
+        int duration = (int) dbl(raw.get("required_ticks"), 1200);
+        if (duration < 1 || duration > 20_000_000) throw new IllegalArgumentException(id + ": некорректная длительность");
+        String adapter = str(raw.get("adapter"), "none");
+        if (!adapter.matches("[a-z0-9_.:-]{1,64}")) throw new IllegalArgumentException(id + ": некорректный adapter");
+        String behavior = str(raw.get("behavior_profile"), "balanced");
+        if (!Set.of("balanced", "aggressive", "defensive", "passive").contains(behavior))
+            throw new IllegalArgumentException(id + ": некорректный behavior_profile");
+        entityProducts.put(id, new EntityProduct(id, str(raw.get("name"), id), entityType, role,
+                preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
+                adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b));
+    }
+
+    public List<String> validateEntityProducts() {
+        List<String> errors = new ArrayList<>();
+        for (EntityProduct p : entityProducts.values()) {
+            if (p.cost().isEmpty()) errors.add(p.id() + ": не указана стоимость entity product");
+            if (p.eligibleProfessions().isEmpty()) errors.add(p.id() + ": не указаны допустимые профессии");
+            if (!p.compatibleBuildings().isEmpty() && p.compatibleBuildings().stream()
+                    .anyMatch(id -> !id.matches("[a-z0-9_.:-]{1,96}")))
+                errors.add(p.id() + ": некорректный compatible_buildings");
+        }
+        return errors;
+    }
 
     public String recruitmentBuilding(Unit unit) {
         return recruitmentBuilding(unit.id());
