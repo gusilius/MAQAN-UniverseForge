@@ -54,6 +54,7 @@ import dev.worldforge.troops.MilitaryPsychology;
 import dev.worldforge.troops.MilitaryMusterLedger;
 import dev.worldforge.troops.OperationalSupply;
 import dev.worldforge.troops.TroopDefs;
+import dev.worldforge.troops.RecruitmentQueue;
 import dev.worldforge.troops.RecruitmentEligibility;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -997,7 +998,15 @@ public class TroopsMod {
             row.put("leadership_rank", squad.leadershipRank); row.put("initial", squad.initial);
             row.put("morale", squad.morale); row.put("routed", squad.routed);
             row.put("center", List.of(finiteSnapshot(squad.cx), finiteSnapshot(squad.cz), finiteSnapshot(squad.yaw)));
-            List<Object> orders = new ArrayList<>();
+            List<Object> staff = new ArrayList<>();
+        for (var worker : site.colony().s.workers) {
+            if (worker.building != 0 && worker.building != buildingUid) continue;
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("id",worker.id); row.put("name",worker.name); row.put("profession",worker.profession);
+            row.put("role",worker.workRole()); row.put("building",worker.building);
+            staff.add(row);
+        }
+        List<Object> orders = new ArrayList<>();
             for (Squads.Order order : squad.queue) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("kind", order.kind().name()); item.put("x", order.x()); item.put("z", order.z());
@@ -1485,7 +1494,8 @@ public class TroopsMod {
         preview.discard();
         var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
                 player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
-        if (site == null || !site.building().def.jobs.containsKey(product.staffProfession())) return "";
+        if (site == null || !site.building().productionProfiles.contains(product.id())
+                || !site.building().productionStaffSlots.containsKey(product.staffProfession())) return "";
         String instructorId = dev.worldforge.settle.mc.SettleMod
                 .recruitmentInstructorGlobalId(site, product.staffProfession());
         if (instructorId.isBlank()) return "";
@@ -1541,6 +1551,13 @@ public class TroopsMod {
         if (unitId != null && !unitId.isBlank()) units.removeIf(row -> !unitId.equals(((Map<?,?>)row).get("id")));
         List<Object> entityProducts = new ArrayList<>();
         for (TroopDefs.EntityProduct product : DEFS.entityProducts.values()) {
+            if ((product.preferredBuilding().equals(buildingType) || product.compatibleBuildings().contains(buildingType))
+                    && !site.building().productionProfiles.contains(product.id())) {
+                dev.worldforge.settle.mc.SettleMod.attachProductionProfile(player,colonyId,buildingUid,
+                        product.id(),product.staffProfession());
+            }
+            if (site.building().productionProfiles.contains(product.id()))
+                dev.worldforge.settle.mc.SettleMod.ensureProductionStaffRole(site,product.id(),product.staffProfession());
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("id",product.id()); row.put("name",product.name()); row.put("entityType",product.entityTypeId());
             row.put("role",product.role()); row.put("preferredBuilding",product.preferredBuilding());
@@ -1548,6 +1565,7 @@ public class TroopsMod {
             row.put("staffProfession",product.staffProfession()); row.put("cost",product.cost().toString());
             row.put("requiredTicks",product.requiredTicks()); row.put("adapter",product.adapter());
             row.put("behaviorProfile",product.behaviorProfile()); row.put("addToSquad",product.addToSquad());
+            row.put("attached",site.building().productionProfiles.contains(product.id()));
             row.put("recommended",product.preferredBuilding().equals(buildingType)
                     || product.compatibleBuildings().contains(buildingType));
             row.put("staffAvailable",!dev.worldforge.settle.mc.SettleMod
@@ -1583,7 +1601,7 @@ public class TroopsMod {
         payload.put("colony",colonyId); payload.put("buildingUid",buildingUid);
         payload.put("buildingName",site.building().def.name); payload.put("buildingType",buildingType);
         payload.put("era","any"); payload.put("units",units); payload.put("entityProducts",entityProducts);
-        payload.put("candidates",candidates); payload.put("orders",orders);
+        payload.put("candidates",candidates); payload.put("orders",orders); payload.put("staff",staff);
         WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
         return 1;
     }
@@ -1600,6 +1618,22 @@ public class TroopsMod {
         }
         src.sendSuccess(() -> Component.literal("Заказ обучения создан: " + orderId), false);
         return 1;
+    }
+
+    private static int attachEntityProductionCommand(CommandSourceStack src, String colonyId,
+                                                       int buildingUid, String productId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        TroopDefs.EntityProduct product = DEFS.entityProducts.get(productId);
+        if (product == null || !dev.worldforge.settle.mc.SettleMod.attachProductionProfile(
+                player,colonyId,buildingUid,productId,product.staffProfession())) {
+            src.sendFailure(Component.literal("Не удалось подключить профиль к зданию"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Профиль " + product.name()
+                + " подключён. Назначьте специалиста " + product.staffProfession() + " в карточке здания."), false);
+        return openRecruitmentProduction(src,colonyId,buildingUid,"");
     }
 
     private static int reserveEntityProductionCommand(CommandSourceStack src, String colonyId,
@@ -5971,6 +6005,14 @@ public class TroopsMod {
                                                                                 StringArgumentType.getString(ctx, "unit"),
                                                                                 StringArgumentType.getString(ctx, "candidate"),
                                                                                 StringArgumentType.getString(ctx, "era")))))))))
+                        .then(Commands.literal("attach")
+                                .then(Commands.argument("colony", StringArgumentType.word())
+                                        .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("product", StringArgumentType.word())
+                                                        .executes(ctx -> attachEntityProductionCommand(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx,"colony"),
+                                                                IntegerArgumentType.getInteger(ctx,"building"),
+                                                                StringArgumentType.getString(ctx,"product")))))))
                         .then(Commands.literal("entity")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
