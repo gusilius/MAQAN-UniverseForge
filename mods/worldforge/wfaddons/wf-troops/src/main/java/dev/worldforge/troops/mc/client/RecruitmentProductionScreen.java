@@ -4,6 +4,7 @@ import dev.worldforge.mod.Json;
 import dev.worldforge.mod.client.ClientViews;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -198,6 +199,10 @@ public final class RecruitmentProductionScreen extends Screen {
             orderY += 19;
             if (orderY > height - 44) break;
         }
+        addRenderableWidget(Button.builder(Component.literal("＋ Создать профиль моба"), b ->
+                net.minecraft.client.Minecraft.getInstance().setScreen(
+                        new EntityProductEditorScreen(this,colonyId,buildingUid)))
+                .bounds(left, top + 300, 360, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left, height - 34, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
