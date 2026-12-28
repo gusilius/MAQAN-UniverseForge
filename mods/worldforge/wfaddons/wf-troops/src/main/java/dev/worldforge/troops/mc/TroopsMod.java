@@ -2524,6 +2524,69 @@ public class TroopsMod {
         TroopController.invalidateFormationChunk(event.getLevel(), pos.x, pos.z);
     }
 
+    /**
+     * Bounded recovery of already-staged physical recruitment operations. The queue receipt
+     * is authoritative: this method never chooses a new position, dimension, realm or army.
+     * A missing dimension/map/army or unloaded chunk is deferred without force-loading it.
+     */
+    private static void processPendingRecruitmentSpawns() {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return;
+        int budget = 2;
+        for (var order : RECRUITMENT.orders()) {
+            if (budget <= 0) break;
+            if (order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING) continue;
+            var location = RECRUITMENT.spawnLocation(order.id());
+            var context = RECRUITMENT.spawnContext(order.id());
+            if (location == null || context == null) {
+                LOGGER.warn("wf_troops: recruitment {} awaits manual recovery; its legacy receipt lacks immutable spawn context",
+                        order.id());
+                continue;
+            }
+            ResourceLocation dimension = ResourceLocation.tryParse(location.dimension());
+            if (dimension == null) {
+                actionPersistenceBlocked = true;
+                LOGGER.error("wf_troops: recruitment {} has invalid saved dimension {}", order.id(), location.dimension());
+                return;
+            }
+            ServerLevel level = server.getLevel(net.minecraft.resources.ResourceKey.create(
+                    net.minecraft.core.registries.Registries.DIMENSION, dimension));
+            if (level == null) continue;
+            BlockPos pos = new BlockPos(location.x(), location.y(), location.z());
+            if (!isChunkLoaded(level, pos)) continue;
+
+            ArmyRef armyRef = null;
+            if (context.hasArmy()) {
+                dev.worldforge.mod.identity.WorldId savedWorld;
+                try {
+                    savedWorld = dev.worldforge.mod.identity.WorldId.parse(context.armyWorldId());
+                } catch (RuntimeException invalid) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: recruitment {} has invalid saved WorldId", order.id(), invalid);
+                    return;
+                }
+                if (!Objects.equals(savedWorld, WorldForgeMod.worldId())) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: recruitment {} belongs to another WorldId; refusing cross-world recovery",
+                            order.id());
+                    return;
+                }
+                armyRef = new ArmyRef(savedWorld, context.armyMapId(), context.armyId());
+                ArmyHierarchy.ArmyNode army = HIERARCHY.army(armyRef);
+                MapData map = EditorManager.dataFor(level);
+                if (army == null || map == null || !map.name.equals(armyRef.mapId())
+                        || !Objects.equals(army.owner, order.ownerId())
+                        || !Objects.equals(army.realm, context.realm())) continue;
+            }
+            budget--;
+            try {
+                finalizeRecruitmentOrder(order.id(), level, pos, context.realm(), armyRef);
+            } catch (RuntimeException failure) {
+                LOGGER.error("wf_troops: staged recruitment {} recovery deferred after failure",
+                        order.id(), failure);
+            }
+        }
+    }
+
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || server == null) return;
@@ -2544,6 +2607,7 @@ public class TroopsMod {
             TroopController.stepImmediate(server);
         }
         if (ticks % 10 == 0) {
+            processPendingRecruitmentSpawns();
             // External mobs are processed once per squad inside TroopController.step,
             // alongside native troops, so their shared roster is never advanced twice.
             processCampaignBattles();
