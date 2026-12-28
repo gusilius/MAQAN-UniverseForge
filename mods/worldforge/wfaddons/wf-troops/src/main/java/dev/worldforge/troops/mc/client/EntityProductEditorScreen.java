@@ -18,6 +18,7 @@ public final class EntityProductEditorScreen extends Screen {
     private final int buildingUid;
     private final Map<String,EditBox> fields = new LinkedHashMap<>();
     private String error = "";
+    private final Map<String,Object> existingProfile;
 
     private static final String[][] FIELD_DATA = {
             {"id","ID профиля","new_mob"},
@@ -37,8 +38,19 @@ public final class EntityProductEditorScreen extends Screen {
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
-        super(Component.literal("MAQAN · Новый профиль моба"));
+        this(parent,colonyId,buildingUid,null);
+    }
+
+    public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson) {
+        super(Component.literal("MAQAN · Профиль производства моба"));
         this.parent=parent; this.colonyId=colonyId; this.buildingUid=buildingUid;
+        Map<String,Object> parsedProfile = new LinkedHashMap<>();
+        if(profileJson!=null && !profileJson.isBlank()) {
+            Object parsed=Json.parse(profileJson);
+            if(parsed instanceof Map<?,?> map) for(var entry:map.entrySet())
+                if(entry.getKey() instanceof String key) parsedProfile.put(key,entry.getValue());
+        }
+        this.existingProfile=Map.copyOf(parsedProfile);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -52,7 +64,7 @@ public final class EntityProductEditorScreen extends Screen {
             int col=i%2, row=i/2;
             EditBox box=new EditBox(font,left+col*194,top+row*rowHeight+12,186,18,Component.literal(data[1]));
             box.setMaxLength(data[0].equals("name")?80:512);
-            box.setValue(data[2]);
+            box.setValue(initialValue(data[0],data[2]));
             fields.put(data[0],box);
             addRenderableWidget(box);
         }
@@ -61,7 +73,7 @@ public final class EntityProductEditorScreen extends Screen {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
                 })).bounds(left,top+8*rowHeight+8,270,20).build());
-        addRenderableWidget(Button.builder(Component.literal("Сохранить профиль и подключить"),b -> save())
+        addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
                 .bounds(left,top+8*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
                 .bounds(left+278,top+8*rowHeight+32,102,20).build());
@@ -112,6 +124,15 @@ public final class EntityProductEditorScreen extends Screen {
         }
     }
 
+    private String initialValue(String key,String fallback) {
+        Object value=existingProfile.get(key);
+        if(value==null) return fallback;
+        if(value instanceof Map<?,?> map && key.equals("cost"))
+            return map.entrySet().stream().map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
+        if(value instanceof List<?> list)
+            return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        return String.valueOf(value);
+    }
     private String value(String key) { return fields.get(key).getValue().trim(); }
     private static List<String> tokens(String raw) {
         return Arrays.stream(raw.split("[,;\\s]+")).map(String::trim)
