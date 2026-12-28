@@ -73,6 +73,7 @@ public final class CharacterAbilityCatalog {
     }
 
     public static List<Definition> snapshot() {
+        dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         return DEFINITIONS.values().stream().sorted(Comparator
                 .comparing((Definition d) -> d.category().ordinal()).thenComparing(Definition::name)
                 .thenComparing(Definition::id)).toList();
