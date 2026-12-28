@@ -1935,7 +1935,19 @@ public class TroopsMod {
                 LOGGER.warn("wf_troops: profile {} references unavailable equipment {}", product.id(), itemId);
                 continue;
             }
-            mob.setItemSlot(entry.getValue(), new net.minecraft.world.item.ItemStack(item));
+            net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
+            for (TroopDefs.EnchantmentProfile authored : product.enchantments().getOrDefault(entry.getKey(), List.of())) {
+                ResourceLocation enchantmentId = ResourceLocation.tryParse(authored.id());
+                net.minecraft.world.item.enchantment.Enchantment enchantment = enchantmentId == null ? null
+                        : ForgeRegistries.ENCHANTMENTS.getValue(enchantmentId);
+                if (enchantment == null || !enchantment.canEnchant(stack)) {
+                    LOGGER.warn("wf_troops: profile {} has incompatible enchantment {} for {}",
+                            product.id(), authored.id(), entry.getKey());
+                    continue;
+                }
+                stack.enchant(enchantment, Math.min(authored.level(), enchantment.getMaxLevel()));
+            }
+            mob.setItemSlot(entry.getValue(), stack);
         }
         for (TroopDefs.EffectProfile effect : product.effects()) {
             ResourceLocation key = ResourceLocation.tryParse(effect.id());
