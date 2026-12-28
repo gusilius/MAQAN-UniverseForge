@@ -10,7 +10,7 @@ import java.util.*;
  * and CharacterAuthority remain the authorities for payment and person ownership.
  */
 public final class RecruitmentQueue {
-    public enum Phase { RESERVED, TRAINING, READY, SPAWNING, COMMITTED, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
+    public enum Phase { PAYMENT_PENDING, RESERVED, TRAINING, READY, SPAWNING, COMMITTED, REFUND_PENDING, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
 
     public record Order(String id, String buildingId, String ownerId, String unitId,
                         String candidateCharacterId, String instructorCharacterId,
@@ -36,8 +36,8 @@ public final class RecruitmentQueue {
         }
 
         public boolean holdsCandidate() {
-            return phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
-                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING;
+            return phase == Phase.PAYMENT_PENDING || phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
+                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING || phase == Phase.REFUND_PENDING;
         }
 
         public boolean terminal() {
@@ -99,7 +99,8 @@ public final class RecruitmentQueue {
             return false;
         }
         if (orders.size() >= MAX_ORDERS) throw new IllegalStateException("recruitment queue capacity reached");
-        if (order.phase() != Phase.RESERVED) throw new IllegalArgumentException("new order must be RESERVED");
+        if (order.phase() != Phase.RESERVED && order.phase() != Phase.PAYMENT_PENDING)
+            throw new IllegalArgumentException("new order must be PAYMENT_PENDING or RESERVED");
         if (candidateReserved(order.candidateCharacterId()))
             throw new IllegalStateException("candidate Character is already reserved by another recruitment order");
         orders.put(order.id(), order);
@@ -116,6 +117,14 @@ public final class RecruitmentQueue {
     }
     public synchronized boolean candidateReserved(String characterId) {
         return orders.values().stream().anyMatch(o -> o.candidateCharacterId().equals(characterId) && o.holdsCandidate());
+    }
+
+    /** Payment is a separate durable phase: a restart can replay the same Treasury receipt safely. */
+    public synchronized boolean markPaid(String id) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.PAYMENT_PENDING) return false;
+        orders.put(id, order.withPhase(Phase.RESERVED));
+        return true;
     }
 
     public synchronized boolean begin(String id) {
@@ -140,14 +149,24 @@ public final class RecruitmentQueue {
         Order order = orders.get(id);
         // Once a physical entity UUID has been staged, cancellation could release the
         // resident while a spawned body is waiting for its Character binding to recover.
-        if (order == null || order.terminal() || order.phase() == Phase.SPAWNING
+        if (order == null || order.terminal() || order.phase() == Phase.PAYMENT_PENDING
+                || order.phase() == Phase.REFUND_PENDING || order.phase() == Phase.SPAWNING
                 || order.phase() == Phase.COMMITTED) return false;
+        orders.put(id, order.withPhase(Phase.REFUND_PENDING));
+        return true;
+    }
+
+    /** Completes a one-time treasury refund after its ledger receipt and settlement snapshot persist. */
+    public synchronized boolean completeRefund(String id) {
+        Order order = orders.get(id);
+        if (order == null || order.phase() != Phase.REFUND_PENDING) return false;
         orders.put(id, order.withPhase(Phase.CANCELLED));
         return true;
     }
 
     public synchronized int cancelForDeadCandidate(String characterId) {
-        return transitionMatching(o -> o.candidateCharacterId().equals(characterId) && !o.terminal(),
+        return transitionMatching(o -> o.candidateCharacterId().equals(characterId) && !o.terminal()
+                && o.phase() != Phase.PAYMENT_PENDING && o.phase() != Phase.REFUND_PENDING,
                 Phase.BLOCKED_CANDIDATE);
     }
 
