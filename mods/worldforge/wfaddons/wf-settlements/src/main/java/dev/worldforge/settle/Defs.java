@@ -40,6 +40,8 @@ public final class Defs {
         public final Map<String, Double> effects = new LinkedHashMap<>();
         public final Map<String, Integer> cost = new LinkedHashMap<>(), storage = new LinkedHashMap<>(), jobs = new LinkedHashMap<>(), in = new LinkedHashMap<>(), out = new LinkedHashMap<>();
         public final List<String> requires = new ArrayList<>();
+        /** Default production profile IDs copied into each physical instance; owners may override per building. */
+        public final Set<String> productionProfiles = new LinkedHashSet<>();
         /** Раздел меню стройки: один из {@link Defs#CATEGORIES}. */
         public String category = "other";
         public double work = 30, cycle = 0, upkeep = 0;
@@ -174,6 +176,10 @@ public final class Defs {
                     if (effect.getKey() instanceof String key && effect.getValue() instanceof Number value) b.effects.put(key, value.doubleValue());
                 }
                 if (m.get("unit_template") instanceof String template) b.unitTemplate = template.trim();
+                strings(b.productionProfiles, m.get("production_profiles"));
+                for (String profile : b.productionProfiles)
+                    if (!profile.matches("[a-z0-9_.-]{1,64}"))
+                        throw new IllegalArgumentException("Здание " + b.id + ": некорректный production_profile " + profile);
                 if (!b.unitTemplate.isBlank() && !b.unitTemplate.matches("[a-zA-Z0-9_.:-]{1,64}"))
                     throw new IllegalArgumentException("Здание " + b.id + ": некорректный unit_template");
                 if (m.get("work") instanceof Number n) b.work = n.doubleValue();
