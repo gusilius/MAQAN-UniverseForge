@@ -34,7 +34,9 @@ public final class EntityProductEditorScreen extends Screen {
             {"required_ticks","Время производства в тиках","2400"},
             {"adapter","Адаптер (external_mob/none)","external_mob"},
             {"behavior_profile","Поведение (balanced/aggressive/defensive/passive)","balanced"},
-            {"add_to_squad","Добавить в отряд (true/false)","true"}
+            {"add_to_squad","Добавить в отряд (true/false)","true"},
+            {"combat_attributes","Боевые параметры key:value (max_health:40,attack_damage:8,armor:4,mana_max:100,mana_regen:1)","max_health:40,attack_damage:8,armor:4"},
+            {"abilities","Способности через запятую (power_strike,iron_skin,swift,vitality)","power_strike"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -72,11 +74,11 @@ public final class EntityProductEditorScreen extends Screen {
                 MobCatalogScreen.openForProduction(this,id -> {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
-                })).bounds(left,top+8*rowHeight+8,270,20).build());
+                })).bounds(left,top+9*rowHeight+8,270,20).build());
         addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
-                .bounds(left,top+8*rowHeight+32,270,20).build());
+                .bounds(left,top+9*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
-                .bounds(left+278,top+8*rowHeight+32,102,20).build());
+                .bounds(left+278,top+9*rowHeight+32,102,20).build());
     }
 
     private void save() {
@@ -94,6 +96,17 @@ public final class EntityProductEditorScreen extends Screen {
                 cost.put(pair[0].trim(),amount);
             }
             profile.put("cost",cost);
+            Map<String,Double> combatAttributes=new LinkedHashMap<>();
+            for(String token:value("combat_attributes").split("[,;]")) {
+                if(token.isBlank()) continue;
+                String[] pair=token.trim().split(":",2);
+                if(pair.length!=2) throw new IllegalArgumentException("Боевой параметр должен иметь вид max_health:40,attack_damage:8");
+                double amount=Double.parseDouble(pair[1].trim());
+                if(!Double.isFinite(amount) || amount<0) throw new IllegalArgumentException("Боевые параметры должны быть конечными и неотрицательными");
+                combatAttributes.put(pair[0].trim(),amount);
+            }
+            profile.put("combat_attributes",combatAttributes);
+            profile.put("abilities",tokens(value("abilities")));
             int duration=Integer.parseInt(value("required_ticks"));
             if(duration<1 || duration>20_000_000) throw new IllegalArgumentException("Время производства должно быть от 1 до 20000000 тиков");
             profile.put("required_ticks",duration);
@@ -147,8 +160,8 @@ public final class EntityProductEditorScreen extends Screen {
             int col=i%2,row=i/2;
             g.drawString(font,FIELD_DATA[i][1],left+col*194,top+row*31,0xD8D8D8);
         }
-        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+7*31+3,0xAFC7D8);
-        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+8*31-4,0xFF7777);
+        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+8*31+3,0xAFC7D8);
+        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+9*31-4,0xFF7777);
         super.render(g,mouseX,mouseY,partialTick);
     }
 }
