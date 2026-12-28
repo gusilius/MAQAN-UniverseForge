@@ -1656,7 +1656,7 @@ public class TroopsMod {
             editableProfile.put("cost",product.cost()); editableProfile.put("required_ticks",product.requiredTicks());
             editableProfile.put("adapter",product.adapter()); editableProfile.put("behavior_profile",product.behaviorProfile());
             editableProfile.put("add_to_squad",product.addToSquad());
-            row.put("profileJson",Json.write(editableProfile));
+            row.put("profileJson",dev.worldforge.mod.Json.write(editableProfile));
             row.put("attached",site.building().productionProfiles.contains(product.id()));
             row.put("recommended",product.preferredBuilding().equals(buildingType)
                     || product.compatibleBuildings().contains(buildingType));
@@ -1968,9 +1968,13 @@ public class TroopsMod {
                     LOGGER.error("wf_troops: entity production {} has an incomplete SPAWNING receipt",order.id());
                     return;
                 }
-                ServerLevel savedLevel = server.getAllLevels().stream()
-                        .filter(candidate -> candidate.dimension().location().toString().equals(saved.dimension()))
-                        .findFirst().orElse(null);
+                ServerLevel savedLevel = null;
+                for (ServerLevel candidate : server.getAllLevels()) {
+                    if (candidate.dimension().location().toString().equals(saved.dimension())) {
+                        savedLevel = candidate;
+                        break;
+                    }
+                }
                 if (savedLevel == null || !savedLevel.hasChunkAt(new BlockPos(saved.x(),saved.y(),saved.z()))) continue;
                 budget--;
                 finalizeEntityProductionOrder(order.id(),savedLevel,
