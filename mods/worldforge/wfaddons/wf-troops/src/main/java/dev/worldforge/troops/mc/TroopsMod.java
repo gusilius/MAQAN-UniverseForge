@@ -1410,6 +1410,8 @@ public class TroopsMod {
         if (site == null) return "";
         TroopDefs.Unit unit = DEFS.units.get(unitId);
         if (unit == null || !Objects.equals(DEFS.recruitmentBuilding(unit), site.building().def.id)) return "";
+        if (unit.cost() > 0 && dev.worldforge.settle.Defs.SILVER.equals(dev.worldforge.settle.Defs.SILVER)
+                && site.colony().s.amount(dev.worldforge.settle.Defs.SILVER) + 1e-9 < unit.cost()) return "";
         String instructorId = dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site);
         if (instructorId.isBlank() || instructorId.equals(candidateId)) return "";
         try (PersonBinding candidate = acquirePersonGlobal(candidateId);
@@ -1529,7 +1531,8 @@ public class TroopsMod {
                 || !cancelRecruitmentOrder(orderId)) {
             src.sendFailure(Component.literal("Отмена заказа отклонена")); return 0;
         }
-        src.sendSuccess(() -> Component.literal("Заказ переведён в очередь возврата ресурсов"), false);
+        refundRecruitmentOrder(RECRUITMENT.get(orderId));
+        src.sendSuccess(() -> Component.literal("Заказ отменён; возврат ресурсов будет завершён журналом поселения"), false);
         return 1;
     }
 
