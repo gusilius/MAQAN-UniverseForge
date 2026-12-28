@@ -1918,7 +1918,8 @@ public class TroopsMod {
 
     /** Applies the authored physical loadout/effects to the actual Forge Mob; safe to replay after chunk reload. */
     private static void applyEntityProductLoadout(Mob mob, TroopDefs.EntityProduct product) {
-        if (mob == null || product == null || mob.level().isClientSide) return;
+        if (mob == null || product == null || mob.level().isClientSide
+                || mob.getPersistentData().getBoolean("wf_production_loadout_applied")) return;
         Map<String, net.minecraft.world.entity.EquipmentSlot> slots = Map.of(
                 "mainhand", net.minecraft.world.entity.EquipmentSlot.MAINHAND,
                 "offhand", net.minecraft.world.entity.EquipmentSlot.OFFHAND,
@@ -1974,6 +1975,9 @@ public class TroopsMod {
                 mob.addEffect(new net.minecraft.world.effect.MobEffectInstance(type, effect.duration(), effect.amplifier(),
                         false, true, true));
         }
+        // Vanilla persists ItemStacks and active effects in entity NBT. Do not recreate
+        // pristine gear on every chunk reload and erase durability or player-issued changes.
+        mob.getPersistentData().putBoolean("wf_production_loadout_applied", true);
     }
 
     private static void processRecruitmentTraining() {
