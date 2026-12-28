@@ -20,6 +20,8 @@ public final class Building {
     public double unitCycleOverride;
     /** Per-instance production profiles: starts with the definition defaults, then can be customized in-world. */
     public final java.util.Set<String> productionProfiles = new java.util.LinkedHashSet<>();
+    /** Additional per-instance specialist slots supplied by attached production profiles. */
+    public final java.util.Map<String, Integer> productionStaffSlots = new java.util.TreeMap<>();
     public boolean attachProductionProfile(String profileId) {
         if (profileId == null || !profileId.matches("[a-z0-9_.-]{1,64}"))
             throw new IllegalArgumentException("Некорректный ID профиля производства");
@@ -27,6 +29,11 @@ public final class Building {
     }
     public boolean detachProductionProfile(String profileId) {
         return profileId != null && productionProfiles.remove(profileId);
+    }
+    public void addProductionStaffRole(String role) {
+        if (role == null || !role.matches("[a-z0-9_.:-]{1,64}"))
+            throw new IllegalArgumentException("Некорректная профессия специалиста");
+        productionStaffSlots.put(role, 1);
     }
     public String unitTemplate() { return unitTemplateOverride.isBlank() ? def.unitTemplate : "__disabled__".equals(unitTemplateOverride) ? "" : unitTemplateOverride; }
     public double cycle() { return unitCycleOverride > 0.0D ? unitCycleOverride : def.cycle; }
