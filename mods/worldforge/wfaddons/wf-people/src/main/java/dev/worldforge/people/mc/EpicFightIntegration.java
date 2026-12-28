@@ -1,6 +1,9 @@
 package dev.worldforge.people.mc;
 
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 
@@ -57,15 +60,34 @@ public final class EpicFightIntegration {
             if (!(raw instanceof Map entries)) return;
             Class<?> patchClass = Class.forName(PATCH, true, EpicFightIntegration.class.getClassLoader());
             Constructor<?> constructor = patchClass.getConstructor();
-            Function provider = entity -> (Supplier) () -> {
+            Function managedMobProvider = entity -> (Supplier) () -> {
+                if (!(entity instanceof Mob mob)) return null;
+                boolean maqanBody = entity.getType() == npcType
+                        || !mob.getPersistentData().getString("wf_people_character").isBlank();
+                if (!maqanBody) return null;
                 try {
                     return constructor.newInstance();
                 } catch (ReflectiveOperationException failure) {
                     throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
                 }
             };
-            entries.put(npcType, provider);
-            LOGGER.log(System.Logger.Level.INFO, "Registered WFNpc with Epic Fight GlobalMobPatch");
+            entries.put(npcType, entity -> (Supplier) () -> {
+                try {
+                    return constructor.newInstance();
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
+                }
+            });
+            int fallbackCount = 0;
+            for (Object value : ForgeRegistries.ENTITY_TYPES.getValues()) {
+                if (!(value instanceof EntityType<?> type) || type.getCategory() == MobCategory.MISC
+                        || entries.containsKey(type)) continue;
+                entries.put(type, managedMobProvider);
+                fallbackCount++;
+            }
+            LOGGER.log(System.Logger.Level.INFO,
+                    "Registered WFNpc and {0} unpatched mob types with metadata-gated Epic Fight fallback",
+                    fallbackCount);
         } catch (ReflectiveOperationException | LinkageError failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Could not register WFNpc Epic Fight patch: {0}",
                     failure.toString());
