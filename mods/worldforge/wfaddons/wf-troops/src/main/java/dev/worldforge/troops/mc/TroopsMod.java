@@ -1585,8 +1585,8 @@ public class TroopsMod {
             }
             if (existingIndex >= 0) products.set(existingIndex,profile);
             else {
-                if (DEFS.entityProducts.containsKey(id))
-                    throw new IllegalArgumentException("Базовый профиль нельзя заменить через редактор мира; выберите другой ID");
+                // World-scoped definitions intentionally override bundled profiles with the
+                // same stable ID; TroopDefs.load applies this file after the base datapack.
                 products.add(profile);
             }
             document.put("entity_products",products);
