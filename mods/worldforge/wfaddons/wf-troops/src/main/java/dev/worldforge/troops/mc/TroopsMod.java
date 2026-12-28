@@ -1923,7 +1923,8 @@ public class TroopsMod {
             }
             if (order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.TRAINING
                     && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.RESERVED
-                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.READY) continue;
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.READY
+                    && order.phase() != dev.worldforge.troops.RecruitmentQueue.Phase.SPAWNING) continue;
             int split = order.buildingId().lastIndexOf('.');
             if (split <= 0) continue;
             String colonyId = order.buildingId().substring(0,split);
@@ -1934,6 +1935,26 @@ public class TroopsMod {
             if (colony == null || colony.s == null) continue;
             ServerLevel level = colony.level(server);
             if (level == null) continue;
+            if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE
+                    && order.phase() == RecruitmentQueue.Phase.SPAWNING) {
+                TroopDefs.EntityProduct recovering = DEFS.entityProducts.get(order.productionProfileId());
+                RecruitmentQueue.SpawnLocation saved = RECRUITMENT.spawnLocation(order.id());
+                RecruitmentQueue.SpawnContext context = RECRUITMENT.spawnContext(order.id());
+                if (recovering == null || !recovering.entityTypeId().equals(order.entityTypeId())
+                        || saved == null || context == null) {
+                    actionPersistenceBlocked = true;
+                    LOGGER.error("wf_troops: entity production {} has an incomplete SPAWNING receipt",order.id());
+                    return;
+                }
+                ServerLevel savedLevel = server.getAllLevels().stream()
+                        .filter(candidate -> candidate.dimension().location().toString().equals(saved.dimension()))
+                        .findFirst().orElse(null);
+                if (savedLevel == null || !savedLevel.hasChunkAt(new BlockPos(saved.x(),saved.y(),saved.z()))) continue;
+                budget--;
+                finalizeEntityProductionOrder(order.id(),savedLevel,
+                        new BlockPos(saved.x(),saved.y(),saved.z()),context.realm());
+                continue;
+            }
             var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
                     level,order.ownerId(),colonyId,uid);
             if (order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE) {
