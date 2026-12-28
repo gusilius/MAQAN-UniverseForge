@@ -32,6 +32,7 @@ public final class ExternalAbilityBridge {
     }
 
     private static final Map<String, Adapter> ADAPTERS = new ConcurrentHashMap<>();
+    private static final Set<UUID> ACTIVE_CASTS = ConcurrentHashMap.newKeySet();
     private static volatile boolean builtinsInstalled;
     private static final System.Logger LOGGER = System.getLogger(ExternalAbilityBridge.class.getName());
 
@@ -73,6 +74,7 @@ public final class ExternalAbilityBridge {
     public static List<Ability> discover() {
         installBuiltins();
         List<Ability> result = new ArrayList<>();
+        ACTIVE_CASTS.remove(mob.getUUID());
         for (Adapter adapter : ADAPTERS.values()) {
             if (!adapter.isAvailable()) continue;
             try { result.addAll(adapter.discover()); }
@@ -92,9 +94,10 @@ public final class ExternalAbilityBridge {
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
         if (raw.isBlank()) return;
         LivingEntity target = mob.getTarget();
-        if (target == null || !target.isAlive() || target.level() != mob.level()
-                || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return;
-        if (mob.distanceToSqr(target) > 32.0D * 32.0D) return;
+        boolean hasActiveCast = ACTIVE_CASTS.contains(mob.getUUID());
+        if (!hasActiveCast && (target == null || !target.isAlive() || target.level() != mob.level()
+                || !mob.canAttack(target) || !mob.hasLineOfSight(target)
+                || mob.distanceToSqr(target) > 32.0D * 32.0D)) return;
 
         Set<String> ids = new LinkedHashSet<>();
         for (String token : raw.split(",")) {
@@ -106,7 +109,7 @@ public final class ExternalAbilityBridge {
             Adapter adapter = ADAPTERS.get(namespace);
             if (adapter == null || !adapter.isAvailable()) continue;
             try {
-                if (adapter.tick(mob, target, id)) break;
+                if (adapter.tick(mob, target, id)) { ACTIVE_CASTS.add(mob.getUUID()); break; }
             } catch (RuntimeException failure) {
                 LOGGER.log(System.Logger.Level.WARNING, "External ability {0} failed for mob {1}: {2}",
                         id, mob.getUUID(), failure.toString());
