@@ -165,9 +165,16 @@ public final class RecruitmentQueue {
     }
 
     public synchronized int cancelForDeadCandidate(String characterId) {
-        return transitionMatching(o -> o.candidateCharacterId().equals(characterId) && !o.terminal()
-                && o.phase() != Phase.PAYMENT_PENDING && o.phase() != Phase.REFUND_PENDING,
-                Phase.REFUND_PENDING);
+        int changed = 0;
+        for (Order order : new ArrayList<>(orders.values())) {
+            if (!order.candidateCharacterId().equals(characterId) || order.terminal()
+                    || order.phase() == Phase.REFUND_PENDING) continue;
+            // PAYMENT_PENDING has no acknowledged debit yet. Never mint a refund for it.
+            Phase next = order.phase() == Phase.PAYMENT_PENDING ? Phase.CANCELLED : Phase.REFUND_PENDING;
+            orders.put(order.id(), order.withPhase(next));
+            changed++;
+        }
+        return changed;
     }
 
     public synchronized int blockForDeadInstructor(String characterId) {
