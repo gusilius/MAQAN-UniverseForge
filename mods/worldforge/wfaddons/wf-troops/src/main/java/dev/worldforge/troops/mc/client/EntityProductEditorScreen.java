@@ -23,6 +23,7 @@ public final class EntityProductEditorScreen extends Screen {
             {"id","ID профиля","new_mob"},
             {"name","Название","Новый моб"},
             {"entity_type","Forge EntityType","minecraft:zombie"},
+            {"unit_class","Класс (infantry/heavy_infantry/archer/cavalry/specialist/civilian/worker/construct)","infantry"},
             {"role","Роль (melee/ranged/cavalry/support/siege/worker/civilian/mount)","melee"},
             {"staff_profession","Профессия должности","trainer"},
             {"eligible_professions","Допустимые профессии через запятую","trainer"},
@@ -59,11 +60,11 @@ public final class EntityProductEditorScreen extends Screen {
                 MobCatalogScreen.openForProduction(this,id -> {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
-                })).bounds(left,top+7*rowHeight+8,270,20).build());
+                })).bounds(left,top+8*rowHeight+8,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Сохранить профиль и подключить"),b -> save())
-                .bounds(left,top+7*rowHeight+32,270,20).build());
+                .bounds(left,top+8*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
-                .bounds(left+278,top+7*rowHeight+32,102,20).build());
+                .bounds(left+278,top+8*rowHeight+32,102,20).build());
     }
 
     private void save() {
@@ -88,6 +89,9 @@ public final class EntityProductEditorScreen extends Screen {
             if(!addToSquad.equals("true") && !addToSquad.equals("false"))
                 throw new IllegalArgumentException("Добавление в отряд должно быть true или false");
             profile.put("add_to_squad",Boolean.parseBoolean(addToSquad));
+            String unitClass=value("unit_class");
+            if(!Set.of("infantry","heavy_infantry","archer","cavalry","specialist","civilian","worker","mount","construct").contains(unitClass))
+                throw new IllegalArgumentException("Неизвестный класс моба");
             String role=value("role");
             if(!Set.of("melee","ranged","cavalry","support","siege","worker","civilian","mount").contains(role))
                 throw new IllegalArgumentException("Неизвестная роль моба");
@@ -122,8 +126,8 @@ public final class EntityProductEditorScreen extends Screen {
             int col=i%2,row=i/2;
             g.drawString(font,FIELD_DATA[i][1],left+col*194,top+row*31,0xD8D8D8);
         }
-        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+6*31+3,0xAFC7D8);
-        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+7*31-4,0xFF7777);
+        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+7*31+3,0xAFC7D8);
+        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+8*31-4,0xFF7777);
         super.render(g,mouseX,mouseY,partialTick);
     }
 }
