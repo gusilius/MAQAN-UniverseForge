@@ -77,8 +77,12 @@ public final class EpicFightIntegration {
             Constructor<?> constructor = patchClass.getConstructor();
             Function managedMobProvider = entity -> (Supplier) () -> {
                 if (!(entity instanceof Mob mob)) return null;
+                net.minecraft.nbt.CompoundTag armyMember = mob.getPersistentData().getCompound("wf_army_member");
+                boolean adoptedExternalMob = !armyMember.getString("owner").isBlank()
+                        && "WORLD_FORGE_CONTROLLED".equals(armyMember.getString("control_mode"));
                 boolean maqanBody = entity.getType() == npcType
-                        || !mob.getPersistentData().getString("wf_people_character").isBlank();
+                        || !mob.getPersistentData().getString("wf_people_character").isBlank()
+                        || adoptedExternalMob;
                 if (!maqanBody && !globalStunEnabled(entity)) return null;
                 try {
                     return constructor.newInstance();
