@@ -149,12 +149,13 @@ public final class RecruitmentQueue {
         Order order = orders.get(id);
         // Once a physical entity UUID has been staged, cancellation could release the
         // resident while a spawned body is waiting for its Character binding to recover.
-        if (order == null || order.terminal() || order.phase() == Phase.REFUND_PENDING
-                || order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED) return false;
-        // A pending payment has no completed debit receipt; cancellation releases the
-        // candidate directly and must not enqueue a stock refund.
-        orders.put(id, order.withPhase(order.phase() == Phase.PAYMENT_PENDING
-                ? Phase.CANCELLED : Phase.REFUND_PENDING));
+        // PAYMENT_PENDING is deliberately non-cancellable: the treasury debit may
+        // already have committed while the queue's PAID snapshot did not. Resolve/replay
+        // that same idempotent debit first; the next maintenance pass can then refund it.
+        if (order == null || order.terminal() || order.phase() == Phase.PAYMENT_PENDING
+                || order.phase() == Phase.REFUND_PENDING || order.phase() == Phase.SPAWNING
+                || order.phase() == Phase.COMMITTED) return false;
+        orders.put(id, order.withPhase(Phase.REFUND_PENDING));
         return true;
     }
 
@@ -170,12 +171,11 @@ public final class RecruitmentQueue {
         int changed = 0;
         for (Order order : new ArrayList<>(orders.values())) {
             if (!order.candidateCharacterId().equals(characterId) || order.terminal()
-                    || order.phase() == Phase.REFUND_PENDING || order.phase() == Phase.SPAWNING
-                    || order.phase() == Phase.COMMITTED) continue;
-            // A dead resident cannot remain reserved while the refund outbox is retried.
-            // PAYMENT_PENDING has no acknowledged debit yet, so it is cancelled without refund.
-            Phase next = order.phase() == Phase.PAYMENT_PENDING ? Phase.CANCELLED : Phase.REFUND_PENDING;
-            orders.put(order.id(), order.withPhase(next));
+                    || order.phase() == Phase.PAYMENT_PENDING || order.phase() == Phase.REFUND_PENDING
+                    || order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED) continue;
+            // A pending debit must be replayed before candidate death can release its
+            // reservation; otherwise a crash between Treasury and queue snapshots leaks payment.
+            orders.put(order.id(), order.withPhase(Phase.REFUND_PENDING));
             changed++;
         }
         return changed;
