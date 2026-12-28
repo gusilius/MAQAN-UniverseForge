@@ -1178,13 +1178,21 @@ public class SettleMod {
 
     /** Returns the canonical UUID of a living instructor assigned to the requested building role. */
     public static String recruitmentInstructorGlobalId(RecruitmentSite site, String requiredRole) {
+        return recruitmentInstructorGlobalId(site, requiredRole, java.util.Set.of());
+    }
+
+    /** Resolve only a living assigned specialist whose permanent profession is allowed by the profile. */
+    public static String recruitmentInstructorGlobalId(RecruitmentSite site, String requiredRole,
+                                                         java.util.Set<String> eligibleProfessions) {
         if (site == null || site.colony() == null || site.building() == null
                 || requiredRole == null || requiredRole.isBlank()) return "";
         CharacterRegistry registry = registryForColony(site.colony());
         if (registry == null) return "";
         for (Worker worker : site.colony().s.assigned(site.building().uid)) {
             if (worker == null || !worker.lifeAction.isBlank() || !requiredRole.equals(worker.workRole())
-                    || worker.person == null || worker.person.isBlank()) continue;
+                    || worker.person == null || worker.person.isBlank()
+                    || (eligibleProfessions != null && !eligibleProfessions.isEmpty()
+                        && !eligibleProfessions.contains(worker.permanentProfession()))) continue;
             try (PersonBinding binding = resolvePersonBinding(registry, worker.person)) {
                 if (binding != null && binding.character() != null && binding.character().alive
                         && binding.character().globalId != null && !binding.character().globalId.isBlank())
