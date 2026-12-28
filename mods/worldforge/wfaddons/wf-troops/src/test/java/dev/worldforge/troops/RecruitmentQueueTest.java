@@ -166,4 +166,61 @@ class RecruitmentQueueTest {
                 "\"candidate\":\"" + candidate + "\"");
         assertThrows(IllegalArgumentException.class, () -> new RecruitmentQueue().fromJson(corrupt));
     }
+    @Test
+    void entityProductionUsesSameDurableQueueWithoutFabricatingCandidate() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "stable-3", "owner-1",
+                "camel_rider", "example:camel", "camel_rider_profile", instructor,
+                Map.of("food", 8, "leather", 3), 2, 2400,
+                RecruitmentQueue.Phase.PAYMENT_PENDING);
+        assertTrue(queue.enqueue(order));
+        assertFalse(queue.candidateReserved(instructor));
+        assertFalse(queue.candidateReserved(""));
+        assertEquals(RecruitmentQueue.ProductKind.ENTITY_TYPE, queue.get(id).productKind());
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        var recovered = restored.get(id);
+        assertEquals(RecruitmentQueue.ProductKind.ENTITY_TYPE, recovered.productKind());
+        assertEquals("example:camel", recovered.entityTypeId());
+        assertEquals("camel_rider_profile", recovered.productionProfileId());
+        assertEquals("", recovered.candidateCharacterId());
+        assertEquals(instructor, recovered.instructorCharacterId());
+        assertEquals(Map.of("food", 8, "leather", 3), recovered.reservedResources());
+        assertEquals(RecruitmentQueue.Phase.PAYMENT_PENDING, recovered.phase());
+    }
+
+    @Test
+    void entityProductionRejectsInvalidEntityTypeAndCannotClaimResident() {
+        String id = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        assertThrows(IllegalArgumentException.class, () -> RecruitmentQueue.Order.entityProduction(
+                id, "stable-1", "owner", "camel", "not-a-resource", "camel_profile",
+                instructor, Map.of("food", 1), 0, 100, RecruitmentQueue.Phase.RESERVED));
+        assertThrows(IllegalArgumentException.class, () -> new RecruitmentQueue.Order(
+                id, "stable-1", "owner", "camel", UUID.randomUUID().toString(), instructor,
+                Map.of("food", 1), 0, 0, 100, RecruitmentQueue.Phase.RESERVED,
+                RecruitmentQueue.ProductKind.ENTITY_TYPE, "example:camel", "camel_profile"));
+    }
+
+    @Test
+    void legacyQueueSnapshotsRestoreAsResidentRecruitment() {
+        String candidate = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        String id = UUID.randomUUID().toString();
+        String legacy = String.format("""
+                {"format":"wf-recruitment-queue/4","orders":[{"id":"%s","building":"barracks-1",
+                "owner":"owner-1","unit":"spearman","candidate":"%s","instructor":"%s",
+                "resources":{"food":2},"gold":0,"progress":0,"required":100,"phase":"RESERVED"}],
+                "spawn_entity_ids":{},"spawn_locations":{},"spawn_contexts":{}}
+                """, id, candidate, instructor);
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(legacy);
+        assertEquals(RecruitmentQueue.ProductKind.RESIDENT_TROOP, restored.get(id).productKind());
+        assertEquals(candidate, restored.get(id).candidateCharacterId());
+        assertTrue(restored.candidateReserved(candidate));
+    }
+
 }
