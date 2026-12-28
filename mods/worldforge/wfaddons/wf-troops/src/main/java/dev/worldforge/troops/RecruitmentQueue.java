@@ -11,19 +11,49 @@ import java.util.*;
  */
 public final class RecruitmentQueue {
     public enum Phase { PAYMENT_PENDING, RESERVED, TRAINING, READY, SPAWNING, COMMITTED, REFUND_PENDING, CANCELLED, BLOCKED_CANDIDATE, BLOCKED_INSTRUCTOR }
+    public enum ProductKind { RESIDENT_TROOP, ENTITY_TYPE }
 
     public record Order(String id, String buildingId, String ownerId, String unitId,
                         String candidateCharacterId, String instructorCharacterId,
                         Map<String, Integer> reservedResources, int reservedGold,
-                        int progressTicks, int requiredTicks, Phase phase) {
+                        int progressTicks, int requiredTicks, Phase phase,
+                        ProductKind productKind, String entityTypeId, String productionProfileId) {
+        public Order(String id, String buildingId, String ownerId, String unitId,
+                     String candidateCharacterId, String instructorCharacterId,
+                     Map<String, Integer> reservedResources, int reservedGold,
+                     int progressTicks, int requiredTicks, Phase phase) {
+            this(id, buildingId, ownerId, unitId, candidateCharacterId, instructorCharacterId,
+                    reservedResources, reservedGold, progressTicks, requiredTicks, phase,
+                    ProductKind.RESIDENT_TROOP, "", "");
+        }
+
+        public static Order entityProduction(String id, String buildingId, String ownerId, String productId,
+                                             String entityTypeId, String profileId, String instructorCharacterId,
+                                             Map<String, Integer> resources, int gold, int requiredTicks, Phase phase) {
+            return new Order(id, buildingId, ownerId, productId, "", instructorCharacterId,
+                    resources, gold, 0, requiredTicks, phase, ProductKind.ENTITY_TYPE, entityTypeId, profileId);
+        }
         public Order {
             id = uuid(id, "order UUID");
             buildingId = token(buildingId, "building ID");
             ownerId = required(ownerId, "owner ID", 128);
             unitId = token(unitId, "unit ID");
-            candidateCharacterId = uuid(candidateCharacterId, "candidate Character UUID");
+            productKind = Objects.requireNonNull(productKind, "recruitment product kind");
+            candidateCharacterId = candidateCharacterId == null ? "" : candidateCharacterId.trim();
+            if (productKind == ProductKind.RESIDENT_TROOP) {
+                candidateCharacterId = uuid(candidateCharacterId, "candidate Character UUID");
+                entityTypeId = "";
+                productionProfileId = "";
+            } else {
+                if (!candidateCharacterId.isEmpty())
+                    throw new IllegalArgumentException("entity production cannot reserve a resident candidate");
+                entityTypeId = required(entityTypeId, "entity type ID", 256);
+                if (!entityTypeId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                    throw new IllegalArgumentException("invalid Forge entity type ID");
+                productionProfileId = token(productionProfileId, "production profile ID");
+            }
             instructorCharacterId = uuid(instructorCharacterId, "instructor Character UUID");
-            if (candidateCharacterId.equals(instructorCharacterId))
+            if (!candidateCharacterId.isEmpty() && candidateCharacterId.equals(instructorCharacterId))
                 throw new IllegalArgumentException("candidate cannot be their own instructor");
             reservedResources = positiveMap(reservedResources);
             if (reservedGold < 0 || progressTicks < 0 || requiredTicks <= 0 || progressTicks > requiredTicks)
@@ -36,8 +66,9 @@ public final class RecruitmentQueue {
         }
 
         public boolean holdsCandidate() {
-            return phase == Phase.PAYMENT_PENDING || phase == Phase.RESERVED || phase == Phase.TRAINING || phase == Phase.READY
-                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING;
+            return !candidateCharacterId.isEmpty() && (phase == Phase.PAYMENT_PENDING || phase == Phase.RESERVED
+                    || phase == Phase.TRAINING || phase == Phase.READY
+                    || phase == Phase.BLOCKED_INSTRUCTOR || phase == Phase.SPAWNING);
         }
 
         public boolean terminal() {
@@ -53,7 +84,8 @@ public final class RecruitmentQueue {
 
         private Order copy(int progress, Phase next) {
             return new Order(id, buildingId, ownerId, unitId, candidateCharacterId, instructorCharacterId,
-                    reservedResources, reservedGold, progress, requiredTicks, next);
+                    reservedResources, reservedGold, progress, requiredTicks, next,
+                    productKind, entityTypeId, productionProfileId);
         }
     }
 
@@ -101,7 +133,7 @@ public final class RecruitmentQueue {
         if (orders.size() >= MAX_ORDERS) throw new IllegalStateException("recruitment queue capacity reached");
         if (order.phase() != Phase.RESERVED && order.phase() != Phase.PAYMENT_PENDING)
             throw new IllegalArgumentException("new order must be PAYMENT_PENDING or RESERVED");
-        if (candidateReserved(order.candidateCharacterId()))
+        if (!order.candidateCharacterId().isEmpty() && candidateReserved(order.candidateCharacterId()))
             throw new IllegalStateException("candidate Character is already reserved by another recruitment order");
         orders.put(order.id(), order);
         return true;
@@ -116,7 +148,8 @@ public final class RecruitmentQueue {
         return orders.values().stream().filter(o -> o.buildingId().equals(buildingId) && !o.terminal()).toList();
     }
     public synchronized boolean candidateReserved(String characterId) {
-        return orders.values().stream().anyMatch(o -> o.candidateCharacterId().equals(characterId) && o.holdsCandidate());
+        return characterId != null && !characterId.isBlank() && orders.values().stream()
+                .anyMatch(o -> o.candidateCharacterId().equals(characterId) && o.holdsCandidate());
     }
 
     /** Payment is a separate durable phase: a restart can replay the same Treasury receipt safely. */
@@ -201,7 +234,8 @@ public final class RecruitmentQueue {
         if (replacement.equals(order.candidateCharacterId())) throw new IllegalArgumentException("candidate cannot instruct itself");
         orders.put(id, new Order(order.id(), order.buildingId(), order.ownerId(), order.unitId(),
                 order.candidateCharacterId(), replacement, order.reservedResources(), order.reservedGold(),
-                order.progressTicks(), order.requiredTicks(), Phase.TRAINING));
+                order.progressTicks(), order.requiredTicks(), Phase.TRAINING,
+                order.productKind(), order.entityTypeId(), order.productionProfileId()));
         return true;
     }
 
@@ -287,6 +321,9 @@ public final class RecruitmentQueue {
             row.put("id", o.id()); row.put("building", o.buildingId()); row.put("owner", o.ownerId());
             row.put("unit", o.unitId()); row.put("candidate", o.candidateCharacterId());
             row.put("instructor", o.instructorCharacterId()); row.put("resources", o.reservedResources());
+            row.put("product_kind", o.productKind().name());
+            row.put("entity_type", o.entityTypeId());
+            row.put("production_profile", o.productionProfileId());
             row.put("gold", o.reservedGold()); row.put("progress", o.progressTicks());
             row.put("required", o.requiredTicks()); row.put("phase", o.phase().name());
             rows.add(row);
@@ -298,7 +335,7 @@ public final class RecruitmentQueue {
         spawnContexts.forEach((id, context) -> contexts.put(id, Map.of(
                 "realm", context.realm(), "army_world", context.armyWorldId(),
                 "army_map", context.armyMapId(), "army_id", context.armyId())));
-        return Json.write(Map.of("format", "wf-recruitment-queue/4", "orders", rows,
+        return Json.write(Map.of("format", "wf-recruitment-queue/5", "orders", rows,
                 "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds), "spawn_locations", locations,
                 "spawn_contexts", contexts));
     }
@@ -309,8 +346,10 @@ public final class RecruitmentQueue {
             throw new IllegalArgumentException("Invalid recruitment queue format");
         Object format = root.get("format");
         boolean locationAwareFormat = "wf-recruitment-queue/3".equals(format)
-                || "wf-recruitment-queue/4".equals(format);
-        boolean contextAwareFormat = "wf-recruitment-queue/4".equals(format);
+                || "wf-recruitment-queue/4".equals(format) || "wf-recruitment-queue/5".equals(format);
+        boolean contextAwareFormat = "wf-recruitment-queue/4".equals(format)
+                || "wf-recruitment-queue/5".equals(format);
+        boolean productAwareFormat = "wf-recruitment-queue/5".equals(format);
         if (!("wf-recruitment-queue/1".equals(format)
                 || "wf-recruitment-queue/2".equals(format) || locationAwareFormat)
                 || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
@@ -325,8 +364,17 @@ public final class RecruitmentQueue {
             Phase phase;
             try { phase = Phase.valueOf(string(row, "phase")); }
             catch (RuntimeException invalid) { throw new IllegalArgumentException("Invalid recruitment phase", invalid); }
+            ProductKind productKind = ProductKind.RESIDENT_TROOP;
+            String entityTypeId = "", productionProfileId = "";
+            if (productAwareFormat) {
+                try { productKind = ProductKind.valueOf(string(row, "product_kind")); }
+                catch (RuntimeException invalid) { throw new IllegalArgumentException("Invalid recruitment product kind", invalid); }
+                entityTypeId = string(row, "entity_type");
+                productionProfileId = string(row, "production_profile");
+            }
             Order order = new Order(id, building, owner, unit, candidate, instructor,
-                    integerMap(row.get("resources")), gold, progress, required, phase);
+                    integerMap(row.get("resources")), gold, progress, required, phase,
+                    productKind, entityTypeId, productionProfileId);
             if (restored.putIfAbsent(id, order) != null) throw new IllegalArgumentException("Duplicate recruitment order " + id);
             if (order.holdsCandidate() && !activeCandidates.add(candidate))
                 throw new IllegalArgumentException("Candidate reserved by multiple active recruitment orders: " + candidate);
