@@ -123,7 +123,7 @@ public final class EntityProductEditorScreen extends Screen {
             for(String token:value("effects").split("[,;]")) {
                 if(token.isBlank()) continue;
                 String[] parts=token.trim().split(":");
-                if(parts.length!=5) throw new IllegalArgumentException("Эффект: namespace:id:duration:amplifier");
+                if(parts.length!=4) throw new IllegalArgumentException("Эффект: namespace:id:duration:amplifier");
                 String effectId=parts[0]+":"+parts[1];
                 int duration=Integer.parseInt(parts[2]), amplifier=Integer.parseInt(parts[3]);
                 if(duration<1 || duration>72000 || amplifier<0 || amplifier>10)
