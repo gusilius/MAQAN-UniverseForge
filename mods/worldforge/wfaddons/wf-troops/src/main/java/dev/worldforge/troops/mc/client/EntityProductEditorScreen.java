@@ -38,7 +38,8 @@ public final class EntityProductEditorScreen extends Screen {
             {"combat_attributes","Боевые параметры key:value (max_health:40,attack_damage:8,armor:4,mana_max:100,mana_regen:1)","max_health:40,attack_damage:8,armor:4"},
             {"abilities","Способности через запятую (power_strike,iron_skin,swift,vitality)","power_strike"},
             {"equipment","Экипировка slot:item через запятую","mainhand:minecraft:iron_sword,head:minecraft:iron_helmet"},
-            {"effects","Эффекты id:duration:amplifier через запятую","minecraft:strength:1200:0"}
+            {"effects","Эффекты namespace:id:duration:amplifier","minecraft:strength:1200:0"},
+            {"enchantments","Зачарования slot:namespace:id:level","mainhand:minecraft:sharpness:3,head:minecraft:protection:2"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -131,6 +132,17 @@ public final class EntityProductEditorScreen extends Screen {
                 effects.add(Map.of("id",effectId,"duration",duration,"amplifier",amplifier));
             }
             profile.put("effects",effects);
+            Map<String,List<Map<String,Object>>> enchantments=new LinkedHashMap<>();
+            for(String token:value("enchantments").split("[,;]")) {
+                if(token.isBlank()) continue;
+                String[] parts=token.trim().split(":");
+                if(parts.length!=4 || !Set.of("mainhand","offhand","head","chest","legs","feet").contains(parts[0]))
+                    throw new IllegalArgumentException("Зачарование: slot:namespace:id:level");
+                int level=Integer.parseInt(parts[3]);
+                if(level<1 || level>10) throw new IllegalArgumentException("Уровень зачарования 1..10");
+                enchantments.computeIfAbsent(parts[0],k->new ArrayList<>()).add(Map.of("id",parts[1]+":"+parts[2],"level",level));
+            }
+            profile.put("enchantments",enchantments);
             int duration=Integer.parseInt(value("required_ticks"));
             if(duration<1 || duration>20_000_000) throw new IllegalArgumentException("Время производства должно быть от 1 до 20000000 тиков");
             profile.put("required_ticks",duration);
