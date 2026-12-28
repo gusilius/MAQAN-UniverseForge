@@ -209,6 +209,7 @@ public class PeopleMod {
         MinecraftForge.EVENT_BUS.register(new CharacterInventoryEvents());
         MinecraftForge.EVENT_BUS.register(new RuntimeStressLab());
         MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreModMobCharacterAttributes);
+        MinecraftForge.EVENT_BUS.addListener(PeopleMod::tickExternalMobAbilities);
     }
 
     /**
@@ -285,11 +286,20 @@ public class PeopleMod {
         }
     }
 
+    private static void tickExternalMobAbilities(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
+        if (event == null || event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
+        if (!mob.getPersistentData().contains("wf_people_external_abilities", net.minecraft.nbt.Tag.TAG_STRING)) return;
+        ExternalAbilityBridge.tick(mob);
+    }
+
     @SubscribeEvent
     public void onCanonicalMobLeave(EntityLeaveLevelEvent event) {
         if (event == null || event.getLevel().isClientSide()) return;
         Entity entity = event.getEntity();
-        if (entity instanceof Mob mob) LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
+        if (entity instanceof Mob mob) {
+            LIVE_COMBAT_BODIES.remove(mob.getUUID(), mob);
+            ExternalAbilityBridge.onEntityUnload(mob);
+        }
     }
 
     private static void onAttributes(EntityAttributeCreationEvent e) {
