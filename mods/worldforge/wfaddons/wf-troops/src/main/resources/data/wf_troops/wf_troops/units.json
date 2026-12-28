@@ -473,7 +473,7 @@
       "feet": "",
       "desc": "Лечит раненых рядом.",
       "heal": 2,
-      "recruitment_building": "field_infirmary",
+      "recruitment_building": "hospital",
       "recruitment_cost": {
         "food": 2,
         "cloth": 1
@@ -791,7 +791,7 @@
       "head": "minecraft:iron_helmet",
       "chest": "minecraft:iron_chestplate",
       "desc": "Поддерживает боевой дух и усиливает соседей.",
-      "recruitment_building": "command_post",
+      "recruitment_building": "militia_camp",
       "recruitment_cost": {
         "food": 3,
         "wood": 1,
@@ -826,7 +826,7 @@
       "heal": 2.5,
       "weapon": "minecraft:stick",
       "desc": "Восстанавливает здоровье бойцам своего отряда.",
-      "recruitment_building": "field_infirmary",
+      "recruitment_building": "hospital",
       "recruitment_cost": {
         "food": 3,
         "cloth": 2
