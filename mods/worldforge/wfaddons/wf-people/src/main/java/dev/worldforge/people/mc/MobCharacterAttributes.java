@@ -229,6 +229,14 @@ public final class MobCharacterAttributes {
         }
     }
 
+    /** Applies a production profile through the same physical combat projection used by canonical Characters. */
+    public static void applyProductionCombatProfile(Mob mob, java.util.Map<String, Double> attributes,
+                                                    java.util.Collection<String> abilities) {
+        if (mob == null || mob.level().isClientSide) return;
+        applyCombatProfile(mob, attributes == null ? java.util.Map.of() : attributes);
+        applyAbilities(mob, abilities == null ? java.util.List.of() : abilities);
+    }
+
     private static void install(Mob mob, Attribute attribute, UUID id, String name, double amount) {
         AttributeInstance instance = mob.getAttribute(attribute);
         if (instance == null) return; // This species does not expose this vanilla attribute.
