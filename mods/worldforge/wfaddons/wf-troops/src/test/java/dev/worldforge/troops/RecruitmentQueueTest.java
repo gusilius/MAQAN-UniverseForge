@@ -231,6 +231,25 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void profileRemainsLockedUntilCancelledEntityOrderRefundIsDurable() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "stable-8", "owner-8",
+                "horse_cavalry", "minecraft:horse", "horse_cavalry", UUID.randomUUID().toString(),
+                Map.of("food", 4, "leather", 2), 0, 100, RecruitmentQueue.Phase.RESERVED);
+        assertTrue(queue.enqueue(order));
+        assertTrue(queue.hasActiveEntityProductOrders("horse_cavalry"));
+        assertTrue(queue.cancel(id));
+        assertTrue(queue.hasActiveEntityProductOrders("horse_cavalry"),
+                "refund pending must keep the profile locked");
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertTrue(restored.hasActiveEntityProductOrders("horse_cavalry"));
+        assertTrue(restored.completeRefund(id));
+        assertFalse(restored.hasActiveEntityProductOrders("horse_cavalry"));
+    }
+
+    @Test
     void profileCannotBeMutatedWhileEntityOrderIsActiveButCanAfterCommit() {
         RecruitmentQueue queue = new RecruitmentQueue();
         String id = UUID.randomUUID().toString();
