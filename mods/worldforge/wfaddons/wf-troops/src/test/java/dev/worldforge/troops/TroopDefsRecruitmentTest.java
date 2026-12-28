@@ -163,6 +163,7 @@ class TroopDefsRecruitmentTest {
             TroopDefs defs = new TroopDefs();
             defs.load(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
             assertTrue(defs.validateEntityProducts().isEmpty(), () -> defs.validateEntityProducts().toString());
+            assertEquals("heavy_infantry", defs.entityProducts.get("iron_golem_guard").unitClass());
             assertEquals("melee", defs.entityProducts.get("iron_golem_guard").role());
             assertEquals("ranged", defs.entityProducts.get("skeleton_archer").role());
             assertEquals("support", defs.entityProducts.get("witch_alchemist").role());
