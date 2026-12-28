@@ -39,7 +39,8 @@ public final class EntityProductEditorScreen extends Screen {
             {"abilities","Способности через запятую (power_strike,iron_skin,swift,vitality)","power_strike"},
             {"equipment","Экипировка slot:item через запятую","mainhand:minecraft:iron_sword,head:minecraft:iron_helmet"},
             {"effects","Эффекты namespace:id:duration:amplifier","minecraft:strength:1200:0"},
-            {"enchantments","Зачарования slot:namespace:id:level","mainhand:minecraft:sharpness:3,head:minecraft:protection:2"}
+            {"enchantments","Зачарования slot:namespace:id:level","mainhand:minecraft:sharpness:3,head:minecraft:protection:2"},
+            {"loadout_variants","Варианты id@вес@slot=item;slot=item через запятую","veteran@3@mainhand=minecraft:iron_sword;head=minecraft:iron_helmet,scout@1@mainhand=minecraft:bow;feet=minecraft:leather_boots"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -143,6 +144,27 @@ public final class EntityProductEditorScreen extends Screen {
                 enchantments.computeIfAbsent(parts[0],k->new ArrayList<>()).add(Map.of("id",parts[1]+":"+parts[2],"level",level));
             }
             profile.put("enchantments",enchantments);
+            List<Map<String,Object>> variants=new ArrayList<>();
+            Set<String> variantIds=new HashSet<>();
+            for(String token:value("loadout_variants").split(",")) {
+                if(token.isBlank()) continue;
+                String[] parts=token.trim().split("@",3);
+                if(parts.length!=3 || !parts[0].matches("[a-z0-9_.-]{1,48}") || !variantIds.add(parts[0]))
+                    throw new IllegalArgumentException("Вариант: id@вес@slot=item;slot=item");
+                int weight=Integer.parseInt(parts[1]);
+                if(weight<1 || weight>10000) throw new IllegalArgumentException("Вес варианта должен быть 1..10000");
+                Map<String,String> variantEquipment=new LinkedHashMap<>();
+                for(String item:parts[2].split(";")) {
+                    String[] pair=item.trim().split("=",2);
+                    if(pair.length!=2 || !Set.of("mainhand","offhand","head","chest","legs","feet").contains(pair[0])
+                            || !pair[1].matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                        throw new IllegalArgumentException("Комплект: slot=namespace:item");
+                    variantEquipment.put(pair[0],pair[1]);
+                }
+                if(variantEquipment.isEmpty()) throw new IllegalArgumentException("Комплект варианта не может быть пустым");
+                variants.add(Map.of("id",parts[0],"weight",weight,"equipment",variantEquipment));
+            }
+            profile.put("loadout_variants",variants);
             int duration=Integer.parseInt(value("required_ticks"));
             if(duration<1 || duration>20_000_000) throw new IllegalArgumentException("Время производства должно быть от 1 до 20000000 тиков");
             profile.put("required_ticks",duration);
@@ -178,6 +200,14 @@ public final class EntityProductEditorScreen extends Screen {
         if(value==null) return fallback;
         if(value instanceof Map<?,?> map && (key.equals("cost") || key.equals("equipment")))
             return map.entrySet().stream().map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
+        if(value instanceof List<?> list && key.equals("loadout_variants")) {
+            List<String> tokens=new ArrayList<>();
+            for(Object raw:list) if(raw instanceof Map<?,?> variant && variant.get("equipment") instanceof Map<?,?> items) {
+                String equipment=items.entrySet().stream().map(entry->entry.getKey()+"="+entry.getValue()).collect(java.util.stream.Collectors.joining(";"));
+                tokens.add(variant.get("id")+"@"+variant.get("weight")+"@"+equipment);
+            }
+            return String.join(",",tokens);
+        }
         if(value instanceof Map<?,?> map && key.equals("enchantments")) {
             List<String> tokens=new ArrayList<>();
             for(var entry:map.entrySet()) if(entry.getValue() instanceof List<?> list)
