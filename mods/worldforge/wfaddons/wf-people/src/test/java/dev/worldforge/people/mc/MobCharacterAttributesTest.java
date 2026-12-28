@@ -49,6 +49,18 @@ class MobCharacterAttributesTest {
     }
 
     @Test
+    void assignedExternalAbilityIdsPreferCanonicalFallbackAndRemainBounded() {
+        assertEquals(java.util.List.of("irons_spellbooks:firebolt", "example_magic:arcane_blast"),
+                ExternalAbilityBridge.assignedIds("", "irons_spellbooks:firebolt,example_magic:arcane_blast"));
+        assertEquals(java.util.List.of("irons_spellbooks:firebolt"),
+                ExternalAbilityBridge.assignedIds("irons_spellbooks:firebolt", "example_magic:arcane_blast"));
+        assertEquals(java.util.List.of(),
+                ExternalAbilityBridge.assignedIds("not_a_namespaced_id", ""));
+        assertEquals(java.util.List.of("irons_spellbooks:firebolt"),
+                ExternalAbilityBridge.assignedIds("irons_spellbooks:firebolt,irons_spellbooks:firebolt", ""));
+    }
+
+    @Test
     void removingLastAbilityProducesAnEmptyModifierProjection() {
         var before = MobCharacterAttributes.abilityModifiers(java.util.List.of("vitality", "power_strike"));
         var after = MobCharacterAttributes.abilityModifiers(java.util.List.of());
