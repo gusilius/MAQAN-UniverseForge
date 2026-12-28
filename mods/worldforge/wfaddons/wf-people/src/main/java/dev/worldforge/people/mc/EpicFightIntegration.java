@@ -34,7 +34,7 @@ public final class EpicFightIntegration {
         if (modBus == null || npcType == null || !INSTALLED.compareAndSet(false, true)) return;
         try {
             Class<?> eventClass = Class.forName(EVENT, false, EpicFightIntegration.class.getClassLoader());
-            Method addListener = modBus.getClass().getMethod("addListener",
+            Method addListener = IEventBus.class.getMethod("addListener",
                     EventPriority.class, boolean.class, Class.class, Consumer.class);
             Consumer<Object> listener = event -> registerNpcPatch(event, npcType.get());
             addListener.invoke(modBus, EventPriority.NORMAL, false, eventClass, listener);
