@@ -196,6 +196,11 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     }
 
     @Override
+    public boolean isBusy(Mob mob) {
+        return mob != null && ACTIVE.containsKey(mob.getUUID());
+    }
+
+    @Override
     public void onEntityUnload(Mob mob) {
         ActiveCast active = ACTIVE.remove(mob.getUUID());
         if (active == null) return;
