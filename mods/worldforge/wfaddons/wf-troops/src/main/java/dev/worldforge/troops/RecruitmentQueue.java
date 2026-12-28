@@ -167,7 +167,7 @@ public final class RecruitmentQueue {
     public synchronized int cancelForDeadCandidate(String characterId) {
         return transitionMatching(o -> o.candidateCharacterId().equals(characterId) && !o.terminal()
                 && o.phase() != Phase.PAYMENT_PENDING && o.phase() != Phase.REFUND_PENDING,
-                Phase.BLOCKED_CANDIDATE);
+                Phase.REFUND_PENDING);
     }
 
     public synchronized int blockForDeadInstructor(String characterId) {
