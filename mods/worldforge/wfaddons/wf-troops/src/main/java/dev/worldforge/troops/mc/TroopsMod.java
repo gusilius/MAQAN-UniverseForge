@@ -404,6 +404,7 @@ public class TroopsMod {
             LOGGER.error("units.json: {}", e.toString());
         }
         for (String err : d.validate()) LOGGER.warn("wf-troops: {}", err);
+        for (String err : d.validateEntityProducts()) LOGGER.warn("wf-troops production: {}", err);
         return d;
     }
 
