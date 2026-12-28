@@ -157,9 +157,8 @@ public final class RecruitmentProductionScreen extends Screen {
                     .bounds(left, top + 215, 360, 20).build());
         }
         if (product != null && product.attached() && !product.staffAvailable()) {
-            int staffY = top + 238, shown = 0;
+            int staffY = top + 238;
             for (StaffRow worker : staff) {
-                if (shown >= 2) break;
                 if (worker.building() != 0 && worker.building() != buildingUid) continue;
                 if (!product.eligibleProfessions().contains(worker.profession())) continue;
                 final int workerId = worker.id();
@@ -168,47 +167,35 @@ public final class RecruitmentProductionScreen extends Screen {
                         b -> ClientViews.command("wftroops production staffassign " + colonyId + " "
                                 + buildingUid + " " + workerId + " " + product.id()))
                         .bounds(left, staffY, 360, 18).build());
-                staffY += 19; shown++;
+                break;
             }
         }
-        int replacementY = top + 260, replacementsShown = 0;
+        int replacementY = top + 260;
         for (OrderRow order : orders) {
             if (!"BLOCKED_INSTRUCTOR".equals(order.phase()) || !"ENTITY_TYPE".equals(order.kind())) continue;
             ProductRow blockedProduct = products.stream().filter(p -> p.id().equals(order.profile())).findFirst().orElse(null);
             if (blockedProduct == null) continue;
             for (StaffRow worker : staff) {
-                if (replacementsShown >= 2) break;
                 if (!blockedProduct.eligibleProfessions().contains(worker.profession())
                         || (worker.building() != 0 && worker.building() != buildingUid)) continue;
                 addRenderableWidget(Button.builder(Component.literal("Возобновить · " + worker.name()
                                 + " → " + blockedProduct.staffProfession()),
                         b -> ClientViews.command("wftroops production instructor " + order.id() + " " + worker.id()))
                         .bounds(left, replacementY, 360, 18).build());
-                replacementY += 19; replacementsShown++;
+                break;
             }
-            if (replacementsShown >= 2) break;
-        }
-        int orderY = top + 420;
-        for (OrderRow order : orders) {
-            if (!List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR", "BLOCKED_CANDIDATE")
-                    .contains(order.phase())) continue;
-            String label = "Отменить · " + order.name() + " · " + order.phase();
-            addRenderableWidget(Button.builder(Component.literal(label),
-                    b -> ClientViews.command("wftroops production cancel " + order.id()))
-                    .bounds(left, orderY, 360, 18).build());
-            orderY += 19;
-            if (orderY > height - 44) break;
+            break;
         }
         if (product != null && product.attached()) {
             addRenderableWidget(Button.builder(Component.literal("Редактировать профиль"), b ->
                     net.minecraft.client.Minecraft.getInstance().setScreen(
                             new EntityProductEditorScreen(this,colonyId,buildingUid,product.profileJson())))
-                    .bounds(left + 185, top + 275, 175, 20).build());
+                    .bounds(left + 185, top + 283, 175, 20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("＋ Создать профиль моба"), b ->
                 net.minecraft.client.Minecraft.getInstance().setScreen(
                         new EntityProductEditorScreen(this,colonyId,buildingUid)))
-                .bounds(left, top + 305, 360, 20).build());
+                .bounds(left, top + 307, 360, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Обновить"), b -> refresh())
                 .bounds(left, height - 34, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
@@ -247,15 +234,18 @@ public final class RecruitmentProductionScreen extends Screen {
             g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
                     left, top + 258, 0xB8C8D8);
         }
-        boolean hasBlockedInstructor = orders.stream().anyMatch(order ->
-                "BLOCKED_INSTRUCTOR".equals(order.phase()) && "ENTITY_TYPE".equals(order.kind()));
+        List<OrderRow> visibleOrders = orders.stream()
+                .filter(order -> List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR").contains(order.phase()))
+                .limit(3).toList();
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 325, 0xE8C878);
         int y = top + 339;
-        for (OrderRow order : orders.subList(0, Math.min(3, orders.size()))) {
+        for (OrderRow order : visibleOrders) {
             int pct = order.required() <= 0 ? 0 : Math.max(0, Math.min(100, order.progress() * 100 / order.required()));
-            g.drawString(font, order.name() + " · " + order.phase() + " · " + pct + "%", left, y, 0xD0D0D0);
+            g.drawString(font, font.plainSubstrByWidth(order.name() + " · " + order.phase()
+                    + " · " + pct + "% · ЛКМ: отменить", 360), left, y, 0xD0D0D0);
             y += 12;
         }
+        if (visibleOrders.isEmpty()) g.drawString(font, "Активных заказов нет.", left, y, 0xAAAAAA);
         g.drawString(font, "ГОТОВЫЕ МОБЫ · " + readyEntities.size(), left, top + 380, 0xE8C878);
         int readyY = top + 394;
         for (ReadyRow ready : readyEntities.subList(0, Math.min(2, readyEntities.size()))) {
@@ -264,6 +254,25 @@ public final class RecruitmentProductionScreen extends Screen {
             readyY += 12;
         }
         super.render(g, mx, my, partialTick);
+    }
+
+    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            int left = width / 2 - 190;
+            int top = Math.max(24, Math.min(48, height / 12));
+            List<OrderRow> visibleOrders = orders.stream()
+                    .filter(order -> List.of("RESERVED", "TRAINING", "READY", "BLOCKED_INSTRUCTOR").contains(order.phase()))
+                    .limit(3).toList();
+            if (mouseX >= left && mouseX <= left + 360
+                    && mouseY >= top + 337 && mouseY < top + 337 + visibleOrders.size() * 12) {
+                int index = (int)((mouseY - (top + 337)) / 12);
+                if (index >= 0 && index < visibleOrders.size()) {
+                    ClientViews.command("wftroops production cancel " + visibleOrders.get(index).id());
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     private String buildingTypeLabel() { return buildingName; }
