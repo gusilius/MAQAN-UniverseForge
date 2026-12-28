@@ -63,6 +63,10 @@ public final class RecruitmentProductionScreen extends Screen {
         era = eraValue.isBlank() ? "any" : eraValue;
     }
 
+    public static void open(String payload) {
+        net.minecraft.client.Minecraft.getInstance().setScreen(new RecruitmentProductionScreen(payload));
+    }
+
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     private static int integer(Object value) { return value instanceof Number n ? n.intValue() : 0; }
     private UnitRow selected() { return units.isEmpty() ? null : units.get(Math.floorMod(selectedUnit, units.size())); }
