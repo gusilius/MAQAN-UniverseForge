@@ -694,9 +694,11 @@ public class TroopsMod {
             String productionProfileId = externalMob.getPersistentData().getString("wf_production_profile");
             TroopDefs.EntityProduct productionProfile = productionProfileId.isBlank()
                     ? null : DEFS.entityProducts.get(productionProfileId);
-            if (productionProfile != null && ModList.get().isLoaded("wf_people")) {
-                dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
-                        externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+            if (productionProfile != null) {
+                if (ModList.get().isLoaded("wf_people"))
+                    dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
+                            externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+                applyEntityProductLoadout(externalMob, productionProfile);
             }
         }
         // Canonical non-troop members keep their domain identity in the saved squad
@@ -1942,8 +1944,9 @@ public class TroopsMod {
                 LOGGER.warn("wf_troops: profile {} references unavailable effect {}", product.id(), effect.id());
                 continue;
             }
-            mob.addEffect(new net.minecraft.world.effect.MobEffectInstance(type, effect.duration(), effect.amplifier(),
-                    false, true, true));
+            if (!mob.hasEffect(type))
+                mob.addEffect(new net.minecraft.world.effect.MobEffectInstance(type, effect.duration(), effect.amplifier(),
+                        false, true, true));
         }
     }
 
@@ -2444,11 +2447,10 @@ public class TroopsMod {
         mob.getPersistentData().putString("wf_production_profile",product.id());
         mob.getPersistentData().putString("wf_production_owner",order.ownerId());
         mob.getPersistentData().putString("wf_production_building",order.buildingId());
-        if (ModList.get().isLoaded("wf_people")) {
+        if (ModList.get().isLoaded("wf_people"))
             dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
                     mob, product.combatAttributes(), product.abilities());
         applyEntityProductLoadout(mob, product);
-        }
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
                     || !ExternalMobController.adopt(mob,order.ownerId(),product.role())
