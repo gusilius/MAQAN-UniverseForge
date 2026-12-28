@@ -242,6 +242,34 @@ class TroopDefsRecruitmentTest {
     }
 
     @Test
+    void entityProductionProfilesAcceptNamespacedExternalAbilityIds() {
+        TroopDefs defs = new TroopDefs();
+        defs.load("""
+                {"entity_products":[{
+                  "id":"spell_guard","entity_type":"minecraft:zombie","role":"support",
+                  "eligible_professions":["mage"],"cost":{"mana_crystal":2},
+                  "abilities":["irons_spellbooks:firebolt","example_magic:arcane_blast"]
+                }]}
+                """);
+        var profile = defs.entityProducts.get("spell_guard");
+        assertNotNull(profile);
+        assertTrue(profile.abilities().contains("irons_spellbooks:firebolt"));
+        assertTrue(profile.abilities().contains("example_magic:arcane_blast"));
+    }
+
+    @Test
+    void entityProductionProfilesRejectMalformedExternalAbilityIds() {
+        TroopDefs defs = new TroopDefs();
+        assertThrows(IllegalArgumentException.class, () -> defs.load("""
+                {"entity_products":[{
+                  "id":"bad_spell","entity_type":"minecraft:zombie","role":"support",
+                  "eligible_professions":["mage"],"cost":{"mana_crystal":1},
+                  "abilities":["firebolt"]
+                }]}
+                """));
+    }
+
+    @Test
     void entityProductionProfilesRejectUnknownOrUnsafeCombatAttributes() {
         TroopDefs defs = new TroopDefs();
         assertThrows(IllegalArgumentException.class, () -> defs.load("""
