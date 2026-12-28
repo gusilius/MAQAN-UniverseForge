@@ -65,12 +65,30 @@ public final class RecruitmentQueue {
         }
     }
 
+    public record SpawnContext(String realm, String armyWorldId, String armyMapId, int armyId) {
+        public SpawnContext {
+            realm = realm == null ? "" : realm.trim();
+            if (realm.length() > 256) throw new IllegalArgumentException("spawn realm is too long");
+            armyWorldId = armyWorldId == null ? "" : armyWorldId.trim();
+            armyMapId = armyMapId == null ? "" : armyMapId.trim();
+            boolean hasArmy = !armyWorldId.isEmpty() || !armyMapId.isEmpty() || armyId != 0;
+            if (hasArmy) {
+                dev.worldforge.mod.identity.WorldId.parse(armyWorldId);
+                if (armyMapId.isEmpty() || armyMapId.length() > 256 || armyId <= 0)
+                    throw new IllegalArgumentException("incomplete strategic army context");
+            }
+        }
+        public boolean hasArmy() { return !armyWorldId.isEmpty(); }
+    }
+
     public static final int MAX_ORDERS = 20_000;
     private final Map<String, Order> orders = new LinkedHashMap<>();
     /** Immutable physical-entity UUID receipt, retained after commit for crash-safe replay. */
     private final Map<String, String> spawnEntityIds = new LinkedHashMap<>();
     /** Exact world position staged atomically with the physical UUID before entity creation. */
     private final Map<String, SpawnLocation> spawnLocations = new LinkedHashMap<>();
+    /** Realm and existing strategic army assignment captured before the first physical write. */
+    private final Map<String, SpawnContext> spawnContexts = new LinkedHashMap<>();
 
     /** Returns false for an exact replay; rejects reused IDs and duplicate active candidates. */
     public synchronized boolean enqueue(Order order) {
@@ -89,7 +107,7 @@ public final class RecruitmentQueue {
     }
 
     /** Clears world-scoped runtime state before a different save is loaded. */
-    public synchronized void clear() { orders.clear(); spawnEntityIds.clear(); spawnLocations.clear(); }
+    public synchronized void clear() { orders.clear(); spawnEntityIds.clear(); spawnLocations.clear(); spawnContexts.clear(); }
 
     public synchronized Order get(String id) { return orders.get(id); }
     public synchronized List<Order> orders() { return List.copyOf(orders.values()); }
@@ -155,19 +173,33 @@ public final class RecruitmentQueue {
      * the body instead of creating a duplicate.
      */
     public synchronized boolean stageSpawn(String id, String entityUuid,
-                                             String dimension, int x, int y, int z) {
+                                             String dimension, int x, int y, int z,
+                                             String realm, ArmyRef armyRef) {
         Order order = orders.get(id);
         if (order == null) return false;
         String canonical = uuid(entityUuid, "physical troop UUID");
         SpawnLocation location = new SpawnLocation(dimension, x, y, z);
+        SpawnContext context = new SpawnContext(realm,
+                armyRef == null ? "" : armyRef.worldId().toString(),
+                armyRef == null ? "" : armyRef.mapId(),
+                armyRef == null ? 0 : armyRef.armyId());
         String previous = spawnEntityIds.get(id);
         if (previous != null) return previous.equals(canonical)
-                && location.equals(spawnLocations.get(id)) && order.phase() == Phase.SPAWNING;
+                && location.equals(spawnLocations.get(id))
+                && context.equals(spawnContexts.get(id)) && order.phase() == Phase.SPAWNING;
         if (order.phase() != Phase.READY) return false;
         spawnEntityIds.put(id, canonical);
         spawnLocations.put(id, location);
+        spawnContexts.put(id, context);
         orders.put(id, order.withPhase(Phase.SPAWNING));
         return true;
+    }
+
+    /** Backward-compatible queue-only location staging without an army assignment. */
+    @Deprecated
+    public synchronized boolean stageSpawn(String id, String entityUuid,
+                                             String dimension, int x, int y, int z) {
+        return stageSpawn(id, entityUuid, dimension, x, y, z, "", null);
     }
 
     /** Legacy queue-only transition; physical finalization must use the location-aware overload. */
@@ -181,6 +213,7 @@ public final class RecruitmentQueue {
     }
 
     public synchronized SpawnLocation spawnLocation(String id) { return spawnLocations.get(id); }
+    public synchronized SpawnContext spawnContext(String id) { return spawnContexts.get(id); }
 
     /** Completes only the exact staged entity after its Character binding and troop snapshot persist. */
     public synchronized boolean completeSpawn(String id, String entityUuid) {
@@ -223,8 +256,13 @@ public final class RecruitmentQueue {
         Map<String, Object> locations = new LinkedHashMap<>();
         spawnLocations.forEach((id, location) -> locations.put(id, Map.of(
                 "dimension", location.dimension(), "x", location.x(), "y", location.y(), "z", location.z())));
-        return Json.write(Map.of("format", "wf-recruitment-queue/3", "orders", rows,
-                "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds), "spawn_locations", locations));
+        Map<String, Object> contexts = new LinkedHashMap<>();
+        spawnContexts.forEach((id, context) -> contexts.put(id, Map.of(
+                "realm", context.realm(), "army_world", context.armyWorldId(),
+                "army_map", context.armyMapId(), "army_id", context.armyId())));
+        return Json.write(Map.of("format", "wf-recruitment-queue/4", "orders", rows,
+                "spawn_entity_ids", new LinkedHashMap<>(spawnEntityIds), "spawn_locations", locations,
+                "spawn_contexts", contexts));
     }
 
     public synchronized void fromJson(String json) {
@@ -232,7 +270,9 @@ public final class RecruitmentQueue {
         if (!(parsed instanceof Map<?, ?> root))
             throw new IllegalArgumentException("Invalid recruitment queue format");
         Object format = root.get("format");
-        boolean locationAwareFormat = "wf-recruitment-queue/3".equals(format);
+        boolean locationAwareFormat = "wf-recruitment-queue/3".equals(format)
+                || "wf-recruitment-queue/4".equals(format);
+        boolean contextAwareFormat = "wf-recruitment-queue/4".equals(format);
         if (!("wf-recruitment-queue/1".equals(format)
                 || "wf-recruitment-queue/2".equals(format) || locationAwareFormat)
                 || !(root.get("orders") instanceof List<?> rows) || rows.size() > MAX_ORDERS)
@@ -282,15 +322,29 @@ public final class RecruitmentQueue {
                         signedInteger(row, "z")));
             });
         }
+        Map<String, SpawnContext> restoredContexts = new LinkedHashMap<>();
+        Object contextsRaw = root.get("spawn_contexts");
+        if (contextsRaw != null) {
+            if (!(contextsRaw instanceof Map<?, ?> contextMap) || contextMap.size() > MAX_ORDERS)
+                throw new IllegalArgumentException("Invalid recruitment spawn contexts");
+            contextMap.forEach((key, value) -> {
+                if (!(key instanceof String orderId) || !(value instanceof Map<?, ?> row)
+                        || !restoredSpawnIds.containsKey(orderId) || !restoredLocations.containsKey(orderId))
+                    throw new IllegalArgumentException("Invalid recruitment spawn context");
+                restoredContexts.put(orderId, new SpawnContext(string(row, "realm"),
+                        string(row, "army_world"), string(row, "army_map"), signedInteger(row, "army_id")));
+            });
+        }
         for (Order order : restored.values()) {
             if ((order.phase() == Phase.SPAWNING || order.phase() == Phase.COMMITTED)
                     && !restoredSpawnIds.containsKey(order.id()))
                 throw new IllegalArgumentException("Missing physical troop receipt for " + order.id());
-            // v1/v2 did not persist spawn coordinates. Preserve their terminal receipts
-            // without fabricating a location; v3 committed records must be complete.
             if (locationAwareFormat && order.phase() == Phase.COMMITTED
                     && !restoredLocations.containsKey(order.id()))
                 throw new IllegalArgumentException("Missing committed recruitment spawn location for " + order.id());
+            if (contextAwareFormat && order.phase() == Phase.COMMITTED
+                    && !restoredContexts.containsKey(order.id()))
+                throw new IllegalArgumentException("Missing committed recruitment spawn context for " + order.id());
         }
         orders.clear();
         orders.putAll(restored);
@@ -298,6 +352,8 @@ public final class RecruitmentQueue {
         spawnEntityIds.putAll(restoredSpawnIds);
         spawnLocations.clear();
         spawnLocations.putAll(restoredLocations);
+        spawnContexts.clear();
+        spawnContexts.putAll(restoredContexts);
     }
 
     private static Map<String, Integer> positiveMap(Map<String, Integer> source) {
