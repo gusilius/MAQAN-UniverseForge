@@ -1326,6 +1326,7 @@
       "behavior_profile": "balanced",
       "add_to_squad": true
     },
+    {
       "id": "iron_golem_guard",
       "name": "Железный страж",
       "entity_type": "minecraft:iron_golem",
