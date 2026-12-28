@@ -1807,7 +1807,8 @@ public class TroopsMod {
                 if (site == null || product == null || !product.entityTypeId().equals(order.entityTypeId())) continue;
                 String currentInstructor = (site.building().def.jobs.containsKey(product.staffProfession())
                         || site.building().productionStaffSlots.containsKey(product.staffProfession()))
-                        ? dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site,product.staffProfession()) : "";
+                        ? dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(
+                                site, product.staffProfession(), product.eligibleProfessions()) : "";
                 if (currentInstructor.isBlank() || !order.instructorCharacterId().equals(currentInstructor)) {
                     if (RECRUITMENT.blockOrderForUnavailableInstructor(order.id()) && !saveDurably()) {
                         actionPersistenceBlocked = true;
