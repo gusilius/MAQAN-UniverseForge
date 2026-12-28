@@ -223,4 +223,43 @@ class RecruitmentQueueTest {
         assertTrue(restored.candidateReserved(candidate));
     }
 
+    @Test
+    void entityProductionPersistsSpawnReceiptAndResumesWithReplacementSpecialist() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String oldInstructor = UUID.randomUUID().toString();
+        String newInstructor = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "colony-1.17", "owner-1",
+                "camel_cavalry", "minecraft:camel", "camel_cavalry", oldInstructor,
+                Map.of("food", 6, "leather", 3), 0, 3600, RecruitmentQueue.Phase.RESERVED);
+        assertTrue(queue.enqueue(order));
+        assertTrue(queue.begin(id));
+        assertTrue(queue.advance(id, 1200));
+        assertTrue(queue.blockOrderForUnavailableInstructor(id));
+        assertTrue(queue.replaceInstructor(id, newInstructor));
+        assertEquals(RecruitmentQueue.Phase.TRAINING, queue.get(id).phase());
+        assertEquals(1200, queue.get(id).progressTicks());
+        assertEquals(newInstructor, queue.get(id).instructorCharacterId());
+
+        assertTrue(queue.advance(id, 2400));
+        assertEquals(RecruitmentQueue.Phase.READY, queue.get(id).phase());
+        String physicalUuid = UUID.nameUUIDFromBytes(
+                ("wf-entity-production:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        assertTrue(queue.stageSpawn(id, physicalUuid, "minecraft:overworld", 22, 68, -13,
+                "realm:desert", null));
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertEquals(physicalUuid, restored.spawnEntityId(id));
+        assertEquals(new RecruitmentQueue.SpawnLocation("minecraft:overworld", 22, 68, -13),
+                restored.spawnLocation(id));
+        assertEquals("realm:desert", restored.spawnContext(id).realm());
+        assertEquals(RecruitmentQueue.ProductKind.ENTITY_TYPE, restored.get(id).productKind());
+        assertFalse(restored.stageSpawn(id, UUID.randomUUID().toString(),
+                "minecraft:overworld", 22, 68, -13, "realm:desert", null));
+        assertTrue(restored.completeSpawn(id, physicalUuid));
+        assertEquals(RecruitmentQueue.Phase.COMMITTED, restored.get(id).phase());
+    }
+
+
 }
