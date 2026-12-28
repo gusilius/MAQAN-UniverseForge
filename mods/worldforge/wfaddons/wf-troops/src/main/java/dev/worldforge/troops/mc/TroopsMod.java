@@ -1582,6 +1582,20 @@ public class TroopsMod {
             row.put("role",worker.workRole()); row.put("building",worker.building);
             staff.add(row);
         }
+        List<Object> readyEntities = new ArrayList<>();
+        for (Entity entity : player.serverLevel().getAllEntities()) {
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
+            var data = mob.getPersistentData();
+            if (!player.getUUID().toString().equals(data.getString("wf_production_owner"))) continue;
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("uuid",mob.getUUID().toString());
+            row.put("profile",data.getString("wf_production_profile"));
+            row.put("name",mob.getCustomName() == null ? mob.getType().getDescription().getString()
+                    : mob.getCustomName().getString());
+            row.put("entityType",String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(mob.getType())));
+            row.put("x",mob.getBlockX()); row.put("y",mob.getBlockY()); row.put("z",mob.getBlockZ());
+            readyEntities.add(row);
+        }
         List<Object> orders = new ArrayList<>();
         String buildingKey = colonyId + "." + buildingUid;
         for (var order : RECRUITMENT.orders()) {
@@ -1602,6 +1616,7 @@ public class TroopsMod {
         payload.put("buildingName",site.building().def.name); payload.put("buildingType",buildingType);
         payload.put("era","any"); payload.put("units",units); payload.put("entityProducts",entityProducts);
         payload.put("candidates",candidates); payload.put("orders",orders); payload.put("staff",staff);
+        payload.put("readyEntities",readyEntities);
         WFNet.sendView(player,"wf_troops:recruitment_production",dev.worldforge.mod.Json.write(payload));
         return 1;
     }
@@ -2154,6 +2169,9 @@ public class TroopsMod {
             }
             mob = createdMob;
         }
+        mob.getPersistentData().putString("wf_production_order",order.id());
+        mob.getPersistentData().putString("wf_production_profile",product.id());
+        mob.getPersistentData().putString("wf_production_owner",order.ownerId());
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
                     || !ExternalMobController.adopt(mob,order.ownerId(),product.role())
