@@ -23,7 +23,7 @@ public final class TroopDefs {
 
     /** Flexible production profile for an original Forge EntityType. Building/profession lists are defaults,
      * not global hard bans: a profile may be explicitly attached to any custom or existing building. */
-    public record EntityProduct(String id, String name, String entityTypeId, String role,
+    public record EntityProduct(String id, String name, String entityTypeId, String unitClass, String role,
                                 String preferredBuilding, Set<String> compatibleBuildings,
                                 Set<String> eligibleProfessions, String staffProfession,
                                 Map<String, Integer> cost, int requiredTicks,
@@ -156,6 +156,16 @@ public final class TroopDefs {
             throw new IllegalArgumentException(id + ": некорректный entity_type");
         String role = str(raw.get("role"), "civilian");
         if (!ROLES.contains(role)) throw new IllegalArgumentException(id + ": неизвестная роль " + role);
+        String unitClass = str(raw.get("unit_class"), switch (role) {
+            case "melee" -> "infantry";
+            case "ranged" -> "archer";
+            case "cavalry", "mount" -> "cavalry";
+            case "support", "siege" -> "specialist";
+            case "worker" -> "worker";
+            default -> "civilian";
+        });
+        if (!Set.of("infantry","heavy_infantry","archer","cavalry","specialist","civilian","worker","mount","construct")
+                .contains(unitClass)) throw new IllegalArgumentException(id + ": неизвестный unit_class " + unitClass);
         String preferred = str(raw.get("preferred_building"), "");
         if (!preferred.isBlank() && !preferred.matches("[a-z0-9_.:-]{1,96}"))
             throw new IllegalArgumentException(id + ": некорректное preferred_building");
@@ -170,7 +180,7 @@ public final class TroopDefs {
         String behavior = str(raw.get("behavior_profile"), "balanced");
         if (!Set.of("balanced", "aggressive", "defensive", "passive").contains(behavior))
             throw new IllegalArgumentException(id + ": некорректный behavior_profile");
-        entityProducts.put(id, new EntityProduct(id, str(raw.get("name"), id), entityType, role,
+        entityProducts.put(id, new EntityProduct(id, str(raw.get("name"), id), entityType, unitClass, role,
                 preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b));
     }
