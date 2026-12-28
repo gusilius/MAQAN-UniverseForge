@@ -31,6 +31,12 @@ public final class Worker {
             case "lumberjack", "forester" -> "lumberjack".equals(permanent) || "forester".equals(permanent);
             case "farmer", "gardener" -> "farmer".equals(permanent) || "gardener".equals(permanent);
             case "hauler" -> "porter".equals(permanent);
+            // Camel handlers are a specialized stablehand role; keep both profession
+            // spellings interoperable with existing settlement saves and definitions.
+            case "camel_handler" -> "camel_handler".equals(permanent)
+                    || "stablehand".equals(permanent) || "stable_hand".equals(permanent);
+            case "stablehand", "stable_hand" -> "stablehand".equals(permanent) || "stable_hand".equals(permanent)
+                    || "camel_handler".equals(permanent);
             default -> permanent.equals(role);
         };
     }
