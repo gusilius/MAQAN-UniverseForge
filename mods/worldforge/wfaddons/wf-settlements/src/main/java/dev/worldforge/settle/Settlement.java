@@ -977,7 +977,9 @@ public final class Settlement {
                     - (worker.building == building.uid && worker.workRole().equals("builder") ? 1 : 0);
             return occupied < 32 ? "builder" : "";
         }
-        if (building.state != Building.State.DONE || !building.def.jobs.containsKey(requestedRole)) return "";
+        if (building.state != Building.State.DONE
+                || (!building.def.jobs.containsKey(requestedRole)
+                    && !building.productionStaffSlots.containsKey(requestedRole))) return "";
         int occupied = assignedWith(building.uid, requestedRole)
                 - (worker.building == building.uid && worker.workRole().equals(requestedRole) ? 1 : 0);
         int capacity = Math.max(building.def.jobs.getOrDefault(requestedRole, 0),
@@ -991,7 +993,9 @@ public final class Settlement {
                     - (worker.building == building.uid && worker.workRole().equals("builder") ? 1 : 0);
             return worker.canPerform("builder") && occupied < building.def.builders ? "builder" : "";
         }
-        for (Map.Entry<String,Integer> job : building.def.jobs.entrySet()) {
+        Map<String,Integer> roles = new TreeMap<>(building.def.jobs);
+        building.productionStaffSlots.forEach((role, capacity) -> roles.merge(role, capacity, Math::max));
+        for (Map.Entry<String,Integer> job : roles.entrySet()) {
             int occupied = assignedWith(building.uid, job.getKey())
                     - (worker.building == building.uid && worker.workRole().equals(job.getKey()) ? 1 : 0);
             if (worker.canPerform(job.getKey()) && occupied < job.getValue()) return job.getKey();
