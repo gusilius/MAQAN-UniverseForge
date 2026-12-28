@@ -206,6 +206,53 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void entityProductionCommitReceiptSurvivesAnotherRestartAndCannotBeReplayedTwice() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String instructor = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "colony-2.9", "owner-2",
+                "new_guard", "minecraft:iron_golem", "new_guard", instructor,
+                Map.of("iron", 8, "food", 4), 0, 900, RecruitmentQueue.Phase.RESERVED);
+        assertTrue(queue.enqueue(order));
+        assertTrue(queue.begin(id));
+        assertTrue(queue.advance(id, 900));
+        String physicalUuid = UUID.nameUUIDFromBytes(
+                ("wf-entity-production:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        assertTrue(queue.stageSpawn(id, physicalUuid, "minecraft:overworld", 4, 70, 8, "realm:test", null));
+        assertTrue(queue.completeSpawn(id, physicalUuid));
+
+        RecruitmentQueue afterRestart = new RecruitmentQueue();
+        afterRestart.fromJson(queue.toJson());
+        assertEquals(RecruitmentQueue.Phase.COMMITTED, afterRestart.get(id).phase());
+        assertEquals(physicalUuid, afterRestart.spawnEntityId(id));
+        assertFalse(afterRestart.stageSpawn(id, physicalUuid, "minecraft:overworld", 4, 70, 8, "realm:test", null));
+        assertFalse(afterRestart.completeSpawn(id, physicalUuid));
+        assertEquals(1, afterRestart.orders().size());
+    }
+
+    @Test
+    void entityProductionCancellationUsesRefundOutboxAndPersistsAcrossRestart() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        var order = RecruitmentQueue.Order.entityProduction(id, "colony-3.2", "owner-3",
+                "new_worker", "minecraft:allay", "new_worker", UUID.randomUUID().toString(),
+                Map.of("food", 5, "gold", 2), 0, 500, RecruitmentQueue.Phase.RESERVED);
+        assertTrue(queue.enqueue(order));
+        assertTrue(queue.begin(id));
+        assertTrue(queue.advance(id, 100));
+        assertTrue(queue.cancel(id));
+        assertEquals(RecruitmentQueue.Phase.REFUND_PENDING, queue.get(id).phase());
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertEquals(RecruitmentQueue.ProductKind.ENTITY_TYPE, restored.get(id).productKind());
+        assertEquals(Map.of("food", 5, "gold", 2), restored.get(id).reservedResources());
+        assertTrue(restored.completeRefund(id));
+        assertEquals(RecruitmentQueue.Phase.CANCELLED, restored.get(id).phase());
+        assertFalse(restored.cancel(id));
+    }
+
+    @Test
     void legacyQueueSnapshotsRestoreAsResidentRecruitment() {
         String candidate = UUID.randomUUID().toString();
         String instructor = UUID.randomUUID().toString();
