@@ -1521,6 +1521,81 @@ public class TroopsMod {
         }
     }
 
+    /** Creates a world-persistent Forge Mob production profile and attaches it to the selected completed building. */
+    private static int createEntityProductionProfileCommand(CommandSourceStack src, String colonyId,
+                                                              int buildingUid, String encodedProfile) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed
+                || !ModList.get().isLoaded("wf_settle") || encodedProfile == null || encodedProfile.length() > 8192) {
+            src.sendFailure(Component.literal("Редактор профиля сейчас недоступен")); return 0;
+        }
+        try {
+            String json = new String(Base64.getUrlDecoder().decode(encodedProfile), StandardCharsets.UTF_8);
+            Object parsed = dev.worldforge.mod.Json.parse(json);
+            if (!(parsed instanceof Map<?, ?> raw)) throw new IllegalArgumentException("Ожидался объект профиля");
+            Map<String,Object> profile = new LinkedHashMap<>();
+            for (var entry : raw.entrySet()) {
+                if (!(entry.getKey() instanceof String key)) throw new IllegalArgumentException("Некорректный ключ профиля");
+                profile.put(key,entry.getValue());
+            }
+            String id = String.valueOf(profile.getOrDefault("id",""));
+            String entityId = String.valueOf(profile.getOrDefault("entity_type",""));
+            if (!id.matches("[a-z0-9_.-]{1,64}") || DEFS.entityProducts.containsKey(id))
+                throw new IllegalArgumentException("ID пустой, некорректный или уже занят");
+            ResourceLocation key = ResourceLocation.tryParse(entityId);
+            EntityType<?> type = key == null ? null : ForgeRegistries.ENTITY_TYPES.getValue(key);
+            if (type == null || !entityId.equals(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(type))))
+                throw new IllegalArgumentException("Такого EntityType нет в реестре Forge");
+            Entity preview = type.create(player.serverLevel());
+            if (!(preview instanceof Mob)) {
+                if (preview != null) preview.discard();
+                throw new IllegalArgumentException("Выбранный EntityType не создаёт Mob");
+            }
+            preview.discard();
+            TroopDefs staged = new TroopDefs();
+            staged.addEntityProduct(profile);
+            TroopDefs.EntityProduct product = staged.entityProducts.get(id);
+            if (product == null || staged.validateEntityProducts().stream().anyMatch(error -> error.startsWith(id + ":")))
+                throw new IllegalArgumentException("Профиль не прошёл проверку стоимости и профессий");
+            if (!Set.of("none","external_mob").contains(product.adapter())
+                    || (product.addToSquad() && !"external_mob".equals(product.adapter())))
+                throw new IllegalArgumentException("Для отряда требуется адаптер external_mob");
+            var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                    player.serverLevel(),player.getUUID().toString(),colonyId,buildingUid);
+            if (site == null) throw new IllegalArgumentException("Нужно выбрать готовое здание своего поселения");
+            Path root = dir(server);
+            Path profileFile = root.resolve("wf_troops_units.json");
+            Map<String,Object> document = new LinkedHashMap<>();
+            if (Files.exists(profileFile)) {
+                Object existing = dev.worldforge.mod.Json.parse(Files.readString(profileFile));
+                if (!(existing instanceof Map<?,?> old)) throw new IllegalArgumentException("Файл профилей мира повреждён; исходник сохранён");
+                for (var entry : old.entrySet()) if (entry.getKey() instanceof String k) document.put(k,entry.getValue());
+            }
+            List<Object> products = new ArrayList<>();
+            if (document.get("entity_products") instanceof List<?> oldProducts) products.addAll(oldProducts);
+            for (Object old : products) if (old instanceof Map<?,?> map && id.equals(String.valueOf(map.get("id"))))
+                throw new IllegalArgumentException("Профиль с таким ID уже сохранён в мире");
+            products.add(profile);
+            document.put("entity_products",products);
+            Files.createDirectories(root);
+            AtomicFileBatch.commit(root,Map.of(profileFile,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
+            DEFS = load(profileFile);
+            TroopDefs.EntityProduct saved = DEFS.entityProducts.get(id);
+            if (saved == null) throw new IllegalStateException("Профиль записан, но не загрузился из world override");
+            if (!dev.worldforge.settle.mc.SettleMod.attachProductionProfile(
+                    player,colonyId,buildingUid,id,saved.staffProfession()))
+                throw new IllegalStateException("Профиль сохранён, но не удалось привязать его к зданию; повторите подключение в панели");
+            src.sendSuccess(() -> Component.literal("Профиль " + saved.name() + " сохранён в мире и подключён к зданию"),false);
+            return openRecruitmentProduction(src,colonyId,buildingUid,"");
+        } catch (Exception failure) {
+            src.sendFailure(Component.literal("Профиль не создан: " + failure.getMessage()));
+            LOGGER.warn("wf_troops: custom entity production profile rejected: {}",failure.toString());
+            return 0;
+        }
+    }
+
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
                                                    int buildingUid, String unitId) {
         ServerPlayer player;
@@ -6187,6 +6262,14 @@ public class TroopsMod {
                                                                 StringArgumentType.getString(ctx,"colony"),
                                                                 IntegerArgumentType.getInteger(ctx,"building"),
                                                                 StringArgumentType.getString(ctx,"product")))))))
+                        .then(Commands.literal("profile")
+                                .then(Commands.argument("colony", StringArgumentType.word())
+                                        .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("payload", StringArgumentType.word())
+                                                        .executes(ctx -> createEntityProductionProfileCommand(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx,"colony"),
+                                                                IntegerArgumentType.getInteger(ctx,"building"),
+                                                                StringArgumentType.getString(ctx,"payload")))))))
                         .then(Commands.literal("entity")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
