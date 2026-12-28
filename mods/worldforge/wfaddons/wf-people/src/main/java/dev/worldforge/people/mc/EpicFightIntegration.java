@@ -52,6 +52,21 @@ public final class EpicFightIntegration {
         }
     }
 
+    private static boolean globalStunEnabled(Object entity) {
+        try {
+            Class<?> rules = Class.forName("yesman.epicfight.world.gamerule.EpicFightGameRules");
+            Object globalStun = rules.getField("GLOBAL_STUN").get(null);
+            Method getRuleValue = globalStun.getClass().getMethod("getRuleValue",
+                    net.minecraft.world.level.Level.class);
+            return Boolean.TRUE.equals(getRuleValue.invoke(globalStun,
+                    ((net.minecraft.world.entity.Entity) entity).level()));
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight global stun rule unavailable: {0}",
+                    failure.toString());
+            return false;
+        }
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void registerNpcPatch(Object event, EntityType<?> npcType) {
         if (event == null || npcType == null) return;
@@ -64,20 +79,14 @@ public final class EpicFightIntegration {
                 if (!(entity instanceof Mob mob)) return null;
                 boolean maqanBody = entity.getType() == npcType
                         || !mob.getPersistentData().getString("wf_people_character").isBlank();
-                if (!maqanBody) return null;
+                if (!maqanBody && !globalStunEnabled(entity)) return null;
                 try {
                     return constructor.newInstance();
                 } catch (ReflectiveOperationException failure) {
                     throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
                 }
             };
-            entries.put(npcType, entity -> (Supplier) () -> {
-                try {
-                    return constructor.newInstance();
-                } catch (ReflectiveOperationException failure) {
-                    throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
-                }
-            });
+            entries.put(npcType, managedMobProvider);
             int fallbackCount = 0;
             for (Object value : ForgeRegistries.ENTITY_TYPES.getValues()) {
                 if (!(value instanceof EntityType<?> type) || type.getCategory() == MobCategory.MISC
