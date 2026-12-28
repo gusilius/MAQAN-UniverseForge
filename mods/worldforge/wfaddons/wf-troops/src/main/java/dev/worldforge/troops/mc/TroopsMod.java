@@ -1392,6 +1392,65 @@ public class TroopsMod {
         }
     }
 
+    /**
+     * Creates a paid production order against one exact physical settlement building.
+     * Settlement resources and silver are debited through the existing idempotent treasury
+     * operation before the order leaves PAYMENT_PENDING. The candidate remains a civilian
+     * Character until finalization.
+     */
+    public static synchronized String createPaidRecruitmentOrder(
+            ServerPlayer player, String colonyId, int buildingUid, String unitId,
+            String candidateId, String era) {
+        if (player == null || player.isRemoved() || actionPersistenceBlocked || militaryLoadFailed
+                || !ModList.get().isLoaded("wf_settle") || !ModList.get().isLoaded("wf_people")) return "";
+        var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                player.serverLevel(), player.getUUID().toString(), colonyId, buildingUid);
+        if (site == null) return "";
+        TroopDefs.Unit unit = DEFS.units.get(unitId);
+        if (unit == null || !Objects.equals(DEFS.recruitmentBuilding(unit), site.building().def.id)) return "";
+        String instructorId = dev.worldforge.settle.mc.SettleMod.recruitmentInstructorGlobalId(site);
+        if (instructorId.isBlank() || instructorId.equals(candidateId)) return "";
+        try (PersonBinding candidate = acquirePersonGlobal(candidateId);
+             PersonBinding instructor = acquirePersonGlobal(instructorId)) {
+            if (candidate == null || instructor == null || !candidate.character().alive
+                    || !instructor.character().alive) return "";
+            RecruitmentEligibility.Result eligibility = RecruitmentEligibility.evaluate(
+                    candidate.character(), unit, DEFS.recruitmentBuilding(unit),
+                    site.building().def.id, era, PeopleMod.YEAR, RECRUITMENT);
+            if (!eligibility.eligible()) return "";
+        } catch (RuntimeException invalid) {
+            return "";
+        }
+
+        String buildingKey = colonyId + "." + buildingUid;
+        String orderId = UUID.randomUUID().toString();
+        Map<String, Integer> payment = new LinkedHashMap<>(DEFS.recruitmentCost(unit));
+        if (unit.cost() > 0) payment.merge(dev.worldforge.settle.Defs.SILVER, unit.cost(), Math::addExact);
+        var order = new dev.worldforge.troops.RecruitmentQueue.Order(orderId, buildingKey,
+                player.getUUID().toString(), unitId, candidateId, instructorId,
+                payment, 0, 0, 1200, dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING);
+        try {
+            if (!RECRUITMENT.enqueue(order) || !saveDurably()) {
+                actionPersistenceBlocked = true;
+                return "";
+            }
+            if (!dev.worldforge.settle.mc.SettleMod.payRecruitmentOnce(
+                    colonyId, payment, "recruitment:" + orderId, server)) {
+                // Keep PAYMENT_PENDING: the same operation ID can safely finish/replay its debit.
+                return "";
+            }
+            if (!RECRUITMENT.markPaid(orderId) || !saveDurably()) {
+                actionPersistenceBlocked = true;
+                return "";
+            }
+            return orderId;
+        } catch (RuntimeException failure) {
+            LOGGER.error("wf_troops: paid recruitment order creation failed for {}: {}",
+                    orderId, failure.toString(), failure);
+            return "";
+        }
+    }
+
     /** Durable, idempotent transition from RESERVED to TRAINING. */
     public static synchronized boolean beginRecruitmentOrder(String orderId) {
         if (server == null || actionPersistenceBlocked || militaryLoadFailed) return false;
