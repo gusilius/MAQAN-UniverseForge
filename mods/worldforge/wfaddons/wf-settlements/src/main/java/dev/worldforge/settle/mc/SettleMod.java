@@ -1126,6 +1126,47 @@ public class SettleMod {
         return new RecruitmentSite(bestColony, bestBuilding, bestColony.workPoint(level, bestBuilding));
     }
 
+    /**
+     * Resolves one exact settlement building for the military production UI. Unlike the
+     * proximity selector this never silently substitutes another barracks in the colony.
+     */
+    public static RecruitmentSite recruitmentSiteByUid(ServerLevel level, String owner,
+                                                         String colonyId, int buildingUid) {
+        if (level == null || owner == null || colonyId == null || colonyId.isBlank()
+                || buildingUid <= 0) return null;
+        Colony colony = COLONIES.get(colonyId);
+        if (colony == null || colony.s == null || !level.dimension().location().toString().equals(colony.dim)
+                || !owner.equals(colony.owner)) return null;
+        Building building = colony.s.buildings.stream()
+                .filter(value -> value != null && value.uid == buildingUid).findFirst().orElse(null);
+        if (building == null || building.state != Building.State.DONE || building.paused) return null;
+        Colony.Site physical = colony.sites.get(building.uid);
+        Blueprints.Plan plan = Blueprints.get(level, building.def);
+        if (physical == null || plan == null || !plan.valid()
+                || physical.placed < plan.blocks().size()) return null;
+        boolean trainer = colony.s.assigned(building.uid).stream()
+                .anyMatch(worker -> worker.lifeAction.isBlank() && "trainer".equals(worker.workRole()));
+        if (!trainer) return null;
+        return new RecruitmentSite(colony, building, colony.workPoint(level, building));
+    }
+
+    /** Returns the canonical global UUID of a living trainer actually assigned to this building. */
+    public static String recruitmentInstructorGlobalId(RecruitmentSite site) {
+        if (site == null || site.colony() == null || site.building() == null) return "";
+        CharacterRegistry registry = registryForColony(site.colony());
+        if (registry == null) return "";
+        for (Worker worker : site.colony().s.assigned(site.building().uid)) {
+            if (worker == null || !worker.lifeAction.isBlank() || !"trainer".equals(worker.workRole())
+                    || worker.person == null || worker.person.isBlank()) continue;
+            try (PersonBinding binding = resolvePersonBinding(registry, worker.person)) {
+                if (binding != null && binding.character() != null && binding.character().alive
+                        && binding.character().globalId != null && !binding.character().globalId.isBlank())
+                    return binding.character().globalId;
+            }
+        }
+        return "";
+    }
+
     /** Resolve an owned, completed, physically materialized unit-production building. */
     public static RecruitmentSite unitProductionSite(ServerLevel level, String owner, String templateId,
                                                       double playerX, double playerZ) {
