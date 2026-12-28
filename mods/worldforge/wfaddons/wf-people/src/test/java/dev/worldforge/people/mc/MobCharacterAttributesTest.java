@@ -61,6 +61,22 @@ class MobCharacterAttributesTest {
     }
 
     @Test
+    void epicFightDiagnosticsDistinguishStunFromHumanoidCombat() {
+        assertEquals(EpicFightCompatibility.PatchKind.NONE,
+                EpicFightCompatibility.classifyHierarchy(java.util.Set.of()));
+        assertEquals(EpicFightCompatibility.PatchKind.GLOBAL_STUN_ONLY,
+                EpicFightCompatibility.classifyHierarchy(java.util.Set.of(
+                        "yesman.epicfight.world.capabilities.entitypatch.GlobalMobPatch")));
+        assertEquals(EpicFightCompatibility.PatchKind.MOB_COMBAT,
+                EpicFightCompatibility.classifyHierarchy(java.util.Set.of(
+                        "yesman.epicfight.world.capabilities.entitypatch.MobPatch")));
+        assertEquals(EpicFightCompatibility.PatchKind.HUMANOID_COMBAT,
+                EpicFightCompatibility.classifyHierarchy(java.util.Set.of(
+                        "yesman.epicfight.world.capabilities.entitypatch.MobPatch",
+                        "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch")));
+    }
+
+    @Test
     void removingLastAbilityProducesAnEmptyModifierProjection() {
         var before = MobCharacterAttributes.abilityModifiers(java.util.List.of("vitality", "power_strike"));
         var after = MobCharacterAttributes.abilityModifiers(java.util.List.of());
