@@ -1144,19 +1144,17 @@ public class SettleMod {
         Blueprints.Plan plan = Blueprints.get(level, building.def);
         if (physical == null || plan == null || !plan.valid()
                 || physical.placed < plan.blocks().size()) return null;
-        boolean trainer = colony.s.assigned(building.uid).stream()
-                .anyMatch(worker -> worker.lifeAction.isBlank() && "trainer".equals(worker.workRole()));
-        if (!trainer) return null;
         return new RecruitmentSite(colony, building, colony.workPoint(level, building));
     }
 
-    /** Returns the canonical global UUID of a living trainer actually assigned to this building. */
-    public static String recruitmentInstructorGlobalId(RecruitmentSite site) {
-        if (site == null || site.colony() == null || site.building() == null) return "";
+    /** Returns the canonical UUID of a living instructor assigned to the requested building role. */
+    public static String recruitmentInstructorGlobalId(RecruitmentSite site, String requiredRole) {
+        if (site == null || site.colony() == null || site.building() == null
+                || requiredRole == null || requiredRole.isBlank()) return "";
         CharacterRegistry registry = registryForColony(site.colony());
         if (registry == null) return "";
         for (Worker worker : site.colony().s.assigned(site.building().uid)) {
-            if (worker == null || !worker.lifeAction.isBlank() || !"trainer".equals(worker.workRole())
+            if (worker == null || !worker.lifeAction.isBlank() || !requiredRole.equals(worker.workRole())
                     || worker.person == null || worker.person.isBlank()) continue;
             try (PersonBinding binding = resolvePersonBinding(registry, worker.person)) {
                 if (binding != null && binding.character() != null && binding.character().alive
@@ -1165,6 +1163,11 @@ public class SettleMod {
             }
         }
         return "";
+    }
+
+    /** Backward-compatible default for barracks and archery range. */
+    public static String recruitmentInstructorGlobalId(RecruitmentSite site) {
+        return recruitmentInstructorGlobalId(site, "trainer");
     }
 
     /** Resolve an owned, completed, physically materialized unit-production building. */
