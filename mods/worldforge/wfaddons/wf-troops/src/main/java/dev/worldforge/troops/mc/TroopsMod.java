@@ -1561,9 +1561,7 @@ public class TroopsMod {
                 throw new IllegalArgumentException("Профиль не прошёл проверку стоимости и профессий");
             TroopDefs.EntityProduct previousProfile = DEFS.entityProducts.get(id);
             if (previousProfile != null && !previousProfile.equals(product)
-                    && RECRUITMENT.orders().stream().anyMatch(order ->
-                            order.productKind() == RecruitmentQueue.ProductKind.ENTITY_TYPE
-                                    && id.equals(order.productionProfileId()) && !order.terminal())) {
+                    && RECRUITMENT.hasActiveEntityProductOrders(id)) {
                 throw new IllegalArgumentException("Нельзя менять профиль, пока по нему есть незавершённые заказы. Дождитесь завершения или отмените их.");
             }
             if (!Set.of("none","external_mob").contains(product.adapter())
