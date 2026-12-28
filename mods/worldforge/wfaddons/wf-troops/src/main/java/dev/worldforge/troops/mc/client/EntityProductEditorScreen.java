@@ -1,0 +1,108 @@
+package dev.worldforge.troops.mc.client;
+
+import dev.worldforge.mod.Json;
+import dev.worldforge.mod.client.ClientViews;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** World-scoped authoring UI for the existing Forge EntityProduct catalogue. */
+public final class EntityProductEditorScreen extends Screen {
+    private final Screen parent;
+    private final String colonyId;
+    private final int buildingUid;
+    private final Map<String,EditBox> fields = new LinkedHashMap<>();
+    private String error = "";
+
+    private static final String[][] FIELD_DATA = {
+            {"id","ID профиля","new_mob"},
+            {"name","Название","Новый моб"},
+            {"entity_type","Forge EntityType","minecraft:zombie"},
+            {"role","Роль (melee/ranged/cavalry/support/siege/worker/civilian/mount)","melee"},
+            {"staff_profession","Профессия должности","trainer"},
+            {"eligible_professions","Допустимые профессии через запятую","trainer"},
+            {"preferred_building","Рекомендуемое здание","barracks"},
+            {"compatible_buildings","Доп. рекомендации через запятую","barracks"},
+            {"cost","Цена key:value через запятую","food:5,wood:2"},
+            {"required_ticks","Время производства в тиках","2400"},
+            {"adapter","Адаптер (external_mob/none)","external_mob"},
+            {"behavior_profile","Поведение (balanced/aggressive/defensive/passive)","balanced"},
+            {"add_to_squad","Добавить в отряд (true/false)","true"}
+    };
+
+    public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
+        super(Component.literal("MAQAN · Новый профиль моба"));
+        this.parent=parent; this.colonyId=colonyId; this.buildingUid=buildingUid;
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override protected void init() {
+        fields.clear();
+        int left=width/2-190, top=Math.max(28,height/12);
+        int rowHeight=31;
+        for(int i=0;i<FIELD_DATA.length;i++) {
+            String[] data=FIELD_DATA[i];
+            int col=i%2, row=i/2;
+            EditBox box=new EditBox(font,left+col*194,top+row*rowHeight+12,186,18,Component.literal(data[1]));
+            box.setMaxLength(data[0].equals("name")?80:512);
+            box.setValue(data[2]);
+            fields.put(data[0],box);
+            addRenderableWidget(box);
+        }
+        addRenderableWidget(Button.builder(Component.literal("Сохранить профиль и подключить к зданию"),b -> save())
+                .bounds(left,top+7*rowHeight+8,270,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
+                .bounds(left+278,top+7*rowHeight+8,102,20).build());
+    }
+
+    private void save() {
+        try {
+            Map<String,Object> profile=new LinkedHashMap<>();
+            for(String[] data:FIELD_DATA) profile.put(data[0],fields.get(data[0]).getValue().trim());
+            profile.put("compatible_buildings",tokens(value("compatible_buildings")));
+            profile.put("eligible_professions",tokens(value("eligible_professions")));
+            Map<String,Integer> cost=new LinkedHashMap<>();
+            for(String token:value("cost").split("[,;]")) {
+                String[] pair=token.trim().split(":",2);
+                if(pair.length!=2) throw new IllegalArgumentException("Цена должна иметь вид food:5,wood:2");
+                int amount=Integer.parseInt(pair[1].trim());
+                if(amount<=0) throw new IllegalArgumentException("Ресурсы должны иметь положительную стоимость");
+                cost.put(pair[0].trim(),amount);
+            }
+            profile.put("cost",cost);
+            profile.put("required_ticks",Integer.parseInt(value("required_ticks")));
+            profile.put("add_to_squad",Boolean.parseBoolean(value("add_to_squad")));
+            String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    Json.write(profile).getBytes(StandardCharsets.UTF_8));
+            ClientViews.command("wftroops production profile "+colonyId+" "+buildingUid+" "+encoded);
+            minecraft.setScreen(parent);
+        } catch(RuntimeException failure) {
+            error=failure.getMessage()==null?"Проверьте поля профиля":failure.getMessage();
+        }
+    }
+
+    private String value(String key) { return fields.get(key).getValue().trim(); }
+    private static List<String> tokens(String raw) {
+        return Arrays.stream(raw.split("[,;\\s]+")).map(String::trim)
+                .filter(s->!s.isEmpty()).distinct().toList();
+    }
+
+    @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick) {
+        renderBackground(g);
+        int left=width/2-190,top=Math.max(28,height/12);
+        g.drawCenteredString(font,"СОЗДАНИЕ ПРОФИЛЯ ПРОИЗВОДСТВА МОБА",width/2,top-16,0xE8C878);
+        for(int i=0;i<FIELD_DATA.length;i++) {
+            int col=i%2,row=i/2;
+            g.drawString(font,FIELD_DATA[i][1],left+col*194,top+row*31,0xD8D8D8);
+        }
+        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+6*31+3,0xAFC7D8);
+        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+7*31-4,0xFF7777);
+        super.render(g,mouseX,mouseY,partialTick);
+    }
+}
