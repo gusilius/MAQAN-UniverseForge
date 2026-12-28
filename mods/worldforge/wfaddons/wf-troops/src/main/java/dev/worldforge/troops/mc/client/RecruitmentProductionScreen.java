@@ -16,7 +16,7 @@ import java.util.Map;
 public final class RecruitmentProductionScreen extends Screen {
     private record UnitRow(String id, String name, String role, String building, String cost) { }
     private record CandidateRow(String id, String name, String profession, int age, int skill) { }
-    private record ProductRow(String id, String name, String entityType, String role, String preferredBuilding,
+    private record ProductRow(String id, String name, String entityType, String unitClass, String role, String preferredBuilding,
                               String staffProfession, List<String> eligibleProfessions, String cost,
                               int requiredTicks, String adapter, String behaviorProfile, boolean addToSquad,
                               boolean recommended, boolean staffAvailable, boolean attached) { }
@@ -64,7 +64,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 }
                 if (root.get("entityProducts") instanceof List<?> rows) for (Object raw : rows) {
                     if (raw instanceof Map<?, ?> row) products.add(new ProductRow(string(row.get("id")),
-                            string(row.get("name")), string(row.get("entityType")), string(row.get("role")),
+                            string(row.get("name")), string(row.get("entityType")), string(row.get("unitClass")), string(row.get("role")),
                             string(row.get("preferredBuilding")), string(row.get("staffProfession")),
                             stringList(row.get("eligibleProfessions")), string(row.get("cost")), integer(row.get("requiredTicks")), string(row.get("adapter")),
                             string(row.get("behaviorProfile")), Boolean.TRUE.equals(row.get("addToSquad")),
@@ -231,7 +231,7 @@ public final class RecruitmentProductionScreen extends Screen {
         g.drawString(font, "ПРОИЗВОДСТВО МОБОВ · " + products.size(), left, top + 175, 0xE8C878);
         if (product == null) g.drawString(font, "Нет профилей мобов. Добавьте entity_products в TroopDefs.", left, top + 200, 0xAAAAAA);
         else {
-            g.drawString(font, product.name() + " · " + product.entityType() + " · " + product.role(), left, top + 210, 0xFFFFFF);
+            g.drawString(font, product.name() + " · " + product.entityType() + " · " + product.unitClass() + " / " + product.role(), left, top + 210, 0xFFFFFF);
             g.drawString(font, "Профиль: " + (product.attached() ? "подключён" : "не подключён")
                     + " · специалист: " + product.staffProfession() + (product.staffAvailable() ? " · назначен" : " · не назначен"),
                     left, top + 222, product.staffAvailable() ? 0x80D080 : 0xFF7777);
