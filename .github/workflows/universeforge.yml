@@ -169,6 +169,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Boot the complete addon pack on the pinned Forge server and exercise commands
+        working-directory: mods/worldforge/wfaddons
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          bash tools/smoke-server.sh "$GITHUB_WORKSPACE/dist/maqan-forge-1.20.1"
+
       - name: Generate the actual image-derived worldmap from map.png
         shell: pwsh
         run: |
