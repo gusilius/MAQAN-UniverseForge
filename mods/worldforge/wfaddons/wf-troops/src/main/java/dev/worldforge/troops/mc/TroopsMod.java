@@ -268,6 +268,8 @@ public class TroopsMod {
                     dev.worldforge.troops.mc.client.ArmyStaffScreen::open);
             ClientViews.register("wf_troops:mob_catalog",
                     dev.worldforge.troops.mc.client.MobCatalogScreen::open);
+            ClientViews.register("wf_troops:recruitment_production",
+                    dev.worldforge.troops.mc.client.RecruitmentProductionScreen::open);
         }));
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
         bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
@@ -5520,6 +5522,33 @@ public class TroopsMod {
                 .then(Commands.literal("hierarchy")
                         .then(Commands.argument("army", IntegerArgumentType.integer(1))
                                 .executes(ctx -> showHierarchy(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "army")))))
+                .then(Commands.literal("production")
+                        .then(Commands.argument("colony", StringArgumentType.word())
+                                .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> openRecruitmentProduction(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "colony"),
+                                                IntegerArgumentType.getInteger(ctx, "building"), ""))
+                                        .then(Commands.argument("unit", StringArgumentType.word())
+                                                .executes(ctx -> openRecruitmentProduction(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "colony"),
+                                                        IntegerArgumentType.getInteger(ctx, "building"),
+                                                        StringArgumentType.getString(ctx, "unit"))))))
+                        .then(Commands.literal("reserve")
+                                .then(Commands.argument("colony", StringArgumentType.word())
+                                        .then(Commands.argument("building", IntegerArgumentType.integer(1))
+                                                .then(Commands.argument("unit", StringArgumentType.word())
+                                                        .then(Commands.argument("candidate", StringArgumentType.word())
+                                                                .then(Commands.argument("era", StringArgumentType.word())
+                                                                        .executes(ctx -> reserveProductionCommand(ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "colony"),
+                                                                                IntegerArgumentType.getInteger(ctx, "building"),
+                                                                                StringArgumentType.getString(ctx, "unit"),
+                                                                                StringArgumentType.getString(ctx, "candidate"),
+                                                                                StringArgumentType.getString(ctx, "era")))))))))
+                        .then(Commands.literal("cancel")
+                                .then(Commands.argument("order", StringArgumentType.word())
+                                        .executes(ctx -> cancelProductionCommand(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "order")))))
                 .then(Commands.literal("staff")
                         .executes(ctx -> openArmyStaff(ctx.getSource())))
                 .then(Commands.literal("staffappoint")
