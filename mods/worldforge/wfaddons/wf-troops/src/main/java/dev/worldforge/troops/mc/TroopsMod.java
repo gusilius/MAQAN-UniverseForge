@@ -5857,7 +5857,7 @@ public class TroopsMod {
                                         .then(Commands.argument("character", StringArgumentType.word())
                                                 .executes(ctx -> appointDivisionCommander(ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "division"),
-                                                        StringArgumentType.getString(ctx, "character"))))))
+                                                        StringArgumentType.getString(ctx, "character")))))))
                 .then(Commands.literal("commander")
                         .then(Commands.literal("army")
                                 .then(Commands.argument("army", IntegerArgumentType.integer(1))
