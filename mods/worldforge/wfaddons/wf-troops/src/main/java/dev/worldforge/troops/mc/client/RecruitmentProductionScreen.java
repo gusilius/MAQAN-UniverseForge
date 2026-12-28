@@ -16,9 +16,9 @@ public final class RecruitmentProductionScreen extends Screen {
     private record UnitRow(String id, String name, String role, String building, String cost) { }
     private record CandidateRow(String id, String name, String profession, int age, int skill) { }
     private record ProductRow(String id, String name, String entityType, String role, String preferredBuilding,
-                              String staffProfession, String cost, int requiredTicks, String adapter,
-                              String behaviorProfile, boolean addToSquad, boolean recommended, boolean staffAvailable,
-                              boolean attached) { }
+                              String staffProfession, List<String> eligibleProfessions, String cost,
+                              int requiredTicks, String adapter, String behaviorProfile, boolean addToSquad,
+                              boolean recommended, boolean staffAvailable, boolean attached) { }
     private record StaffRow(int id, String name, String profession, String role, int building) { }
     private record OrderRow(String id, String unit, String candidate, String name, String kind,
                              String entityType, String phase, int progress, int required) { }
@@ -100,6 +100,10 @@ public final class RecruitmentProductionScreen extends Screen {
 
     private static String string(Object value) { return value instanceof String s ? s : ""; }
     private static int integer(Object value) { return value instanceof Number n ? n.intValue() : 0; }
+    private static List<String> stringList(Object value) {
+        if (!(value instanceof List<?> values)) return List.of();
+        return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+    }
     private static List<String> stringList(Object value) {
         if (!(value instanceof List<?> values)) return List.of();
         return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();
@@ -217,7 +221,7 @@ public final class RecruitmentProductionScreen extends Screen {
             g.drawString(font, "Стоимость: " + product.cost() + " · время: " + product.requiredTicks()
                     + " · адаптер: " + product.adapter(), left, top + 246, 0xB8C8D8);
             g.drawString(font, product.recommended() ? "Базовая совместимость здания" : "Пользовательское подключение профиля",
-                    left, top + 246, 0xB8C8D8);
+                    left, top + 258, 0xB8C8D8);
         }
         g.drawString(font, "ОЧЕРЕДЬ ЗДАНИЯ · " + orders.size(), left, top + 280, 0xE8C878);
         int y = top + 294;
