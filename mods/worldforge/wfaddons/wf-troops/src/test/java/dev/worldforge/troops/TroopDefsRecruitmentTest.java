@@ -180,6 +180,40 @@ class TroopDefsRecruitmentTest {
     }
 
     @Test
+    void worldProfileOverrideReplacesBundledProfileWithoutCreatingDuplicate() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/data/wf_troops/wf_troops/units.json")) {
+            assertNotNull(stream);
+            TroopDefs defs = new TroopDefs();
+            defs.load(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(7, defs.entityProducts.size());
+            defs.load("""
+                    {"entity_products":[{
+                      "id":"horse_cavalry",
+                      "name":"Улучшенный конный всадник",
+                      "entity_type":"minecraft:horse",
+                      "unit_class":"cavalry",
+                      "role":"cavalry",
+                      "preferred_building":"my_pack:royal_stables",
+                      "compatible_buildings":["my_pack:royal_stables"],
+                      "eligible_professions":["royal_stablehand"],
+                      "staff_profession":"royal_stablehand",
+                      "cost":{"gold":12,"food":9},
+                      "required_ticks":4800,
+                      "adapter":"external_mob",
+                      "behavior_profile":"defensive",
+                      "add_to_squad":true
+                    }]}
+                    """);
+            assertEquals(7, defs.entityProducts.size());
+            var horse = defs.entityProducts.get("horse_cavalry");
+            assertEquals("Улучшенный конный всадник", horse.name());
+            assertEquals("my_pack:royal_stables", horse.preferredBuilding());
+            assertEquals(Map.of("gold",12,"food",9), horse.cost());
+            assertEquals(4800, horse.requiredTicks());
+        }
+    }
+
+    @Test
     void rejectsMalformedForgeEntityProductionProfiles() {
         TroopDefs defs = new TroopDefs();
         assertThrows(IllegalArgumentException.class, () -> defs.load("""
