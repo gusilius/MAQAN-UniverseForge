@@ -55,10 +55,15 @@ public final class EntityProductEditorScreen extends Screen {
             fields.put(data[0],box);
             addRenderableWidget(box);
         }
-        addRenderableWidget(Button.builder(Component.literal("Сохранить профиль и подключить к зданию"),b -> save())
-                .bounds(left,top+7*rowHeight+8,270,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Выбрать Mob из каталога Forge"),b ->
+                MobCatalogScreen.openForProduction(this,id -> {
+                    EditBox entityField=fields.get("entity_type");
+                    if(entityField!=null) entityField.setValue(id);
+                })).bounds(left,top+7*rowHeight+8,270,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Сохранить профиль и подключить"),b -> save())
+                .bounds(left,top+7*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
-                .bounds(left+278,top+7*rowHeight+8,102,20).build());
+                .bounds(left+278,top+7*rowHeight+32,102,20).build());
     }
 
     private void save() {
