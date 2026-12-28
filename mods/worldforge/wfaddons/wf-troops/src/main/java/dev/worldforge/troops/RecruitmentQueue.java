@@ -186,6 +186,14 @@ public final class RecruitmentQueue {
                 && (o.phase() == Phase.RESERVED || o.phase() == Phase.TRAINING), Phase.BLOCKED_INSTRUCTOR);
     }
 
+    /** Blocks only the affected order when its assigned instructor is no longer available at its building. */
+    public synchronized boolean blockOrderForUnavailableInstructor(String id) {
+        Order order = orders.get(id);
+        if (order == null || (order.phase() != Phase.RESERVED && order.phase() != Phase.TRAINING)) return false;
+        orders.put(id, order.withPhase(Phase.BLOCKED_INSTRUCTOR));
+        return true;
+    }
+
     public synchronized boolean replaceInstructor(String id, String replacementCharacterId) {
         Order order = orders.get(id);
         if (order == null || order.phase() != Phase.BLOCKED_INSTRUCTOR) return false;
