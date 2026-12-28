@@ -96,6 +96,26 @@ class RecruitmentQueueTest {
     }
 
     @Test
+    void pendingPaymentCannotBeCancelledOrReleasedOnCandidateDeath() {
+        RecruitmentQueue queue = new RecruitmentQueue();
+        String id = UUID.randomUUID().toString();
+        String candidate = UUID.randomUUID().toString();
+        var pending = new RecruitmentQueue.Order(id, "barracks-1", "owner-1", "spearman",
+                candidate, UUID.randomUUID().toString(), Map.of("food", 4), 0, 0, 100,
+                RecruitmentQueue.Phase.PAYMENT_PENDING);
+        assertTrue(queue.enqueue(pending));
+        assertFalse(queue.cancel(id));
+        assertEquals(0, queue.cancelForDeadCandidate(candidate));
+        assertEquals(RecruitmentQueue.Phase.PAYMENT_PENDING, queue.get(id).phase());
+        assertTrue(queue.candidateReserved(candidate));
+
+        RecruitmentQueue restored = new RecruitmentQueue();
+        restored.fromJson(queue.toJson());
+        assertEquals(RecruitmentQueue.Phase.PAYMENT_PENDING, restored.get(id).phase());
+        assertTrue(restored.candidateReserved(candidate));
+    }
+
+    @Test
     void deadInstructorBlocksTrainingUntilReplacementIsAssigned() {
         RecruitmentQueue queue = new RecruitmentQueue();
         String id = UUID.randomUUID().toString();
