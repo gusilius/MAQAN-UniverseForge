@@ -1926,8 +1926,22 @@ public class TroopsMod {
                 "chest", net.minecraft.world.entity.EquipmentSlot.CHEST,
                 "legs", net.minecraft.world.entity.EquipmentSlot.LEGS,
                 "feet", net.minecraft.world.entity.EquipmentSlot.FEET);
+        String selectedVariantId = mob.getPersistentData().getString("wf_production_variant");
+        TroopDefs.LoadoutVariant selectedVariant = product.loadoutVariants().stream()
+                .filter(variant -> variant.id().equals(selectedVariantId)).findFirst().orElse(null);
+        if (selectedVariant == null && !product.loadoutVariants().isEmpty()) {
+            int totalWeight = product.loadoutVariants().stream().mapToInt(TroopDefs.LoadoutVariant::weight).sum();
+            int roll = mob.getRandom().nextInt(totalWeight);
+            for (TroopDefs.LoadoutVariant variant : product.loadoutVariants()) {
+                roll -= variant.weight();
+                if (roll < 0) { selectedVariant = variant; break; }
+            }
+            if (selectedVariant != null) mob.getPersistentData().putString("wf_production_variant", selectedVariant.id());
+        }
+        Map<String,String> authoredEquipment = new LinkedHashMap<>(product.equipment());
+        if (selectedVariant != null) authoredEquipment.putAll(selectedVariant.equipment());
         for (var entry : slots.entrySet()) {
-            String itemId = product.equipment().get(entry.getKey());
+            String itemId = authoredEquipment.get(entry.getKey());
             if (itemId == null) continue;
             ResourceLocation key = ResourceLocation.tryParse(itemId);
             net.minecraft.world.item.Item item = key == null ? null : ForgeRegistries.ITEMS.getValue(key);
