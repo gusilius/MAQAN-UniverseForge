@@ -30,7 +30,7 @@ public final class TroopDefs {
                                 String adapter, String behaviorProfile, boolean addToSquad,
                                 Map<String, Double> combatAttributes, Set<String> abilities,
                                 Map<String, String> equipment, Map<String, List<EnchantmentProfile>> enchantments,
-                                List<EffectProfile> effects) {
+                                List<EffectProfile> effects, List<LoadoutVariant> loadoutVariants) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
@@ -42,7 +42,12 @@ public final class TroopDefs {
             enchantments.forEach((slot, values) -> enchantmentCopy.put(slot, List.copyOf(values)));
             enchantments = Map.copyOf(enchantmentCopy);
             effects = List.copyOf(effects);
+            loadoutVariants = List.copyOf(loadoutVariants);
         }
+    }
+
+    public record LoadoutVariant(String id, int weight, Map<String, String> equipment) {
+        public LoadoutVariant { equipment = Map.copyOf(equipment); }
     }
 
     public record EffectProfile(String id, int duration, int amplifier) {}
@@ -244,6 +249,28 @@ public final class TroopDefs {
         return Map.copyOf(result);
     }
 
+    private static List<LoadoutVariant> loadoutVariants(Object raw, String profileId) {
+        if (raw == null) return List.of();
+        if (!(raw instanceof List<?> values) || values.size() > 32)
+            throw new IllegalArgumentException(profileId + ": loadout_variants должен быть массивом до 32 вариантов");
+        List<LoadoutVariant> result = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        int totalWeight = 0;
+        for (Object value : values) {
+            if (!(value instanceof Map<?, ?> variant)) throw new IllegalArgumentException(profileId + ": вариант комплекта должен быть объектом");
+            String id = str(variant.get("id"), "");
+            int weight = (int) dbl(variant.get("weight"), 1);
+            if (!id.matches("[a-z0-9_.-]{1,48}") || !ids.add(id) || weight < 1 || weight > 10_000)
+                throw new IllegalArgumentException(profileId + ": некорректный id/weight варианта " + id);
+            Map<String, String> items = equipment(variant.get("equipment"), profileId + "/" + id);
+            if (items.isEmpty()) throw new IllegalArgumentException(profileId + ": пустой комплект " + id);
+            totalWeight += weight;
+            if (totalWeight > 100_000) throw new IllegalArgumentException(profileId + ": сумма весов вариантов превышает 100000");
+            result.add(new LoadoutVariant(id, weight, items));
+        }
+        return List.copyOf(result);
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -285,7 +312,8 @@ public final class TroopDefs {
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
                 combatAttributes(raw.get("combat_attributes"), id),
                 stringSet(raw.get("abilities"), Set.of(), "abilities", id),
-                authoredEquipment, authoredEnchantments, effects(raw.get("effects"), id)));
+                authoredEquipment, authoredEnchantments, effects(raw.get("effects"), id),
+                loadoutVariants(raw.get("loadout_variants"), id)));
     }
 
     public List<String> validateEntityProducts() {
