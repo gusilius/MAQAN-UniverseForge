@@ -81,8 +81,24 @@ public final class EntityProductEditorScreen extends Screen {
                 cost.put(pair[0].trim(),amount);
             }
             profile.put("cost",cost);
-            profile.put("required_ticks",Integer.parseInt(value("required_ticks")));
-            profile.put("add_to_squad",Boolean.parseBoolean(value("add_to_squad")));
+            int duration=Integer.parseInt(value("required_ticks"));
+            if(duration<1 || duration>20_000_000) throw new IllegalArgumentException("Время производства должно быть от 1 до 20000000 тиков");
+            profile.put("required_ticks",duration);
+            String addToSquad=value("add_to_squad").toLowerCase(Locale.ROOT);
+            if(!addToSquad.equals("true") && !addToSquad.equals("false"))
+                throw new IllegalArgumentException("Добавление в отряд должно быть true или false");
+            profile.put("add_to_squad",Boolean.parseBoolean(addToSquad));
+            String role=value("role");
+            if(!Set.of("melee","ranged","cavalry","support","siege","worker","civilian","mount").contains(role))
+                throw new IllegalArgumentException("Неизвестная роль моба");
+            String adapter=value("adapter");
+            if(!Set.of("none","external_mob").contains(adapter))
+                throw new IllegalArgumentException("Неизвестный адаптер");
+            if(Boolean.parseBoolean(addToSquad) && !adapter.equals("external_mob"))
+                throw new IllegalArgumentException("Для постоянного отряда нужен адаптер external_mob");
+            if(value("entity_type").isBlank() || value("staff_profession").isBlank()
+                    || tokens(value("eligible_professions")).isEmpty())
+                throw new IllegalArgumentException("Укажите EntityType и допустимые профессии специалиста");
             String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(
                     Json.write(profile).getBytes(StandardCharsets.UTF_8));
             ClientViews.command("wftroops production profile "+colonyId+" "+buildingUid+" "+encoded);
