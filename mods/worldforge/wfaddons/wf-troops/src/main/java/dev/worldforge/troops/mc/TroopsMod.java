@@ -1708,6 +1708,64 @@ public class TroopsMod {
         return 1;
     }
 
+    private static int replaceProductionInstructorCommand(CommandSourceStack src, String orderId, int workerId) {
+        ServerPlayer player;
+        try { player = src.getPlayerOrException(); }
+        catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        var order = RECRUITMENT.get(orderId);
+        if (order == null || !order.ownerId().equals(player.getUUID().toString())
+                || order.phase() != RecruitmentQueue.Phase.BLOCKED_INSTRUCTOR
+                || order.productKind() != RecruitmentQueue.ProductKind.ENTITY_TYPE) {
+            src.sendFailure(Component.literal("Заказ не ожидает замены специалиста")); return 0;
+        }
+        int split = order.buildingId().lastIndexOf('.');
+        if (split <= 0) { src.sendFailure(Component.literal("Некорректная привязка заказа")); return 0; }
+        String colonyId = order.buildingId().substring(0, split);
+        int buildingUid;
+        try { buildingUid = Integer.parseInt(order.buildingId().substring(split + 1)); }
+        catch (NumberFormatException invalid) { src.sendFailure(Component.literal("Некорректное здание заказа")); return 0; }
+        var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
+        if (colony == null || colony.s == null || colony.actionPersistenceBlocked
+                || !colony.owner.equals(player.getUUID().toString())) {
+            src.sendFailure(Component.literal("Поселение недоступно")); return 0;
+        }
+        var worker = colony.s.worker(workerId);
+        var building = colony.s.building(buildingUid);
+        TroopDefs.EntityProduct product = DEFS.entityProducts.get(order.productionProfileId());
+        if (worker == null || building == null || product == null
+                || !building.productionProfiles.contains(product.id())
+                || !product.eligibleProfessions().contains(worker.permanentProfession())
+                || !worker.canPerform(product.staffProfession())
+                || (worker.building != 0 && worker.building != buildingUid)) {
+            src.sendFailure(Component.literal("Житель не подходит для этой профильной должности")); return 0;
+        }
+        String characterId = worker.person == null ? "" : worker.person;
+        if (characterId.isBlank()) { src.sendFailure(Component.literal("У жителя нет канонического Character UUID")); return 0; }
+        try (PersonBinding person = acquirePersonGlobal(characterId)) {
+            if (person == null || person.character() == null || !person.character().alive
+                    || !characterId.equals(person.character().globalId)) {
+                src.sendFailure(Component.literal("Канонический Character недоступен или погиб")); return 0;
+            }
+        } catch (RuntimeException unavailable) {
+            src.sendFailure(Component.literal("Не удалось проверить канонического Character")); return 0;
+        }
+        try {
+            colony.s.assign(workerId, buildingUid, product.staffProfession());
+        } catch (RuntimeException rejected) {
+            src.sendFailure(Component.literal("Назначение отклонено: " + rejected.getMessage())); return 0;
+        }
+        if (!dev.worldforge.settle.mc.SettleMod.persistActionMutation(player.getServer(), colony)) {
+            src.sendFailure(Component.literal("Не удалось сохранить назначение специалиста")); return 0;
+        }
+        if (!RECRUITMENT.replaceInstructor(orderId, characterId) || !saveDurably()) {
+            actionPersistenceBlocked = true;
+            src.sendFailure(Component.literal("Назначение сохранено, но журнал заказа заблокирован для безопасного восстановления"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Специалист заказа заменён; производство продолжится с сохранённого прогресса"), false);
+        return openRecruitmentProduction(src, colonyId, buildingUid, "");
+    }
+
     private static int cancelProductionCommand(CommandSourceStack src, String orderId) {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
@@ -6139,6 +6197,12 @@ public class TroopsMod {
                                                                 StringArgumentType.getString(ctx,"colony"),
                                                                 IntegerArgumentType.getInteger(ctx,"building"),
                                                                 StringArgumentType.getString(ctx,"product")))))))
+                        .then(Commands.literal("instructor")
+                                .then(Commands.argument("order", StringArgumentType.word())
+                                        .then(Commands.argument("worker", IntegerArgumentType.integer(1))
+                                                .executes(ctx -> replaceProductionInstructorCommand(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "order"),
+                                                        IntegerArgumentType.getInteger(ctx, "worker"))))))
                         .then(Commands.literal("cancel")
                                 .then(Commands.argument("order", StringArgumentType.word())
                                         .executes(ctx -> cancelProductionCommand(ctx.getSource(),
