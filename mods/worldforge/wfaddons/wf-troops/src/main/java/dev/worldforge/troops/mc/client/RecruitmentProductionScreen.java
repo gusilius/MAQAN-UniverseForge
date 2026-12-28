@@ -158,7 +158,7 @@ public final class RecruitmentProductionScreen extends Screen {
                 staffY += 19; shown++;
             }
         }
-        int orderY = top + 255;
+        int orderY = top + 305;
         for (OrderRow order : orders.subList(0, Math.min(4, orders.size()))) {
             if (order.phase().equals("SPAWNING") || order.phase().equals("COMMITTED")
                     || order.phase().equals("CANCELLED")) continue;
