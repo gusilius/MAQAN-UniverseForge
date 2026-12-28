@@ -2444,6 +2444,8 @@ public final class Settlement {
             m.put("progress", b.progress); m.put("cycle", b.cycleTime); m.put("priority", b.priority); m.put("status", b.status); m.put("paused", b.paused); m.put("external", b.externallyMaterialized);
             m.put("local_stock", new LinkedHashMap<>(b.localStock));
             if (!b.unitTemplateOverride.isBlank()) m.put("unit_template_override", b.unitTemplateOverride);
+            if (!b.productionProfiles.equals(b.def.productionProfiles))
+                m.put("production_profiles", new ArrayList<>(b.productionProfiles));
             if (b.unitCycleOverride > 0.0D) m.put("unit_cycle_override", b.unitCycleOverride);
             bs.add(m);
         }
@@ -2558,6 +2560,14 @@ public final class Settlement {
             b.state = Building.State.valueOf((String) m.get("state"));
             b.progress = ((Number) m.get("progress")).doubleValue(); b.cycleTime = ((Number) m.get("cycle")).doubleValue();
             b.priority = ((Number) m.get("priority")).intValue(); b.status = (String) m.get("status"); b.paused = Boolean.TRUE.equals(m.get("paused")); b.externallyMaterialized = Boolean.TRUE.equals(m.get("external"));
+            if (m.get("production_profiles") instanceof List<?> profiles) {
+                b.productionProfiles.clear();
+                for (Object profile : profiles) {
+                    if (!(profile instanceof String id) || !id.matches("[a-z0-9_.-]{1,64}"))
+                        throw new IllegalArgumentException("Invalid production profile assignment for building " + b.uid);
+                    b.productionProfiles.add(id);
+                }
+            }
             if (m.get("unit_template_override") instanceof String template && !template.isBlank()) {
                 try { b.setUnitTemplate(template); }
                 catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid NPC template override for building " + b.uid, invalid); }
