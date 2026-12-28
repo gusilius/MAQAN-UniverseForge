@@ -28,15 +28,20 @@ public final class TroopDefs {
                                 Set<String> eligibleProfessions, String staffProfession,
                                 Map<String, Integer> cost, int requiredTicks,
                                 String adapter, String behaviorProfile, boolean addToSquad,
-                                Map<String, Double> combatAttributes, Set<String> abilities) {
+                                Map<String, Double> combatAttributes, Set<String> abilities,
+                                Map<String, String> equipment, List<EffectProfile> effects) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
             cost = Map.copyOf(cost);
             combatAttributes = Map.copyOf(combatAttributes);
             abilities = Set.copyOf(abilities);
+            equipment = Map.copyOf(equipment);
+            effects = List.copyOf(effects);
         }
     }
+
+    public record EffectProfile(String id, int duration, int amplifier) {}
 
     public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege", "worker", "civilian", "mount");
     public final Map<String, Unit> units = new LinkedHashMap<>();
@@ -177,6 +182,39 @@ public final class TroopDefs {
         return Map.copyOf(result);
     }
 
+    private static Map<String, String> equipment(Object raw, String profileId) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values)) throw new IllegalArgumentException(profileId + ": equipment должен быть объектом");
+        Set<String> slots = Set.of("mainhand", "offhand", "head", "chest", "legs", "feet");
+        Map<String, String> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String slot = String.valueOf(entry.getKey());
+            String item = String.valueOf(entry.getValue());
+            if (!slots.contains(slot) || !item.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                throw new IllegalArgumentException(profileId + ": некорректный слот или item в equipment: " + slot);
+            result.put(slot, item);
+        }
+        return Map.copyOf(result);
+    }
+
+    private static List<EffectProfile> effects(Object raw, String profileId) {
+        if (raw == null) return List.of();
+        if (!(raw instanceof List<?> values)) throw new IllegalArgumentException(profileId + ": effects должен быть массивом");
+        if (values.size() > 16) throw new IllegalArgumentException(profileId + ": не более 16 эффектов");
+        List<EffectProfile> result = new ArrayList<>();
+        for (Object value : values) {
+            if (!(value instanceof Map<?, ?> effect)) throw new IllegalArgumentException(profileId + ": эффект должен быть объектом");
+            String id = str(effect.get("id"), "");
+            int duration = (int) dbl(effect.get("duration"), 200);
+            int amplifier = (int) dbl(effect.get("amplifier"), 0);
+            if (!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || duration < 1 || duration > 72_000
+                    || amplifier < 0 || amplifier > 10)
+                throw new IllegalArgumentException(profileId + ": некорректный эффект " + id);
+            result.add(new EffectProfile(id, duration, amplifier));
+        }
+        return List.copyOf(result);
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -213,7 +251,8 @@ public final class TroopDefs {
                 preferred, buildings, professions, staff, resourceCost(raw.get("cost"), id), duration,
                 adapter, behavior, raw.get("add_to_squad") instanceof Boolean b && b,
                 combatAttributes(raw.get("combat_attributes"), id),
-                stringSet(raw.get("abilities"), Set.of(), "abilities", id)));
+                stringSet(raw.get("abilities"), Set.of(), "abilities", id),
+                equipment(raw.get("equipment"), id), effects(raw.get("effects"), id)));
     }
 
     public List<String> validateEntityProducts() {
