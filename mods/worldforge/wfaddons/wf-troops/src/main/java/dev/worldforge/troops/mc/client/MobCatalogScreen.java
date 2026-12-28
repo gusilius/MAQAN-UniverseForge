@@ -57,6 +57,9 @@ public final class MobCatalogScreen extends Screen {
         super(Component.literal("Каталог существ установленных модов"));
         this.productionTypeConsumer=consumer;
         this.returnScreen=returnScreen;
+        initializeRegistry();
+    }
+
     public static void acceptCompatibility(MobCompatibilityPacket packet) {
         if (packet == null || packet.entityType().isBlank()) return;
         SERVER_COMPATIBILITY.put(packet.entityType(), packet);
