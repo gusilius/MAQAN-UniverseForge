@@ -213,6 +213,7 @@ final class ModEntityNpcFactory {
         String rollbackName = null;
         java.util.Map<String, Object> rollbackProps = null;
         String rollbackAbilityProjection = null;
+        String rollbackExternalAbilityProjection = null;
         boolean durableProfileCommitted = false;
         try (var lease = authority.acquireGlobal(globalId)) {
             if (lease == null || !lease.get().alive) {
@@ -233,10 +234,12 @@ final class ModEntityNpcFactory {
             String previousName = character.name;
             java.util.Map<String, Object> previousProps = deepCopyProperties(character.props);
             String previousAbilityProjection = mob.getPersistentData().getString("wf_people_character_abilities");
+            String previousExternalAbilityProjection = mob.getPersistentData().getString("wf_people_external_abilities");
             rollbackCharacter = character;
             rollbackName = previousName;
             rollbackProps = previousProps;
             rollbackAbilityProjection = previousAbilityProjection;
+            rollbackExternalAbilityProjection = previousExternalAbilityProjection;
             character.name = cleanName;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
@@ -268,7 +271,7 @@ final class ModEntityNpcFactory {
                 character.props.clear();
                 character.props.putAll(deepCopyProperties(previousProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", previousAbilityProjection);
-                mob.getPersistentData().putString("wf_people_external_abilities", previousAbilityProjection);
+                mob.getPersistentData().putString("wf_people_external_abilities", previousExternalAbilityProjection);
                 CharacterRegistry.recordCharacterMutation(character);
                 MobCharacterAttributes.apply(mob, character);
                 player.sendSystemMessage(Component.literal("WAL не подтвердил профиль. Изменения отменены в памяти; повторите сохранение после восстановления хранилища."));
@@ -297,7 +300,7 @@ final class ModEntityNpcFactory {
                 rollbackCharacter.props.clear();
                 rollbackCharacter.props.putAll(deepCopyProperties(rollbackProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", rollbackAbilityProjection);
-                mob.getPersistentData().putString("wf_people_external_abilities", rollbackAbilityProjection);
+                mob.getPersistentData().putString("wf_people_external_abilities", rollbackExternalAbilityProjection);
                 CharacterRegistry.recordCharacterMutation(rollbackCharacter);
                 try {
                     MobCharacterAttributes.apply(mob, rollbackCharacter);
