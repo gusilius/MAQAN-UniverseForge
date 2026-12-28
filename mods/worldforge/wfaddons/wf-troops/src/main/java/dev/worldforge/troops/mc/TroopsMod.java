@@ -1410,8 +1410,13 @@ public class TroopsMod {
         if (site == null) return "";
         TroopDefs.Unit unit = DEFS.units.get(unitId);
         if (unit == null || !Objects.equals(DEFS.recruitmentBuilding(unit), site.building().def.id)) return "";
-        if (unit.cost() > 0 && dev.worldforge.settle.Defs.SILVER.equals(dev.worldforge.settle.Defs.SILVER)
-                && site.colony().s.amount(dev.worldforge.settle.Defs.SILVER) + 1e-9 < unit.cost()) return "";
+        // TreasuryApi's canonical base unit is silver (5 silver = 1 legacy gold).
+        // Settlement-funded production uses the same conversion instead of silently
+        // treating one silver as one gold.
+        Map<String,Integer> payment = new LinkedHashMap<>(DEFS.recruitmentCost(unit));
+        if (unit.cost() > 0) payment.merge(dev.worldforge.settle.Defs.SILVER,
+                Math.multiplyExact(unit.cost(),5), Math::addExact);
+        if (!site.colony().s.canPay(payment)) return "";
         String instructorRole = switch (unit.role()) {
             case "cavalry" -> "stablehand";
             case "siege" -> "siege_engineer";
@@ -1435,8 +1440,6 @@ public class TroopsMod {
 
         String buildingKey = colonyId + "." + buildingUid;
         String orderId = UUID.randomUUID().toString();
-        Map<String, Integer> payment = new LinkedHashMap<>(DEFS.recruitmentCost(unit));
-        if (unit.cost() > 0) payment.merge(dev.worldforge.settle.Defs.SILVER, unit.cost(), Math::addExact);
         var order = new dev.worldforge.troops.RecruitmentQueue.Order(orderId, buildingKey,
                 player.getUUID().toString(), unitId, candidateId, instructorId,
                 payment, 0, 0, 1200, dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING);
@@ -1569,6 +1572,19 @@ public class TroopsMod {
         int budget = 4;
         for (var order : RECRUITMENT.orders()) {
             if (budget <= 0) break;
+            if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.PAYMENT_PENDING) {
+                int split = order.buildingId().lastIndexOf('.');
+                if (split <= 0) continue;
+                String colonyId = order.buildingId().substring(0,split);
+                var colony = dev.worldforge.settle.mc.SettleMod.COLONIES.get(colonyId);
+                if (colony == null || colony.s == null || !colony.s.canPay(order.reservedResources())) continue;
+                budget--;
+                if (dev.worldforge.settle.mc.SettleMod.payRecruitmentOnce(
+                        colonyId,order.reservedResources(),"recruitment:"+order.id(),server)) {
+                    if (!RECRUITMENT.markPaid(order.id()) || !saveDurably()) actionPersistenceBlocked = true;
+                }
+                continue;
+            }
             if (order.phase() == dev.worldforge.troops.RecruitmentQueue.Phase.REFUND_PENDING) {
                 budget--; refundRecruitmentOrder(order); continue;
             }
