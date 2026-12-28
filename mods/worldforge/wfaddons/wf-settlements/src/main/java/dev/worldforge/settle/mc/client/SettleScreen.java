@@ -448,13 +448,14 @@ public class SettleScreen extends Screen {
         int trainerY = cycleY + 38;
         int trainers = 0;
         for (Worker candidate : s.workers) {
-            if (candidate.building != selectedBuildingId || "trainer".equals(candidate.workRole())) continue;
+            if ((candidate.building != 0 && candidate.building != selectedBuildingId)
+                    || "trainer".equals(candidate.workRole())) continue;
             if (trainerY > top + h - 82 || trainers >= 2) break;
             final int trainerWorkerId = candidate.id;
             btn(g, ix, trainerY, iw, "Назначить инструктором: #" + trainerWorkerId + " " + candidate.name,
                     done, mx, my,
                     () -> cmd.accept("wfsettle assign " + trainerWorkerId + " " + selectedBuildingId + " trainer"),
-                    "Назначить живого жителя инструктором военного производства.");
+                    "Назначить свободного жителя или сменить роль работника на инструктора военного производства.");
             trainerY += 17;
             trainers++;
         }
