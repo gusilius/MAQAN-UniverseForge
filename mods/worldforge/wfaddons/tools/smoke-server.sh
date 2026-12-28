@@ -5,6 +5,21 @@ JARS="$(cd "$1" && pwd)"
 WORK="$(mktemp -d)"
 FORGE="1.20.1-47.4.28"
 SERVER_PID=""
+INPUT_PID=""
+stop_input_pump() {
+  if [ -n "$INPUT_PID" ]; then
+    kill "$INPUT_PID" 2>/dev/null || true
+    wait "$INPUT_PID" 2>/dev/null || true
+    INPUT_PID=""
+  fi
+}
+start_server() {
+  coproc SERVER_INPUT { tail -n +1 -f in.txt; }
+  INPUT_PID="$SERVER_INPUT_PID"
+  java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui \
+    <&"${SERVER_INPUT[0]}" > server.log 2>&1 &
+  SERVER_PID=$!
+}
 cleanup() {
   if [ -n "$SERVER_PID" ]; then
     printf '%s\n' "stop" >> "$WORK/in.txt" 2>/dev/null || true
@@ -13,7 +28,10 @@ cleanup() {
       sleep 2
     done
     taskkill.exe //PID "$SERVER_PID" //T //F >/dev/null 2>&1 || true
+    wait "$SERVER_PID" 2>/dev/null || true
+    SERVER_PID=""
   fi
+  stop_input_pump
   if [ -f "$WORK/server.log" ]; then
     echo "--- Forge server log tail ---"
     tail -60 "$WORK/server.log"
@@ -38,8 +56,7 @@ spawn-protection=0
 enable-command-block=false
 P
 : > in.txt
-(tail -n +1 -f in.txt | java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui > server.log 2>&1) &
-SERVER_PID=$!
+start_server
 ready=0
 for _ in $(seq 1 120); do
   if grep -q 'Done (' server.log 2>/dev/null; then ready=1; break; fi
@@ -74,11 +91,11 @@ for _ in $(seq 1 60); do
 done
 wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""
+stop_input_pump
 python -c "import json; from pathlib import Path; p=Path('world/worldforge/wf_world_geography.json'); d=json.loads(p.read_text(encoding='utf-8')); regions=d.get('regions',[]); cells=sum(len(r.get('cells',[])) for r in regions); assert d.get('schema_version')==1 and regions and cells>0, (p, d.get('schema_version'), len(regions), cells); print(f'VANILLA_GEOGRAPHY_CACHE_PERSIST=PASS regions={len(regions)} samples={cells}')"
 : > in.txt
 : > server.log
-(tail -n +1 -f in.txt | java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui > server.log 2>&1) &
-SERVER_PID=$!
+start_server
 ready=0
 for _ in $(seq 1 120); do
   if grep -q 'Done (' server.log 2>/dev/null; then ready=1; break; fi
@@ -98,5 +115,6 @@ printf '%s\n' "stop" >> in.txt
 for _ in $(seq 1 60); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 1; done
 wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""
+stop_input_pump
 echo "VANILLA_GEOGRAPHY_CACHE_RELOAD=PASS"
 echo "WINDOWS_FORGE_ADDON_SMOKE=PASS"
