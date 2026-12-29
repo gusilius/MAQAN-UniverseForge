@@ -348,6 +348,8 @@ public final class ExternalAbilityBridge {
                                 && entity.getHealth() < entity.getMaxHealth() * 0.80D)
                 .stream()
                 .filter(patient -> availableHealingClaim(healer, patient, now))
+                .filter(patient -> healer.distanceTo(patient) <= range
+                        || healingRouteSafe(healer, patient))
                 .filter(patient -> !patient.getUUID().toString().equals(
                         healer.getPersistentData().getString(HEAL_UNREACHABLE_PATIENT))
                         || now >= healer.getPersistentData().getLong(HEAL_UNREACHABLE_UNTIL))
@@ -463,6 +465,37 @@ public final class ExternalAbilityBridge {
         return !healerOwner.isBlank() && healerOwner.equals(patientOwner);
     }
 
+    /**
+     * A healer may approach only through a locally clear corridor. This is a bounded
+     * segment query around the healer/patient, not a world-wide entity scan.
+     */
+    private static boolean healingRouteSafe(Mob healer, LivingEntity patient) {
+        LivingEntity hostile = healer.getTarget();
+        boolean engaged = hostile != null && hostile.isAlive() && healer.canAttack(hostile)
+                && healer.distanceToSqr(hostile) <= 100.0D;
+        return !engaged && !hostileInHealingCorridor(healer, patient);
+    }
+
+    private static boolean hostileInHealingCorridor(Mob healer, LivingEntity patient) {
+        double sx = healer.getX(), sz = healer.getZ();
+        double dx = patient.getX() - sx, dz = patient.getZ() - sz;
+        double lengthSq = dx * dx + dz * dz;
+        if (!Double.isFinite(lengthSq) || lengthSq < 1.0E-6D) return false;
+        net.minecraft.world.phys.AABB bounds = new net.minecraft.world.phys.AABB(
+                Math.min(sx, patient.getX()), Math.min(healer.getY(), patient.getY()) - 2.0D,
+                Math.min(sz, patient.getZ()), Math.max(sx, patient.getX()), 
+                Math.max(healer.getY(), patient.getY()) + 3.0D, Math.max(sz, patient.getZ())).inflate(3.0D);
+        return healer.level().getEntitiesOfClass(LivingEntity.class, bounds,
+                entity -> entity != healer && entity != patient && entity.isAlive() && healer.canAttack(entity))
+                .stream().anyMatch(enemy -> {
+                    double t = ((enemy.getX() - sx) * dx + (enemy.getZ() - sz) * dz) / lengthSq;
+                    if (t < 0.0D || t > 1.0D) return false;
+                    double px = sx + t * dx, pz = sz + t * dz;
+                    double ex = enemy.getX() - px, ez = enemy.getZ() - pz;
+                    return ex * ex + ez * ez <= 9.0D;
+                });
+    }
+
     /** Pause the existing command movement only for a short, same-squad healing approach. */
     private static boolean approachHealingPatient(Mob healer, LivingEntity patient, double range) {
         if (!(healer.level() instanceof net.minecraft.server.level.ServerLevel)) return false;
@@ -470,8 +503,9 @@ public final class ExternalAbilityBridge {
         LivingEntity hostile = healer.getTarget();
         boolean threatened = hostile != null && hostile.isAlive() && healer.canAttack(hostile)
                 && healer.distanceToSqr(hostile) <= 100.0D;
+        boolean routeBlocked = hostileInHealingCorridor(healer, patient);
         if (!TacticalAbilityPolicy.shouldApproachHealingPatient(
-                distance, range, sameArmySquad(healer, patient), threatened)) return false;
+                distance, range, sameArmySquad(healer, patient), threatened, routeBlocked)) return false;
         long now = healer.level().getGameTime();
         var data = healer.getPersistentData();
         String patientId = patient.getUUID().toString();
