@@ -3,6 +3,7 @@ package dev.worldforge.people.mc;
 import dev.worldforge.people.CharacterAbilityCatalog;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.server.level.ServerLevel;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -386,7 +387,8 @@ public final class ExternalAbilityBridge {
         String raw = data.getString(HEAL_CLAIM_TAG);
         if (raw.isBlank() || until <= now || raw.equals(healer.getUUID().toString())) return true;
         try {
-            var claimant = patient.level().getEntity(UUID.fromString(raw));
+            if (!(patient.level() instanceof ServerLevel serverLevel)) return true;
+            var claimant = serverLevel.getEntity(UUID.fromString(raw));
             // Unloaded claimant: keep its lease until expiry to avoid two healers
             // taking the same patient during a chunk boundary transition.
             if (claimant == null) return until <= now;
