@@ -107,7 +107,9 @@ final class TacticalAbilityPolicy {
                     && (role == Role.SUPPORT || role == Role.MAGE
                     || role == Role.UNKNOWN);
         if (kind == Kind.DEFENSIVE)
-            return context.healthFraction() < 0.65D || context.nearbyEnemies() > context.nearbyAllies();
+            return context.nearbyEnemies() > 0
+                    && (context.healthFraction() < 0.65D
+                    || context.nearbyEnemies() > context.nearbyAllies());
         return kind == Kind.SUPPORT && (role == Role.SUPPORT || role == Role.MAGE || role == Role.UNKNOWN);
     }
 
