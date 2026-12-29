@@ -277,6 +277,16 @@ public final class MobCharacterAttributes {
      */
     record AbilityModifiers(double attack, double armor, double speed, double health) {}
 
+    /** True only for built-in abilities with a concrete vanilla-attribute projection. */
+    public static boolean supportsBuiltinAbility(String id) {
+        if (id == null) return false;
+        return switch (id.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "power_strike", "martial_mastery", "iron_skin", "shield_training",
+                    "swift", "fleet_footed", "vitality", "toughness" -> true;
+            default -> false;
+        };
+    }
+
     /** Deterministic projection for the small built-in ability vocabulary. Unknown IDs are inert. */
     static AbilityModifiers abilityModifiers(java.util.Collection<String> abilities) {
         double attack = 0.0D, armor = 0.0D, speed = 0.0D, health = 0.0D;
