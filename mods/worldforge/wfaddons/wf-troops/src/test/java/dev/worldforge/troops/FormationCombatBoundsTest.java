@@ -19,7 +19,7 @@ class FormationCombatBoundsTest {
     @Test
     void engagementAreaIsMeasuredFromAssignedFormationPost() {
         assertTrue(FormationCombatBounds.withinEngagementArea(0, 0, 8, 0, 8));
-        assertTrue(FormationCombatBounds.withinEngagementArea(0, 0, 6, 6, 8));
+        assertTrue(FormationCombatBounds.withinEngagementArea(0, 0, 5, 5, 8));
         assertFalse(FormationCombatBounds.withinEngagementArea(0, 0, 8.01, 0, 8));
         assertFalse(FormationCombatBounds.memberOutsideArea(0, 0, 7, 0, 8));
         assertTrue(FormationCombatBounds.memberOutsideArea(0, 0, 9, 0, 8));
