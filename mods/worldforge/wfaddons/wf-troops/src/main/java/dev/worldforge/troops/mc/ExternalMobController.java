@@ -987,6 +987,13 @@ public final class ExternalMobController {
                 order == null ? "" : order.kind().name());
         mob.getPersistentData().putLong("wf_troops_tactical_order_generation",
                 squad == null ? 0L : Math.max(0L, squad.orderGeneration()));
+        if (squad != null) {
+            CompoundTag formationContext = mob.getPersistentData().getCompound(ROOT);
+            formationContext.putDouble("formation_center_x", squad.cx);
+            formationContext.putDouble("formation_center_z", squad.cz);
+            formationContext.putDouble("formation_front_yaw", squad.yaw);
+            mob.getPersistentData().put(ROOT, formationContext);
+        }
         CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
             acquireCustomAi(mob);
@@ -1527,10 +1534,24 @@ public final class ExternalMobController {
                             // Defensive profile holds its ground instead of chasing beyond its guard radius.
                             stopCommandNavigation();
                         } else {
-                            if (repathDelay > 0) repathDelay--;
-                            if (repathDelay == 0) {
-                            repathDelay = 5;
-                            requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
+                            CompoundTag formationContext = mob.getPersistentData().getCompound(ROOT);
+                            boolean rearLineHeld = dev.worldforge.troops.FormationFrontlinePolicy.isRearSupportRole(role)
+                                    && !dev.worldforge.troops.FormationFrontlinePolicy.mayAdvanceToTarget(
+                                            role,
+                                            formationContext.getDouble("formation_center_x"),
+                                            formationContext.getDouble("formation_center_z"),
+                                            formationContext.getDouble("formation_front_yaw"),
+                                            mob.getX(), mob.getZ(), living.getX(), living.getZ(), 0.75D);
+                            if (rearLineHeld) {
+                                // Rear-line units keep their firing/casting position; they do not
+                                // path through the frontline to reach a target.
+                                stopCommandNavigation();
+                            } else {
+                                if (repathDelay > 0) repathDelay--;
+                                if (repathDelay == 0) {
+                                    repathDelay = 5;
+                                    requestNavigation(living.getX(), living.getY(), living.getZ(), movementSpeed(), living);
+                                }
                             }
                         }
                     } else {
