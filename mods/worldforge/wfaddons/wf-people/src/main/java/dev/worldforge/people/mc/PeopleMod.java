@@ -317,6 +317,7 @@ public class PeopleMod {
     }
 
     private static void onCommonSetup(FMLCommonSetupEvent e) {
+        e.enqueueWork(() -> EpicFightIntegration.registerNpcArmature(NPC.get()));
         e.enqueueWork(CharacterProfileNet::register);
         if (dialogueLoaded()) e.enqueueWork(DialogueHook::register);
     }
