@@ -3,6 +3,8 @@ package dev.worldforge.people.mc.epicfight;
 import dev.worldforge.people.mc.WFNpc;
 import yesman.epicfight.api.animation.Animator;
 import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
+import yesman.epicfight.api.animation.types.EntityState;
+import net.minecraft.world.item.ItemStack;
 import yesman.epicfight.world.capabilities.entitypatch.Factions;
 import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
 
@@ -15,6 +17,8 @@ import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
  * movement authority from the existing MAQAN command goals.
  */
 public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
+    private CombatBehaviors<HumanoidMobPatch<?>> maqanCombatBehaviors;
+    private ItemStack weaponSnapshot = ItemStack.EMPTY;
     public WFNpcEpicFightPatch() {
         super(Factions.VILLAGER);
     }
@@ -29,9 +33,33 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
         commonMobAnimatorInit(animator);
     }
 
-    public CombatBehaviors<HumanoidMobPatch<?>> createMaqanCombatBehaviors() {
-        CombatBehaviors.Builder<HumanoidMobPatch<?>> builder = getHoldingItemWeaponMotionBuilder();
-        return builder == null ? null : builder.build(this);
+    /**
+     * Executes one Epic Fight behavior step for the existing MAQAN melee goal.
+     * The goal still owns navigation; this method owns only the attack animation/action.
+     */
+    public boolean tickMaqanCombat() {
+        if (getOriginal().getTarget() == null || !getOriginal().getTarget().isAlive()) return false;
+        ItemStack held = getOriginal().getMainHandItem();
+        if (maqanCombatBehaviors == null || !ItemStack.isSameItemSameTags(weaponSnapshot, held)) {
+            CombatBehaviors.Builder<HumanoidMobPatch<?>> builder = getHoldingItemWeaponMotionBuilder();
+            if (builder == null) return false;
+            maqanCombatBehaviors = builder.build(this);
+            weaponSnapshot = held.copy();
+        }
+
+        EntityState state = getEntityState();
+        maqanCombatBehaviors.tick();
+        if (maqanCombatBehaviors.hasActivatedMove()) {
+            if (state.canBasicAttack()) {
+                CombatBehaviors.Behavior<HumanoidMobPatch<?>> next = maqanCombatBehaviors.tryProceed();
+                if (next != null) next.execute(this);
+            }
+        } else if (!state.inaction()) {
+            CombatBehaviors.Behavior<HumanoidMobPatch<?>> next =
+                    maqanCombatBehaviors.selectRandomBehaviorSeries();
+            if (next != null) next.execute(this);
+        }
+        return true;
     }
 
     @Override
