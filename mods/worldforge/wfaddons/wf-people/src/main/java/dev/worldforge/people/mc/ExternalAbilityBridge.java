@@ -29,6 +29,7 @@ public final class ExternalAbilityBridge {
         /** Returns true when an ability started or advanced a cast and the caller must not try another. */
         boolean tick(Mob caster, LivingEntity target, String abilityId);
         default boolean isBusy(Mob mob) { return false; }
+        default void onEntityLoad(Mob mob) {}
         default void onEntityUnload(Mob mob) {}
     }
 
@@ -173,6 +174,20 @@ public final class ExternalAbilityBridge {
             } catch (RuntimeException failure) {
                 LOGGER.log(System.Logger.Level.WARNING, "External ability {0} failed for mob {1}: {2}",
                         id, mob.getUUID(), failure.toString());
+            }
+        }
+    }
+
+    /** Restore adapter-owned cast state after the entity's persistent NBT has been loaded. */
+    public static void onEntityLoad(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return;
+        installBuiltins();
+        for (Adapter adapter : ADAPTERS.values()) {
+            if (!adapter.isAvailable()) continue;
+            try { adapter.onEntityLoad(mob); }
+            catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Ability adapter restore failed for {0}: {1}",
+                        adapter.modId(), failure.toString());
             }
         }
     }
