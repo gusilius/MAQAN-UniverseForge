@@ -4392,6 +4392,15 @@ public final class CommandScreen extends Screen {
         LivingEntity hostileTarget = cursorEntity != null && friendlyTarget == null
                 ? cursorEntity : null;
         if (friendlyTarget != null && !CommandMode.selected().isEmpty()
+                && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())
+                && friendlyTarget.getHealth() < friendlyTarget.getMaxHealth() * 0.80F) {
+            CommandMode.send(new OrderPacket(OrderPacket.HEAL_ASSIGN, CommandMode.selected(),
+                    0, 0, 0, friendlyTarget.getUUID().toString(), false, 0));
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Приказ: выделенные лекари — лечить выбранного раненого"), true);
+            return true;
+        }
+        if (friendlyTarget != null && !CommandMode.selected().isEmpty()
                 && !CommandMode.selected().contains(friendlyTarget.getUUID().toString())) {
             CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(),
                     Squads.Kind.FOLLOW.ordinal(), friendlyTarget.getX(), friendlyTarget.getZ(),
