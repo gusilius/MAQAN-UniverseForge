@@ -180,6 +180,13 @@ public final class ExternalAbilityBridge {
     private static final long UNLOADED_PATIENT_GRACE_TICKS = 1200L;
     private static final String HEAL_QUEUE_TIMESTAMPS = "wf_people_heal_queue_timestamps";
     private static final String HEAL_ACTIVE_SINCE = "wf_people_heal_active_since";
+    private static final String HEAL_UNREACHABLE_PATIENT = "wf_people_heal_unreachable_patient";
+    private static final String HEAL_UNREACHABLE_UNTIL = "wf_people_heal_unreachable_until";
+    private static final String HEAL_APPROACH_LAST_DISTANCE = "wf_people_heal_last_distance";
+    private static final String HEAL_APPROACH_STALL_CHECK = "wf_people_heal_stall_check";
+    private static final String HEAL_APPROACH_STALL_COUNT = "wf_people_heal_stall_count";
+    private static final int HEAL_APPROACH_STALL_LIMIT = 3;
+    private static final long HEAL_UNREACHABLE_COOLDOWN = 200L;
 
     /**
      * Manual orders are queued, not overwritten. The active patient remains first;
@@ -209,6 +216,10 @@ public final class ExternalAbilityBridge {
         data.getCompound(HEAL_QUEUE_TIMESTAMPS).putLong(patientId, now);
         data.remove(HEAL_FOLLOW_TARGET);
         data.remove(HEAL_FOLLOW_REPATH);
+        if (patientId.equals(data.getString(HEAL_UNREACHABLE_PATIENT))) {
+            data.remove(HEAL_UNREACHABLE_PATIENT);
+            data.remove(HEAL_UNREACHABLE_UNTIL);
+        }
         return true;
     }
 
@@ -337,6 +348,9 @@ public final class ExternalAbilityBridge {
                                 && entity.getHealth() < entity.getMaxHealth() * 0.80D)
                 .stream()
                 .filter(patient -> availableHealingClaim(healer, patient, now))
+                .filter(patient -> !patient.getUUID().toString().equals(
+                        healer.getPersistentData().getString(HEAL_UNREACHABLE_PATIENT))
+                        || now >= healer.getPersistentData().getLong(HEAL_UNREACHABLE_UNTIL))
                 .min(Comparator
                         .comparing((LivingEntity patient) -> {
                             var army = patient.getPersistentData().getCompound(ARMY_MEMBER_TAG);
@@ -461,8 +475,41 @@ public final class ExternalAbilityBridge {
         long now = healer.level().getGameTime();
         var data = healer.getPersistentData();
         String patientId = patient.getUUID().toString();
-        if (!patientId.equals(data.getString(HEAL_APPROACH_PATIENT))
-                || now >= data.getLong(HEAL_APPROACH_REPATH)
+        boolean newPatient = !patientId.equals(data.getString(HEAL_APPROACH_PATIENT));
+        if (newPatient) {
+            data.putDouble(HEAL_APPROACH_LAST_DISTANCE, distance);
+            data.putLong(HEAL_APPROACH_STALL_CHECK, now + 40L);
+            data.putInt(HEAL_APPROACH_STALL_COUNT, 0);
+        } else if (now >= data.getLong(HEAL_APPROACH_STALL_CHECK)) {
+            double previousDistance = data.getDouble(HEAL_APPROACH_LAST_DISTANCE);
+            int stalled = distance < previousDistance - 0.75D
+                    ? 0 : data.getInt(HEAL_APPROACH_STALL_COUNT) + 1;
+            data.putDouble(HEAL_APPROACH_LAST_DISTANCE, distance);
+            data.putInt(HEAL_APPROACH_STALL_COUNT, stalled);
+            data.putLong(HEAL_APPROACH_STALL_CHECK, now + 40L);
+            if (stalled >= HEAL_APPROACH_STALL_LIMIT) {
+                // Release this task so another healer can claim it. The current
+                // healer temporarily avoids reselecting the same unreachable patient.
+                releaseOwnedHealingClaim(healer, patientId);
+                if (patientId.equals(data.getString(HEALER_ASSIGNED_PATIENT))) {
+                    data.remove(HEALER_ASSIGNED_PATIENT);
+                    data.remove(HEAL_ACTIVE_SINCE);
+                }
+                net.minecraft.nbt.ListTag queued = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+                for (int i = queued.size() - 1; i >= 0; i--) {
+                    if (patientId.equals(queued.getString(i))) {
+                        queued.remove(i);
+                        data.getCompound(HEAL_QUEUE_TIMESTAMPS).remove(patientId);
+                    }
+                }
+                data.put(HEAL_PATIENT_QUEUE, queued);
+                data.putString(HEAL_UNREACHABLE_PATIENT, patientId);
+                data.putLong(HEAL_UNREACHABLE_UNTIL, now + HEAL_UNREACHABLE_COOLDOWN);
+                releaseHealingApproach(healer);
+                return false;
+            }
+        }
+        if (newPatient || now >= data.getLong(HEAL_APPROACH_REPATH)
                 || healer.getNavigation().isDone()) {
             healer.getNavigation().moveTo(patient, 0.9D);
             data.putString(HEAL_APPROACH_PATIENT, patientId);
@@ -479,6 +526,9 @@ public final class ExternalAbilityBridge {
         data.remove(HEAL_APPROACH_PATIENT);
         data.remove(HEAL_APPROACH_UNTIL);
         data.remove(HEAL_APPROACH_REPATH);
+        data.remove(HEAL_APPROACH_LAST_DISTANCE);
+        data.remove(HEAL_APPROACH_STALL_CHECK);
+        data.remove(HEAL_APPROACH_STALL_COUNT);
         // Return only squad-assigned healers. The army controller resolves the
         // current canonical slot, so a formation change during treatment is safe.
         var army = data.getCompound(ARMY_MEMBER_TAG);
