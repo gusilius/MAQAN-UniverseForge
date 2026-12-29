@@ -89,7 +89,7 @@ public final class EpicFightCompatibility {
             } catch (NoSuchMethodException ignored) {
                 // Older compatible builds may not expose AssetAccessor.isEmpty().
             }
-            patch.getClass().getMethod("playAnimationInstantly", assetAccessor).invoke(patch, animation);
+            patch.getClass().getMethod("playAnimationSynchronized", assetAccessor, float.class).invoke(patch, animation, 0.0F);
             return true;
         } catch (ReflectiveOperationException | LinkageError failure) {
             LOGGER.log(System.Logger.Level.DEBUG, "Could not play Epic Fight animation {0}: {1}",
