@@ -118,6 +118,14 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void threatenedHealerPausesOnlyOutOfRangeSameSquadApproach() {
+        assertTrue(TacticalAbilityPolicy.shouldPauseHealingApproach(12.0D, 6.0D, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldPauseHealingApproach(5.0D, 6.0D, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldPauseHealingApproach(12.0D, 6.0D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldPauseHealingApproach(12.0D, 6.0D, false, true));
+    }
+
+    @Test
     void healerUsesDetourOnlyWhenReachableAndNotThreatened() {
         assertTrue(TacticalAbilityPolicy.shouldUseHealingDetour(true, false, true));
         assertFalse(TacticalAbilityPolicy.shouldUseHealingDetour(false, false, true));
