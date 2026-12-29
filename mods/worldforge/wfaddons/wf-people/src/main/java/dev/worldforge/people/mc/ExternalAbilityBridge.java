@@ -260,9 +260,15 @@ public final class ExternalAbilityBridge {
     private static final String HEAL_APPROACH_REPATH = "wf_people_healing_repath";
 
     private static boolean sameArmySquad(Mob healer, LivingEntity patient) {
-        String healerSquad = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
-        String patientSquad = patient.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
-        return !healerSquad.isBlank() && healerSquad.equals(patientSquad);
+        var healerArmy = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG);
+        var patientArmy = patient.getPersistentData().getCompound(ARMY_MEMBER_TAG);
+        String healerSquad = healerArmy.getString("squad");
+        String patientSquad = patientArmy.getString("squad");
+        if (!healerSquad.isBlank() && healerSquad.equals(patientSquad)) return true;
+        // Manual medical orders may cross squad boundaries inside the same player's army.
+        String healerOwner = healerArmy.getString("owner");
+        String patientOwner = patientArmy.getString("owner");
+        return !healerOwner.isBlank() && healerOwner.equals(patientOwner);
     }
 
     /** Pause the existing command movement only for a short, same-squad healing approach. */
