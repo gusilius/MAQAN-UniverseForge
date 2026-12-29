@@ -511,6 +511,16 @@ public final class ExternalAbilityBridge {
                 && healer.distanceToSqr(hostile) <= 100.0D;
         boolean routeBlocked = hostileInHealingCorridor(healer, patient);
         boolean sameSquad = sameArmySquad(healer, patient);
+        if (TacticalAbilityPolicy.shouldPauseHealingApproach(distance, range, sameSquad, threatened)) {
+            // Keep the patient reservation and task, but stop exposing the healer.
+            // The same assignment is reconsidered automatically when the threat clears.
+            var data = healer.getPersistentData();
+            data.putString(HEAL_APPROACH_PATIENT, patient.getUUID().toString());
+            data.putLong(HEAL_APPROACH_UNTIL, healer.level().getGameTime() + 40L);
+            claimHealingTarget(healer, patient, healer.level().getGameTime());
+            healer.getNavigation().stop();
+            return true;
+        }
         net.minecraft.world.level.pathfinder.Path healingPath = null;
         if (routeBlocked && !threatened && sameSquad) {
             healingPath = healer.getNavigation().createPath(patient, 1);
