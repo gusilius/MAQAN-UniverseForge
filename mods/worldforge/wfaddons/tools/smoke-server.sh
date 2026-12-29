@@ -5,13 +5,24 @@ JARS="$(cd "$1" && pwd)"
 WORK="$(mktemp -d)"
 FORGE="1.20.1-47.4.28"
 SERVER_PID=""
+LOG_PID=""
+start_log_follow() {
+  if [ -n "$LOG_PID" ]; then kill "$LOG_PID" 2>/dev/null || true; wait "$LOG_PID" 2>/dev/null || true; fi
+  tail -n +1 -f server.log &
+  LOG_PID=$!
+}
+stop_log_follow() {
+  if [ -n "$LOG_PID" ]; then kill "$LOG_PID" 2>/dev/null || true; wait "$LOG_PID" 2>/dev/null || true; LOG_PID=""; fi
+}
 start_server() {
   # Git Bash on Windows may close coprocess file descriptors before the
   # background Java process inherits them. Use a normal pipeline instead;
   # commands are still delivered through the append-only input file.
+  echo "[smoke] Launching Forge server process"
   tail -n +1 -f in.txt | java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui \
     > server.log 2>&1 &
   SERVER_PID=$!
+  start_log_follow
 }
 cleanup() {
   if [ -n "$SERVER_PID" ]; then
@@ -24,6 +35,7 @@ cleanup() {
     wait "$SERVER_PID" 2>/dev/null || true
     SERVER_PID=""
   fi
+  stop_log_follow
   if [ -f "$WORK/server.log" ]; then
     echo "--- Forge server log tail ---"
     tail -60 "$WORK/server.log"
@@ -33,8 +45,11 @@ cleanup() {
 }
 trap cleanup EXIT
 cd "$WORK"
-curl -fsSL -o installer.jar "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-installer.jar"
-java -jar installer.jar --installServer > install.log 2>&1 || { tail -60 install.log; exit 2; }
+echo "[smoke] Downloading pinned Forge $FORGE installer (maximum 3 minutes)"
+curl --connect-timeout 20 --max-time 180 -fsSL -o installer.jar "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-installer.jar"
+echo "[smoke] Installing Forge server dependencies (maximum 10 minutes)"
+python -c "import subprocess,sys; f=open('install.log','w',encoding='utf-8'); p=subprocess.run(['java','-jar','installer.jar','--installServer'],stdout=f,stderr=subprocess.STDOUT,timeout=600); f.close(); sys.exit(p.returncode)" || { tail -100 install.log; echo "ERROR: Forge server installer failed or exceeded 10 minutes"; exit 2; }
+echo "[smoke] Forge server installation completed"
 echo "eula=true" > eula.txt
 mkdir -p mods
 cp "$JARS"/*.jar mods/
@@ -49,6 +64,7 @@ enable-command-block=false
 P
 : > in.txt
 start_server
+echo "[smoke] Waiting for first Forge server startup (maximum 6 minutes)"
 ready=0
 for _ in $(seq 1 120); do
   if grep -q 'Done (' server.log 2>/dev/null; then ready=1; break; fi
@@ -59,7 +75,8 @@ for _ in $(seq 1 120); do
   kill -0 "$SERVER_PID" 2>/dev/null || { tail -120 server.log; exit 3; }
   sleep 3
 done
-[ "$ready" = 1 ] || { tail -120 server.log; echo "ERROR: Windows Forge startup timed out"; exit 3; }
+[ "$ready" = 1 ] || { tail -120 server.log; echo "ERROR: Windows Forge startup timed out after 6 minutes"; exit 3; }
+echo "[smoke] Forge server ready; exercising addon commands"
 for command in "list" "wftroops types" "wftroops fort list" "wftroops list" "wfsettle list" "wftrade ambush" "wfform" "worldforge" "wfaction list" "wfworldsim status" "wfworldsim geography"; do
   printf '%s\n' "$command" >> in.txt
   sleep 3
