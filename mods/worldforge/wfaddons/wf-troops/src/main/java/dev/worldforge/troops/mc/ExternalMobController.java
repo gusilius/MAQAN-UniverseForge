@@ -1102,7 +1102,7 @@ public final class ExternalMobController {
                     CompoundTag formation = data.getCompound(FORMATION_TARGET);
                     double baseX = formation.getDouble("x"), baseZ = formation.getDouble("z");
                     double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
-                            mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
+                            squad.yaw, FormationRecovery.occupiedSlots(mob, squad));
                     CompoundTag active = data.getCompound("formation_active_target");
                     if (active.isEmpty() || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
                             || Math.abs(active.getDouble("z") - destination[1]) > 0.05D) {
