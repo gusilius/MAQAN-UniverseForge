@@ -1426,6 +1426,15 @@ public final class ExternalMobController {
             boolean pending = state.getBoolean("rotation_move_pending");
             boolean woundedHolding = state.getBoolean("wounded_retreat_active");
             if (!pending && !woundedHolding) return false;
+            // A healed reserve must rejoin the active squad order; do not keep it
+            // parked forever merely because its rear slot is now occupied.
+            if (woundedHolding && mob.getHealth() / Math.max(1.0F, mob.getMaxHealth()) >= 0.65D) {
+                state.putBoolean("wounded_retreat_active", false);
+                state.putBoolean("rotation_move_pending", false);
+                mob.getPersistentData().put(ROOT, state);
+                stopCommandNavigation();
+                return false;
+            }
             String squadId = state.getString(SQUAD);
             Squads.Squad squad = squadId.isBlank() ? null : TroopsMod.SQUADS.get(squadId);
             if (squad == null || squad.transientSelection
