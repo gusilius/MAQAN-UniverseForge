@@ -42,4 +42,18 @@ class FormationFrontlinePolicyTest {
         assertTrue(FormationFrontlinePolicy.mayAdvanceToTarget(
                 "spearman", Double.NaN, 0, 0, 0, 0, 10, 10, 0.75));
     }
+    @Test
+    void detectsOnlyAlliesInsideTheMemberToTargetMovementCorridor() {
+        assertTrue(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 0, 10, 0.2, 5, 0.75, 0.75));
+        assertFalse(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 0, 10, 2.0, 5, 0.75, 0.75));
+        assertFalse(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 0, 10, 0.1, 10, 0.75, 0.75));
+        assertFalse(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 0, 10, 0.1, 0.2, 0.75, 0.75));
+    }
+
+    @Test
+    void corridorGeometryRotatesAndRejectsInvalidData() {
+        assertTrue(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, -10, 0, -5, 0.2, 0.75, 0.75));
+        assertFalse(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 10, 0, Double.NaN, 5, 0.75, 0.75));
+    }
 }
+
