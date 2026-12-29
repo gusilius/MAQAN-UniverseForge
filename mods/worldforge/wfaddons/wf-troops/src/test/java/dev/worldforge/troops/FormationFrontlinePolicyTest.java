@@ -126,5 +126,28 @@ class FormationFrontlinePolicyTest {
                 FormationFrontlinePolicy.woundedRetreatMode("manual"));
     }
 
-}
 
+    @Test
+    void medicalCoverPointStaysBetweenHealerAndHostileAndBoundsTravel() {
+        var point = FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 10, 3, 0, 2, 4);
+        assertNotNull(point);
+        assertEquals(0.0D, point.x(), 1.0E-9D);
+        assertEquals(4.0D, point.z(), 1.0E-9D);
+        assertTrue(point.z() > 0.0D && point.z() < 10.0D);
+        assertNull(FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 0.2, 0, 0, 2, 4));
+        assertNull(FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 10, 0, 0, 2, 0));
+        assertNull(FormationFrontlinePolicy.medicalCoverPoint(Double.NaN, 0, 0, 10, 0, 0, 2, 4));
+    }
+
+    @Test
+    void medicalCoverRequiresLiveThreatAndExclusiveHealthySameSquadDefender() {
+        assertTrue(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, true, true, false, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(false, true, true, true, false, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, false, true, true, false, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, false, true, false, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, true, false, false, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, true, true, true, false));
+        assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, true, true, false, true));
+    }
+
+}
