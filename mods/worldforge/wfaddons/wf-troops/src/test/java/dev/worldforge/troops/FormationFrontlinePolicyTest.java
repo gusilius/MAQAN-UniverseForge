@@ -150,4 +150,31 @@ class FormationFrontlinePolicyTest {
         assertFalse(FormationFrontlinePolicy.mayMaintainMedicalCover(true, true, true, true, false, true));
     }
 
+
+    @Test
+    void medicalCoverSelectionChoosesNearestLoadedHealthyUnclaimedFrontliner() {
+        var selected = FormationFrontlinePolicy.selectMedicalCoverDefender(0, 0, java.util.List.of(
+                new FormationFrontlinePolicy.CoverCandidate("rear", 1, 0, 1.0, false, false, false, true, true),
+                new FormationFrontlinePolicy.CoverCandidate("claimed", 0.5, 0, 1.0, true, true, false, true, true),
+                new FormationFrontlinePolicy.CoverCandidate("busy", 0.25, 0, 1.0, true, false, true, true, true),
+                new FormationFrontlinePolicy.CoverCandidate("unloaded", 0.1, 0, 1.0, true, false, false, false, true),
+                new FormationFrontlinePolicy.CoverCandidate("near", 2, 0, 0.9, true, false, false, true, true),
+                new FormationFrontlinePolicy.CoverCandidate("far", 4, 0, 1.0, true, false, false, true, true)
+        ), 0.55, 8.0);
+        assertNotNull(selected);
+        assertEquals("near", selected.id());
+    }
+
+    @Test
+    void medicalCoverSelectionFailsClosedForInvalidRangeOrDimension() {
+        var wrongDimension = new FormationFrontlinePolicy.CoverCandidate(
+                "other-world", 1, 0, 1.0, true, false, false, true, false);
+        assertNull(FormationFrontlinePolicy.selectMedicalCoverDefender(
+                0, 0, java.util.List.of(wrongDimension), 0.55, 8.0));
+        assertNull(FormationFrontlinePolicy.selectMedicalCoverDefender(
+                0, 0, java.util.List.of(), 0.55, 0.0));
+        assertNull(FormationFrontlinePolicy.selectMedicalCoverDefender(
+                Double.NaN, 0, java.util.List.of(), 0.55, 8.0));
+    }
+
 }
