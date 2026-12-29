@@ -51,7 +51,7 @@ repositories {
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     // Optional at runtime; compile against the supported Forge 1.20.1 API only.
-    compileOnly fg.deobf('maven.modrinth:epic-fight:20.15.1-mc1.20.1-forge')
+    compileOnly fg.deobf('maven.modrinth:vu3NZ5Ma:3YRxef6J')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
