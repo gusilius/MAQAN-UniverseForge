@@ -1541,7 +1541,8 @@ public final class ExternalMobController {
                                             formationContext.getDouble("formation_center_x"),
                                             formationContext.getDouble("formation_center_z"),
                                             formationContext.getDouble("formation_front_yaw"),
-                                            mob.getX(), mob.getZ(), living.getX(), living.getZ(), 0.75D);
+                                            mob.getX(), mob.getZ(), living.getX(), living.getZ(), 0.75D)
+                                    && hasFriendlyInAdvanceCorridor(mob, living);
                             if (rearLineHeld) {
                                 // Rear-line units keep their firing/casting position; they do not
                                 // path through the frontline to reach a target.
@@ -1674,6 +1675,31 @@ public final class ExternalMobController {
             if (authorized == null) clearOnlyCommandedTarget();
             else if (mob.getTarget() != authorized) mob.setTarget(authorized);
         }
+    }
+
+
+    /** Resolve only the current squad's already-bound, loaded participants; never scan a level. */
+    private static boolean hasFriendlyInAdvanceCorridor(Mob member, LivingEntity target) {
+        if (member == null || target == null || !(member.level() instanceof net.minecraft.server.level.ServerLevel level))
+            return false;
+        CompoundTag state = member.getPersistentData().getCompound(ROOT);
+        String squadId = state.getString(SQUAD);
+        if (squadId.isBlank()) return false;
+        Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
+        if (squad == null || squad.transientSelection || !member.getUUID().toString().equals(
+                state.getString("member_uuid").isBlank() ? member.getUUID().toString() : state.getString("member_uuid")))
+            return false;
+        for (String rawId : squad.recipientEntities.values()) {
+            UUID id = parseUuid(rawId);
+            if (id.equals(member.getUUID()) || id.equals(target.getUUID())) continue;
+            Entity candidate = level.getEntity(id);
+            if (!(candidate instanceof LivingEntity ally) || !ally.isAlive() || ally.level() != level) continue;
+            double halfWidth = Math.max(0.55D, (member.getBbWidth() + ally.getBbWidth()) * 0.5D + 0.12D);
+            if (dev.worldforge.troops.FormationFrontlinePolicy.allyBlocksAdvance(
+                    member.getX(), member.getZ(), target.getX(), target.getZ(),
+                    ally.getX(), ally.getZ(), halfWidth, 0.65D)) return true;
+        }
+        return false;
     }
 
     private static boolean isControlled(Mob mob) {
