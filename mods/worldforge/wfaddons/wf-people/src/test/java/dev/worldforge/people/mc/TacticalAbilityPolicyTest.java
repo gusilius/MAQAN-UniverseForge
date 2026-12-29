@@ -5,6 +5,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TacticalAbilityPolicyTest {
+
+    @Test
+    void shieldBlocksOnlyWhenShieldIsAvailableAndThreatComesFromFront() {
+        assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, false));
+        assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(0.5D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(0.49D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(-1.0D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, false, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(Double.NaN, true, false));
+    }
+
     @Test
     void autonomousNpcMayUseOffensiveAbilitiesWithoutAnRtsOrder() {
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(""));
