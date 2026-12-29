@@ -86,8 +86,10 @@ public final class TroopDefs {
             throw new IllegalArgumentException(profileId + ": abilities должен быть массивом до 64 ID");
         Set<String> result = new LinkedHashSet<>();
         for (Object value : values) {
-            if (!(value instanceof String id) || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || id.length() > 128)
-                throw new IllegalArgumentException(profileId + ": некорректный namespaced ability ID");
+            if (!(value instanceof String id)
+                    || !(id.matches("[a-z0-9_.-]{1,64}") || id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
+                    || id.length() > 128)
+                throw new IllegalArgumentException(profileId + ": некорректный встроенный или namespaced ability ID");
             result.add(id);
         }
         return Set.copyOf(result);
