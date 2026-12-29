@@ -1323,6 +1323,15 @@ public final class ExternalMobController {
             var mode = dev.worldforge.troops.FormationFrontlinePolicy.woundedRetreatMode(
                     state.getString("wounded_retreat_mode"));
             boolean active = state.getBoolean("wounded_retreat_active");
+            if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.OFF) {
+                if (active) {
+                    state.putBoolean("wounded_retreat_active", false);
+                    state.putBoolean("wounded_retreat_manual_request", false);
+                    mob.getPersistentData().put(ROOT, state);
+                    stopCommandNavigation();
+                }
+                return false;
+            }
             double health = mob.getMaxHealth() > 0.0F ? mob.getHealth() / mob.getMaxHealth() : 1.0D;
             if (active && health >= 0.65D) {
                 state.putBoolean("wounded_retreat_active", false);
@@ -1353,7 +1362,10 @@ public final class ExternalMobController {
             boolean anotherRotating = false;
             String squadId = state.getString(SQUAD);
             Squads.Squad squad = squadId.isBlank() ? null : TroopsMod.SQUADS.get(squadId);
-            if (squad != null && mob.level() instanceof net.minecraft.server.level.ServerLevel level) {
+            // A retreat destination is formation-relative; never invent a world-origin
+            // fallback for an unassigned or transiently selected mob.
+            if (squad == null || squad.transientSelection) return false;
+            if (mob.level() instanceof net.minecraft.server.level.ServerLevel level) {
                 for (String raw : squad.recipientEntities.values()) {
                     UUID id = parseUuid(raw);
                     if (id.equals(mob.getUUID())) continue;
@@ -1376,7 +1388,7 @@ public final class ExternalMobController {
                             health, 0.25D, true, reserveAvailable, anotherRotating);
             if (!manual && !auto) return false;
             if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO
-                    && (squad == null || !reserveAvailable || anotherRotating)) return false;
+                    && (!reserveAvailable || anotherRotating)) return false;
             state.putBoolean("wounded_retreat_active", true);
             state.putBoolean("wounded_retreat_manual_request", false);
             mob.getPersistentData().put(ROOT, state);
