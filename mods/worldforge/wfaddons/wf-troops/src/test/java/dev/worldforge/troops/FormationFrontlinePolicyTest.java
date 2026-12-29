@@ -107,5 +107,24 @@ class FormationFrontlinePolicyTest {
         assertNull(reserve);
     }
 
+    @Test
+    void automaticWoundedRotationRequiresFrontlineReserveAndNoActiveRotation() {
+        assertTrue(FormationFrontlinePolicy.shouldAutoRotate(0.20D, 0.30D, true, true, false));
+        assertFalse(FormationFrontlinePolicy.shouldAutoRotate(0.20D, 0.30D, true, false, false));
+        assertFalse(FormationFrontlinePolicy.shouldAutoRotate(0.20D, 0.30D, true, true, true));
+        assertFalse(FormationFrontlinePolicy.shouldAutoRotate(0.20D, 0.30D, false, true, false));
+        assertFalse(FormationFrontlinePolicy.shouldAutoRotate(0.50D, 0.30D, true, true, false));
+    }
+
+    @Test
+    void woundedRetreatModeDefaultsSafelyAndSupportsPlayerOverride() {
+        assertEquals(FormationFrontlinePolicy.WoundedRetreatMode.AUTO,
+                FormationFrontlinePolicy.woundedRetreatMode(""));
+        assertEquals(FormationFrontlinePolicy.WoundedRetreatMode.OFF,
+                FormationFrontlinePolicy.woundedRetreatMode("off"));
+        assertEquals(FormationFrontlinePolicy.WoundedRetreatMode.MANUAL,
+                FormationFrontlinePolicy.woundedRetreatMode("manual"));
+    }
+
 }
 
