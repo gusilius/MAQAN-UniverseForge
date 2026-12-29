@@ -117,8 +117,19 @@ public final class ExternalAbilityBridge {
     /** True when a mob has a persisted ability projection worth inspecting. */
     public static boolean hasAssignments(Mob mob) {
         if (mob == null) return false;
-        return !mob.getPersistentData().getString("wf_people_external_abilities").isBlank()
-                || !mob.getPersistentData().getString("wf_people_character_abilities").isBlank();
+        if (!mob.getPersistentData().getString("wf_people_external_abilities").isBlank()
+                || !mob.getPersistentData().getString("wf_people_character_abilities").isBlank()) return true;
+        // A cast is an owned runtime task even if its assignment projection changes mid-cast.
+        installBuiltins();
+        for (Adapter adapter : ADAPTERS.values()) {
+            if (!adapter.isAvailable()) continue;
+            try { if (adapter.isBusy(mob)) return true; }
+            catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Ability busy-state check failed for {0}: {1}",
+                        adapter.modId(), failure.toString());
+            }
+        }
+        return false;
     }
 
     static List<String> assignedIds(String primary, String canonicalFallback) {
