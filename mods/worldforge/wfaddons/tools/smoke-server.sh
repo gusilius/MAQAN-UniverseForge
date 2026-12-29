@@ -102,7 +102,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
   stop_server
-python -c "import json; from pathlib import Path; p=Path('world/worldforge/wf_world_geography.json'); d=json.loads(p.read_text(encoding='utf-8')); regions=d.get('regions',[]); cells=sum(len(r.get('cells',[])) for r in regions); assert d.get('schema_version')==1 and regions and cells>0, (p, d.get('schema_version'), len(regions), cells); print(f'VANILLA_GEOGRAPHY_CACHE_PERSIST=PASS regions={len(regions)} samples={cells}')"
+python -c "import json; from pathlib import Path; p=Path('world/worldforge/wf_world_geography.json'); d=json.loads(p.read_text(encoding='utf-8')); regions=d.get('regions',[]); cells=sum(len(r.get('cells',[])) for r in regions); assert d.get('schema_version')==2 and regions and cells>0, (p, d.get('schema_version'), len(regions), cells); print(f'VANILLA_GEOGRAPHY_CACHE_PERSIST=PASS regions={len(regions)} samples={cells}')"
 : > in.txt
 : > server.log
 start_server
