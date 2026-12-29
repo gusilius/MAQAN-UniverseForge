@@ -114,6 +114,15 @@ final class TacticalAbilityPolicy {
     }
 
 
+
+    /** Only approach a patient from the healer's own squad, within a short leash, when not engaged. */
+    static boolean shouldApproachHealingPatient(double distance, double effectiveRange,
+                                                boolean sameSquad, boolean threatened) {
+        return sameSquad && !threatened && Double.isFinite(distance) && Double.isFinite(effectiveRange)
+                && effectiveRange >= 0.0D && distance > effectiveRange
+                && distance <= Math.min(40.0D, effectiveRange + 6.0D);
+    }
+
     /** A rotated same-squad frontline casualty outranks ordinary wounded allies. */
     static boolean prioritizeRotatedPatient(boolean woundedRotation, boolean sameSquad) {
         return woundedRotation && sameSquad;
