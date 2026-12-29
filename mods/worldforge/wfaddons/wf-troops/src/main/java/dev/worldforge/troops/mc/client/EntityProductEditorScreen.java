@@ -27,7 +27,7 @@ public final class EntityProductEditorScreen extends Screen {
             {"Характеристики", "combat_attributes"},
             {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
             {"Способности", "abilities", "effects"},
-            {"Личность", "character_profession", "character_traits", "character_skills"}
+            {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"}
     };
 
     private static final String[][] FIELD_DATA = {
@@ -53,7 +53,9 @@ public final class EntityProductEditorScreen extends Screen {
             {"loadout_variants","Варианты id@вес@slot=item;slot=item через запятую","veteran@3@mainhand=minecraft:iron_sword;head=minecraft:iron_helmet,scout@1@mainhand=minecraft:bow;feet=minecraft:leather_boots"},
             {"character_profession","Профессия персонажа (ID из wf-people)","guard"},
             {"character_traits","Черты личности через запятую (ID из каталога wf-people)","brave,dutiful"},
-            {"character_skills","Навыки skill:rank через запятую","melee:2,leadership:1"}
+            {"character_skills","Навыки skill:rank через запятую","melee:2,leadership:1"},
+            {"character_temperament","Темперамент facet:value (0..100)","risk:60,discipline:75,empathy:50"},
+            {"character_drives","Мотивация drive:value (0..100)","duty:80,security:55,prestige:30"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -160,6 +162,8 @@ public final class EntityProductEditorScreen extends Screen {
                 characterSkills.put(pair[0].trim(),rank);
             }
             profile.put("character_skills",characterSkills);
+            profile.put("character_temperament", profileValues(value("character_temperament"), "Темперамент"));
+            profile.put("character_drives", profileValues(value("character_drives"), "Мотивация"));
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();
             for(String token:value("equipment").split("[,;]")) {
@@ -275,6 +279,20 @@ public final class EntityProductEditorScreen extends Screen {
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         return String.valueOf(value);
     }
+    private static Map<String,Integer> profileValues(String raw,String label) {
+        Map<String,Integer> result=new LinkedHashMap<>();
+        for(String token:raw.split("[,;]")) {
+            if(token.isBlank()) continue;
+            String[] pair=token.trim().split(":",2);
+            if(pair.length!=2 || !pair[0].trim().matches("[a-z_]{1,48}"))
+                throw new IllegalArgumentException(label+": facet:value");
+            int value=Integer.parseInt(pair[1].trim());
+            if(value<0 || value>100) throw new IllegalArgumentException(label+": значение должно быть 0..100");
+            result.put(pair[0].trim(),value);
+        }
+        return result;
+    }
+
     private String value(String key) {
         EditBox field=fields.get(key);
         if(field!=null) return field.getValue().trim();
