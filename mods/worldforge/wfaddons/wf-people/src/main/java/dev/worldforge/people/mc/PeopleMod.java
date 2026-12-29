@@ -210,6 +210,7 @@ public class PeopleMod {
         MinecraftForge.EVENT_BUS.register(new CharacterInventoryEvents());
         MinecraftForge.EVENT_BUS.register(new RuntimeStressLab());
         MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreModMobCharacterAttributes);
+        MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreExternalMobAbilityState);
         MinecraftForge.EVENT_BUS.addListener(PeopleMod::tickExternalMobAbilities);
     }
 
@@ -286,6 +287,13 @@ public class PeopleMod {
         } catch (RuntimeException failure) {
             LOGGER.error("wf_people: failed to commit canonical death for NPC {} ({})", mob.getUUID(), globalId, failure);
         }
+    }
+
+    /** Restore adapter-owned state after the entity's persistent data has been read from chunk NBT. */
+    private static void restoreExternalMobAbilityState(EntityJoinLevelEvent event) {
+        if (event == null || event.getLevel().isClientSide()
+                || !(event.getEntity() instanceof Mob mob)) return;
+        ExternalAbilityBridge.onEntityLoad(mob);
     }
 
     private static void tickExternalMobAbilities(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
