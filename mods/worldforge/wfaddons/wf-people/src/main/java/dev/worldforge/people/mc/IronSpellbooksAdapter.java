@@ -34,8 +34,11 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
 
     /** Pure bounded refund calculation, also covered by unit tests. */
     static double refundedMana(double current, double maximum, int reserved) {
-        if (!Double.isFinite(current) || !Double.isFinite(maximum) || maximum <= 0.0D) return 0.0D;
-        return Math.max(0.0D, Math.min(maximum, current) + Math.max(0, reserved));
+        if (!Double.isFinite(current) || !Double.isFinite(maximum)
+                || current < 0.0D || maximum <= 0.0D) return 0.0D;
+        double boundedCurrent = Math.min(maximum, current);
+        double boundedRefund = Math.max(0, reserved);
+        return Math.min(maximum, boundedCurrent + boundedRefund);
     }
 
     static boolean shouldRefundReservedMana(boolean effectCommitted) { return !effectCommitted; }
