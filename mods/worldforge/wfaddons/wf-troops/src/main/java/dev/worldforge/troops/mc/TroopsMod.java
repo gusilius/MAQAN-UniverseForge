@@ -968,6 +968,64 @@ public class TroopsMod {
         return null;
     }
 
+    /**
+     * Gives a produced external Mob one canonical world Character. The entity UUID is the
+     * recovery key: an existing authority binding is recovered before allocating anything,
+     * and a persisted global ID is never silently replaced when its partition is unavailable.
+     */
+    private static boolean ensureProductionCharacter(Mob mob, String productName) {
+        if (mob == null || mob.level().isClientSide || !ModList.get().isLoaded("wf_people")) return false;
+        var authority = PeopleMod.authority();
+        if (authority == null || !PeopleMod.identityPartitionsReady()) return false;
+
+        var data = mob.getPersistentData();
+        String entityUuid = mob.getUUID().toString();
+        String globalId = data.getString("wf_character_global_id");
+        if (globalId == null || globalId.isBlank()) {
+            globalId = authority.globalIdForEntityBinding(entityUuid);
+            if (globalId != null && !globalId.isBlank())
+                data.putString("wf_character_global_id", globalId);
+        }
+
+        if (globalId != null && !globalId.isBlank()) {
+            var lease = authority.acquireGlobal(globalId);
+            if (lease == null) return false; // Wait for the canonical partition; never mint a replacement.
+            try {
+                if (!lease.get().alive || !globalId.equals(lease.get().globalId)) return false;
+                String bound = authority.globalIdForEntityBinding(entityUuid);
+                if (bound != null && !bound.equals(globalId)) return false;
+                if (!authority.bindEntity(globalId, "external_mob", entityUuid)) return false;
+                data.putString("wf_character_global_id", globalId);
+                return true;
+            } finally {
+                lease.close();
+            }
+        }
+
+        // No NBT ID and no authority binding: this is the first creation for this physical body.
+        var registry = PeopleMod.worldRegistry();
+        if (registry == null) return false;
+        String typeId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()));
+        String label = productName == null || productName.isBlank() ? typeId : productName.trim();
+        String suffix = entityUuid.substring(0, 8);
+        dev.worldforge.people.Character created;
+        try {
+            created = registry.create(label + " " + suffix, "", "", "m", PeopleMod.YEAR - 20);
+        } catch (RuntimeException creationFailure) {
+            LOGGER.error("wf_troops: cannot create canonical Character for production entity {}", entityUuid,
+                    creationFailure);
+            return false;
+        }
+        if (created == null || created.globalId == null || created.globalId.isBlank()) return false;
+        if (!authority.bindEntity(created.globalId, "external_mob", entityUuid)) {
+            LOGGER.error("wf_troops: canonical Character {} could not claim production entity {}",
+                    created.globalId, entityUuid);
+            return false;
+        }
+        data.putString("wf_character_global_id", created.globalId);
+        return true;
+    }
+
     /** Reassigns an existing settlement Character to a physical soldier without allocating a new identity. */
     /**
      * Read-only canonical military export for WorldSim. wf-troops remains the owner of
@@ -2478,9 +2536,15 @@ public class TroopsMod {
         mob.getPersistentData().putString("wf_production_profile",product.id());
         mob.getPersistentData().putString("wf_production_owner",order.ownerId());
         mob.getPersistentData().putString("wf_production_building",order.buildingId());
-        if (ModList.get().isLoaded("wf_people"))
+        if (ModList.get().isLoaded("wf_people")) {
+            if (!ensureProductionCharacter(mob, product.name())) {
+                LOGGER.error("wf_troops: production {} could not bind canonical Character to entity {}",
+                        order.id(), mob.getUUID());
+                return false;
+            }
             dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
                     mob, product.combatAttributes(), product.abilities());
+        }
         applyEntityProductLoadout(mob, product);
         if (!"none".equals(product.adapter())) {
             if (!"external_mob".equals(product.adapter())
