@@ -233,7 +233,9 @@ public final class ExternalAbilityBridge {
                                 : actionTarget.getHealth() / Math.max(1.0D, actionTarget.getMaxHealth()),
                         nearbyEnemies, nearbyAllies, actionDistance, range,
                         actionTarget != null, areaWouldHitAlly);
-                if (!TacticalAbilityPolicy.shouldUse(kind, TacticalAbilityPolicy.Role.UNKNOWN,
+                // The MAQAN-authored doctrine is authoritative even when every optional
+                // animation/spell provider is absent. Adapters only execute the chosen capability.
+                if (!TacticalAbilityPolicy.shouldUse(kind, CombatDoctrine.role(mob),
                         context, tacticalOrder)) continue;
                 if (adapter.tick(mob, actionTarget, id)) {
                     if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
