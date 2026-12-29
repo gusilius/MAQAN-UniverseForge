@@ -21,6 +21,29 @@ public final class CombatDoctrine {
         return parseRole(mob.getPersistentData().getString(ROLE_TAG));
     }
 
+    /** Copy the authored role from the canonical Character to its physical body. */
+    static void project(dev.worldforge.people.Character character, Mob mob) {
+        if (character == null || mob == null || mob.level().isClientSide) return;
+        Object configured = character.props.get("npc.combat_role");
+        if (configured instanceof String value && !value.isBlank()) {
+            TacticalAbilityPolicy.Role parsed = parseRole(value);
+            if (parsed == TacticalAbilityPolicy.Role.UNKNOWN) mob.getPersistentData().remove(ROLE_TAG);
+            else mob.getPersistentData().putString(ROLE_TAG, parsed.name());
+        } else {
+            mob.getPersistentData().remove(ROLE_TAG);
+        }
+    }
+
+    /** Role-specific local engagement radius around a soldier's assigned formation post. */
+    static double formationEngagementRadius(Mob mob) {
+        return mob == null ? 8.0D : switch (role(mob)) {
+            case RANGED, MAGE -> 12.0D;
+            case CAVALRY -> 14.0D;
+            case SIEGE -> 10.0D;
+            case MELEE, SUPPORT, UNKNOWN -> 8.0D;
+        };
+    }
+
     static TacticalAbilityPolicy.Role parseRole(String raw) {
         if (raw == null || raw.isBlank()) return TacticalAbilityPolicy.Role.UNKNOWN;
         String value = raw.trim().toUpperCase(Locale.ROOT);
