@@ -177,6 +177,9 @@ public final class ExternalAbilityBridge {
      */
     private static final String HEAL_PATIENT_QUEUE = "wf_people_heal_patient_queue";
     private static final int MAX_QUEUED_PATIENTS = 8;
+    private static final long UNLOADED_PATIENT_GRACE_TICKS = 1200L;
+    private static final String HEAL_QUEUE_TIMESTAMPS = "wf_people_heal_queue_timestamps";
+    private static final String HEAL_ACTIVE_SINCE = "wf_people_heal_active_since";
 
     /**
      * Manual orders are queued, not overwritten. The active patient remains first;
@@ -203,6 +206,7 @@ public final class ExternalAbilityBridge {
         if (!claimHealingTarget(healer, patient, now)) return false;
         queue.add(net.minecraft.nbt.StringTag.valueOf(patientId));
         data.put(HEAL_PATIENT_QUEUE, queue);
+        data.getCompound(HEAL_QUEUE_TIMESTAMPS).putLong(patientId, now);
         data.remove(HEAL_FOLLOW_TARGET);
         data.remove(HEAL_FOLLOW_REPATH);
         return true;
@@ -216,6 +220,8 @@ public final class ExternalAbilityBridge {
         for (int i = 0; i < queue.size(); i++) releaseOwnedHealingClaim(healer, queue.getString(i));
         data.remove(HEALER_ASSIGNED_PATIENT);
         data.remove(HEAL_PATIENT_QUEUE);
+        data.remove(HEAL_QUEUE_TIMESTAMPS);
+        data.remove(HEAL_ACTIVE_SINCE);
     }
 
     private static void releaseOwnedHealingClaim(Mob healer, String patientId) {
@@ -247,12 +253,28 @@ public final class ExternalAbilityBridge {
                     var entity = level.getEntity(UUID.fromString(queuedId));
                     if (entity instanceof LivingEntity living) queuedPatient = living;
                 } catch (IllegalArgumentException ignored) { }
-                if (queuedPatient == null || !queuedPatient.isAlive()
-                        || !sameArmySquad(healer, queuedPatient)
-                        || queuedPatient.getHealth() >= queuedPatient.getMaxHealth() * 0.80D
-                        || !claimHealingTarget(healer, queuedPatient, now)) {
+                if (queuedPatient == null) {
+                    // Entity lookup cannot distinguish an unloaded patient from a
+                    // removed one. Keep the durable UUID briefly so chunk reload can
+                    // restore the assignment; expire it only after a bounded grace.
+                    long queuedSince = data.getCompound(HEAL_QUEUE_TIMESTAMPS).getLong(queuedId);
+                    if (queuedSince <= 0L) {
+                        data.getCompound(HEAL_QUEUE_TIMESTAMPS).putLong(queuedId, now);
+                    } else if (now - queuedSince > UNLOADED_PATIENT_GRACE_TICKS) {
+                        data.getCompound(HEAL_QUEUE_TIMESTAMPS).remove(queuedId);
+                        queue.remove(i);
+                    }
+                    continue;
+                }
+                if (!queuedPatient.isAlive() || !sameArmySquad(healer, queuedPatient)
+                        || queuedPatient.getHealth() >= queuedPatient.getMaxHealth() * 0.80D) {
                     releaseOwnedHealingClaim(healer, queuedId);
+                    data.getCompound(HEAL_QUEUE_TIMESTAMPS).remove(queuedId);
                     queue.remove(i);
+                } else {
+                    // A different active healer temporarily owns the claim. Do not
+                    // discard this queued order; retry after its lease expires.
+                    claimHealingTarget(healer, queuedPatient, now);
                 }
             }
             data.put(HEAL_PATIENT_QUEUE, queue);
@@ -261,22 +283,39 @@ public final class ExternalAbilityBridge {
             raw = queue.getString(0);
             queue.remove(0);
             data.put(HEAL_PATIENT_QUEUE, queue);
+            long since = data.getCompound(HEAL_QUEUE_TIMESTAMPS).getLong(raw);
+            data.putLong(HEAL_ACTIVE_SINCE, since > 0L ? since : now);
+            data.getCompound(HEAL_QUEUE_TIMESTAMPS).remove(raw);
             data.putString(HEALER_ASSIGNED_PATIENT, raw);
         }
         if (raw.isBlank()) return null;
         try {
             var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
                     ? level.getEntity(UUID.fromString(raw)) : null;
+            if (entity == null) {
+                long since = data.getLong(HEAL_ACTIVE_SINCE);
+                if (since <= 0L) {
+                    data.putLong(HEAL_ACTIVE_SINCE, now);
+                    return null;
+                }
+                if (now - since <= UNLOADED_PATIENT_GRACE_TICKS) return null;
+                data.remove(HEALER_ASSIGNED_PATIENT);
+                data.remove(HEAL_ACTIVE_SINCE);
+                data.put(HEAL_PATIENT_QUEUE, queue);
+                return null;
+            }
             if (!(entity instanceof LivingEntity patient) || !patient.isAlive()
                     || !sameArmySquad(healer, patient)) {
                 releaseOwnedHealingClaim(healer, raw);
                 data.remove(HEALER_ASSIGNED_PATIENT);
+                data.remove(HEAL_ACTIVE_SINCE);
                 data.put(HEAL_PATIENT_QUEUE, queue);
                 return null;
             }
             if (patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
                 releaseOwnedHealingClaim(healer, raw);
                 data.remove(HEALER_ASSIGNED_PATIENT);
+                data.remove(HEAL_ACTIVE_SINCE);
                 data.put(HEAL_PATIENT_QUEUE, queue);
                 if (queue.isEmpty()) retainPatientAsFollowTarget(healer, patient);
                 return null;
@@ -332,8 +371,10 @@ public final class ExternalAbilityBridge {
         if (raw.isBlank() || until <= now || raw.equals(healer.getUUID().toString())) return true;
         try {
             var claimant = patient.level().getEntity(UUID.fromString(raw));
-            // A living mob that has already dropped this patient must not hold the
-            // reservation until timeout. Death/unload still falls back to the TTL.
+            // Unloaded claimant: keep its lease until expiry to avoid two healers
+            // taking the same patient during a chunk boundary transition.
+            if (claimant == null) return until <= now;
+            // Dead or no-longer-assigned claimant: allow immediate handoff.
             return !(claimant instanceof Mob mob) || !healerStillOwnsPatient(mob, patient.getUUID().toString());
         } catch (IllegalArgumentException invalid) {
             return true;
