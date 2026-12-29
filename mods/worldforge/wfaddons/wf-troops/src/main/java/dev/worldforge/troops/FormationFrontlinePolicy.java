@@ -88,4 +88,44 @@ public final class FormationFrontlinePolicy {
     }
 
 
+    public record RotationCandidate(String id, double x, double z, double healthFraction) {}
+
+    /** A frontline member rotates out only below the configured health fraction. */
+    public static boolean shouldRotateOut(double healthFraction, double threshold) {
+        return Double.isFinite(healthFraction) && Double.isFinite(threshold)
+                && threshold > 0.0D && threshold < 1.0D
+                && healthFraction >= 0.0D && healthFraction <= threshold;
+    }
+
+    /**
+     * Select the nearest healthy reserve behind the wounded member in squad-local
+     * coordinates. Returns null rather than pulling a flank/front fighter out of position.
+     */
+    public static RotationCandidate nearestRearReserve(double squadYaw,
+                                                        double woundedX, double woundedZ,
+                                                        double woundedHealth,
+                                                        java.util.List<RotationCandidate> candidates,
+                                                        double minimumHealth) {
+        if (!Double.isFinite(squadYaw) || !Double.isFinite(woundedX) || !Double.isFinite(woundedZ)
+                || !Double.isFinite(woundedHealth) || candidates == null
+                || !Double.isFinite(minimumHealth)) return null;
+        double radians = Math.toRadians(squadYaw);
+        double forwardX = -Math.sin(radians), forwardZ = Math.cos(radians);
+        RotationCandidate best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (RotationCandidate candidate : candidates) {
+            if (candidate == null || candidate.id() == null || candidate.id().isBlank()
+                    || !Double.isFinite(candidate.x()) || !Double.isFinite(candidate.z())
+                    || !Double.isFinite(candidate.healthFraction())
+                    || candidate.healthFraction() < minimumHealth) continue;
+            double dx = candidate.x() - woundedX, dz = candidate.z() - woundedZ;
+            double forward = dx * forwardX + dz * forwardZ;
+            if (forward >= -0.75D) continue;
+            double distance = dx * dx + dz * dz;
+            if (distance < bestDistance) { best = candidate; bestDistance = distance; }
+        }
+        return best;
+    }
+
+
 }
