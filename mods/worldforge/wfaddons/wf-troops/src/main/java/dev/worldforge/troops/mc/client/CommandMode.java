@@ -809,6 +809,15 @@ public final class CommandMode {
             if (SEL.selected().isEmpty()) return;
             if (hitResult instanceof EntityHitResult entityHit
                     && entityHit.getEntity() instanceof LivingEntity target && target.isAlive()
+                    && selectable(mc, target) && target.getHealth() < target.getMaxHealth() * 0.80F) {
+                event.setCanceled(true);
+                event.setSwingHand(false);
+                send(new OrderPacket(OrderPacket.HEAL_ASSIGN, selected(), 0, 0, 0,
+                        target.getUUID().toString(), false, 0));
+                return;
+            }
+            if (hitResult instanceof EntityHitResult entityHit
+                    && entityHit.getEntity() instanceof LivingEntity target && target.isAlive()
                     && !selectable(mc, target)) {
                 event.setCanceled(true);
                 event.setSwingHand(false);
