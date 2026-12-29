@@ -128,4 +128,20 @@ public final class FormationFrontlinePolicy {
     }
 
 
+    /** Prevents mass routing: only frontline members with a ready reserve may auto-rotate. */
+    public static boolean shouldAutoRotate(double healthFraction, double threshold,
+                                           boolean frontlineRole, boolean reserveAvailable,
+                                           boolean anotherMemberAlreadyRotating) {
+        return frontlineRole && reserveAvailable && !anotherMemberAlreadyRotating
+                && shouldRotateOut(healthFraction, threshold);
+    }
+
+    public enum WoundedRetreatMode { AUTO, OFF, MANUAL }
+    public static WoundedRetreatMode woundedRetreatMode(String raw) {
+        if (raw == null || raw.isBlank()) return WoundedRetreatMode.AUTO;
+        try { return WoundedRetreatMode.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException invalid) { return WoundedRetreatMode.AUTO; }
+    }
+
+
 }
