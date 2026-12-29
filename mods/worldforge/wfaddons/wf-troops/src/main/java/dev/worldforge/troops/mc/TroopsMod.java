@@ -1046,7 +1046,8 @@ public class TroopsMod {
     private static boolean applyProductionCharacterProfile(String globalId, TroopDefs.EntityProduct product) {
         if (product == null) return true;
         String signature = product.id() + "|" + product.characterProfession() + "|"
-                + product.characterTraits().stream().sorted().toList() + "|" + new TreeMap<>(product.characterSkills());
+                + product.characterTraits().stream().sorted().toList() + "|" + new TreeMap<>(product.characterSkills()) + "|" + new TreeMap<>(product.characterTemperament())
+                + "|" + new TreeMap<>(product.characterDrives());
         var authority = PeopleMod.authority();
         var lease = authority == null ? null : authority.acquireGlobal(globalId);
         if (lease == null) return false;
@@ -1056,9 +1057,18 @@ public class TroopsMod {
             if (signature.equals(data.get("production.character_profile"))) return true;
             try (var ignored = CharacterRegistry.beginMutationBatch()) {
                 for (String trait : product.characterTraits())
-                    if (!CharacterStats.traits(character).contains(trait)) CharacterStats.addTrait(character, trait);
+                    if (!CharacterStats.traits(character).contains(trait) && !CharacterStats.addTrait(character, trait))
+                        throw new IllegalArgumentException("Incompatible Character trait: " + trait);
                 for (var skill : product.characterSkills().entrySet())
                     PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
+                for (var facet : product.characterTemperament().entrySet())
+                    CharacterDevelopment.setTemperament(character,
+                            CharacterDevelopment.Temperament.valueOf(facet.getKey().toUpperCase(java.util.Locale.ROOT)),
+                            facet.getValue());
+                for (var drive : product.characterDrives().entrySet())
+                    CharacterDevelopment.setDrive(character,
+                            CharacterDevelopment.Drive.valueOf(drive.getKey().toUpperCase(java.util.Locale.ROOT)),
+                            drive.getValue());
                 if (!product.characterProfession().isBlank()) {
                     if (PeopleMod.PROFESSIONS == null || PeopleMod.PROFESSIONS.get(product.characterProfession()) == null)
                         throw new IllegalArgumentException("Unknown Character profession: " + product.characterProfession());
