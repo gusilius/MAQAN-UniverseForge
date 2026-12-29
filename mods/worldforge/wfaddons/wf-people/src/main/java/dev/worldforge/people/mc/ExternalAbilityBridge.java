@@ -228,8 +228,11 @@ public final class ExternalAbilityBridge {
                         mob.getBoundingBox().inflate(range), entity -> entity != mob && entity.isAlive()
                                 && mob.isAlliedTo(entity)).size() > 0;
                 TacticalAbilityPolicy.Context context = new TacticalAbilityPolicy.Context(
-                        mob.getHealth() / Math.max(1.0D, mob.getMaxHealth()), nearbyEnemies, nearbyAllies,
-                        actionDistance, range, actionTarget != null, areaWouldHitAlly);
+                        mob.getHealth() / Math.max(1.0D, mob.getMaxHealth()),
+                        actionTarget == null ? 1.0D
+                                : actionTarget.getHealth() / Math.max(1.0D, actionTarget.getMaxHealth()),
+                        nearbyEnemies, nearbyAllies, actionDistance, range,
+                        actionTarget != null, areaWouldHitAlly);
                 if (!TacticalAbilityPolicy.shouldUse(kind, TacticalAbilityPolicy.Role.UNKNOWN,
                         context, tacticalOrder)) continue;
                 if (adapter.tick(mob, actionTarget, id)) {
