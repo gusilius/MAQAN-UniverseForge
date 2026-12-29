@@ -34,7 +34,9 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
     }
 
     public boolean isMaqanCombatActive() {
-        return getEntityState().inaction()
+        // INACTION means no animation is currently playing. A non-inaction state
+        // or an unfinished behavior series belongs to Epic Fight, not vanilla melee.
+        return !getEntityState().inaction()
                 || (maqanCombatBehaviors != null && maqanCombatBehaviors.hasActivatedMove());
     }
 
@@ -53,20 +55,26 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
         }
 
         EntityState state = getEntityState();
-        maqanCombatBehaviors.tick();
-        if (maqanCombatBehaviors.hasActivatedMove()) {
-            if (state.canBasicAttack()) {
+        if (!state.inaction()) {
+            // Advance cooldowns while an animation is running. Epic Fight owns the
+            // hit timing; vanilla must not apply a second direct melee hit.
+            maqanCombatBehaviors.tick();
+            if (maqanCombatBehaviors.hasActivatedMove() && state.canBasicAttack()) {
                 CombatBehaviors.Behavior<HumanoidMobPatch<?>> next = maqanCombatBehaviors.tryProceed();
                 if (next != null) next.execute(this);
             }
-        } else if (!state.inaction()) {
-            CombatBehaviors.Behavior<HumanoidMobPatch<?>> next =
-                    maqanCombatBehaviors.selectRandomBehaviorSeries();
-            if (next != null) next.execute(this);
+            return true;
         }
-        // If Epic Fight has neither an active animation nor an eligible behavior,
-        // allow the existing vanilla attack path rather than silently disabling combat.
-        return state.inaction() || maqanCombatBehaviors.hasActivatedMove();
+
+        // No animation is playing. Continue an unfinished combo first; otherwise
+        // select a new weapon-derived behavior series. The old code had this branch
+        // reversed and only selected a series while an animation was already active.
+        CombatBehaviors.Behavior<HumanoidMobPatch<?>> next = maqanCombatBehaviors.hasActivatedMove()
+                ? maqanCombatBehaviors.tryProceed()
+                : maqanCombatBehaviors.selectRandomBehaviorSeries();
+        if (next == null) return false;
+        next.execute(this);
+        return true;
     }
 
     @Override
