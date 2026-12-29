@@ -51,6 +51,22 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     @Override public boolean isAvailable() { return ModList.get().isLoaded(modId()); }
 
     @Override
+    public TacticalAbilityPolicy.Kind tacticalKind(String abilityId) {
+        String id = abilityId == null ? "" : abilityId.toLowerCase(Locale.ROOT);
+        // Conservative metadata fallback for spell registries that expose no tactical category.
+        // Explicit adapter metadata can replace this heuristic when a spell supplies richer tags.
+        if (id.contains("heal") || id.contains("mend") || id.contains("cure") || id.contains("regeneration"))
+            return TacticalAbilityPolicy.Kind.HEALING;
+        if (id.contains("shield") || id.contains("ward") || id.contains("barrier") || id.contains("protect"))
+            return TacticalAbilityPolicy.Kind.DEFENSIVE;
+        if (id.contains("bless") || id.contains("buff") || id.contains("haste") || id.contains("support"))
+            return TacticalAbilityPolicy.Kind.SUPPORT;
+        if (id.contains("root") || id.contains("snare") || id.contains("stun") || id.contains("slow"))
+            return TacticalAbilityPolicy.Kind.CONTROL;
+        return TacticalAbilityPolicy.Kind.OFFENSIVE;
+    }
+
+    @Override
     public Collection<ExternalAbilityBridge.Ability> discover() {
         if (!isAvailable()) return List.of();
         List<ExternalAbilityBridge.Ability> result = new ArrayList<>();
@@ -82,9 +98,13 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             }
             return advance(mob, active);
         }
-        if (!TacticalAbilityPolicy.mayStartOffensiveCast(tacticalOrder)) return false;
-        if (target == null || !target.isAlive() || target.level() != mob.level()
-                || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return false;
+        TacticalAbilityPolicy.Kind kind = tacticalKind(abilityId);
+        if (!TacticalAbilityPolicy.mayUse(kind, tacticalOrder)) return false;
+        if (kind == TacticalAbilityPolicy.Kind.OFFENSIVE || kind == TacticalAbilityPolicy.Kind.CONTROL) {
+            if (target == null || !target.isAlive() || target.level() != mob.level()
+                    || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return false;
+        } else if (target == null || !target.isAlive() || target.level() != mob.level()
+                || (target != mob && !mob.isAlliedTo(target))) return false;
 
         long now = mob.level().getGameTime();
         var data = mob.getPersistentData();
