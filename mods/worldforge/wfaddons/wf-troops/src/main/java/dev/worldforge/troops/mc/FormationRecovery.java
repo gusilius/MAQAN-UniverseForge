@@ -75,8 +75,11 @@ final class FormationRecovery {
             java.util.UUID id;
             try { id = raw == null || raw.isBlank() ? null : java.util.UUID.fromString(raw); }
             catch (IllegalArgumentException invalid) { id = null; }
-            Entity entity = id == null ? null : TroopsMod.find(id);
-            if (entity != null && entity.isAlive() && entity.level() == self.level())
+            // Formation recovery runs in the per-member command loop. Resolve only
+            // participants in this loaded level; TroopsMod.find(UUID) scans dimensions.
+            Entity entity = id == null ? null : self.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.getEntity(id) : null;
+            if (entity != null && entity.isAlive())
                 occupied.add(new double[]{entity.getX(), entity.getZ()});
         }
         return occupied;
