@@ -165,20 +165,22 @@ public final class FormationFrontlinePolicy {
         double length = Math.sqrt(dx * dx + dz * dz);
         if (!Double.isFinite(length) || length < 1.0D) return null;
         double ux = dx / length, uz = dz / length;
-        double desiredX = healerX + ux * Math.max(0.5D, length - standOff);
-        double desiredZ = healerZ + uz * Math.max(0.5D, length - standOff);
-        double moveX = desiredX - defenderX, moveZ = desiredZ - defenderZ;
-        double moveLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
-        if (!Double.isFinite(moveLength)) return null;
-        if (moveLength > maxDefenderTravel) {
-            double scale = maxDefenderTravel / moveLength;
-            desiredX = defenderX + moveX * scale;
-            desiredZ = defenderZ + moveZ * scale;
-        }
-        // A bounded point must remain on the healer-hostile segment, not beyond the attacker.
-        double projection = (desiredX - healerX) * ux + (desiredZ - healerZ) * uz;
-        if (projection < 0.25D || projection > length - 0.25D) return null;
-        return new CoverPoint(desiredX, desiredZ);
+        // Intersect the healer-hostile segment with the defender's movement-radius
+        // circle. Clamping the desired point toward the defender directly would move
+        // the result off the segment and could place the defender beside the threat.
+        double defenderAlong = (defenderX - healerX) * ux + (defenderZ - healerZ) * uz;
+        double perpendicularX = defenderX - (healerX + ux * defenderAlong);
+        double perpendicularZ = defenderZ - (healerZ + uz * defenderAlong);
+        double perpendicularSquared = perpendicularX * perpendicularX + perpendicularZ * perpendicularZ;
+        double travelSquared = maxDefenderTravel * maxDefenderTravel;
+        if (!Double.isFinite(perpendicularSquared) || perpendicularSquared > travelSquared) return null;
+        double reachableHalf = Math.sqrt(Math.max(0.0D, travelSquared - perpendicularSquared));
+        double minimumAlong = Math.max(0.25D, defenderAlong - reachableHalf);
+        double maximumAlong = Math.min(length - 0.25D, defenderAlong + reachableHalf);
+        if (minimumAlong > maximumAlong) return null;
+        double desiredAlong = Math.max(0.5D, length - standOff);
+        double selectedAlong = Math.max(minimumAlong, Math.min(maximumAlong, desiredAlong));
+        return new CoverPoint(healerX + ux * selectedAlong, healerZ + uz * selectedAlong);
     }
 
     /** A cover lease is eligible only while threat is live and both entities remain valid. */
