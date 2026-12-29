@@ -131,6 +131,14 @@ final class TacticalAbilityPolicy {
                 && distance <= Math.min(40.0D, effectiveRange + 6.0D);
     }
 
+    /** Emergency displacement is limited to a live nearby threat and an active squad patient. */
+    static boolean shouldDisplaceHealer(double distanceToThreat, boolean sameSquad,
+                                        boolean threatAlive, boolean navigationAvailable) {
+        return sameSquad && threatAlive && navigationAvailable
+                && Double.isFinite(distanceToThreat) && distanceToThreat >= 0.0D
+                && distanceToThreat <= 10.0D;
+    }
+
     /** Pause an out-of-range medical approach while the healer is personally threatened. */
     static boolean shouldPauseHealingApproach(double distance, double effectiveRange,
                                               boolean sameSquad, boolean threatened) {
