@@ -186,14 +186,17 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
      * Persist only scalar cast state plus the spell's own additional cast data.
      * MagicData itself is reconstructed through the 1.20.1 API instead of serializing a Java object.
      */
-    private static void savePendingCast(Mob mob, ActiveCast active) {
+    private static boolean savePendingCast(Mob mob, ActiveCast active) {
         try {
             CompoundTag saved = new CompoundTag();
             saved.putString("spellId", String.valueOf(call(active.spell(), "getSpellId")));
             saved.putInt("level", active.level());
             saved.putString("castType", active.castType());
-            saved.putInt("duration", ((Number) call(active.magicData(), "getCastDuration")).intValue());
-            saved.putInt("remaining", ((Number) call(active.magicData(), "getCastDurationRemaining")).intValue());
+            int remaining = ((Number) call(active.magicData(), "getCastDurationRemaining")).intValue();
+            // The adapter's own tick count plus remaining duration is stable across reloads
+            // and avoids depending on a version-specific MagicData getter.
+            saved.putInt("duration", Math.max(active.tick(), active.tick() + remaining));
+            saved.putInt("remaining", remaining);
             saved.putInt("tick", active.tick());
             saved.putInt("reservedMana", active.reservedMana());
             saved.putBoolean("effectCommitted", active.effectCommitted());
@@ -206,10 +209,12 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                 saved.putBoolean("hasAdditional", true);
             }
             mob.getPersistentData().put(PENDING_CAST_TAG, saved);
+            return true;
         } catch (ReflectiveOperationException | RuntimeException failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Could not persist Iron's spell cast for {0}: {1}",
                     mob.getUUID(), failure.toString());
             mob.getPersistentData().remove(PENDING_CAST_TAG);
+            return false;
         }
     }
 
@@ -339,12 +344,12 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     public void onEntityUnload(Mob mob) {
         ActiveCast active = ACTIVE.remove(mob.getUUID());
         if (active == null) return;
-        savePendingCast(mob, active);
+        boolean persisted = savePendingCast(mob, active);
         try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
         catch (ReflectiveOperationException | RuntimeException ignored) {}
-        // A committed effect has already consumed its cost. Only an interrupted pre-effect cast
-        // may refund its reservation; this prevents free continuous spell pulses on chunk unload.
-        if (shouldRefundReservedMana(active.effectCommitted()))
+        // If this spell's cast data cannot be serialized, cancel safely instead of losing
+        // the reservation. A committed effect remains paid and is never refunded.
+        if (!persisted && shouldRefundReservedMana(active.effectCommitted()))
             refundInterruptedCast(mob, active.reservedMana());
     }
 }
