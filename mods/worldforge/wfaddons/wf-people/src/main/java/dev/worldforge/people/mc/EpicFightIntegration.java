@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc;
 
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 
@@ -66,6 +67,33 @@ public final class EpicFightIntegration {
         } catch (ReflectiveOperationException | LinkageError failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Could not register MAQAN WFNpc HumanoidMobPatch: {0}",
                     failure.toString());
+        }
+    }
+
+    /**
+     * Executes the Epic Fight weapon behavior only when the entity has MAQAN's
+     * concrete humanoid patch. A GlobalMobPatch or an unknown source-mod patch
+     * returns false so WFNpc keeps its vanilla attack path.
+     */
+    public static boolean tickMaqanCombat(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> capabilities = Class.forName(
+                    "yesman.epicfight.world.capabilities.EpicFightCapabilities", false, loader);
+            Class<?> humanoidPatch = Class.forName(
+                    "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch", false, loader);
+            Object patch = capabilities.getMethod("getEntityPatch",
+                    net.minecraft.world.entity.Entity.class, Class.class).invoke(null, mob, humanoidPatch);
+            if (patch == null || !patch.getClass().getName().equals(NPC_PATCH)) return false;
+            Object result = patch.getClass().getMethod("tickMaqanCombat").invoke(patch);
+            return Boolean.TRUE.equals(result);
+        } catch (ClassNotFoundException absent) {
+            return false;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Epic Fight combat execution unavailable for WFNpc: {0}",
+                    failure.toString());
+            return false;
         }
     }
 
