@@ -22,7 +22,7 @@ class FormationFrontlinePolicyTest {
                 "archer", 0, 0, 0, 0, -3, 0, 2, 0.75));
         // Enemy remains behind the member's forward boundary: local repositioning is allowed.
         assertTrue(FormationFrontlinePolicy.mayAdvanceToTarget(
-                "mage", 0, 0, 0, 0, -3, 1, -2, 0.75));
+                "mage", 0, 0, 0, 0, -3, 1, -2.5, 0.75));
     }
 
     @Test
