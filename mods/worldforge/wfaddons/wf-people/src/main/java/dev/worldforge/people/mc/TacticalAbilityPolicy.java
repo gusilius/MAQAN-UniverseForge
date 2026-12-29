@@ -113,6 +113,12 @@ final class TacticalAbilityPolicy {
         return kind == Kind.SUPPORT && (role == Role.SUPPORT || role == Role.MAGE || role == Role.UNKNOWN);
     }
 
+
+    /** A rotated same-squad frontline casualty outranks ordinary wounded allies. */
+    static boolean prioritizeRotatedPatient(boolean woundedRotation, boolean sameSquad) {
+        return woundedRotation && sameSquad;
+    }
+
     /** Conservative friendly-fire gate for known area attacks. */
     static boolean areaAttackSafe(int nearbyAlliesInArea, boolean includesCaster) {
         return Math.max(0, nearbyAlliesInArea) == 0 && !includesCaster;
