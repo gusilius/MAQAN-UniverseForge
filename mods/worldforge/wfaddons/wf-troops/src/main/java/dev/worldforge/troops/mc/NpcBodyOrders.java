@@ -64,6 +64,14 @@ final class NpcBodyOrders {
                 || (authority.isBlank() && player.getServer() != null && player.getServer().isSingleplayer());
     }
 
+    /** Publishes the canonical RTS stance for optional combat/ability adapters. */
+    private static void publishTacticalOrder(Entity entity, Squads.Kind kind, long generation) {
+        if (entity == null) return;
+        net.minecraft.nbt.CompoundTag data = entity.getPersistentData();
+        data.putString("wf_troops_tactical_order", kind == null ? "" : kind.name());
+        data.putLong("wf_troops_tactical_order_generation", Math.max(0L, generation));
+    }
+
     private static boolean mayFollowTarget(ServerPlayer player, Entity target) {
         if (target == player) return true;
         if (!(target instanceof net.minecraft.world.entity.LivingEntity living)
@@ -150,6 +158,8 @@ final class NpcBodyOrders {
             Class<?>[] types;
             Object[] args;
             int kind = packet.kind();
+            if (kind >= 0 && kind < Squads.Kind.values().length)
+                publishTacticalOrder(entity, Squads.Kind.values()[kind], 0L);
             if (kind == dev.worldforge.troops.Squads.Kind.MOVE.ordinal() && packet.queue()) {
                 method = "commandQueueMove";
                 types = new Class<?>[]{double.class, double.class};
@@ -301,6 +311,7 @@ final class NpcBodyOrders {
                                 false, true, -1.0D));
                 continue;
             }
+            publishTacticalOrder(mob, order == null ? null : order.kind(), generation);
             if (order == null) {
                 mob.getPersistentData().remove(FORMATION_TARGET);
                 TroopsMod.SQUADS.setParticipantFeedback(squad.id, member, generation,
