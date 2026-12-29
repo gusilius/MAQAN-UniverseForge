@@ -190,4 +190,37 @@ public final class FormationFrontlinePolicy {
                 && !defenderAlreadyClaimed && !defenderHasOwnEngagement;
     }
 
+
+    public record CoverCandidate(String id, double x, double z, double healthFraction,
+                                 boolean frontlineRole, boolean alreadyClaimed,
+                                 boolean engaged, boolean loaded, boolean sameDimension) {}
+
+    /** Selects the nearest safe frontline candidate; invalid/unloaded candidates are ignored. */
+    public static CoverCandidate selectMedicalCoverDefender(double healerX, double healerZ,
+                                                              java.util.List<CoverCandidate> candidates,
+                                                              double minimumHealth,
+                                                              double maximumDistance) {
+        if (!Double.isFinite(healerX) || !Double.isFinite(healerZ)
+                || !Double.isFinite(minimumHealth) || !Double.isFinite(maximumDistance)
+                || minimumHealth < 0.0D || minimumHealth > 1.0D || maximumDistance <= 0.0D
+                || candidates == null) return null;
+        CoverCandidate best = null;
+        double bestDistance = maximumDistance * maximumDistance;
+        for (CoverCandidate candidate : candidates) {
+            if (candidate == null || candidate.id() == null || candidate.id().isBlank()
+                    || !candidate.loaded() || !candidate.sameDimension()
+                    || !candidate.frontlineRole() || candidate.alreadyClaimed() || candidate.engaged()
+                    || !Double.isFinite(candidate.x()) || !Double.isFinite(candidate.z())
+                    || !Double.isFinite(candidate.healthFraction())
+                    || candidate.healthFraction() < minimumHealth || candidate.healthFraction() > 1.0D) continue;
+            double dx = candidate.x() - healerX, dz = candidate.z() - healerZ;
+            double distance = dx * dx + dz * dz;
+            if (distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
 }
