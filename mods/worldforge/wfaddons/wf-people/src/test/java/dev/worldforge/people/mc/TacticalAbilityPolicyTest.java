@@ -37,6 +37,18 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void defensiveAbilitiesNeedAThreatButHealingDoesNot() {
+        var woundedWithoutThreat = new TacticalAbilityPolicy.Context(
+                0.2D, 1.0D, 0, 3, 0.0D, 12.0D, true, false);
+        assertFalse(TacticalAbilityPolicy.shouldUse(TacticalAbilityPolicy.Kind.DEFENSIVE,
+                TacticalAbilityPolicy.Role.MELEE, woundedWithoutThreat, "HOLD"));
+        var woundedUnderThreat = new TacticalAbilityPolicy.Context(
+                0.2D, 1.0D, 1, 3, 2.0D, 12.0D, true, false);
+        assertTrue(TacticalAbilityPolicy.shouldUse(TacticalAbilityPolicy.Kind.DEFENSIVE,
+                TacticalAbilityPolicy.Role.MELEE, woundedUnderThreat, "HOLD"));
+    }
+
+    @Test
     void defensiveAndHealingActionsRemainAvailableDuringHoldGuardFollowAndRetreat() {
         for (String order : new String[]{"HOLD", "GUARD", "FOLLOW", "RETREAT"}) {
             assertTrue(TacticalAbilityPolicy.mayUse(TacticalAbilityPolicy.Kind.HEALING, order), order);
