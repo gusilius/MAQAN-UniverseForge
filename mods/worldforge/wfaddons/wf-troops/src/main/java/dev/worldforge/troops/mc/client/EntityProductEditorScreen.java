@@ -69,16 +69,21 @@ public final class EntityProductEditorScreen extends Screen {
             String[] data=FIELD_DATA[i];
             int col=i%2, row=i/2;
             EditBox box=new EditBox(font,left+col*194,top+row*rowHeight+12,186,18,Component.literal(data[1]));
-            box.setMaxLength(data[0].equals("name")?80:512);
+            box.setMaxLength(data[0].equals("name")?80:(data[0].equals("abilities")?8192:512));
             box.setValue(initialValue(data[0],data[2]));
             fields.put(data[0],box);
             addRenderableWidget(box);
         }
-        addRenderableWidget(Button.builder(Component.literal("Выбрать Mob из каталога Forge"),b ->
+        addRenderableWidget(Button.builder(Component.literal("Выбрать Mob"),b ->
                 MobCatalogScreen.openForProduction(this,id -> {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
-                })).bounds(left,top+10*rowHeight+8,270,20).build());
+                })).bounds(left,top+10*rowHeight+8,185,20).build());
+        addRenderableWidget(Button.builder(Component.literal("Каталог способностей"),b ->
+                minecraft.setScreen(new AbilityCatalogScreen(this,value("abilities"),selected -> {
+                    EditBox abilityField=fields.get("abilities");
+                    if(abilityField!=null) abilityField.setValue(selected);
+                }))).bounds(left+194,top+10*rowHeight+8,186,20).build());
         addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
                 .bounds(left,top+10*rowHeight+32,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
