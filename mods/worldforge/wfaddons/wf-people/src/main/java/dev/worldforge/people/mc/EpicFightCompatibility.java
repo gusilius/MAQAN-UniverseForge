@@ -104,8 +104,15 @@ public final class EpicFightCompatibility {
     }
 
     static boolean validAnimationId(String animationId) {
-        return animationId != null && animationId.length() <= 128
-                && animationId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
+        if (animationId == null || animationId.length() > 128
+                || !animationId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) return false;
+        int separator = animationId.indexOf(':');
+        String path = animationId.substring(separator + 1);
+        // Reject dot segments so an optional animation adapter cannot escape its asset path.
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
+        }
+        return true;
     }
 
     public static boolean isPatched(Mob mob) { return state(mob) == State.PATCHED; }
