@@ -98,6 +98,11 @@ public final class EpicFightCompatibility {
         }
     }
 
+    /** Explicit name for server-authoritative defensive animation callers. */
+    public static boolean playHumanoidAnimationSynchronized(Mob mob, String animationId) {
+        return playHumanoidAnimation(mob, animationId);
+    }
+
     static boolean validAnimationId(String animationId) {
         return animationId != null && animationId.length() <= 128
                 && animationId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
