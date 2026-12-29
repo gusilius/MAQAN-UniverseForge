@@ -173,8 +173,7 @@ public final class ExternalAbilityBridge {
         String healerSquad = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
         long now = healer.level().getGameTime();
         return healer.level().getEntitiesOfClass(LivingEntity.class,
-                        healer.getBoundingBox().inflate(range), entity -> entity.isAlive()
-                                && (entity == healer || healer.isAlliedTo(entity))
+                        healer.getBoundingBox().inflate(range), entity -> entity != healer && entity.isAlive() && healer.isAlliedTo(entity)
                                 && entity.getHealth() < entity.getMaxHealth() * 0.80D)
                 .stream()
                 .filter(patient -> availableHealingClaim(healer, patient, now))
@@ -215,10 +214,70 @@ public final class ExternalAbilityBridge {
         return true;
     }
 
+
+    private static final String HEAL_APPROACH_PATIENT = "wf_people_healing_patient";
+    private static final String HEAL_APPROACH_UNTIL = "wf_people_healing_until";
+    private static final String HEAL_APPROACH_REPATH = "wf_people_healing_repath";
+
+    private static boolean sameArmySquad(Mob healer, LivingEntity patient) {
+        String healerSquad = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
+        String patientSquad = patient.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
+        return !healerSquad.isBlank() && healerSquad.equals(patientSquad);
+    }
+
+    /** Pause the existing command movement only for a short, same-squad healing approach. */
+    private static boolean approachHealingPatient(Mob healer, LivingEntity patient, double range) {
+        if (!(healer.level() instanceof net.minecraft.server.level.ServerLevel)) return false;
+        double distance = healer.distanceTo(patient);
+        LivingEntity hostile = healer.getTarget();
+        boolean threatened = hostile != null && hostile.isAlive() && healer.canAttack(hostile)
+                && healer.distanceToSqr(hostile) <= 100.0D;
+        if (!TacticalAbilityPolicy.shouldApproachHealingPatient(
+                distance, range, sameArmySquad(healer, patient), threatened)) return false;
+        long now = healer.level().getGameTime();
+        var data = healer.getPersistentData();
+        String patientId = patient.getUUID().toString();
+        if (!patientId.equals(data.getString(HEAL_APPROACH_PATIENT))
+                || now >= data.getLong(HEAL_APPROACH_REPATH)
+                || healer.getNavigation().isDone()) {
+            healer.getNavigation().moveTo(patient, 0.9D);
+            data.putString(HEAL_APPROACH_PATIENT, patientId);
+            data.putLong(HEAL_APPROACH_REPATH, now + 10L);
+        }
+        data.putLong(HEAL_APPROACH_UNTIL, now + 40L);
+        claimHealingTarget(healer, patient, now);
+        return true;
+    }
+
+    private static void releaseHealingApproach(Mob healer) {
+        var data = healer.getPersistentData();
+        if (data.getString(HEAL_APPROACH_PATIENT).isBlank()) return;
+        data.remove(HEAL_APPROACH_PATIENT);
+        data.remove(HEAL_APPROACH_UNTIL);
+        data.remove(HEAL_APPROACH_REPATH);
+        healer.getNavigation().stop();
+    }
+
+    private static void expireHealingApproach(Mob healer) {
+        var data = healer.getPersistentData();
+        String raw = data.getString(HEAL_APPROACH_PATIENT);
+        if (raw.isBlank()) return;
+        boolean expired = healer.level().getGameTime() >= data.getLong(HEAL_APPROACH_UNTIL);
+        boolean unavailable = false;
+        try {
+            var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.getEntity(UUID.fromString(raw)) : null;
+            unavailable = !(entity instanceof LivingEntity patient) || !patient.isAlive()
+                    || patient.getHealth() >= patient.getMaxHealth() * 0.80D;
+        } catch (IllegalArgumentException invalid) { unavailable = true; }
+        if (expired || unavailable) releaseHealingApproach(healer);
+    }
+
     /** Call from the server-side living tick event. No work is done for ordinary mobs. */
     public static void tick(Mob mob) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
         installBuiltins();
+        expireHealingApproach(mob);
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
         // Canonical Character abilities are the durable source of truth. Older and newly
         // authored NPCs may only have this projection; accept it without requiring a
@@ -268,10 +327,14 @@ public final class ExternalAbilityBridge {
                     case OFFENSIVE, CONTROL -> hostileTarget != null && hostileTarget.isAlive()
                             && hostileTarget.level() == mob.level() && mob.canAttack(hostileTarget)
                             && mob.hasLineOfSight(hostileTarget) ? hostileTarget : null;
-                    case HEALING -> selectHealingTarget(mob, range);
+                    case HEALING -> selectHealingTarget(mob, Math.min(40.0D, range + 6.0D));
                     case DEFENSIVE, SUPPORT -> mob;
                 };
                 double actionDistance = actionTarget == null ? Double.MAX_VALUE : mob.distanceTo(actionTarget);
+                if (kind == TacticalAbilityPolicy.Kind.HEALING && actionTarget != null
+                        && actionDistance > range && approachHealingPatient(mob, actionTarget, range)) return;
+                if (kind == TacticalAbilityPolicy.Kind.HEALING
+                        && (actionTarget == null || actionDistance <= range)) releaseHealingApproach(mob);
                 boolean areaWouldHitAlly = adapter.isAreaAbility(id)
                         && mob.level().getEntitiesOfClass(LivingEntity.class,
                         mob.getBoundingBox().inflate(range), entity -> entity != mob && entity.isAlive()
