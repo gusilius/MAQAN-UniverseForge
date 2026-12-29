@@ -517,8 +517,6 @@ public final class ExternalMobController {
                 mob.getPersistentData().getLong("wf_troops_tactical_order_generation") + 1L);
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
-        updateCombatAnchor(mob, order,
-                mob.getPersistentData().getLong("wf_troops_tactical_order_generation"));
         if (order.kind() == Squads.Kind.STOP) {
             mob.getPersistentData().putString("wf_troops_tactical_order", "STOP");
             data.remove(DIRECT_ORDER);
@@ -978,6 +976,9 @@ public final class ExternalMobController {
             return new CommandLease(movement, targeting);
         });
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        updateCombatAnchor(mob, order,
+                mob.getPersistentData().getLong("wf_troops_tactical_order_generation"));
+        data = mob.getPersistentData().getCompound(ROOT);
         lease.movement().update(order, data.getString(ROLE), owner);
         lease.targeting().update(order);
     }
