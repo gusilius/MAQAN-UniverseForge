@@ -75,6 +75,26 @@ public final class EpicFightIntegration {
      * concrete humanoid patch. A GlobalMobPatch or an unknown source-mod patch
      * returns false so WFNpc keeps its vanilla attack path.
      */
+    public static boolean isMaqanCombatActive(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> capabilities = Class.forName(
+                    "yesman.epicfight.world.capabilities.EpicFightCapabilities", false, loader);
+            Class<?> humanoidPatch = Class.forName(
+                    "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch", false, loader);
+            Object patch = capabilities.getMethod("getEntityPatch",
+                    net.minecraft.world.entity.Entity.class, Class.class).invoke(null, mob, humanoidPatch);
+            if (patch == null || !patch.getClass().getName().equals(NPC_PATCH)) return false;
+            return Boolean.TRUE.equals(patch.getClass().getMethod("isMaqanCombatActive").invoke(patch));
+        } catch (ClassNotFoundException absent) {
+            return false;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Epic Fight active-state query failed: {0}", failure.toString());
+            return false;
+        }
+    }
+
     public static boolean tickMaqanCombat(Mob mob) {
         if (mob == null || mob.level().isClientSide) return false;
         try {
