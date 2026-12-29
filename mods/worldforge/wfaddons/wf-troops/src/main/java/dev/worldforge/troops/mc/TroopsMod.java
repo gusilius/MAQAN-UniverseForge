@@ -996,7 +996,8 @@ public class TroopsMod {
                 if (bound != null && !bound.equals(globalId)) return false;
                 if (!authority.bindEntity(globalId, "external_mob", entityUuid)) return false;
                 data.putString("wf_character_global_id", globalId);
-                return true;
+                return applyProductionCharacterProfile(globalId,
+                        DEFS.entityProducts.get(data.getString("wf_production_profile")));
             } finally {
                 lease.close();
             }
