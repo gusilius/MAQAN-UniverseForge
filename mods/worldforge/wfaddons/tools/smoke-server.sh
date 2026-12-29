@@ -5,19 +5,12 @@ JARS="$(cd "$1" && pwd)"
 WORK="$(mktemp -d)"
 FORGE="1.20.1-47.4.28"
 SERVER_PID=""
-INPUT_PID=""
-stop_input_pump() {
-  if [ -n "$INPUT_PID" ]; then
-    kill "$INPUT_PID" 2>/dev/null || true
-    wait "$INPUT_PID" 2>/dev/null || true
-    INPUT_PID=""
-  fi
-}
 start_server() {
-  coproc SERVER_INPUT { tail -n +1 -f in.txt; }
-  INPUT_PID="$SERVER_INPUT_PID"
-  java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui \
-    <&"${SERVER_INPUT[0]}" > server.log 2>&1 &
+  # Git Bash on Windows may close coprocess file descriptors before the
+  # background Java process inherits them. Use a normal pipeline instead;
+  # commands are still delivered through the append-only input file.
+  tail -n +1 -f in.txt | java -Xmx3G @user_jvm_args.txt @libraries/net/minecraftforge/forge/$FORGE/win_args.txt nogui \
+    > server.log 2>&1 &
   SERVER_PID=$!
 }
 cleanup() {
@@ -31,7 +24,6 @@ cleanup() {
     wait "$SERVER_PID" 2>/dev/null || true
     SERVER_PID=""
   fi
-  stop_input_pump
   if [ -f "$WORK/server.log" ]; then
     echo "--- Forge server log tail ---"
     tail -60 "$WORK/server.log"
