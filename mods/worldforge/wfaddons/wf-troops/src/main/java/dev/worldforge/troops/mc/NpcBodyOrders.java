@@ -328,7 +328,7 @@ final class NpcBodyOrders {
                 net.minecraft.nbt.CompoundTag canonical = persistent.getCompound(FORMATION_TARGET);
                 double baseX = canonical.getDouble("x"), baseZ = canonical.getDouble("z");
                 double[] destination = FormationRecovery.destination(mob, squad, member, baseX, baseZ,
-                        mob.getYRot(), FormationRecovery.occupiedSlots(mob, squad));
+                        squad.yaw, FormationRecovery.occupiedSlots(mob, squad));
                 net.minecraft.nbt.CompoundTag active = persistent.getCompound("worldforge_npc_formation_active_target");
                 boolean changedTarget = active.isEmpty()
                         || Math.abs(active.getDouble("x") - destination[0]) > 0.05D
