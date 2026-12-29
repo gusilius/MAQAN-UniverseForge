@@ -876,6 +876,20 @@ public class WFNpc extends PathfinderMob {
     @Override
     public boolean removeWhenFarAway(double distance) { return false; }
 
+    /**
+     * Keep vanilla/MAQAN attack authority, but let an installed Epic Fight humanoid
+     * patch supply the visual attack animation. Global stun-only patches are ignored.
+     * A profile may override the animation with wf_people_epicfight_attack_animation.
+     */
+    @Override
+    public void swing(InteractionHand hand) {
+        super.swing(hand);
+        if (level().isClientSide || hand != InteractionHand.MAIN_HAND) return;
+        String animation = getPersistentData().getString("wf_people_epicfight_attack_animation");
+        if (animation.isBlank()) animation = "epicfight:biped/combat/mob_onehand1";
+        EpicFightCompatibility.playHumanoidAnimation(this, animation);
+    }
+
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
