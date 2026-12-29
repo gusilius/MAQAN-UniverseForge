@@ -64,6 +64,45 @@ public final class EpicFightCompatibility {
         return inspect(mob).hasAnimatedHumanoidCombat();
     }
 
+    /**
+     * Play an Epic Fight registered animation on an already humanoid-patched mob.
+     * This is deliberately not a fallback animation system: non-humanoid/global-stun
+     * patches return false, leaving their source mod and MAQAN combat behavior intact.
+     * Must be called on the logical server for server-authoritative NPC combat.
+     */
+    public static boolean playHumanoidAnimation(Mob mob, String animationId) {
+        if (mob == null || mob.level().isClientSide() || !validAnimationId(animationId)
+                || !ModList.get().isLoaded("epicfight")) return false;
+        try {
+            ClassLoader loader = EpicFightCompatibility.class.getClassLoader();
+            Class<?> api = Class.forName(API, false, loader);
+            Class<?> humanoidPatch = Class.forName(HUMANOID_PATCH, false, loader);
+            Class<?> assetAccessor = Class.forName("yesman.epicfight.api.asset.AssetAccessor", false, loader);
+            Class<?> animationManager = Class.forName("yesman.epicfight.api.animation.AnimationManager", false, loader);
+            Object patch = api.getMethod("getEntityPatch", net.minecraft.world.entity.Entity.class, Class.class)
+                    .invoke(null, mob, humanoidPatch);
+            if (patch == null) return false;
+            Object animation = animationManager.getMethod("byKey", String.class).invoke(null, animationId);
+            if (animation == null) return false;
+            try {
+                if (Boolean.TRUE.equals(assetAccessor.getMethod("isEmpty").invoke(animation))) return false;
+            } catch (NoSuchMethodException ignored) {
+                // Older compatible builds may not expose AssetAccessor.isEmpty().
+            }
+            patch.getClass().getMethod("playAnimationInstantly", assetAccessor).invoke(patch, animation);
+            return true;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Could not play Epic Fight animation {0}: {1}",
+                    animationId, failure.toString());
+            return false;
+        }
+    }
+
+    static boolean validAnimationId(String animationId) {
+        return animationId != null && animationId.length() <= 128
+                && animationId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    }
+
     public static boolean isPatched(Mob mob) { return state(mob) == State.PATCHED; }
 
     /** Package-visible pure classifier used by regression tests and diagnostics. */
