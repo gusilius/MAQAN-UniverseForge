@@ -198,6 +198,9 @@ public final class ExternalAbilityBridge {
         net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
         for (int i = 0; i < queue.size(); i++) if (patientId.equals(queue.getString(i))) return true;
         if (queue.size() >= MAX_QUEUED_PATIENTS) return false;
+        // Reserve the patient immediately, not only when this healer reaches the
+        // head of its queue. Otherwise another healer can claim the queued patient.
+        if (!claimHealingTarget(healer, patient, now)) return false;
         queue.add(net.minecraft.nbt.StringTag.valueOf(patientId));
         data.put(HEAL_PATIENT_QUEUE, queue);
         data.remove(HEAL_FOLLOW_TARGET);
@@ -234,6 +237,26 @@ public final class ExternalAbilityBridge {
         var data = healer.getPersistentData();
         String raw = data.getString(HEALER_ASSIGNED_PATIENT);
         net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+        // Keep queued reservations alive while this healer is busy with an earlier
+        // patient. Remove recovered, dead, unloaded or concurrently-owned entries.
+        if (healer.level() instanceof net.minecraft.server.level.ServerLevel level) {
+            for (int i = queue.size() - 1; i >= 0; i--) {
+                String queuedId = queue.getString(i);
+                LivingEntity queuedPatient = null;
+                try {
+                    var entity = level.getEntity(UUID.fromString(queuedId));
+                    if (entity instanceof LivingEntity living) queuedPatient = living;
+                } catch (IllegalArgumentException ignored) { }
+                if (queuedPatient == null || !queuedPatient.isAlive()
+                        || !sameArmySquad(healer, queuedPatient)
+                        || queuedPatient.getHealth() >= queuedPatient.getMaxHealth() * 0.80D
+                        || !claimHealingTarget(healer, queuedPatient, now)) {
+                    releaseOwnedHealingClaim(healer, queuedId);
+                    queue.remove(i);
+                }
+            }
+            data.put(HEAL_PATIENT_QUEUE, queue);
+        }
         while (raw.isBlank() && !queue.isEmpty()) {
             raw = queue.getString(0);
             queue.remove(0);
