@@ -1425,7 +1425,8 @@ public final class ExternalMobController {
             CompoundTag state = mob.getPersistentData().getCompound(ROOT);
             boolean pending = state.getBoolean("rotation_move_pending");
             boolean woundedHolding = state.getBoolean("wounded_retreat_active");
-            if (!pending && !woundedHolding) return false;
+            boolean healerReturning = state.getBoolean("healing_return_pending");
+            if (!pending && !woundedHolding && !healerReturning) return false;
             // A healed reserve must rejoin the active squad order; do not keep it
             // parked forever merely because its rear slot is now occupied.
             if (woundedHolding && mob.getHealth() / Math.max(1.0F, mob.getMaxHealth()) >= 0.65D) {
@@ -1441,6 +1442,7 @@ public final class ExternalMobController {
                     || !(mob.level() instanceof net.minecraft.server.level.ServerLevel)) {
                 state.putBoolean("rotation_move_pending", false);
                 state.putBoolean("wounded_retreat_active", false);
+                state.putBoolean("healing_return_pending", false);
                 mob.getPersistentData().put(ROOT, state);
                 return false;
             }
@@ -1451,6 +1453,7 @@ public final class ExternalMobController {
             if (slot < 0) {
                 state.putBoolean("rotation_move_pending", false);
                 state.putBoolean("wounded_retreat_active", false);
+                state.putBoolean("healing_return_pending", false);
                 mob.getPersistentData().put(ROOT, state);
                 return false;
             }
@@ -1462,6 +1465,7 @@ public final class ExternalMobController {
             double distance = mob.distanceToSqr(destination[0], mob.getY(), destination[1]);
             if (distance <= 2.25D) {
                 state.putBoolean("rotation_move_pending", false);
+                state.putBoolean("healing_return_pending", false);
                 mob.getPersistentData().put(ROOT, state);
                 stopCommandNavigation();
                 return woundedHolding && mob.getHealth() / Math.max(1.0F, mob.getMaxHealth()) < 0.65D;
