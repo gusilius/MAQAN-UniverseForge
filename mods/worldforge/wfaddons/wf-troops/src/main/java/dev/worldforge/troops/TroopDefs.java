@@ -80,6 +80,18 @@ public final class TroopDefs {
         return Set.copyOf(result);
     }
 
+    private static final Set<String> BUILTIN_ABILITIES = Set.of(
+            "power_strike", "iron_skin", "swift");
+
+    private static boolean validNamespacedAbilityId(String id) {
+        if (id == null || id.length() > 128 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) return false;
+        String path = id.substring(id.indexOf(':') + 1);
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
+        }
+        return true;
+    }
+
     private static Set<String> abilitySet(Object raw, String profileId) {
         if (raw == null) return Set.of();
         if (!(raw instanceof List<?> values) || values.size() > 64)
@@ -87,8 +99,7 @@ public final class TroopDefs {
         Set<String> result = new LinkedHashSet<>();
         for (Object value : values) {
             if (!(value instanceof String id)
-                    || !(id.matches("[a-z0-9_.-]{1,64}") || id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
-                    || id.length() > 128)
+                    || !(BUILTIN_ABILITIES.contains(id) || validNamespacedAbilityId(id)))
                 throw new IllegalArgumentException(profileId + ": некорректный встроенный или namespaced ability ID");
             result.add(id);
         }
