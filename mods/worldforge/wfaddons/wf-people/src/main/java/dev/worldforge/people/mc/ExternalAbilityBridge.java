@@ -207,7 +207,7 @@ public final class ExternalAbilityBridge {
                 int nearbyEnemies = 0;
                 int nearbyAllies = 0;
                 for (LivingEntity nearby : mob.level().getEntitiesOfClass(LivingEntity.class,
-                        mob.getBoundingBox().inflate(12.0D), entity -> entity != mob && entity.isAlive())) {
+                        mob.getBoundingBox().inflate(Math.max(12.0D, range)), entity -> entity != mob && entity.isAlive())) {
                     if (mob.isAlliedTo(nearby)) nearbyAllies++;
                     else if (mob.canAttack(nearby)) nearbyEnemies++;
                 }
