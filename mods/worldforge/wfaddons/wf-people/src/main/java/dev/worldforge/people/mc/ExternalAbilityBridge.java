@@ -93,7 +93,9 @@ public final class ExternalAbilityBridge {
             }
         }
         return CharacterAbilityCatalog.find(abilityId)
-                .map(definition -> definition.executor() != null).orElse(false);
+                .map(definition -> definition.executor() != null
+                        || MobCharacterAttributes.supportsBuiltinAbility(definition.id()))
+                .orElse(false);
     }
 
     public static List<Ability> discover() {
