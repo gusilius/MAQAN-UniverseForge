@@ -160,6 +160,61 @@ public final class ExternalAbilityBridge {
         return List.copyOf(ids);
     }
 
+
+    private static final String ARMY_MEMBER_TAG = "wf_army_member";
+    private static final String HEAL_CLAIM_TAG = "wf_people_heal_claim";
+    private static final String HEAL_CLAIM_UNTIL_TAG = "wf_people_heal_claim_until";
+
+    /**
+     * Prefer an actively rotated wounded squadmate, but reserve each patient for one
+     * healer at a time. Claims are short-lived so unloads/deaths cannot strand patients.
+     */
+    private static LivingEntity selectHealingTarget(Mob healer, double range) {
+        String healerSquad = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
+        long now = healer.level().getGameTime();
+        return healer.level().getEntitiesOfClass(LivingEntity.class,
+                        healer.getBoundingBox().inflate(range), entity -> entity.isAlive()
+                                && (entity == healer || healer.isAlliedTo(entity))
+                                && entity.getHealth() < entity.getMaxHealth() * 0.80D)
+                .stream()
+                .filter(patient -> availableHealingClaim(healer, patient, now))
+                .min(Comparator
+                        .comparing((LivingEntity patient) -> {
+                            var army = patient.getPersistentData().getCompound(ARMY_MEMBER_TAG);
+                            boolean sameSquad = !healerSquad.isBlank()
+                                    && healerSquad.equals(army.getString("squad"));
+                            return !TacticalAbilityPolicy.prioritizeRotatedPatient(
+                                    army.getBoolean("wounded_retreat_active"), sameSquad);
+                        })
+                        .thenComparingDouble(patient -> patient.getHealth()
+                                / Math.max(1.0D, patient.getMaxHealth()))
+                        .thenComparingDouble(healer::distanceToSqr))
+                .map(patient -> claimHealingTarget(healer, patient, now) ? patient : null)
+                .filter(Objects::nonNull)
+                .orElse(null);
+    }
+
+    private static boolean availableHealingClaim(Mob healer, LivingEntity patient, long now) {
+        var data = patient.getPersistentData();
+        long until = data.getLong(HEAL_CLAIM_UNTIL_TAG);
+        String raw = data.getString(HEAL_CLAIM_TAG);
+        if (raw.isBlank() || until <= now || raw.equals(healer.getUUID().toString())) return true;
+        try {
+            var claimant = patient.level().getEntity(UUID.fromString(raw));
+            return !(claimant instanceof LivingEntity living && living.isAlive());
+        } catch (IllegalArgumentException invalid) {
+            return true;
+        }
+    }
+
+    private static boolean claimHealingTarget(Mob healer, LivingEntity patient, long now) {
+        if (!availableHealingClaim(healer, patient, now)) return false;
+        var data = patient.getPersistentData();
+        data.putString(HEAL_CLAIM_TAG, healer.getUUID().toString());
+        data.putLong(HEAL_CLAIM_UNTIL_TAG, now + 40L);
+        return true;
+    }
+
     /** Call from the server-side living tick event. No work is done for ordinary mobs. */
     public static void tick(Mob mob) {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
@@ -213,13 +268,7 @@ public final class ExternalAbilityBridge {
                     case OFFENSIVE, CONTROL -> hostileTarget != null && hostileTarget.isAlive()
                             && hostileTarget.level() == mob.level() && mob.canAttack(hostileTarget)
                             && mob.hasLineOfSight(hostileTarget) ? hostileTarget : null;
-                    case HEALING -> mob.level().getEntitiesOfClass(LivingEntity.class,
-                                    mob.getBoundingBox().inflate(range), entity -> entity.isAlive()
-                                            && (entity == mob || mob.isAlliedTo(entity))
-                                            && entity.getHealth() < entity.getMaxHealth() * 0.80D)
-                            .stream().min(Comparator.comparingDouble(entity ->
-                                    entity.getHealth() / Math.max(1.0D, entity.getMaxHealth())))
-                            .orElse(null);
+                    case HEALING -> selectHealingTarget(mob, range);
                     case DEFENSIVE, SUPPORT -> mob;
                 };
                 double actionDistance = actionTarget == null ? Double.MAX_VALUE : mob.distanceTo(actionTarget);
