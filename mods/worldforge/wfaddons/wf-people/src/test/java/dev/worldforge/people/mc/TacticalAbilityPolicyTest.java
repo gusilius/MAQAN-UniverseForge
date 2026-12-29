@@ -62,6 +62,37 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void sharedCombatSelectorPrioritizesSupportAndDefenseBeforeAttacks() {
+        var wounded = new TacticalAbilityPolicy.Context(0.4D, 3, 1, 3.0D, 20.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.HEAL,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.SUPPORT, wounded,
+                        "HOLD", true, true, true, true, true, true));
+        assertEquals(TacticalAbilityPolicy.CombatAction.DEFEND,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, wounded,
+                        "ATTACK", false, true, true, true, true, true));
+    }
+
+    @Test
+    void sharedCombatSelectorChoosesSpellAtRangeAndMeleeWhenClose() {
+        var distant = new TacticalAbilityPolicy.Context(1.0D, 2, 1, 12.0D, 24.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.SPELL,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MAGE, distant,
+                        "ATTACK", false, false, false, true, false, true));
+        var close = new TacticalAbilityPolicy.Context(1.0D, 1, 1, 2.0D, 24.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.MELEE,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, close,
+                        "ATTACK", false, false, false, true, false, true));
+    }
+
+    @Test
+    void retreatDoesNotSelectOffensiveActions() {
+        var threatened = new TacticalAbilityPolicy.Context(1.0D, 2, 0, 2.0D, 24.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.DODGE,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, threatened,
+                        "RETREAT", false, false, true, true, true, true));
+    }
+
+    @Test
     void orderMatchingIsCaseInsensitiveAndWhitespaceTolerant() {
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(" attack_move "));
         assertFalse(TacticalAbilityPolicy.mayStartOffensiveCast(" hold "));
