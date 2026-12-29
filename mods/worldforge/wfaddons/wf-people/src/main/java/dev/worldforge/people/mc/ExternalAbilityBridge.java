@@ -188,6 +188,10 @@ public final class ExternalAbilityBridge {
                 || !healer.isAlliedTo(patient) || !sameArmySquad(healer, patient)
                 || patient.getHealth() >= patient.getMaxHealth() * 0.80D) return false;
         var data = healer.getPersistentData();
+        long now = healer.level().getGameTime();
+        // A manual order may not steal a patient already being treated by another
+        // living healer. Stale claims are reclaimed by availableHealingClaim().
+        if (!availableHealingClaim(healer, patient, now)) return false;
         String patientId = patient.getUUID().toString();
         String active = data.getString(HEALER_ASSIGNED_PATIENT);
         if (patientId.equals(active)) return true;
@@ -203,8 +207,27 @@ public final class ExternalAbilityBridge {
 
     public static void clearHealingPatientAssignment(Mob healer) {
         if (healer == null) return;
-        healer.getPersistentData().remove(HEALER_ASSIGNED_PATIENT);
-        healer.getPersistentData().remove(HEAL_PATIENT_QUEUE);
+        var data = healer.getPersistentData();
+        releaseOwnedHealingClaim(healer, data.getString(HEALER_ASSIGNED_PATIENT));
+        net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+        for (int i = 0; i < queue.size(); i++) releaseOwnedHealingClaim(healer, queue.getString(i));
+        data.remove(HEALER_ASSIGNED_PATIENT);
+        data.remove(HEAL_PATIENT_QUEUE);
+    }
+
+    private static void releaseOwnedHealingClaim(Mob healer, String patientId) {
+        if (patientId == null || patientId.isBlank()
+                || !(healer.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        try {
+            var entity = level.getEntity(UUID.fromString(patientId));
+            if (entity instanceof LivingEntity patient
+                    && healer.getUUID().toString().equals(patient.getPersistentData().getString(HEAL_CLAIM_TAG))) {
+                patient.getPersistentData().remove(HEAL_CLAIM_TAG);
+                patient.getPersistentData().remove(HEAL_CLAIM_UNTIL_TAG);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Invalid/stale UUIDs are discarded with the healer's queue.
+        }
     }
 
     private static LivingEntity assignedHealingTarget(Mob healer, long now) {
@@ -223,11 +246,13 @@ public final class ExternalAbilityBridge {
                     ? level.getEntity(UUID.fromString(raw)) : null;
             if (!(entity instanceof LivingEntity patient) || !patient.isAlive()
                     || !sameArmySquad(healer, patient)) {
+                releaseOwnedHealingClaim(healer, raw);
                 data.remove(HEALER_ASSIGNED_PATIENT);
                 data.put(HEAL_PATIENT_QUEUE, queue);
                 return null;
             }
             if (patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
+                releaseOwnedHealingClaim(healer, raw);
                 data.remove(HEALER_ASSIGNED_PATIENT);
                 data.put(HEAL_PATIENT_QUEUE, queue);
                 if (queue.isEmpty()) retainPatientAsFollowTarget(healer, patient);
