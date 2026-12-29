@@ -722,9 +722,18 @@ public class WFNpc extends PathfinderMob {
             if (npc.holdPosition || npc.guardOrder) return;
             if (!npc.hasLineOfSight(target) || distanceToTargetSqr > getAttackReachSqr(target)) return;
 
-            // If Epic Fight supplied a real humanoid patch, it owns the complete attack
-            // action (animation and hit timing). Never also call vanilla's direct hit.
-            if (EpicFightIntegration.tickMaqanCombat(npc)) return;
+            // Continue an already-running Epic Fight combo every tick; otherwise start
+            // only when vanilla's attack cooldown is ready. This keeps combo timing without
+            // allowing the vanilla hit to run in parallel with Epic Fight damage.
+            if (EpicFightIntegration.isMaqanCombatActive(npc)) {
+                EpicFightIntegration.tickMaqanCombat(npc);
+                return;
+            }
+            if (getTicksUntilNextAttack() > 0) return;
+            if (EpicFightIntegration.tickMaqanCombat(npc)) {
+                resetAttackCooldown();
+                return;
+            }
 
             // Safe fallback for unsupported/absent Epic Fight: retain the source vanilla attack.
             super.checkAndPerformAttack(target, distanceToTargetSqr);
