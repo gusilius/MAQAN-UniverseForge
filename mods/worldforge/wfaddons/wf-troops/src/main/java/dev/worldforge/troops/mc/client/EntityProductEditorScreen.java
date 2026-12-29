@@ -121,7 +121,7 @@ public final class EntityProductEditorScreen extends Screen {
     private void save() {
         try {
             Map<String,Object> profile=new LinkedHashMap<>();
-            for(String[] data:FIELD_DATA) profile.put(data[0],fields.get(data[0]).getValue().trim());
+            for(String[] data:FIELD_DATA) profile.put(data[0],value(data[0]));
             profile.put("compatible_buildings",tokens(value("compatible_buildings")));
             profile.put("eligible_professions",tokens(value("eligible_professions")));
             Map<String,Integer> cost=new LinkedHashMap<>();
@@ -258,7 +258,13 @@ public final class EntityProductEditorScreen extends Screen {
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         return String.valueOf(value);
     }
-    private String value(String key) { return fields.get(key).getValue().trim(); }
+    private String value(String key) {
+        EditBox field=fields.get(key);
+        if(field!=null) return field.getValue().trim();
+        String[] data=Arrays.stream(FIELD_DATA).filter(entry->entry[0].equals(key)).findFirst()
+                .orElseThrow(()->new IllegalArgumentException("Неизвестное поле профиля: "+key));
+        return initialValue(key,data[2]).trim();
+    }
     private static List<String> tokens(String raw) {
         return Arrays.stream(raw.split("[,;\\s]+")).map(String::trim)
                 .filter(s->!s.isEmpty()).distinct().toList();
