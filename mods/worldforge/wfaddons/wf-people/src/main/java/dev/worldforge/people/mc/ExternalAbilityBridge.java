@@ -181,6 +181,8 @@ public final class ExternalAbilityBridge {
                 || !healer.isAlliedTo(patient) || !sameArmySquad(healer, patient)
                 || patient.getHealth() >= patient.getMaxHealth() * 0.80D) return false;
         healer.getPersistentData().putString(HEALER_ASSIGNED_PATIENT, patient.getUUID().toString());
+        healer.getPersistentData().remove(HEAL_FOLLOW_TARGET);
+        healer.getPersistentData().remove(HEAL_FOLLOW_REPATH);
         return true;
     }
 
@@ -195,8 +197,12 @@ public final class ExternalAbilityBridge {
             var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
                     ? level.getEntity(UUID.fromString(raw)) : null;
             if (!(entity instanceof LivingEntity patient) || !patient.isAlive()
-                    || !sameArmySquad(healer, patient)
-                    || patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
+                    || !sameArmySquad(healer, patient)) {
+                clearHealingPatientAssignment(healer);
+                return null;
+            }
+            if (patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
+                retainPatientAsFollowTarget(healer, patient);
                 clearHealingPatientAssignment(healer);
                 return null;
             }
@@ -258,6 +264,49 @@ public final class ExternalAbilityBridge {
     private static final String HEAL_APPROACH_PATIENT = "wf_people_healing_patient";
     private static final String HEAL_APPROACH_UNTIL = "wf_people_healing_until";
     private static final String HEAL_APPROACH_REPATH = "wf_people_healing_repath";
+    private static final String HEAL_FOLLOW_TARGET = "wf_people_healing_follow_target";
+    private static final String HEAL_FOLLOW_REPATH = "wf_people_healing_follow_repath";
+
+    private static void retainPatientAsFollowTarget(Mob healer, LivingEntity patient) {
+        var army = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG);
+        // A healer with a squad or a persisted direct order must resume that order.
+        // Only an otherwise unassigned healer becomes the recovered patient's escort.
+        if (!army.getString("squad").isBlank()
+                || army.contains("direct_order", net.minecraft.nbt.Tag.TAG_COMPOUND)) return;
+        healer.getPersistentData().putString(HEAL_FOLLOW_TARGET, patient.getUUID().toString());
+        healer.getPersistentData().putLong(HEAL_FOLLOW_REPATH, 0L);
+    }
+
+    private static void tickPatientEscort(Mob healer) {
+        var data = healer.getPersistentData();
+        String raw = data.getString(HEAL_FOLLOW_TARGET);
+        if (raw.isBlank()) return;
+        if (!data.getCompound(ARMY_MEMBER_TAG).getString("squad").isBlank()
+                || data.getCompound(ARMY_MEMBER_TAG).contains("direct_order", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            data.remove(HEAL_FOLLOW_TARGET);
+            data.remove(HEAL_FOLLOW_REPATH);
+            return;
+        }
+        try {
+            var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.getEntity(UUID.fromString(raw)) : null;
+            if (!(entity instanceof LivingEntity patient) || !patient.isAlive()) {
+                data.remove(HEAL_FOLLOW_TARGET);
+                data.remove(HEAL_FOLLOW_REPATH);
+                healer.getNavigation().stop();
+                return;
+            }
+            long now = healer.level().getGameTime();
+            if (now >= data.getLong(HEAL_FOLLOW_REPATH) || healer.getNavigation().isDone()) {
+                data.putLong(HEAL_FOLLOW_REPATH, now + 10L);
+                if (healer.distanceToSqr(patient) > 9.0D) healer.getNavigation().moveTo(patient, 0.9D);
+                else healer.getNavigation().stop();
+            }
+        } catch (IllegalArgumentException invalid) {
+            data.remove(HEAL_FOLLOW_TARGET);
+            data.remove(HEAL_FOLLOW_REPATH);
+        }
+    }
 
     private static boolean sameArmySquad(Mob healer, LivingEntity patient) {
         var healerArmy = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG);
@@ -330,6 +379,7 @@ public final class ExternalAbilityBridge {
         if (mob == null || mob.level().isClientSide || !mob.isAlive()) return;
         installBuiltins();
         expireHealingApproach(mob);
+        tickPatientEscort(mob);
         String raw = mob.getPersistentData().getString("wf_people_external_abilities");
         // Canonical Character abilities are the durable source of truth. Older and newly
         // authored NPCs may only have this projection; accept it without requiring a
