@@ -131,6 +131,13 @@ final class TacticalAbilityPolicy {
                 && distance <= Math.min(40.0D, effectiveRange + 6.0D);
     }
 
+    /** Pause an out-of-range medical approach while the healer is personally threatened. */
+    static boolean shouldPauseHealingApproach(double distance, double effectiveRange,
+                                              boolean sameSquad, boolean threatened) {
+        return sameSquad && threatened && Double.isFinite(distance)
+                && Double.isFinite(effectiveRange) && distance > Math.max(0.0D, effectiveRange);
+    }
+
     /** A blocked direct corridor is acceptable when navigation has a reachable detour. */
     static boolean shouldUseHealingDetour(boolean pathReachable, boolean threatened,
                                           boolean sameSquad) {
