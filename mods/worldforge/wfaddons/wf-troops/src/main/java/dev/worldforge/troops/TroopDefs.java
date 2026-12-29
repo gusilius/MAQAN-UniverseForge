@@ -30,7 +30,8 @@ public final class TroopDefs {
                                 String adapter, String behaviorProfile, boolean addToSquad,
                                 Map<String, Double> combatAttributes, Set<String> abilities,
                                 Map<String, String> equipment, Map<String, List<EnchantmentProfile>> enchantments,
-                                List<EffectProfile> effects, List<LoadoutVariant> loadoutVariants) {
+                                List<EffectProfile> effects, List<LoadoutVariant> loadoutVariants,
+                                String characterProfession, Set<String> characterTraits, Map<String, Integer> characterSkills) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
@@ -339,7 +340,10 @@ public final class TroopDefs {
                 combatAttributes(raw.get("combat_attributes"), id),
                 abilitySet(raw.get("abilities"), id),
                 authoredEquipment, authoredEnchantments, effects(raw.get("effects"), id),
-                loadoutVariants(raw.get("loadout_variants"), id)));
+                loadoutVariants(raw.get("loadout_variants"), id),
+                str(raw.get("character_profession"), ""),
+                stringSet(raw.get("character_traits"), Set.of(), "character_traits", id),
+                skillRequirements(raw.get("character_skills"), id)));
     }
 
     public List<String> validateEntityProducts() {
