@@ -121,4 +121,39 @@ class FormationAssignmentTest {
         assertEquals(3, assignment.length);
         assertEquals(3, java.util.Arrays.stream(assignment).distinct().count());
     }
+    @Test
+    void frontlineRotationCanAtomicallyExchangeOnlyTheTwoCanonicalSlots() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "line", List.of("front", "reserve", "other"));
+        Squads.MemberRef front = new Squads.MemberRef(Squads.MemberKind.TROOP, "front");
+        Squads.MemberRef reserve = new Squads.MemberRef(Squads.MemberKind.TROOP, "reserve");
+        Squads.MemberRef other = new Squads.MemberRef(Squads.MemberKind.TROOP, "other");
+        int frontSlot = squads.ensureFormationSlot(squad.id, front);
+        int reserveSlot = squads.ensureFormationSlot(squad.id, reserve);
+        int otherSlot = squads.ensureFormationSlot(squad.id, other);
+
+        assertTrue(squads.swapFormationSlots(squad.id, front, reserve));
+
+        assertEquals(reserveSlot, squads.formationSlot(squad.id, front));
+        assertEquals(frontSlot, squads.formationSlot(squad.id, reserve));
+        assertEquals(otherSlot, squads.formationSlot(squad.id, other));
+        assertFalse(squads.swapFormationSlots(squad.id, front, front));
+    }
+
+    @Test
+    void frontlineRotationRejectsForeignOrTransientMembersWithoutMutatingSlots() {
+        Squads squads = new Squads();
+        Squads.Squad squad = squads.create("owner", "line", List.of("front", "reserve"));
+        Squads.MemberRef front = new Squads.MemberRef(Squads.MemberKind.TROOP, "front");
+        Squads.MemberRef reserve = new Squads.MemberRef(Squads.MemberKind.TROOP, "reserve");
+        Squads.MemberRef foreign = new Squads.MemberRef(Squads.MemberKind.TROOP, "foreign");
+        int frontSlot = squads.ensureFormationSlot(squad.id, front);
+        int reserveSlot = squads.ensureFormationSlot(squad.id, reserve);
+
+        assertFalse(squads.swapFormationSlots(squad.id, front, foreign));
+        assertEquals(frontSlot, squads.formationSlot(squad.id, front));
+        assertEquals(reserveSlot, squads.formationSlot(squad.id, reserve));
+    }
+
+
 }
