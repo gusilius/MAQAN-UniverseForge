@@ -208,6 +208,7 @@ public class PeopleMod {
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(new PlayerInventoryBridge());
         MinecraftForge.EVENT_BUS.register(new CharacterInventoryEvents());
+        MinecraftForge.EVENT_BUS.register(new NpcDefenseEvents());
         MinecraftForge.EVENT_BUS.register(new RuntimeStressLab());
         MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreModMobCharacterAttributes);
         MinecraftForge.EVENT_BUS.addListener(PeopleMod::restoreExternalMobAbilityState);
