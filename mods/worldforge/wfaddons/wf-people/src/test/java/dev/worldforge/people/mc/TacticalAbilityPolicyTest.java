@@ -99,6 +99,14 @@ class TacticalAbilityPolicyTest {
                 TacticalAbilityPolicy.Role.SUPPORT, noTarget, "HOLD"));
     }
 
+
+    @Test
+    void rotatedFrontlineCasualtyGetsHealingPriorityOnlyInsideItsOwnSquad() {
+        assertTrue(TacticalAbilityPolicy.prioritizeRotatedPatient(true, true));
+        assertFalse(TacticalAbilityPolicy.prioritizeRotatedPatient(true, false));
+        assertFalse(TacticalAbilityPolicy.prioritizeRotatedPatient(false, true));
+    }
+
     @Test
     void areaAttacksAreRejectedWhenAllyOrCasterIsInsideArea() {
         assertTrue(TacticalAbilityPolicy.areaAttackSafe(0, false));
