@@ -169,7 +169,7 @@ public final class ExternalAbilityBridge {
         // authored NPCs may only have this projection; accept it without requiring a
         // second, independently maintained assignment list.
         if (raw.isBlank()) raw = mob.getPersistentData().getString("wf_people_character_abilities");
-        LivingEntity target = mob.getTarget();
+        LivingEntity hostileTarget = mob.getTarget();
         // A restored cast may not have an ACTIVE_CASTS entry: adapter-owned state is authoritative.
         // Advance it before target/assignment checks so a cast can finish after its target dies,
         // moves out of range, or the NPC's assignment list changes during chunk reload.
@@ -192,9 +192,6 @@ public final class ExternalAbilityBridge {
         }
         if (activeCast) ACTIVE_CASTS.remove(mob.getUUID());
         if (raw.isBlank()) return;
-        if (target == null || !target.isAlive() || target.level() != mob.level()
-                || !mob.canAttack(target) || !mob.hasLineOfSight(target)
-                || mob.distanceToSqr(target) > 32.0D * 32.0D) return;
 
         String tacticalOrder = mob.getPersistentData().getString("wf_troops_tactical_order");
         for (String id : assignedIds(raw, null)) {
@@ -211,17 +208,31 @@ public final class ExternalAbilityBridge {
                     if (mob.isAlliedTo(nearby)) nearbyAllies++;
                     else if (mob.canAttack(nearby)) nearbyEnemies++;
                 }
+
+                LivingEntity actionTarget = switch (kind) {
+                    case OFFENSIVE, CONTROL -> hostileTarget != null && hostileTarget.isAlive()
+                            && hostileTarget.level() == mob.level() && mob.canAttack(hostileTarget)
+                            && mob.hasLineOfSight(hostileTarget) ? hostileTarget : null;
+                    case HEALING -> mob.level().getEntitiesOfClass(LivingEntity.class,
+                                    mob.getBoundingBox().inflate(range), entity -> entity.isAlive()
+                                            && (entity == mob || mob.isAlliedTo(entity))
+                                            && entity.getHealth() < entity.getMaxHealth() * 0.80D)
+                            .stream().min(Comparator.comparingDouble(entity ->
+                                    entity.getHealth() / Math.max(1.0D, entity.getMaxHealth())))
+                            .orElse(null);
+                    case DEFENSIVE, SUPPORT -> mob;
+                };
+                double actionDistance = actionTarget == null ? Double.MAX_VALUE : mob.distanceTo(actionTarget);
                 boolean areaWouldHitAlly = adapter.isAreaAbility(id)
                         && mob.level().getEntitiesOfClass(LivingEntity.class,
                         mob.getBoundingBox().inflate(range), entity -> entity != mob && entity.isAlive()
                                 && mob.isAlliedTo(entity)).size() > 0;
                 TacticalAbilityPolicy.Context context = new TacticalAbilityPolicy.Context(
                         mob.getHealth() / Math.max(1.0D, mob.getMaxHealth()), nearbyEnemies, nearbyAllies,
-                        target == null ? Double.MAX_VALUE : mob.distanceTo(target), range,
-                        target != null && target.isAlive(), areaWouldHitAlly);
+                        actionDistance, range, actionTarget != null, areaWouldHitAlly);
                 if (!TacticalAbilityPolicy.shouldUse(kind, TacticalAbilityPolicy.Role.UNKNOWN,
                         context, tacticalOrder)) continue;
-                if (adapter.tick(mob, target, id)) {
+                if (adapter.tick(mob, actionTarget, id)) {
                     if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
                     break;
                 }
