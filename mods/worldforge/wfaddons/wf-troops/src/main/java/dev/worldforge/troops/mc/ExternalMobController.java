@@ -482,6 +482,34 @@ public final class ExternalMobController {
         }
     }
 
+    private static final String COMBAT_ANCHOR = "combat_anchor";
+    private static final String COMBAT_ANCHOR_GENERATION = "combat_anchor_generation";
+
+    /** Freeze the member's assigned formation post for the lifetime of this attack order. */
+    private static void updateCombatAnchor(Mob mob, Squads.Order order, long generation) {
+        CompoundTag root = mob.getPersistentData().getCompound(ROOT);
+        if (order == null || order.kind() != Squads.Kind.ATTACK) {
+            root.remove(COMBAT_ANCHOR);
+            root.remove(COMBAT_ANCHOR_GENERATION);
+            mob.getPersistentData().put(ROOT, root);
+            return;
+        }
+        if (root.contains(COMBAT_ANCHOR)
+                && root.getLong(COMBAT_ANCHOR_GENERATION) == generation) return;
+        CompoundTag anchor = new CompoundTag();
+        if (root.contains(FORMATION_TARGET)) {
+            CompoundTag slot = root.getCompound(FORMATION_TARGET);
+            anchor.putDouble("x", slot.getDouble("x"));
+            anchor.putDouble("z", slot.getDouble("z"));
+        } else {
+            anchor.putDouble("x", mob.getX());
+            anchor.putDouble("z", mob.getZ());
+        }
+        root.put(COMBAT_ANCHOR, anchor);
+        root.putLong(COMBAT_ANCHOR_GENERATION, generation);
+        mob.getPersistentData().put(ROOT, root);
+    }
+
     private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
         mob.getPersistentData().putString("wf_troops_tactical_order",
                 order == null ? "" : order.kind().name());
@@ -489,6 +517,8 @@ public final class ExternalMobController {
                 mob.getPersistentData().getLong("wf_troops_tactical_order_generation") + 1L);
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
+        updateCombatAnchor(mob, order,
+                mob.getPersistentData().getLong("wf_troops_tactical_order_generation"));
         if (order.kind() == Squads.Kind.STOP) {
             mob.getPersistentData().putString("wf_troops_tactical_order", "STOP");
             data.remove(DIRECT_ORDER);
@@ -966,6 +996,8 @@ public final class ExternalMobController {
             return new CommandLease(movement, targeting);
         });
         var data = mob.getPersistentData().getCompound(ROOT);
+        updateCombatAnchor(mob, order, squad.orderGeneration());
+        data = mob.getPersistentData().getCompound(ROOT);
         lease.movement().update(order, data.getString(ROLE), squad.owner);
         lease.targeting().update(order);
     }
