@@ -1,6 +1,7 @@
 package dev.worldforge.troops.mc.client;
 
 import dev.worldforge.people.CharacterAbilityCatalog;
+import dev.worldforge.people.mc.ExternalAbilityBridge;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -79,8 +80,11 @@ public final class AbilityCatalogScreen extends Screen {
             CharacterAbilityCatalog.Definition ability = abilities.get(index);
             row.visible = true;
             row.active = true;
+            boolean executable = ExternalAbilityBridge.canExecute(ability.id());
             String marker = selected.contains(ability.id()) ? "✓ " : "+ ";
-            String label = marker + ability.id() + " · " + ability.name() + " [" + ability.category() + "]";
+            String state = executable ? "ГОТОВО" : "НЕТ ИСПОЛНИТЕЛЯ";
+            String label = marker + ability.id() + " · " + ability.name() + " [" + ability.category()
+                    + "] · " + state;
             row.setMessage(Component.literal(font.plainSubstrByWidth(label, 370)));
         }
     }
@@ -89,8 +93,10 @@ public final class AbilityCatalogScreen extends Screen {
         renderBackground(graphics);
         graphics.drawCenteredString(font, "КАТАЛОГ УСТАНОВЛЕННЫХ И ВСТРОЕННЫХ СПОСОБНОСТЕЙ",
                 width / 2, Math.max(24, height / 7 - 18), 0xE8C878);
-        graphics.drawCenteredString(font, "Выбрано: " + selected.size() + " · Всего доступно: " + abilities.size()
-                        + " · Страница " + (page + 1) + "/" + Math.max(1, (abilities.size() + PAGE_SIZE - 1) / PAGE_SIZE),
+        long executableCount = abilities.stream().filter(a -> ExternalAbilityBridge.canExecute(a.id())).count();
+        graphics.drawCenteredString(font, "Выбрано: " + selected.size() + " · Исполняемых: " + executableCount
+                        + "/" + abilities.size() + " · Страница " + (page + 1) + "/"
+                        + Math.max(1, (abilities.size() + PAGE_SIZE - 1) / PAGE_SIZE),
                 width / 2, Math.max(38, height / 7 - 3), 0xC8D8E8);
         if (abilities.isEmpty()) graphics.drawCenteredString(font,
                 "Каталог пуст: проверьте загрузку wf-people и установленных модов.", width / 2, height / 2, 0xFF9999);
