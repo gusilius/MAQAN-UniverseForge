@@ -14,6 +14,18 @@ start_log_follow() {
 stop_log_follow() {
   if [ -n "$LOG_PID" ]; then kill "$LOG_PID" 2>/dev/null || true; wait "$LOG_PID" 2>/dev/null || true; LOG_PID=""; fi
 }
+stop_server() {
+  [ -n "$SERVER_PID" ] || return 0
+  printf '%s\\n' "stop" >> "$WORK/in.txt" 2>/dev/null || true
+  for _ in $(seq 1 30); do
+    kill -0 "$SERVER_PID" 2>/dev/null || break
+    sleep 1
+  done
+  taskkill.exe //PID "$SERVER_PID" //T //F >/dev/null 2>&1 || true
+  kill "$SERVER_PID" 2>/dev/null || true
+  wait "$SERVER_PID" 2>/dev/null || true
+  SERVER_PID=""
+}
 start_server() {
   # Git Bash on Windows may close coprocess file descriptors before the
   # background Java process inherits them. Use a normal pipeline instead;
@@ -25,16 +37,7 @@ start_server() {
   start_log_follow
 }
 cleanup() {
-  if [ -n "$SERVER_PID" ]; then
-    printf '%s\n' "stop" >> "$WORK/in.txt" 2>/dev/null || true
-    for _ in $(seq 1 30); do
-      kill -0 "$SERVER_PID" 2>/dev/null || break
-      sleep 2
-    done
-    taskkill.exe //PID "$SERVER_PID" //T //F >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-    SERVER_PID=""
-  fi
+  stop_server
   stop_log_follow
   if [ -f "$WORK/server.log" ]; then
     echo "--- Forge server log tail ---"
@@ -98,9 +101,7 @@ for _ in $(seq 1 60); do
   kill -0 "$SERVER_PID" 2>/dev/null || break
   sleep 1
 done
-wait "$SERVER_PID" 2>/dev/null || true
-SERVER_PID=""
-stop_input_pump
+  stop_server
 python -c "import json; from pathlib import Path; p=Path('world/worldforge/wf_world_geography.json'); d=json.loads(p.read_text(encoding='utf-8')); regions=d.get('regions',[]); cells=sum(len(r.get('cells',[])) for r in regions); assert d.get('schema_version')==1 and regions and cells>0, (p, d.get('schema_version'), len(regions), cells); print(f'VANILLA_GEOGRAPHY_CACHE_PERSIST=PASS regions={len(regions)} samples={cells}')"
 : > in.txt
 : > server.log
@@ -122,8 +123,6 @@ if ! grep -aqE 'Vanilla geography: regions=[1-9][0-9]*, samples=[1-9][0-9]*' ser
 fi
 printf '%s\n' "stop" >> in.txt
 for _ in $(seq 1 60); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 1; done
-wait "$SERVER_PID" 2>/dev/null || true
-SERVER_PID=""
-stop_input_pump
+  stop_server
 echo "VANILLA_GEOGRAPHY_CACHE_RELOAD=PASS"
 echo "WINDOWS_FORGE_ADDON_SMOKE=PASS"
