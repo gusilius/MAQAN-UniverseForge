@@ -720,15 +720,14 @@ public class WFNpc extends PathfinderMob {
         protected void checkAndPerformAttack(LivingEntity target, double distanceToTargetSqr) {
             if (npc.level().isClientSide || target == null || !target.isAlive()) return;
             if (npc.holdPosition || npc.guardOrder) return;
-            if (!npc.hasLineOfSight(target) || distanceToTargetSqr > getAttackReachSqr(target)) return;
 
-            // Continue an already-running Epic Fight combo every tick; otherwise start
-            // only when vanilla's attack cooldown is ready. This keeps combo timing without
-            // allowing the vanilla hit to run in parallel with Epic Fight damage.
+            // An active Epic Fight animation/series must advance even if the target
+            // briefly leaves melee reach; otherwise its animation state can stall.
             if (EpicFightIntegration.isMaqanCombatActive(npc)) {
                 EpicFightIntegration.tickMaqanCombat(npc);
                 return;
             }
+            if (!npc.hasLineOfSight(target) || distanceToTargetSqr > getAttackReachSqr(target)) return;
             if (getTicksUntilNextAttack() > 0) return;
             if (EpicFightIntegration.tickMaqanCombat(npc)) {
                 resetAttackCooldown();
