@@ -74,7 +74,15 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     @Override
     public boolean tick(Mob mob, LivingEntity target, String abilityId) {
         ActiveCast active = ACTIVE.get(mob.getUUID());
-        if (active != null) return advance(mob, active);
+        String tacticalOrder = mob.getPersistentData().getString("wf_troops_tactical_order");
+        if (active != null) {
+            if (!TacticalAbilityPolicy.mayContinueOffensiveCast(tacticalOrder)) {
+                cancelForTacticalOrder(mob, active);
+                return true;
+            }
+            return advance(mob, active);
+        }
+        if (!TacticalAbilityPolicy.mayStartOffensiveCast(tacticalOrder)) return false;
         if (target == null || !target.isAlive() || target.level() != mob.level()
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)) return false;
 
@@ -128,6 +136,19 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                     abilityId, failure.toString());
             return false;
         }
+    }
+
+    /** Cancels an offensive cast when the canonical RTS order changes to a non-attacking stance. */
+    private void cancelForTacticalOrder(Mob mob, ActiveCast active) {
+        ACTIVE.remove(mob.getUUID(), active);
+        mob.getPersistentData().remove(PENDING_CAST_TAG);
+        try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
+        catch (ReflectiveOperationException | RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not cancel spell after tactical order change for {0}: {1}",
+                    mob.getUUID(), failure.toString());
+        }
+        if (shouldRefundReservedMana(active.effectCommitted()))
+            refundInterruptedCast(mob, active.reservedMana());
     }
 
     private boolean advance(Mob mob, ActiveCast active) {
