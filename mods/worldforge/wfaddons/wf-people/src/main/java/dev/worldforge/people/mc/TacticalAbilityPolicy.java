@@ -131,6 +131,12 @@ final class TacticalAbilityPolicy {
                 && distance <= Math.min(40.0D, effectiveRange + 6.0D);
     }
 
+    /** A blocked direct corridor is acceptable when navigation has a reachable detour. */
+    static boolean shouldUseHealingDetour(boolean pathReachable, boolean threatened,
+                                          boolean sameSquad) {
+        return pathReachable && !threatened && sameSquad;
+    }
+
     /** A rotated same-squad frontline casualty outranks ordinary wounded allies. */
     static boolean prioritizeRotatedPatient(boolean woundedRotation, boolean sameSquad) {
         return woundedRotation && sameSquad;
