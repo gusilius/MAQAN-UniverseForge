@@ -707,11 +707,13 @@ public class WFNpc extends PathfinderMob {
         }
 
         @Override public boolean canUse() {
-            return (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canUse();
+            return !npc.holdPosition && !npc.guardOrder
+                    && (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canUse();
         }
 
         @Override public boolean canContinueToUse() {
-            return (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canContinueToUse();
+            return !npc.holdPosition && !npc.guardOrder
+                    && (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canContinueToUse();
         }
 
         @Override
