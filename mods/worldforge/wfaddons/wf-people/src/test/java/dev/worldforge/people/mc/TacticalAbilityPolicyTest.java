@@ -107,6 +107,16 @@ class TacticalAbilityPolicyTest {
         assertFalse(TacticalAbilityPolicy.prioritizeRotatedPatient(false, true));
     }
 
+
+    @Test
+    void healerApproachIsSquadBoundShortRangeAndAvoidsActiveThreats() {
+        assertTrue(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(20.0D, 6.0D, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, false, false));
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(5.0D, 6.0D, true, false));
+    }
+
     @Test
     void areaAttacksAreRejectedWhenAllyOrCasterIsInsideArea() {
         assertTrue(TacticalAbilityPolicy.areaAttackSafe(0, false));
