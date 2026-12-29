@@ -60,7 +60,7 @@ public final class EpicFightIntegration {
             // Only the MAQAN-owned entity receives this conservative generic patch.
             // External mobs are inspected at runtime and use Epic Fight only when their
             // source mod (or another compatibility addon) already registered a patch.
-            Supplier<?> managedMobProvider = () -> {
+            java.util.function.Function managedMobProvider = entity -> (Supplier) () -> {
                 try {
                     return constructor.newInstance();
                 } catch (ReflectiveOperationException failure) {
