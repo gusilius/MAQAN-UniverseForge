@@ -502,6 +502,27 @@ public final class ExternalMobController {
         mob.getPersistentData().put(ROOT, data);
     }
 
+
+    /** Player-facing per-mob toggle; AUTO is the default, OFF disables auto-retreat, MANUAL waits for an explicit request. */
+    public static void setWoundedRetreatMode(Mob mob, String mode) {
+        if (mob == null || mob.level().isClientSide) return;
+        var parsed = dev.worldforge.troops.FormationFrontlinePolicy.woundedRetreatMode(mode);
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        data.putString("wounded_retreat_mode", parsed.name());
+        if (parsed != dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.MANUAL)
+            data.putBoolean("wounded_retreat_manual_request", false);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
+    /** Manual retreat request for the selected participant; false cancels a pending request. */
+    public static void requestWoundedRetreat(Mob mob, boolean retreat) {
+        if (mob == null || mob.level().isClientSide) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        data.putString("wounded_retreat_mode", "MANUAL");
+        data.putBoolean("wounded_retreat_manual_request", retreat);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
     private static final String COMBAT_ANCHOR = "combat_anchor";
     private static final String COMBAT_ANCHOR_GENERATION = "combat_anchor_generation";
 
@@ -1291,6 +1312,78 @@ public final class ExternalMobController {
             setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
         }
 
+
+        /**
+         * Retreat one critically wounded frontline member behind its own line.
+         * The strategic ATTACK order and target remain intact; this is a local movement
+         * lease, not a squad-wide RETREAT command.
+         */
+        private boolean tickWoundedFrontlineRetreat() {
+            CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            var mode = dev.worldforge.troops.FormationFrontlinePolicy.woundedRetreatMode(
+                    state.getString("wounded_retreat_mode"));
+            boolean active = state.getBoolean("wounded_retreat_active");
+            double health = mob.getMaxHealth() > 0.0F ? mob.getHealth() / mob.getMaxHealth() : 1.0D;
+            if (active && health >= 0.65D) {
+                state.putBoolean("wounded_retreat_active", false);
+                state.putBoolean("wounded_retreat_manual_request", false);
+                mob.getPersistentData().put(ROOT, state);
+                active = false;
+            }
+            if (active) {
+                double yaw = state.getDouble("formation_front_yaw");
+                double radians = Math.toRadians(yaw);
+                double x = state.getDouble("formation_center_x") + Math.sin(radians) * 3.5D;
+                double z = state.getDouble("formation_center_z") - Math.cos(radians) * 3.5D;
+                if (repathDelay > 0) repathDelay--;
+                if (repathDelay == 0) {
+                    repathDelay = 8;
+                    requestNavigation(x, mob.getY(), z, Math.max(0.75D, movementSpeed() * 0.9D), null);
+                }
+                mob.getLookControl().setLookAt(x, mob.getY(), z);
+                return true;
+            }
+            if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.OFF
+                    || dev.worldforge.troops.FormationFrontlinePolicy.isRearSupportRole(role)) return false;
+            boolean manual = mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.MANUAL
+                    && state.getBoolean("wounded_retreat_manual_request");
+            if (!manual && mode != dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO)
+                return false;
+            boolean reserveAvailable = false;
+            boolean anotherRotating = false;
+            String squadId = state.getString(SQUAD);
+            Squads.Squad squad = squadId.isBlank() ? null : TroopsMod.SQUADS.get(squadId);
+            if (squad != null && mob.level() instanceof net.minecraft.server.level.ServerLevel level) {
+                for (String raw : squad.recipientEntities.values()) {
+                    UUID id = parseUuid(raw);
+                    if (id.equals(mob.getUUID())) continue;
+                    Entity entity = level.getEntity(id);
+                    if (!(entity instanceof Mob ally) || !ally.isAlive()) continue;
+                    CompoundTag allyState = ally.getPersistentData().getCompound(ROOT);
+                    if (allyState.getBoolean("wounded_retreat_active")
+                            && ally.distanceToSqr(mob) <= 25.0D) anotherRotating = true;
+                    double allyHealth = ally.getMaxHealth() > 0.0F
+                            ? ally.getHealth() / ally.getMaxHealth() : 0.0D;
+                    double dx = ally.getX() - mob.getX(), dz = ally.getZ() - mob.getZ();
+                    double yaw = state.getDouble("formation_front_yaw");
+                    double radians = Math.toRadians(yaw);
+                    double forward = dx * -Math.sin(radians) + dz * Math.cos(radians);
+                    if (forward < -0.75D && allyHealth >= 0.55D) reserveAvailable = true;
+                }
+            }
+            boolean auto = mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO
+                    && dev.worldforge.troops.FormationFrontlinePolicy.shouldAutoRotate(
+                            health, 0.25D, true, reserveAvailable, anotherRotating);
+            if (!manual && !auto) return false;
+            if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO
+                    && (squad == null || !reserveAvailable || anotherRotating)) return false;
+            state.putBoolean("wounded_retreat_active", true);
+            state.putBoolean("wounded_retreat_manual_request", false);
+            mob.getPersistentData().put(ROOT, state);
+            stopCommandNavigation();
+            return true;
+        }
+
         private void update(Squads.Order next, String assignedRole, String assignedOwner) {
             String normalizedRole = normalizeRole(assignedRole);
             String normalizedOwner = assignedOwner == null ? "" : assignedOwner;
@@ -1512,6 +1605,8 @@ public final class ExternalMobController {
                         stopCommandNavigation();
                         return;
                     }
+
+                    if (tickWoundedFrontlineRetreat()) break;
                     // An ATTACK order is a local engagement around the member's
                     // frozen formation post. The squad owns strategic movement; this goal
                     // only permits a short tactical excursion and then reforms the member.
