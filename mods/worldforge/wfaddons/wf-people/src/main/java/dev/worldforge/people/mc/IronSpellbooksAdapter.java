@@ -153,6 +153,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             } else {
                 if ("CONTINUOUS".equals(active.castType()) && (remaining + 1) % 10 == 0) {
                     performCast(mob, spell, active.level(), magicData);
+                    effectCommitted = true;
                     ACTIVE.put(mob.getUUID(), active.withCommittedEffect(nextTick));
                 } else {
                     ACTIVE.put(mob.getUUID(), active.withTick(nextTick));
@@ -164,8 +165,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
             catch (ReflectiveOperationException | RuntimeException ignored) {}
             if (shouldRefundReservedMana(effectCommitted))
-                if (shouldRefundReservedMana(active.effectCommitted()))
-            refundInterruptedCast(mob, active.reservedMana());
+                refundInterruptedCast(mob, active.reservedMana());
             LOGGER.log(System.Logger.Level.WARNING, "Iron's spell tick failed for mob {0}: {1}",
                     mob.getUUID(), failure.toString());
             return false;
@@ -250,8 +250,9 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
         if (active == null) return;
         try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
         catch (ReflectiveOperationException | RuntimeException ignored) {}
-        // Chunk unload/dimension transfer before onCast must not permanently consume mana.
-        // The refund is bounded by the NPC's configured mana maximum and is persisted in NBT.
-        refundInterruptedCast(mob, active.reservedMana());
+        // A committed effect has already consumed its cost. Only an interrupted pre-effect cast
+        // may refund its reservation; this prevents free continuous spell pulses on chunk unload.
+        if (shouldRefundReservedMana(active.effectCommitted()))
+            refundInterruptedCast(mob, active.reservedMana());
     }
 }
