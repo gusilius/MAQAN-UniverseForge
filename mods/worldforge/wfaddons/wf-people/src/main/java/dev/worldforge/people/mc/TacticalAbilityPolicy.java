@@ -22,7 +22,41 @@ final class TacticalAbilityPolicy {
         }
     }
 
+    enum CombatAction { HEAL, DEFEND, DODGE, SPELL, RANGED, MELEE, HOLD }
+
     private TacticalAbilityPolicy() {}
+
+    /**
+     * Deterministic shared combat choice. This is a policy decision only; the owning
+     * Epic Fight/weapon/spell adapter must confirm that its action is actually executable.
+     */
+    static CombatAction chooseCombatAction(Role role, Context context, String order,
+                                           boolean canHeal, boolean canDefend, boolean canDodge,
+                                           boolean canCast, boolean hasRangedWeapon, boolean hasMeleeWeapon) {
+        if (context == null) return CombatAction.HOLD;
+        boolean threatened = context.nearbyEnemies() > 0;
+        boolean injured = context.healthFraction() < 0.65D;
+        boolean outnumbered = context.nearbyEnemies() > context.nearbyAllies();
+        String normalized = normalize(order == null ? "" : order);
+
+        if (canHeal && injured && (role == Role.SUPPORT || role == Role.MAGE || role == Role.UNKNOWN)
+                && mayUse(Kind.HEALING, order)) return CombatAction.HEAL;
+        if (canDefend && (injured || outnumbered) && mayUse(Kind.DEFENSIVE, order))
+            return CombatAction.DEFEND;
+        if ((normalized.equals("RETREAT") || normalized.equals("MOVE") || normalized.equals("STOP"))
+                && canDodge) return CombatAction.DODGE;
+        if (!threatened || !context.targetValid()) return CombatAction.HOLD;
+
+        boolean offensiveAllowed = mayUse(Kind.OFFENSIVE, order);
+        if (offensiveAllowed && canCast && context.distanceToTarget() <= context.effectiveRange()
+                && !context.areaWouldHitAlly()
+                && (role == Role.MAGE || context.distanceToTarget() > 4.0D))
+            return CombatAction.SPELL;
+        if (offensiveAllowed && hasRangedWeapon && context.distanceToTarget() > 4.0D)
+            return CombatAction.RANGED;
+        if (offensiveAllowed && hasMeleeWeapon) return CombatAction.MELEE;
+        return CombatAction.HOLD;
+    }
 
     static boolean mayUse(Kind kind, String order) {
         if (kind == null) return false;
