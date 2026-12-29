@@ -1340,16 +1340,11 @@ public final class ExternalMobController {
                 active = false;
             }
             if (active) {
-                double yaw = state.getDouble("formation_front_yaw");
-                double radians = Math.toRadians(yaw);
-                double x = state.getDouble("formation_center_x") + Math.sin(radians) * 3.5D;
-                double z = state.getDouble("formation_center_z") - Math.cos(radians) * 3.5D;
-                if (repathDelay > 0) repathDelay--;
-                if (repathDelay == 0) {
-                    repathDelay = 8;
-                    requestNavigation(x, mob.getY(), z, Math.max(0.75D, movementSpeed() * 0.9D), null);
-                }
-                mob.getLookControl().setLookAt(x, mob.getY(), z);
+                // The pairwise slot swap has already reserved a real rear slot for this
+                // member. Move to that canonical slot instead of a guessed point behind
+                // the squad center.
+                state.putBoolean("rotation_move_pending", true);
+                mob.getPersistentData().put(ROOT, state);
                 return true;
             }
             if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.OFF
@@ -1358,41 +1353,116 @@ public final class ExternalMobController {
                     && state.getBoolean("wounded_retreat_manual_request");
             if (!manual && mode != dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO)
                 return false;
-            boolean reserveAvailable = false;
             boolean anotherRotating = false;
             String squadId = state.getString(SQUAD);
             Squads.Squad squad = squadId.isBlank() ? null : TroopsMod.SQUADS.get(squadId);
-            // A retreat destination is formation-relative; never invent a world-origin
-            // fallback for an unassigned or transiently selected mob.
-            if (squad == null || squad.transientSelection) return false;
-            if (mob.level() instanceof net.minecraft.server.level.ServerLevel level) {
-                for (String raw : squad.recipientEntities.values()) {
-                    UUID id = parseUuid(raw);
-                    if (id.equals(mob.getUUID())) continue;
-                    Entity entity = level.getEntity(id);
-                    if (!(entity instanceof Mob ally) || !ally.isAlive()) continue;
-                    CompoundTag allyState = ally.getPersistentData().getCompound(ROOT);
-                    if (allyState.getBoolean("wounded_retreat_active")
-                            && ally.distanceToSqr(mob) <= 25.0D) anotherRotating = true;
-                    double allyHealth = ally.getMaxHealth() > 0.0F
-                            ? ally.getHealth() / ally.getMaxHealth() : 0.0D;
-                    double dx = ally.getX() - mob.getX(), dz = ally.getZ() - mob.getZ();
-                    double yaw = state.getDouble("formation_front_yaw");
-                    double radians = Math.toRadians(yaw);
-                    double forward = dx * -Math.sin(radians) + dz * Math.cos(radians);
-                    if (forward < -0.75D && allyHealth >= 0.55D) reserveAvailable = true;
+            if (squad == null || squad.transientSelection
+                    || !(mob.level() instanceof net.minecraft.server.level.ServerLevel level)) return false;
+
+            Squads.MemberRef woundedMember = null;
+            for (Map.Entry<Squads.MemberRef, String> entry : squad.recipientEntities.entrySet())
+                if (mob.getUUID().toString().equals(entry.getValue())) { woundedMember = entry.getKey(); break; }
+            if (woundedMember == null || TroopsMod.SQUADS.formationSlot(squad.id, woundedMember) < 0) return false;
+
+            Mob reserve = null;
+            Squads.MemberRef reserveMember = null;
+            double nearest = Double.POSITIVE_INFINITY;
+            double yaw = squad.yaw;
+            double radians = Math.toRadians(yaw);
+            for (Map.Entry<Squads.MemberRef, String> entry : squad.recipientEntities.entrySet()) {
+                if (entry.getKey().equals(woundedMember)) continue;
+                UUID id = parseUuid(entry.getValue());
+                if (id.equals(mob.getUUID())) continue;
+                Entity entity = level.getEntity(id);
+                if (!(entity instanceof Mob ally) || !ally.isAlive()) continue;
+                CompoundTag allyState = ally.getPersistentData().getCompound(ROOT);
+                if (allyState.getBoolean("wounded_retreat_active")
+                        || allyState.getBoolean("rotation_move_pending")) {
+                    anotherRotating = true;
+                    continue;
+                }
+                String allyRole = allyState.getString(ROLE);
+                if (dev.worldforge.troops.FormationFrontlinePolicy.isRearSupportRole(allyRole)) continue;
+                double allyHealth = ally.getMaxHealth() > 0.0F
+                        ? ally.getHealth() / ally.getMaxHealth() : 0.0D;
+                if (allyHealth < 0.55D) continue;
+                double dx = ally.getX() - mob.getX(), dz = ally.getZ() - mob.getZ();
+                double forward = dx * -Math.sin(radians) + dz * Math.cos(radians);
+                if (forward >= -0.75D) continue;
+                double distance = dx * dx + dz * dz;
+                if (distance < nearest) {
+                    nearest = distance;
+                    reserve = ally;
+                    reserveMember = entry.getKey();
                 }
             }
+            boolean reserveAvailable = reserve != null;
             boolean auto = mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO
                     && dev.worldforge.troops.FormationFrontlinePolicy.shouldAutoRotate(
                             health, 0.25D, true, reserveAvailable, anotherRotating);
-            if (!manual && !auto) return false;
-            if (mode == dev.worldforge.troops.FormationFrontlinePolicy.WoundedRetreatMode.AUTO
-                    && (!reserveAvailable || anotherRotating)) return false;
+            if ((!manual && !auto) || !reserveAvailable || anotherRotating) return false;
+
+            // Exchange the two stable canonical slots before either unit moves. Both
+            // controllers then navigate to their own newly assigned slots; all other
+            // roster members and the strategic squad order remain untouched.
+            if (!TroopsMod.SQUADS.swapFormationSlots(squad.id, woundedMember, reserveMember)) return false;
+            CompoundTag reserveState = reserve.getPersistentData().getCompound(ROOT);
+            reserveState.putBoolean("rotation_move_pending", true);
+            reserveState.putBoolean("rotation_is_replacement", true);
+            reserve.getPersistentData().put(ROOT, reserveState);
             state.putBoolean("wounded_retreat_active", true);
             state.putBoolean("wounded_retreat_manual_request", false);
+            state.putBoolean("rotation_move_pending", true);
             mob.getPersistentData().put(ROOT, state);
             stopCommandNavigation();
+            return true;
+        }
+
+
+        /** Move a participant to the slot currently assigned to its stable roster identity. */
+        private boolean tickRotationMovement() {
+            CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            boolean pending = state.getBoolean("rotation_move_pending");
+            boolean woundedHolding = state.getBoolean("wounded_retreat_active");
+            if (!pending && !woundedHolding) return false;
+            String squadId = state.getString(SQUAD);
+            Squads.Squad squad = squadId.isBlank() ? null : TroopsMod.SQUADS.get(squadId);
+            if (squad == null || squad.transientSelection
+                    || !(mob.level() instanceof net.minecraft.server.level.ServerLevel)) {
+                state.putBoolean("rotation_move_pending", false);
+                state.putBoolean("wounded_retreat_active", false);
+                mob.getPersistentData().put(ROOT, state);
+                return false;
+            }
+            Squads.MemberRef member = null;
+            for (Map.Entry<Squads.MemberRef, String> entry : squad.recipientEntities.entrySet())
+                if (mob.getUUID().toString().equals(entry.getValue())) { member = entry.getKey(); break; }
+            int slot = member == null ? -1 : TroopsMod.SQUADS.formationSlot(squad.id, member);
+            if (slot < 0) {
+                state.putBoolean("rotation_move_pending", false);
+                state.putBoolean("wounded_retreat_active", false);
+                mob.getPersistentData().put(ROOT, state);
+                return false;
+            }
+            List<Formations.Slot> local = Formations.slots(
+                    squad.formation, squad.roster.size(), squad.formationSpacing, squad.formationColumns);
+            if (slot >= local.size()) return true;
+            List<double[]> world = Formations.place(local, squad.cx, squad.cz, squad.yaw);
+            double[] destination = world.get(slot);
+            double distance = mob.distanceToSqr(destination[0], mob.getY(), destination[1]);
+            if (distance <= 2.25D) {
+                state.putBoolean("rotation_move_pending", false);
+                mob.getPersistentData().put(ROOT, state);
+                stopCommandNavigation();
+                return woundedHolding && mob.getHealth() / Math.max(1.0F, mob.getMaxHealth()) < 0.65D;
+            }
+            if (repathDelay > 0) repathDelay--;
+            if (repathDelay == 0) {
+                repathDelay = 8;
+                requestNavigation(destination[0], mob.getY(), destination[1],
+                        Math.max(0.75D, movementSpeed() * 0.9D), null);
+            }
+            mob.getLookControl().setLookAt(destination[0], mob.getY(), destination[1]);
             return true;
         }
 
@@ -1558,6 +1628,7 @@ public final class ExternalMobController {
                 stopCommandNavigation();
                 return;
             }
+            if (tickRotationMovement()) return;
             if (recoveryCooldown > 0) recoveryCooldown--;
             if (active.kind() == Squads.Kind.MOVE || active.kind() == Squads.Kind.REFORM
                     || active.kind() == Squads.Kind.RETREAT || active.kind() == Squads.Kind.PATROL
