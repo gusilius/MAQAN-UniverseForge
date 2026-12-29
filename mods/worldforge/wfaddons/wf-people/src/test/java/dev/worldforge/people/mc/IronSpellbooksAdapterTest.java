@@ -13,6 +13,12 @@ class IronSpellbooksAdapterTest {
     }
 
     @Test
+    void committedSpellEffectMustNotRefundReservedMana() {
+        assertFalse(IronSpellbooksAdapter.shouldRefundReservedMana(true));
+        assertTrue(IronSpellbooksAdapter.shouldRefundReservedMana(false));
+    }
+
+    @Test
     void invalidManaStateCannotCreateMana() {
         assertEquals(0.0D, IronSpellbooksAdapter.refundedMana(10.0D, 0.0D, 20));
         assertEquals(0.0D, IronSpellbooksAdapter.refundedMana(Double.NaN, 100.0D, 20));
