@@ -973,7 +973,7 @@ public class TroopsMod {
      * recovery key: an existing authority binding is recovered before allocating anything,
      * and a persisted global ID is never silently replaced when its partition is unavailable.
      */
-    private static boolean ensureProductionCharacter(Mob mob, String productName) {
+    private static boolean ensureProductionCharacter(Mob mob, TroopDefs.EntityProduct product) {
         if (mob == null || mob.level().isClientSide || !ModList.get().isLoaded("wf_people")) return false;
         var authority = PeopleMod.authority();
         if (authority == null || !PeopleMod.identityPartitionsReady()) return false;
@@ -1020,7 +1020,8 @@ public class TroopsMod {
         if (registry == null) registry = PeopleMod.worldRegistry();
         if (registry == null) return false;
         String typeId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()));
-        String label = productName == null || productName.isBlank() ? typeId : productName.trim();
+        String productName = product == null ? "" : product.name();
+        String label = productName.isBlank() ? typeId : productName.trim();
         String suffix = entityUuid.substring(0, 8);
         dev.worldforge.people.Character created;
         try {
@@ -1037,7 +1038,42 @@ public class TroopsMod {
             return false;
         }
         data.putString("wf_character_global_id", created.globalId);
-        return true;
+        return applyProductionCharacterProfile(created.globalId, product);
+
+    }
+
+    private static boolean applyProductionCharacterProfile(String globalId, TroopDefs.EntityProduct product) {
+        if (product == null) return true;
+        String signature = product.id() + "|" + product.characterProfession() + "|"
+                + product.characterTraits().stream().sorted().toList() + "|" + new TreeMap<>(product.characterSkills());
+        var authority = PeopleMod.authority();
+        var lease = authority == null ? null : authority.acquireGlobal(globalId);
+        if (lease == null) return false;
+        try {
+            var character = lease.get();
+            var data = character.props;
+            if (signature.equals(data.get("production.character_profile"))) return true;
+            try (var ignored = CharacterRegistry.beginMutationBatch()) {
+                for (String trait : product.characterTraits())
+                    if (!CharacterStats.traits(character).contains(trait)) CharacterStats.addTrait(character, trait);
+                for (var skill : product.characterSkills().entrySet())
+                    PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
+                if (!product.characterProfession().isBlank()) {
+                    if (PeopleMod.PROFESSIONS == null || PeopleMod.PROFESSIONS.get(product.characterProfession()) == null)
+                        throw new IllegalArgumentException("Unknown Character profession: " + product.characterProfession());
+                    PopulationSimulation.assignProfession(character, PeopleMod.PROFESSIONS,
+                            product.characterProfession(), PeopleMod.YEAR);
+                }
+                data.put("production.character_profile", signature);
+                CharacterRegistry.recordCharacterMutation(character);
+            }
+            return true;
+        } catch (RuntimeException invalidProfile) {
+            LOGGER.error("wf_troops: invalid personal profile {} for Character {}", product.id(), globalId, invalidProfile);
+            return false;
+        } finally {
+            lease.close();
+        }
     }
 
     /** Reassigns an existing settlement Character to a physical soldier without allocating a new identity. */
@@ -2551,7 +2587,7 @@ public class TroopsMod {
         mob.getPersistentData().putString("wf_production_owner",order.ownerId());
         mob.getPersistentData().putString("wf_production_building",order.buildingId());
         if (ModList.get().isLoaded("wf_people")) {
-            if (!ensureProductionCharacter(mob, product.name())) {
+            if (!ensureProductionCharacter(mob, product)) {
                 LOGGER.error("wf_troops: production {} could not bind canonical Character to entity {}",
                         order.id(), mob.getUUID());
                 return false;
