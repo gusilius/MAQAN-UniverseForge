@@ -482,6 +482,26 @@ public final class ExternalMobController {
         }
     }
 
+
+    /** Explicit tactical override. AUTO restores distance/ammunition-based switching. */
+    public static void setCombatMode(Mob mob, String mode) {
+        if (mob == null || mob.level().isClientSide) return;
+        dev.worldforge.troops.FormationFrontlinePolicy.CombatMode parsed =
+                dev.worldforge.troops.FormationFrontlinePolicy.combatMode(mode);
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        data.putString("combat_mode", parsed.name());
+        mob.getPersistentData().put(ROOT, data);
+    }
+
+    /** Adapter hook for entities with a real finite ammunition inventory. */
+    public static void setRangedAmmoRemaining(Mob mob, int remaining) {
+        if (mob == null || mob.level().isClientSide) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        data.putInt("ranged_ammo_remaining", Math.max(0, remaining));
+        data.putBoolean("ranged_ammo_tracked", true);
+        mob.getPersistentData().put(ROOT, data);
+    }
+
     private static final String COMBAT_ANCHOR = "combat_anchor";
     private static final String COMBAT_ANCHOR_GENERATION = "combat_anchor_generation";
 
@@ -1523,9 +1543,16 @@ public final class ExternalMobController {
                     }
                     boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
                     double meleeReach = mob.getBbWidth() + living.getBbWidth() + 1.0;
+                    CompoundTag combatState = mob.getPersistentData().getCompound(ROOT);
+                    var combatMode = dev.worldforge.troops.FormationFrontlinePolicy.combatMode(
+                            combatState.getString("combat_mode"));
+                    boolean meleeFallback = dev.worldforge.troops.FormationFrontlinePolicy.shouldUseMelee(
+                            combatMode, ranged, mob.distanceToSqr(living), meleeReach,
+                            combatState.getBoolean("ranged_ammo_tracked"),
+                            combatState.getInt("ranged_ammo_remaining"));
                     double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
                     if (!Double.isFinite(followRange) || followRange < 4.0) followRange = 16.0;
-                    double attackRange = ranged ? Math.min(24.0, followRange) : meleeReach;
+                    double attackRange = ranged && !meleeFallback ? Math.min(24.0, followRange) : meleeReach;
                     boolean defensive = "defensive".equals(profile);
                     if (defensive) attackRange = Math.min(8.0, attackRange);
                     double distanceSq = mob.distanceToSqr(living);
@@ -1560,7 +1587,7 @@ public final class ExternalMobController {
                         if (attackCooldown-- <= 0) {
                             mob.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                             if (!executeAdaptedAttack(mob, living, 1.0F)) {
-                                if (ranged && distanceSq > meleeReach * meleeReach) {
+                                if (ranged && !meleeFallback && distanceSq > meleeReach * meleeReach) {
                                     ((net.minecraft.world.entity.monster.RangedAttackMob) mob)
                                             .performRangedAttack(living, 1.0F);
                                 } else {
