@@ -412,6 +412,32 @@ public final class Squads {
         return allocated;
     }
 
+
+    /**
+     * Atomically exchange two permanent roster members' canonical formation slots.
+     * Used by frontline rotation: the wounded member receives the reserve's rear slot
+     * and the reserve receives the wounded member's frontline slot. No roster identity,
+     * order generation, or unrelated participant slot is changed.
+     */
+    public boolean swapFormationSlots(String squadId, MemberRef first, MemberRef second) {
+        Squad squad = squads.get(squadId);
+        if (squad == null || squad.transientSelection || first == null || second == null
+                || first.equals(second) || !squad.roster.contains(first) || !squad.roster.contains(second))
+            return false;
+        normalizeFormationSlots(squadId);
+        String firstKey = formationSlotKey(first);
+        String secondKey = formationSlotKey(second);
+        Integer firstSlot = squad.formationSlots.get(firstKey);
+        Integer secondSlot = squad.formationSlots.get(secondKey);
+        if (firstSlot == null || secondSlot == null || firstSlot.equals(secondSlot)
+                || firstSlot < 0 || secondSlot < 0 || firstSlot >= MAX_SIZE || secondSlot >= MAX_SIZE)
+            return false;
+        // LinkedHashMap updates preserve key order and the stable member-to-slot mapping.
+        squad.formationSlots.put(firstKey, secondSlot);
+        squad.formationSlots.put(secondKey, firstSlot);
+        return true;
+    }
+
     private static String formationSlotKey(MemberRef member) {
         return member.kind().name() + ":" + member.id();
     }
