@@ -127,6 +127,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     }
 
     private boolean advance(Mob mob, ActiveCast active) {
+        boolean effectCommitted = active.effectCommitted();
         try {
             Object spell = active.spell();
             Object magicData = active.magicData();
@@ -139,8 +140,10 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             int remaining = ((Number) call(magicData, "getCastDurationRemaining")).intValue();
             int nextTick = active.tick() + 1;
             if (remaining <= 0) {
-                if ("LONG".equals(active.castType()) || "INSTANT".equals(active.castType()))
+                if ("LONG".equals(active.castType()) || "INSTANT".equals(active.castType())) {
                     performCast(mob, spell, active.level(), magicData);
+                    effectCommitted = true;
+                }
                 complete(mob, spell, active.level(), magicData, false);
                 int cooldown = ((Number) call(spell, "getSpellCooldown")).intValue();
                 var cooldowns = mob.getPersistentData().getCompound("wf_external_ability_cooldowns");
@@ -160,7 +163,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             ACTIVE.remove(mob.getUUID());
             try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
             catch (ReflectiveOperationException | RuntimeException ignored) {}
-            if (shouldRefundReservedMana(active.effectCommitted()))
+            if (shouldRefundReservedMana(effectCommitted))
                 if (shouldRefundReservedMana(active.effectCommitted()))
             refundInterruptedCast(mob, active.reservedMana());
             LOGGER.log(System.Logger.Level.WARNING, "Iron's spell tick failed for mob {0}: {1}",
