@@ -175,35 +175,62 @@ public final class ExternalAbilityBridge {
      * Player/AI command hook. A manual assignment is sticky until the patient recovers,
      * dies, leaves the squad, or the healer is explicitly reassigned.
      */
+    private static final String HEAL_PATIENT_QUEUE = "wf_people_heal_patient_queue";
+    private static final int MAX_QUEUED_PATIENTS = 8;
+
+    /**
+     * Manual orders are queued, not overwritten. The active patient remains first;
+     * additional right-click orders are processed in order, with UUID de-duplication.
+     */
     public static boolean assignHealingPatient(Mob healer, LivingEntity patient) {
         if (healer == null || patient == null || healer.level().isClientSide
                 || patient.level() != healer.level() || !patient.isAlive()
                 || !healer.isAlliedTo(patient) || !sameArmySquad(healer, patient)
                 || patient.getHealth() >= patient.getMaxHealth() * 0.80D) return false;
-        healer.getPersistentData().putString(HEALER_ASSIGNED_PATIENT, patient.getUUID().toString());
-        healer.getPersistentData().remove(HEAL_FOLLOW_TARGET);
-        healer.getPersistentData().remove(HEAL_FOLLOW_REPATH);
+        var data = healer.getPersistentData();
+        String patientId = patient.getUUID().toString();
+        String active = data.getString(HEALER_ASSIGNED_PATIENT);
+        if (patientId.equals(active)) return true;
+        net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+        for (int i = 0; i < queue.size(); i++) if (patientId.equals(queue.getString(i))) return true;
+        if (queue.size() >= MAX_QUEUED_PATIENTS) return false;
+        queue.add(net.minecraft.nbt.StringTag.valueOf(patientId));
+        data.put(HEAL_PATIENT_QUEUE, queue);
+        data.remove(HEAL_FOLLOW_TARGET);
+        data.remove(HEAL_FOLLOW_REPATH);
         return true;
     }
 
     public static void clearHealingPatientAssignment(Mob healer) {
-        if (healer != null) healer.getPersistentData().remove(HEALER_ASSIGNED_PATIENT);
+        if (healer == null) return;
+        healer.getPersistentData().remove(HEALER_ASSIGNED_PATIENT);
+        healer.getPersistentData().remove(HEAL_PATIENT_QUEUE);
     }
 
     private static LivingEntity assignedHealingTarget(Mob healer, long now) {
-        String raw = healer.getPersistentData().getString(HEALER_ASSIGNED_PATIENT);
+        var data = healer.getPersistentData();
+        String raw = data.getString(HEALER_ASSIGNED_PATIENT);
+        net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+        while (raw.isBlank() && !queue.isEmpty()) {
+            raw = queue.getString(0);
+            queue.remove(0);
+            data.put(HEAL_PATIENT_QUEUE, queue);
+            data.putString(HEALER_ASSIGNED_PATIENT, raw);
+        }
         if (raw.isBlank()) return null;
         try {
             var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
                     ? level.getEntity(UUID.fromString(raw)) : null;
             if (!(entity instanceof LivingEntity patient) || !patient.isAlive()
                     || !sameArmySquad(healer, patient)) {
-                clearHealingPatientAssignment(healer);
+                data.remove(HEALER_ASSIGNED_PATIENT);
+                data.put(HEAL_PATIENT_QUEUE, queue);
                 return null;
             }
             if (patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
-                retainPatientAsFollowTarget(healer, patient);
-                clearHealingPatientAssignment(healer);
+                data.remove(HEALER_ASSIGNED_PATIENT);
+                data.put(HEAL_PATIENT_QUEUE, queue);
+                if (queue.isEmpty()) retainPatientAsFollowTarget(healer, patient);
                 return null;
             }
             return claimHealingTarget(healer, patient, now) ? patient : null;
