@@ -9,12 +9,21 @@ final class TacticalAbilityPolicy {
     enum Kind { OFFENSIVE, CONTROL, HEALING, DEFENSIVE, SUPPORT }
     enum Role { MELEE, RANGED, CAVALRY, SUPPORT, MAGE, SIEGE, UNKNOWN }
 
-    record Context(double healthFraction, int nearbyEnemies, int nearbyAllies,
+    record Context(double healthFraction, double targetHealthFraction,
+                   int nearbyEnemies, int nearbyAllies,
                    double distanceToTarget, double effectiveRange, boolean targetValid,
                    boolean areaWouldHitAlly) {
+        Context(double healthFraction, int nearbyEnemies, int nearbyAllies,
+                double distanceToTarget, double effectiveRange, boolean targetValid,
+                boolean areaWouldHitAlly) {
+            this(healthFraction, healthFraction, nearbyEnemies, nearbyAllies,
+                    distanceToTarget, effectiveRange, targetValid, areaWouldHitAlly);
+        }
         Context {
             healthFraction = Double.isFinite(healthFraction)
                     ? Math.max(0.0D, Math.min(1.0D, healthFraction)) : 1.0D;
+            targetHealthFraction = Double.isFinite(targetHealthFraction)
+                    ? Math.max(0.0D, Math.min(1.0D, targetHealthFraction)) : 1.0D;
             nearbyEnemies = Math.max(0, nearbyEnemies);
             nearbyAllies = Math.max(0, nearbyAllies);
             distanceToTarget = Double.isFinite(distanceToTarget) ? Math.max(0.0D, distanceToTarget) : Double.MAX_VALUE;
@@ -84,7 +93,8 @@ final class TacticalAbilityPolicy {
             return role != Role.SUPPORT || kind == Kind.CONTROL;
         }
         if (kind == Kind.HEALING)
-            return context.healthFraction() < 0.80D && (role == Role.SUPPORT || role == Role.MAGE
+            return context.targetValid() && context.targetHealthFraction() < 0.80D
+                    && (role == Role.SUPPORT || role == Role.MAGE
                     || role == Role.UNKNOWN);
         if (kind == Kind.DEFENSIVE)
             return context.healthFraction() < 0.65D || context.nearbyEnemies() > context.nearbyAllies();
