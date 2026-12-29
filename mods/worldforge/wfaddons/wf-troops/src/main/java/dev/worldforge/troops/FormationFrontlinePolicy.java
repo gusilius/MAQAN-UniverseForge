@@ -40,4 +40,30 @@ public final class FormationFrontlinePolicy {
                 + (targetZ - squadCenterZ) * forwardZ;
         return targetForward <= memberForward + clearance;
     }
+    /**
+     * True when a living formation ally physically occupies the narrow XZ corridor
+     * from a rear-line member to its target. Distances are measured in world blocks;
+     * vertical separation is deliberately ignored because ranged attacks can pass
+     * over a ground-line ally and callers may apply their own height/line-of-sight rules.
+     */
+    public static boolean allyBlocksAdvance(double memberX, double memberZ,
+                                            double targetX, double targetZ,
+                                            double allyX, double allyZ,
+                                            double corridorHalfWidth, double endClearance) {
+        if (!Double.isFinite(memberX) || !Double.isFinite(memberZ)
+                || !Double.isFinite(targetX) || !Double.isFinite(targetZ)
+                || !Double.isFinite(allyX) || !Double.isFinite(allyZ)
+                || !Double.isFinite(corridorHalfWidth) || corridorHalfWidth < 0.0D
+                || !Double.isFinite(endClearance) || endClearance < 0.0D) return false;
+        double dx = targetX - memberX;
+        double dz = targetZ - memberZ;
+        double lengthSq = dx * dx + dz * dz;
+        if (lengthSq < 1.0E-6D) return false;
+        double length = Math.sqrt(lengthSq);
+        double projection = ((allyX - memberX) * dx + (allyZ - memberZ) * dz) / length;
+        if (projection <= endClearance || projection >= length - endClearance) return false;
+        double crossTrack = Math.abs((allyX - memberX) * dz - (allyZ - memberZ) * dx) / length;
+        return crossTrack <= corridorHalfWidth;
+    }
+
 }
