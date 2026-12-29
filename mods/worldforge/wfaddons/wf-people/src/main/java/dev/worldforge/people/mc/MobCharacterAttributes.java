@@ -51,6 +51,7 @@ public final class MobCharacterAttributes {
         persistExternalAbilities(mob, learnedAbilities);
         applyEquipment(mob, character);
         applyCombatProfile(mob, combatProfile(character));
+        CombatDoctrine.project(character, mob);
     }
 
     static void apply(Mob mob, int[] stats) {
