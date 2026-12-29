@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraftforge.fml.ModList;
@@ -16,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     private static final String PREFIX = "io.redspace.ironsspellbooks.";
+    private static final String PENDING_CAST_TAG = "wf_people_iss_pending_cast";
     private static final Map<UUID, ActiveCast> ACTIVE = new ConcurrentHashMap<>();
     private static final System.Logger LOGGER = System.getLogger(IronSpellbooksAdapter.class.getName());
     private static volatile boolean discoveryLogged;
@@ -117,7 +119,9 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                     mob.level(), level, mob, magicData);
             data.putDouble("wf_people_mana", Math.max(0.0D, mana - manaCost));
             mob.lookAt(target, 30.0F, 30.0F);
-            ACTIVE.put(mob.getUUID(), new ActiveCast(spell, magicData, level, castType, 0, manaCost, false));
+            ActiveCast started = new ActiveCast(spell, magicData, level, castType, 0, manaCost, false);
+            ACTIVE.put(mob.getUUID(), started);
+            savePendingCast(mob, started);
             return true;
         } catch (ReflectiveOperationException | RuntimeException failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Could not start Iron's spell {0}: {1}",
@@ -150,18 +154,24 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                 cooldowns.putLong(String.valueOf(call(spell, "getSpellId")), mob.level().getGameTime() + Math.max(1, cooldown));
                 mob.getPersistentData().put("wf_external_ability_cooldowns", cooldowns);
                 ACTIVE.remove(mob.getUUID());
+                mob.getPersistentData().remove(PENDING_CAST_TAG);
             } else {
                 if ("CONTINUOUS".equals(active.castType()) && (remaining + 1) % 10 == 0) {
                     performCast(mob, spell, active.level(), magicData);
                     effectCommitted = true;
-                    ACTIVE.put(mob.getUUID(), active.withCommittedEffect(nextTick));
+                    ActiveCast updated = active.withCommittedEffect(nextTick);
+                    ACTIVE.put(mob.getUUID(), updated);
+                    savePendingCast(mob, updated);
                 } else {
-                    ACTIVE.put(mob.getUUID(), active.withTick(nextTick));
+                    ActiveCast updated = active.withTick(nextTick);
+                    ACTIVE.put(mob.getUUID(), updated);
+                    savePendingCast(mob, updated);
                 }
             }
             return true;
         } catch (ReflectiveOperationException | RuntimeException failure) {
             ACTIVE.remove(mob.getUUID());
+            mob.getPersistentData().remove(PENDING_CAST_TAG);
             try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
             catch (ReflectiveOperationException | RuntimeException ignored) {}
             if (shouldRefundReservedMana(effectCommitted))
@@ -169,6 +179,87 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
             LOGGER.log(System.Logger.Level.WARNING, "Iron's spell tick failed for mob {0}: {1}",
                     mob.getUUID(), failure.toString());
             return false;
+        }
+    }
+
+    /**
+     * Persist only scalar cast state plus the spell's own additional cast data.
+     * MagicData itself is reconstructed through the 1.20.1 API instead of serializing a Java object.
+     */
+    private static void savePendingCast(Mob mob, ActiveCast active) {
+        try {
+            CompoundTag saved = new CompoundTag();
+            saved.putString("spellId", String.valueOf(call(active.spell(), "getSpellId")));
+            saved.putInt("level", active.level());
+            saved.putString("castType", active.castType());
+            saved.putInt("duration", ((Number) call(active.magicData(), "getCastDuration")).intValue());
+            saved.putInt("remaining", ((Number) call(active.magicData(), "getCastDurationRemaining")).intValue());
+            saved.putInt("tick", active.tick());
+            saved.putInt("reservedMana", active.reservedMana());
+            saved.putBoolean("effectCommitted", active.effectCommitted());
+            Object additional = call(active.magicData(), "getAdditionalCastData");
+            if (additional != null) {
+                Object serialized = call(additional, "serializeNBT");
+                if (!(serialized instanceof CompoundTag compound))
+                    throw new IllegalStateException("Spell cast data did not serialize to CompoundTag");
+                saved.put("additional", compound.copy());
+                saved.putBoolean("hasAdditional", true);
+            }
+            mob.getPersistentData().put(PENDING_CAST_TAG, saved);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not persist Iron's spell cast for {0}: {1}",
+                    mob.getUUID(), failure.toString());
+            mob.getPersistentData().remove(PENDING_CAST_TAG);
+        }
+    }
+
+    /** Rebuilds a cast after entity NBT load without replaying pre-cast hooks or charging mana again. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void onEntityLoad(Mob mob) {
+        if (mob == null || !isAvailable() || ACTIVE.containsKey(mob.getUUID())) return;
+        CompoundTag saved = mob.getPersistentData().getCompound(PENDING_CAST_TAG);
+        if (saved.isEmpty()) return;
+        int reserved = Math.max(0, saved.getInt("reservedMana"));
+        boolean committed = saved.getBoolean("effectCommitted");
+        try {
+            String spellId = saved.getString("spellId");
+            Object spell = findSpell(spellId);
+            if (spell == null || Boolean.FALSE.equals(call(spell, "isEnabled")))
+                throw new IllegalStateException("Saved spell is missing or disabled: " + spellId);
+            int level = Math.max(1, saved.getInt("level"));
+            int duration = Math.max(0, saved.getInt("duration"));
+            int remaining = Math.max(0, Math.min(duration, saved.getInt("remaining")));
+            String castType = String.valueOf(call(spell, "getCastType"));
+            if (!castType.equals(saved.getString("castType")))
+                throw new IllegalStateException("Saved cast type no longer matches spell definition");
+
+            Class<?> magicDataClass = Class.forName(PREFIX + "api.magic.MagicData");
+            Object magicData = magicDataClass.getConstructor(boolean.class).newInstance(true);
+            Object synced = Class.forName(PREFIX + "capabilities.magic.SyncedSpellData")
+                    .getConstructor(LivingEntity.class).newInstance(mob);
+            call(magicData, "setSyncedData", Class.forName(PREFIX + "capabilities.magic.SyncedSpellData"), synced);
+            Class<?> sourceClass = Class.forName(PREFIX + "api.spells.CastSource");
+            Object mobSource = Enum.valueOf((Class<? extends Enum>) sourceClass.asSubclass(Enum.class), "MOB");
+            call(magicData, "initiateCast", Class.forName(PREFIX + "api.spells.AbstractSpell"),
+                    int.class, int.class, sourceClass, String.class, spell, level, duration, mobSource, "mainhand");
+
+            Object additional = call(spell, "getEmptyCastData");
+            if (saved.getBoolean("hasAdditional")) {
+                if (additional == null) throw new IllegalStateException("Spell no longer supplies cast data");
+                call(additional, "deserializeNBT", CompoundTag.class, saved.getCompound("additional").copy());
+            }
+            if (additional != null) callCompatible(magicData, "setAdditionalCastData", additional);
+            for (int i = remaining; i < duration; i++) call(magicData, "handleCastDuration");
+
+            ActiveCast restored = new ActiveCast(spell, magicData, level, castType,
+                    Math.max(0, saved.getInt("tick")), reserved, committed);
+            ACTIVE.put(mob.getUUID(), restored);
+            mob.getPersistentData().remove(PENDING_CAST_TAG);
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not restore Iron's spell cast for {0}: {1}",
+                    mob.getUUID(), failure.toString());
+            if (shouldRefundReservedMana(committed)) refundInterruptedCast(mob, reserved);
+            mob.getPersistentData().remove(PENDING_CAST_TAG);
         }
     }
 
@@ -248,6 +339,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     public void onEntityUnload(Mob mob) {
         ActiveCast active = ACTIVE.remove(mob.getUUID());
         if (active == null) return;
+        savePendingCast(mob, active);
         try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
         catch (ReflectiveOperationException | RuntimeException ignored) {}
         // A committed effect has already consumed its cost. Only an interrupted pre-effect cast
