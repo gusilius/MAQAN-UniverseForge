@@ -118,6 +118,15 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void emergencyHealerDisplacementRequiresNearbyLiveThreatAndSquadPatient() {
+        assertTrue(TacticalAbilityPolicy.shouldDisplaceHealer(4.0D, true, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldDisplaceHealer(14.0D, true, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldDisplaceHealer(4.0D, false, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldDisplaceHealer(4.0D, true, false, true));
+        assertFalse(TacticalAbilityPolicy.shouldDisplaceHealer(Double.NaN, true, true, true));
+    }
+
+    @Test
     void threatenedHealerPausesOnlyOutOfRangeSameSquadApproach() {
         assertTrue(TacticalAbilityPolicy.shouldPauseHealingApproach(12.0D, 6.0D, true, true));
         assertFalse(TacticalAbilityPolicy.shouldPauseHealingApproach(5.0D, 6.0D, true, true));
