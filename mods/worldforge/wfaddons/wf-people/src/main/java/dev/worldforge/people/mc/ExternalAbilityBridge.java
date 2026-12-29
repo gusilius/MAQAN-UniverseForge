@@ -72,6 +72,30 @@ public final class ExternalAbilityBridge {
         }
     }
 
+    /**
+     * Reports whether an assigned ability has a live execution route.
+     * Namespaced IDs are executable only when their owning optional-mod adapter is present;
+     * MAQAN abilities require a registered CharacterAbilityCatalog executor.
+     */
+    public static boolean canExecute(String abilityId) {
+        if (abilityId == null || abilityId.isBlank()) return false;
+        int separator = abilityId.indexOf(':');
+        if (separator > 0) {
+            installBuiltins();
+            Adapter adapter = ADAPTERS.get(abilityId.substring(0, separator));
+            if (adapter == null || !adapter.isAvailable()) return false;
+            try {
+                return adapter.discover().stream().anyMatch(ability -> ability.id().equals(abilityId));
+            } catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Could not validate ability {0}: {1}",
+                        abilityId, failure.toString());
+                return false;
+            }
+        }
+        return CharacterAbilityCatalog.find(abilityId)
+                .map(definition -> definition.executor() != null).orElse(false);
+    }
+
     public static List<Ability> discover() {
         installBuiltins();
         List<Ability> result = new ArrayList<>();
