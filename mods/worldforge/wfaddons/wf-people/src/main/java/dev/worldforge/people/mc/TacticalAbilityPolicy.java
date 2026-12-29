@@ -118,7 +118,15 @@ final class TacticalAbilityPolicy {
     /** Only approach a patient from the healer's own squad, within a short leash, when not engaged. */
     static boolean shouldApproachHealingPatient(double distance, double effectiveRange,
                                                 boolean sameSquad, boolean threatened) {
-        return sameSquad && !threatened && Double.isFinite(distance) && Double.isFinite(effectiveRange)
+        return shouldApproachHealingPatient(distance, effectiveRange, sameSquad, threatened, false);
+    }
+
+    /** Do not send a support unit through a hostile corridor, even when its own target is clear. */
+    static boolean shouldApproachHealingPatient(double distance, double effectiveRange,
+                                                boolean sameSquad, boolean threatened,
+                                                boolean hostileInCorridor) {
+        return sameSquad && !threatened && !hostileInCorridor
+                && Double.isFinite(distance) && Double.isFinite(effectiveRange)
                 && effectiveRange >= 0.0D && distance > effectiveRange
                 && distance <= Math.min(40.0D, effectiveRange + 6.0D);
     }
