@@ -31,7 +31,8 @@ public final class TroopDefs {
                                 Map<String, Double> combatAttributes, Set<String> abilities,
                                 Map<String, String> equipment, Map<String, List<EnchantmentProfile>> enchantments,
                                 List<EffectProfile> effects, List<LoadoutVariant> loadoutVariants,
-                                String characterProfession, Set<String> characterTraits, Map<String, Integer> characterSkills) {
+                                String characterProfession, Set<String> characterTraits, Map<String, Integer> characterSkills,
+                                Map<String, Integer> characterTemperament, Map<String, Integer> characterDrives) {
         public EntityProduct {
             compatibleBuildings = Set.copyOf(compatibleBuildings);
             eligibleProfessions = Set.copyOf(eligibleProfessions);
@@ -298,6 +299,21 @@ public final class TroopDefs {
         return List.copyOf(result);
     }
 
+    private static Map<String, Integer> boundedProfileValues(Object raw, String profileId, String field) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values))
+            throw new IllegalArgumentException(profileId + ": " + field + " должен быть объектом");
+        Map<String, Integer> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            String key = String.valueOf(entry.getKey()).toLowerCase(Locale.ROOT);
+            if (!key.matches("[a-z_]{1,48}") || !(entry.getValue() instanceof Number number)
+                    || number.intValue() < 0 || number.intValue() > 100)
+                throw new IllegalArgumentException(profileId + ": некорректное значение " + field + "." + key);
+            result.put(key, number.intValue());
+        }
+        return Map.copyOf(result);
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -343,7 +359,9 @@ public final class TroopDefs {
                 loadoutVariants(raw.get("loadout_variants"), id),
                 str(raw.get("character_profession"), ""),
                 stringSet(raw.get("character_traits"), Set.of(), "character_traits", id),
-                skillRequirements(raw.get("character_skills"), id)));
+                skillRequirements(raw.get("character_skills"), id),
+                boundedProfileValues(raw.get("character_temperament"), id, "character_temperament"),
+                boundedProfileValues(raw.get("character_drives"), id, "character_drives")));
     }
 
     public List<String> validateEntityProducts() {
