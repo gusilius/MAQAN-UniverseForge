@@ -92,7 +92,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
         ActiveCast active = ACTIVE.get(mob.getUUID());
         String tacticalOrder = mob.getPersistentData().getString("wf_troops_tactical_order");
         if (active != null) {
-            if (!TacticalAbilityPolicy.mayContinueOffensiveCast(tacticalOrder)) {
+            if (!TacticalAbilityPolicy.mayUse(activeKind(active), tacticalOrder)) {
                 cancelForTacticalOrder(mob, active);
                 return true;
             }
@@ -158,7 +158,16 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
         }
     }
 
-    /** Cancels an offensive cast when the canonical RTS order changes to a non-attacking stance. */
+    /** Recover the actual category from the active spell definition; unknown spells fail closed as offensive. */
+    private TacticalAbilityPolicy.Kind activeKind(ActiveCast active) {
+        try {
+            return tacticalKind(String.valueOf(call(active.spell(), "getSpellId")));
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            return TacticalAbilityPolicy.Kind.OFFENSIVE;
+        }
+    }
+
+    /** Cancels a cast when the canonical RTS order no longer permits its category. */
     private void cancelForTacticalOrder(Mob mob, ActiveCast active) {
         ACTIVE.remove(mob.getUUID(), active);
         mob.getPersistentData().remove(PENDING_CAST_TAG);
