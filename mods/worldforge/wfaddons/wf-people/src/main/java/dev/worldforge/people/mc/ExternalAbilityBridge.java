@@ -178,7 +178,7 @@ public final class ExternalAbilityBridge {
             if (!adapter.isAvailable() || !adapter.isBusy(mob)) continue;
             activeCast = true;
             try {
-                if (adapter.tick(mob, target, "")) {
+                if (adapter.tick(mob, hostileTarget, "")) {
                     if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
                     else ACTIVE_CASTS.remove(mob.getUUID());
                     return;
