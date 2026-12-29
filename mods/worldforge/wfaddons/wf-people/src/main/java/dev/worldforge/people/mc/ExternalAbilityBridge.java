@@ -169,9 +169,49 @@ public final class ExternalAbilityBridge {
      * Prefer an actively rotated wounded squadmate, but reserve each patient for one
      * healer at a time. Claims are short-lived so unloads/deaths cannot strand patients.
      */
+    private static final String HEALER_ASSIGNED_PATIENT = "wf_people_assigned_heal_patient";
+
+    /**
+     * Player/AI command hook. A manual assignment is sticky until the patient recovers,
+     * dies, leaves the squad, or the healer is explicitly reassigned.
+     */
+    public static boolean assignHealingPatient(Mob healer, LivingEntity patient) {
+        if (healer == null || patient == null || healer.level().isClientSide
+                || patient.level() != healer.level() || !patient.isAlive()
+                || !healer.isAlliedTo(patient) || !sameArmySquad(healer, patient)
+                || patient.getHealth() >= patient.getMaxHealth() * 0.80D) return false;
+        healer.getPersistentData().putString(HEALER_ASSIGNED_PATIENT, patient.getUUID().toString());
+        return true;
+    }
+
+    public static void clearHealingPatientAssignment(Mob healer) {
+        if (healer != null) healer.getPersistentData().remove(HEALER_ASSIGNED_PATIENT);
+    }
+
+    private static LivingEntity assignedHealingTarget(Mob healer, long now) {
+        String raw = healer.getPersistentData().getString(HEALER_ASSIGNED_PATIENT);
+        if (raw.isBlank()) return null;
+        try {
+            var entity = healer.level() instanceof net.minecraft.server.level.ServerLevel level
+                    ? level.getEntity(UUID.fromString(raw)) : null;
+            if (!(entity instanceof LivingEntity patient) || !patient.isAlive()
+                    || !sameArmySquad(healer, patient)
+                    || patient.getHealth() >= patient.getMaxHealth() * 0.80D) {
+                clearHealingPatientAssignment(healer);
+                return null;
+            }
+            return claimHealingTarget(healer, patient, now) ? patient : null;
+        } catch (IllegalArgumentException invalid) {
+            clearHealingPatientAssignment(healer);
+            return null;
+        }
+    }
+
     private static LivingEntity selectHealingTarget(Mob healer, double range) {
         String healerSquad = healer.getPersistentData().getCompound(ARMY_MEMBER_TAG).getString("squad");
         long now = healer.level().getGameTime();
+        LivingEntity assigned = assignedHealingTarget(healer, now);
+        if (assigned != null) return assigned;
         return healer.level().getEntitiesOfClass(LivingEntity.class,
                         healer.getBoundingBox().inflate(range), entity -> entity != healer && entity.isAlive() && healer.isAlliedTo(entity)
                                 && entity.getHealth() < entity.getMaxHealth() * 0.80D)
