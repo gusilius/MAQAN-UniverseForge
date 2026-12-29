@@ -9,22 +9,19 @@ import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Optional Epic Fight 1.20.1 bridge. It is deliberately reflection-only so wf-people
- * does not acquire a hard dependency on Epic Fight. WFNpc receives Epic Fight's
- * generic GlobalMobPatch only for the MAQAN-owned WFNpc type. It does not register
- * blanket fallback patches for vanilla/third-party entity types: source mods retain
- * their own AI, renderer, model and any Epic Fight patch they already provide.
- *
- * Humanoid animated combat requires a concrete HumanoidMobPatch plus compatible
- * armature/renderer registration. This bridge deliberately does not fabricate one.
+ * Optional Epic Fight 1.20.1 bridge. Reflection keeps Epic Fight optional at runtime.
+ * The MAQAN WFNpc gets its own HumanoidMobPatch; third-party EntityType registrations
+ * are never replaced. The patch deliberately leaves MAQAN's GoalSelector authoritative.
  */
 public final class EpicFightIntegration {
     private static final String EVENT = "yesman.epicfight.api.forgeevent.EntityPatchRegistryEvent";
-    private static final String PATCH = "yesman.epicfight.world.capabilities.entitypatch.GlobalMobPatch";
+    private static final String NPC_PATCH = "dev.worldforge.people.mc.epicfight.WFNpcEpicFightPatch";
     private static final AtomicBoolean INSTALLED = new AtomicBoolean();
+    private static final AtomicBoolean CLIENT_INSTALLED = new AtomicBoolean();
     private static final System.Logger LOGGER = System.getLogger(EpicFightIntegration.class.getName());
 
     private EpicFightIntegration() {}
@@ -37,7 +34,7 @@ public final class EpicFightIntegration {
                     EventPriority.class, boolean.class, Class.class, Consumer.class);
             Consumer<Object> listener = event -> registerNpcPatch(event, npcType.get());
             addListener.invoke(modBus, EventPriority.NORMAL, false, eventClass, listener);
-            LOGGER.log(System.Logger.Level.INFO, "Epic Fight optional EntityPatchRegistryEvent listener installed");
+            LOGGER.log(System.Logger.Level.INFO, "Epic Fight optional HumanoidMobPatch listener installed");
         } catch (ClassNotFoundException absent) {
             INSTALLED.set(false);
             LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight not installed; optional bridge inactive");
@@ -48,30 +45,106 @@ public final class EpicFightIntegration {
         }
     }
 
-
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void registerNpcPatch(Object event, EntityType<?> npcType) {
         if (event == null || npcType == null) return;
         try {
             Object raw = event.getClass().getMethod("getTypeEntry").invoke(event);
             if (!(raw instanceof Map entries)) return;
-            Class<?> patchClass = Class.forName(PATCH, true, EpicFightIntegration.class.getClassLoader());
+            Class<?> patchClass = Class.forName(NPC_PATCH, true, EpicFightIntegration.class.getClassLoader());
             Constructor<?> constructor = patchClass.getConstructor();
-            // Only the MAQAN-owned entity receives this conservative generic patch.
-            // External mobs are inspected at runtime and use Epic Fight only when their
-            // source mod (or another compatibility addon) already registered a patch.
-            java.util.function.Function managedMobProvider = entity -> (Supplier) () -> {
+            Function provider = entity -> (Supplier) () -> {
                 try {
                     return constructor.newInstance();
                 } catch (ReflectiveOperationException failure) {
-                    throw new IllegalStateException("Epic Fight GlobalMobPatch construction failed", failure);
+                    throw new IllegalStateException("MAQAN Epic Fight HumanoidMobPatch construction failed", failure);
                 }
             };
-            entries.put(npcType, managedMobProvider);
+            entries.put(npcType, provider);
             LOGGER.log(System.Logger.Level.INFO,
-                    "Registered WFNpc with Epic Fight GlobalMobPatch; third-party entity patch registrations are preserved");
+                    "Registered MAQAN WFNpc HumanoidMobPatch; source-mod entity patch registrations remain untouched");
         } catch (ReflectiveOperationException | LinkageError failure) {
-            LOGGER.log(System.Logger.Level.WARNING, "Could not register WFNpc Epic Fight patch: {0}",
+            LOGGER.log(System.Logger.Level.WARNING, "Could not register MAQAN WFNpc HumanoidMobPatch: {0}",
+                    failure.toString());
+        }
+    }
+
+    /** Register the BIPED armature on common setup, before any patched WFNpc is instantiated. */
+    public static void registerNpcArmature(EntityType<?> npcType) {
+        if (npcType == null) return;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> armatures = Class.forName("yesman.epicfight.gameasset.Armatures", false, loader);
+            Class<?> accessorType = Class.forName("yesman.epicfight.api.asset.AssetAccessor", false, loader);
+            Object biped = armatures.getField("BIPED").get(null);
+            armatures.getMethod("registerEntityTypeArmature", EntityType.class, accessorType)
+                    .invoke(null, npcType, biped);
+            LOGGER.log(System.Logger.Level.INFO, "Registered Epic Fight BIPED armature for MAQAN WFNpc");
+        } catch (ClassNotFoundException absent) {
+            // Epic Fight is optional.
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not register Epic Fight WFNpc armature: {0}",
+                    failure.toString());
+        }
+    }
+
+    /**
+     * Client-only listener. It wraps the existing vanilla NpcRenderer with Epic Fight's
+     * humanoid renderer and BIPED mesh; no server class loads client renderer types.
+     */
+    public static void installClientRenderers(IEventBus modBus, Supplier<EntityType<?>> npcType) {
+        if (modBus == null || npcType == null || !CLIENT_INSTALLED.compareAndSet(false, true)) return;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> eventClass = Class.forName(
+                    "yesman.epicfight.api.client.forgeevent.PatchedRenderersEvent$Add", false, loader);
+            Method addListener = IEventBus.class.getMethod("addListener",
+                    EventPriority.class, boolean.class, Class.class, Consumer.class);
+            Consumer<Object> listener = event -> registerNpcPatchedRenderer(event, npcType.get(), loader);
+            addListener.invoke(modBus, EventPriority.NORMAL, false, eventClass, listener);
+            LOGGER.log(System.Logger.Level.INFO, "Epic Fight WFNpc patched-renderer listener installed");
+        } catch (ClassNotFoundException absent) {
+            CLIENT_INSTALLED.set(false);
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            CLIENT_INSTALLED.set(false);
+            LOGGER.log(System.Logger.Level.WARNING, "Could not install Epic Fight client renderer listener: {0}",
+                    failure.toString());
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void registerNpcPatchedRenderer(Object event, EntityType<?> npcType, ClassLoader loader) {
+        if (event == null || npcType == null) return;
+        try {
+            Object context = event.getClass().getMethod("getContext").invoke(event);
+            Class<?> meshes = Class.forName("yesman.epicfight.api.client.model.Meshes", false, loader);
+            Object bipedMesh = meshes.getField("BIPED").get(null);
+            Class<?> rendererClass = Class.forName(
+                    "yesman.epicfight.client.renderer.patched.entity.PHumanoidRenderer", false, loader);
+            Constructor<?> rendererConstructor = null;
+            for (Constructor<?> candidate : rendererClass.getConstructors()) {
+                Class<?>[] parameters = candidate.getParameterTypes();
+                if (parameters.length == 3 && parameters[1].isInstance(context)
+                        && parameters[2] == EntityType.class) {
+                    rendererConstructor = candidate;
+                    break;
+                }
+            }
+            if (rendererConstructor == null) throw new NoSuchMethodException("PHumanoidRenderer(Context, EntityType)");
+            Constructor<?> selected = rendererConstructor;
+            Function provider = ignored -> {
+                try {
+                    return selected.newInstance(bipedMesh, context, npcType);
+                } catch (ReflectiveOperationException failure) {
+                    throw new IllegalStateException("Could not create MAQAN Epic Fight renderer", failure);
+                }
+            };
+            event.getClass().getMethod("addPatchedEntityRenderer", EntityType.class, Function.class)
+                    .invoke(event, npcType, provider);
+            LOGGER.log(System.Logger.Level.INFO,
+                    "Registered Epic Fight BIPED renderer for WFNpc; vanilla renderer remains the fallback");
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.WARNING, "Could not register Epic Fight WFNpc renderer: {0}",
                     failure.toString());
         }
     }
