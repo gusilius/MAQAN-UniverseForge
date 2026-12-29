@@ -77,6 +77,17 @@ class MobCharacterAttributesTest {
     }
 
     @Test
+    void epicFightAnimationBridgeRejectsMalformedOrUnboundedIds() {
+        assertTrue(EpicFightCompatibility.validAnimationId("epicfight:biped/combat/mob_onehand1"));
+        assertTrue(EpicFightCompatibility.validAnimationId("custompack:animations/warrior/attack"));
+        assertFalse(EpicFightCompatibility.validAnimationId(""));
+        assertFalse(EpicFightCompatibility.validAnimationId("epicfight:../outside"));
+        assertFalse(EpicFightCompatibility.validAnimationId("epicfight:animation with spaces"));
+        assertFalse(EpicFightCompatibility.validAnimationId("a".repeat(129)));
+        assertFalse(EpicFightCompatibility.validAnimationId(null));
+    }
+
+    @Test
     void removingLastAbilityProducesAnEmptyModifierProjection() {
         var before = MobCharacterAttributes.abilityModifiers(java.util.List.of("vitality", "power_strike"));
         var after = MobCharacterAttributes.abilityModifiers(java.util.List.of());
