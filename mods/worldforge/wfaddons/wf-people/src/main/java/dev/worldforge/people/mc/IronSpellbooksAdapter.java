@@ -270,7 +270,8 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
 
     /** Rebuilds a cast after entity NBT load without replaying pre-cast hooks or charging mana again. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    void onEntityLoad(Mob mob) {
+    @Override
+    public void onEntityLoad(Mob mob) {
         if (mob == null || !isAvailable() || ACTIVE.containsKey(mob.getUUID())) return;
         CompoundTag saved = mob.getPersistentData().getCompound(PENDING_CAST_TAG);
         if (saved.isEmpty()) return;
