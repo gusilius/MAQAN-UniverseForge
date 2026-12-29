@@ -1638,6 +1638,16 @@ public final class ExternalMobController {
                 stopCommandNavigation();
                 return;
             }
+            CompoundTag movementState = mob.getPersistentData();
+            String healingPatient = movementState.getString("wf_people_healing_patient");
+            if (!healingPatient.isBlank()
+                    && mob.level().getGameTime() < movementState.getLong("wf_people_healing_until"))
+                return;
+            if (!healingPatient.isBlank()) {
+                movementState.remove("wf_people_healing_patient");
+                movementState.remove("wf_people_healing_until");
+                movementState.remove("wf_people_healing_repath");
+            }
             if (tickRotationMovement()) return;
             if (recoveryCooldown > 0) recoveryCooldown--;
             if (active.kind() == Squads.Kind.MOVE || active.kind() == Squads.Kind.REFORM
