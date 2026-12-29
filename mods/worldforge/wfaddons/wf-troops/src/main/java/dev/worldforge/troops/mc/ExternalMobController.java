@@ -1686,9 +1686,7 @@ public final class ExternalMobController {
         String squadId = state.getString(SQUAD);
         if (squadId.isBlank()) return false;
         Squads.Squad squad = TroopsMod.SQUADS.get(squadId);
-        if (squad == null || squad.transientSelection || !member.getUUID().toString().equals(
-                state.getString("member_uuid").isBlank() ? member.getUUID().toString() : state.getString("member_uuid")))
-            return false;
+        if (squad == null || squad.transientSelection) return false;
         for (String rawId : squad.recipientEntities.values()) {
             UUID id = parseUuid(rawId);
             if (id.equals(member.getUUID()) || id.equals(target.getUUID())) continue;
