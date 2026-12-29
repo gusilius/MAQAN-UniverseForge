@@ -473,7 +473,13 @@ public final class ExternalAbilityBridge {
         LivingEntity hostile = healer.getTarget();
         boolean engaged = hostile != null && hostile.isAlive() && healer.canAttack(hostile)
                 && healer.distanceToSqr(hostile) <= 100.0D;
-        return !engaged && !hostileInHealingCorridor(healer, patient);
+        if (engaged || !sameArmySquad(healer, patient)) return false;
+        if (!hostileInHealingCorridor(healer, patient)) return true;
+        // Let vanilla navigation find a path around the threat. A direct-line threat
+        // is not a reason to abandon treatment when a reachable path exists.
+        net.minecraft.world.level.pathfinder.Path path = healer.getNavigation().createPath(patient, 1);
+        return TacticalAbilityPolicy.shouldUseHealingDetour(path != null && path.canReach(), engaged,
+                sameArmySquad(healer, patient));
     }
 
     private static boolean hostileInHealingCorridor(Mob healer, LivingEntity patient) {
@@ -504,8 +510,14 @@ public final class ExternalAbilityBridge {
         boolean threatened = hostile != null && hostile.isAlive() && healer.canAttack(hostile)
                 && healer.distanceToSqr(hostile) <= 100.0D;
         boolean routeBlocked = hostileInHealingCorridor(healer, patient);
+        boolean sameSquad = sameArmySquad(healer, patient);
+        net.minecraft.world.level.pathfinder.Path healingPath = null;
+        if (routeBlocked && !threatened && sameSquad) {
+            healingPath = healer.getNavigation().createPath(patient, 1);
+        }
+        boolean detourAvailable = healingPath != null && healingPath.canReach();
         if (!TacticalAbilityPolicy.shouldApproachHealingPatient(
-                distance, range, sameArmySquad(healer, patient), threatened, routeBlocked)) return false;
+                distance, range, sameSquad, threatened, routeBlocked && !detourAvailable)) return false;
         long now = healer.level().getGameTime();
         var data = healer.getPersistentData();
         String patientId = patient.getUUID().toString();
@@ -545,7 +557,8 @@ public final class ExternalAbilityBridge {
         }
         if (newPatient || now >= data.getLong(HEAL_APPROACH_REPATH)
                 || healer.getNavigation().isDone()) {
-            healer.getNavigation().moveTo(patient, 0.9D);
+            if (routeBlocked && detourAvailable) healer.getNavigation().moveTo(healingPath, 0.9D);
+            else healer.getNavigation().moveTo(patient, 0.9D);
             data.putString(HEAL_APPROACH_PATIENT, patientId);
             data.putLong(HEAL_APPROACH_REPATH, now + 10L);
         }
