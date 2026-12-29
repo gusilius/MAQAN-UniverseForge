@@ -409,6 +409,7 @@ public final class ExternalAbilityBridge {
     private static final String HEAL_APPROACH_PATIENT = "wf_people_healing_patient";
     private static final String HEAL_APPROACH_UNTIL = "wf_people_healing_until";
     private static final String HEAL_APPROACH_REPATH = "wf_people_healing_repath";
+    private static final String HEAL_DEFENSIVE_REPOSITION = "wf_people_heal_defensive_reposition";
     private static final String HEAL_FOLLOW_TARGET = "wf_people_healing_follow_target";
     private static final String HEAL_FOLLOW_REPATH = "wf_people_healing_follow_repath";
 
@@ -518,7 +519,12 @@ public final class ExternalAbilityBridge {
             data.putString(HEAL_APPROACH_PATIENT, patient.getUUID().toString());
             data.putLong(HEAL_APPROACH_UNTIL, healer.level().getGameTime() + 40L);
             claimHealingTarget(healer, patient, healer.level().getGameTime());
-            healer.getNavigation().stop();
+            if (!TacticalAbilityPolicy.shouldDisplaceHealer(
+                    healer.distanceTo(hostile), sameSquad, hostile.isAlive(), healer.getNavigation() != null)) {
+                healer.getNavigation().stop();
+                return true;
+            }
+            repositionHealerAwayFromThreat(healer, hostile, data);
             return true;
         }
         net.minecraft.world.level.pathfinder.Path healingPath = null;
@@ -577,12 +583,38 @@ public final class ExternalAbilityBridge {
         return true;
     }
 
+    /**
+     * Short emergency displacement from a nearby attacker. The medical claim is retained;
+     * this is a local safety move, not a squad-wide retreat order.
+     */
+    private static void repositionHealerAwayFromThreat(Mob healer, LivingEntity hostile,
+                                                        net.minecraft.nbt.CompoundTag data) {
+        long now = healer.level().getGameTime();
+        if (now < data.getLong(HEAL_DEFENSIVE_REPOSITION) && !healer.getNavigation().isDone()) return;
+        double dx = healer.getX() - hostile.getX();
+        double dz = healer.getZ() - hostile.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (!Double.isFinite(length) || length < 1.0E-4D) {
+            healer.getNavigation().stop();
+            data.putLong(HEAL_DEFENSIVE_REPOSITION, now + 20L);
+            return;
+        }
+        double retreatX = healer.getX() + dx / length * 3.5D;
+        double retreatZ = healer.getZ() + dz / length * 3.5D;
+        net.minecraft.world.level.pathfinder.Path escape =
+                healer.getNavigation().createPath(retreatX, healer.getY(), retreatZ, 0);
+        if (escape != null && escape.canReach()) healer.getNavigation().moveTo(escape, 1.05D);
+        else healer.getNavigation().stop();
+        data.putLong(HEAL_DEFENSIVE_REPOSITION, now + 20L);
+    }
+
     private static void releaseHealingApproach(Mob healer) {
         var data = healer.getPersistentData();
         if (data.getString(HEAL_APPROACH_PATIENT).isBlank()) return;
         data.remove(HEAL_APPROACH_PATIENT);
         data.remove(HEAL_APPROACH_UNTIL);
         data.remove(HEAL_APPROACH_REPATH);
+        data.remove(HEAL_DEFENSIVE_REPOSITION);
         data.remove(HEAL_APPROACH_LAST_DISTANCE);
         data.remove(HEAL_APPROACH_STALL_CHECK);
         data.remove(HEAL_APPROACH_STALL_COUNT);
