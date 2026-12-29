@@ -118,6 +118,13 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void healerDoesNotApproachThroughEnemyCorridorOrWhileEngaged() {
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, false, true));
+        assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, true, false));
+        assertTrue(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, false, false));
+    }
+
+    @Test
     void areaAttacksAreRejectedWhenAllyOrCasterIsInsideArea() {
         assertTrue(TacticalAbilityPolicy.areaAttackSafe(0, false));
         assertFalse(TacticalAbilityPolicy.areaAttackSafe(1, false));
