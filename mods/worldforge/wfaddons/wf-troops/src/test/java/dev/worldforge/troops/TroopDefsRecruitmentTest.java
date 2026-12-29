@@ -248,11 +248,12 @@ class TroopDefsRecruitmentTest {
                 {"entity_products":[{
                   "id":"spell_guard","entity_type":"minecraft:zombie","role":"support",
                   "eligible_professions":["mage"],"cost":{"mana_crystal":2},
-                  "abilities":["irons_spellbooks:firebolt","example_magic:arcane_blast"]
+                  "abilities":["power_strike","irons_spellbooks:firebolt","example_magic:arcane_blast"]
                 }]}
                 """);
         var profile = defs.entityProducts.get("spell_guard");
         assertNotNull(profile);
+        assertTrue(profile.abilities().contains("power_strike"));
         assertTrue(profile.abilities().contains("irons_spellbooks:firebolt"));
         assertTrue(profile.abilities().contains("example_magic:arcane_blast"));
     }
