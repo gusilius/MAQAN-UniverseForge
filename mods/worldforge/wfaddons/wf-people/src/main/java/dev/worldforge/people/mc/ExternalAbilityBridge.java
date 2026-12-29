@@ -259,8 +259,7 @@ public final class ExternalAbilityBridge {
         // current canonical slot, so a formation change during treatment is safe.
         var army = data.getCompound(ARMY_MEMBER_TAG);
         if (!army.getString("squad").isBlank()) {
-            army.putBoolean("healing_return_pending", true);
-            data.put(ARMY_MEMBER_TAG, army);
+            data.putBoolean("healing_return_pending", true);
         }
         healer.getNavigation().stop();
     }
