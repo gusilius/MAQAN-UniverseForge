@@ -33,6 +33,11 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
         commonMobAnimatorInit(animator);
     }
 
+    public boolean isMaqanCombatActive() {
+        return getEntityState().inaction()
+                || (maqanCombatBehaviors != null && maqanCombatBehaviors.hasActivatedMove());
+    }
+
     /**
      * Executes one Epic Fight behavior step for the existing MAQAN melee goal.
      * The goal still owns navigation; this method owns only the attack animation/action.
