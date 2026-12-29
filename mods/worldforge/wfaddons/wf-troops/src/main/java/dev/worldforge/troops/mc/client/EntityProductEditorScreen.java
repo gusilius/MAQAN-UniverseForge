@@ -26,7 +26,8 @@ public final class EntityProductEditorScreen extends Screen {
             {"Производство", "staff_profession", "eligible_professions", "preferred_building", "compatible_buildings", "cost", "required_ticks", "adapter", "behavior_profile", "add_to_squad"},
             {"Характеристики", "combat_attributes"},
             {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
-            {"Способности", "abilities", "effects"}
+            {"Способности", "abilities", "effects"},
+            {"Личность", "character_profession", "character_traits", "character_skills"}
     };
 
     private static final String[][] FIELD_DATA = {
@@ -49,7 +50,10 @@ public final class EntityProductEditorScreen extends Screen {
             {"equipment","Экипировка slot:item через запятую","mainhand:minecraft:iron_sword,head:minecraft:iron_helmet"},
             {"effects","Эффекты namespace:id:duration:amplifier","minecraft:strength:1200:0"},
             {"enchantments","Зачарования slot:namespace:id:level","mainhand:minecraft:sharpness:3,head:minecraft:protection:2"},
-            {"loadout_variants","Варианты id@вес@slot=item;slot=item через запятую","veteran@3@mainhand=minecraft:iron_sword;head=minecraft:iron_helmet,scout@1@mainhand=minecraft:bow;feet=minecraft:leather_boots"}
+            {"loadout_variants","Варианты id@вес@slot=item;slot=item через запятую","veteran@3@mainhand=minecraft:iron_sword;head=minecraft:iron_helmet,scout@1@mainhand=minecraft:bow;feet=minecraft:leather_boots"},
+            {"character_profession","Профессия персонажа (ID из wf-people)","guard"},
+            {"character_traits","Черты личности через запятую (ID из каталога wf-people)","brave,dutiful"},
+            {"character_skills","Навыки skill:rank через запятую","melee:2,leadership:1"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -143,6 +147,19 @@ public final class EntityProductEditorScreen extends Screen {
                 combatAttributes.put(pair[0].trim(),amount);
             }
             profile.put("combat_attributes",combatAttributes);
+            profile.put("character_profession", value("character_profession").trim());
+            profile.put("character_traits", tokens(value("character_traits")));
+            Map<String,Integer> characterSkills=new LinkedHashMap<>();
+            for(String token:value("character_skills").split("[,;]")) {
+                if(token.isBlank()) continue;
+                String[] pair=token.trim().split(":",2);
+                if(pair.length!=2 || !pair[0].trim().matches("[a-z0-9_.:-]{1,64}"))
+                    throw new IllegalArgumentException("Навык: skill:rank, например melee:2");
+                int rank=Integer.parseInt(pair[1].trim());
+                if(rank<0 || rank>20) throw new IllegalArgumentException("Ранг навыка должен быть 0..20");
+                characterSkills.put(pair[0].trim(),rank);
+            }
+            profile.put("character_skills",characterSkills);
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();
             for(String token:value("equipment").split("[,;]")) {
