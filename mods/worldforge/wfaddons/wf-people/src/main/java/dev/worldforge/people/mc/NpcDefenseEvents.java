@@ -1,0 +1,70 @@
+package dev.worldforge.people.mc;
+
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+
+/**
+ * Server-authoritative, deliberately narrow NPC shield response.
+ * It changes real incoming damage; Epic Fight supplies only the matching visual.
+ */
+public final class NpcDefenseEvents {
+    private static final String LAST_SHIELD_BLOCK = "wf_people_last_shield_block";
+    private static final long BLOCK_COOLDOWN_TICKS = 10L;
+    private static final String SHIELD_BLOCK_ANIMATION = "epicfight:biped/living/shield";
+
+    @SubscribeEvent
+    public void onLivingHurt(LivingHurtEvent event) {
+        if (!(event.getEntity() instanceof WFNpc npc) || npc.level().isClientSide
+                || event.getAmount() <= 0.0F) return;
+
+        DamageSource source = event.getSource();
+        if (source.is(DamageTypeTags.BYPASSES_SHIELD)) return;
+        if (!(source.getEntity() instanceof LivingEntity attacker)
+                || attacker == npc || !attacker.isAlive() || attacker.level() != npc.level()) return;
+
+        EquipmentSlot shieldSlot;
+        ItemStack shield;
+        if (npc.getOffhandItem().getItem() instanceof ShieldItem) {
+            shieldSlot = EquipmentSlot.OFFHAND;
+            shield = npc.getOffhandItem();
+        } else if (npc.getMainHandItem().getItem() instanceof ShieldItem) {
+            shieldSlot = EquipmentSlot.MAINHAND;
+            shield = npc.getMainHandItem();
+        } else {
+            return;
+        }
+
+        Vec3 look = npc.getLookAngle();
+        Vec3 towardAttacker = attacker.position().subtract(npc.position());
+        Vec3 horizontalLook = new Vec3(look.x, 0.0D, look.z);
+        Vec3 horizontalThreat = new Vec3(towardAttacker.x, 0.0D, towardAttacker.z);
+        if (horizontalLook.lengthSqr() < 1.0E-6D || horizontalThreat.lengthSqr() < 1.0E-6D) return;
+        double facingDot = horizontalLook.normalize().dot(horizontalThreat.normalize());
+        if (!TacticalAbilityPolicy.shouldBlockIncomingHit(facingDot, true, false)) return;
+
+        long now = npc.level().getGameTime();
+        var data = npc.getPersistentData();
+        if (data.contains(LAST_SHIELD_BLOCK) && now - data.getLong(LAST_SHIELD_BLOCK) < BLOCK_COOLDOWN_TICKS)
+            return;
+
+        data.putLong(LAST_SHIELD_BLOCK, now);
+        int durabilityCost = Math.max(1, (int) Math.ceil(event.getAmount()));
+        shield.hurtAndBreak(durabilityCost, npc, broken -> broken.broadcastBreakEvent(shieldSlot));
+        event.setAmount(0.0F);
+        npc.level().playSound(null, npc.blockPosition(), SoundEvents.SHIELD_BLOCK,
+                SoundSource.PLAYERS, 0.8F, 0.9F + npc.getRandom().nextFloat() * 0.2F);
+
+        // Do not replace an attack/combo animation with a guard pose.
+        if (!EpicFightIntegration.isMaqanCombatActive(npc))
+            EpicFightCompatibility.playHumanoidAnimationSynchronized(npc, SHIELD_BLOCK_ANIMATION);
+    }
+}
