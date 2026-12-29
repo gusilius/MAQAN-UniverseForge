@@ -945,21 +945,24 @@ public class WFNpc extends PathfinderMob {
             } catch (IllegalArgumentException ignored) { followPlayerId = ""; }
         }
         if (guardOrder && hasFormationHold) {
+            // Combat is a short local detour around the assigned formation post, not a
+            // release from squad duty. Role changes reach this policy through Character projection.
+            double engagementRadius = CombatDoctrine.formationEngagementRadius(this);
             net.minecraft.world.entity.LivingEntity currentTarget = getTarget();
             if (currentTarget != null) {
                 double dx = currentTarget.getX() - formationHoldX;
                 double dz = currentTarget.getZ() - formationHoldZ;
-                if (dx * dx + dz * dz > 10.0D * 10.0D) {
+                if (dx * dx + dz * dz > engagementRadius * engagementRadius) {
                     setTarget(null);
                     getNavigation().stop();
                 }
             }
             if (getTarget() == null && tickCount % 20 == 0) {
                 net.minecraft.world.entity.LivingEntity nearest = null;
-                double best = 8.0D * 8.0D;
-                AABB combatArea = new AABB(formationHoldX - 8.0D, getY() - 4.0D,
-                        formationHoldZ - 8.0D, formationHoldX + 8.0D,
-                        getY() + 4.0D, formationHoldZ + 8.0D);
+                double best = engagementRadius * engagementRadius;
+                AABB combatArea = new AABB(formationHoldX - engagementRadius, getY() - 4.0D,
+                        formationHoldZ - engagementRadius, formationHoldX + engagementRadius,
+                        getY() + 4.0D, formationHoldZ + engagementRadius);
                 for (net.minecraft.world.entity.LivingEntity candidate : sl.getEntitiesOfClass(
                         net.minecraft.world.entity.LivingEntity.class, combatArea)) {
                     if (candidate == this || !candidate.isAlive()
