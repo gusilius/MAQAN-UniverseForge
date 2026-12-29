@@ -55,5 +55,27 @@ class FormationFrontlinePolicyTest {
         assertTrue(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, -10, 0, -5, 0.2, 0.75, 0.75));
         assertFalse(FormationFrontlinePolicy.allyBlocksAdvance(0, 0, 10, 0, Double.NaN, 5, 0.75, 0.75));
     }
+    @Test
+    void rangedUnitsSwitchToMeleeAtContactOrWhenTrackedAmmunitionRunsOut() {
+        assertTrue(FormationFrontlinePolicy.shouldUseMelee(
+                FormationFrontlinePolicy.CombatMode.AUTO, true, 4.0D, 2.0D, false, 0));
+        assertTrue(FormationFrontlinePolicy.shouldUseMelee(
+                FormationFrontlinePolicy.CombatMode.AUTO, true, 100.0D, 2.0D, true, 0));
+        assertFalse(FormationFrontlinePolicy.shouldUseMelee(
+                FormationFrontlinePolicy.CombatMode.AUTO, true, 100.0D, 2.0D, true, 5));
+        assertTrue(FormationFrontlinePolicy.shouldUseMelee(
+                FormationFrontlinePolicy.CombatMode.MELEE, true, 100.0D, 2.0D, true, 5));
+        assertFalse(FormationFrontlinePolicy.shouldUseMelee(
+                FormationFrontlinePolicy.CombatMode.RANGED, true, 1.0D, 2.0D, true, 0));
+    }
+
+    @Test
+    void unknownCombatModeSafelyDefaultsToAutomatic() {
+        assertEquals(FormationFrontlinePolicy.CombatMode.AUTO,
+                FormationFrontlinePolicy.combatMode("unknown"));
+        assertEquals(FormationFrontlinePolicy.CombatMode.MELEE,
+                FormationFrontlinePolicy.combatMode("melee"));
+    }
+
 }
 
