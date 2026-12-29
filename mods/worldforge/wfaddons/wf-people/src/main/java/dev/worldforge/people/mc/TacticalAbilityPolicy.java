@@ -50,10 +50,15 @@ final class TacticalAbilityPolicy {
 
         if (canHeal && injured && (role == Role.SUPPORT || role == Role.MAGE || role == Role.UNKNOWN)
                 && mayUse(Kind.HEALING, order)) return CombatAction.HEAL;
-        if (canDefend && (injured || outnumbered) && mayUse(Kind.DEFENSIVE, order))
+        // A defensive animation is a response to an actual nearby threat, not a
+        // health-state idle action. This avoids permanent guarding while out of combat.
+        if (threatened && canDefend && (injured || outnumbered)
+                && mayUse(Kind.DEFENSIVE, order))
             return CombatAction.DEFEND;
-        if ((normalized.equals("RETREAT") || normalized.equals("MOVE") || normalized.equals("STOP"))
-                && canDodge) return CombatAction.DODGE;
+        // MOVE/STOP/RETREAT must not trigger evasive movement without an attacker.
+        if (threatened && (normalized.equals("RETREAT") || normalized.equals("MOVE")
+                || normalized.equals("STOP")) && canDodge)
+            return CombatAction.DODGE;
         if (!threatened || !context.targetValid()) return CombatAction.HOLD;
 
         boolean offensiveAllowed = mayUse(Kind.OFFENSIVE, order);
