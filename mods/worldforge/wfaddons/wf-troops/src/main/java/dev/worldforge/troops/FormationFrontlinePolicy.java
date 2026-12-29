@@ -66,4 +66,26 @@ public final class FormationFrontlinePolicy {
         return crossTrack <= corridorHalfWidth;
     }
 
+    public enum CombatMode { AUTO, RANGED, MELEE }
+
+    /** AUTO falls back to melee at contact range or when a tracked ammunition pool is empty. */
+    public static boolean shouldUseMelee(CombatMode mode, boolean rangedCapable,
+                                         double distanceSquared, double meleeReach,
+                                         boolean ammunitionTracked, int ammunitionRemaining) {
+        if (!rangedCapable) return true;
+        if (mode == CombatMode.MELEE) return true;
+        if (mode == CombatMode.RANGED) return false;
+        if (!Double.isFinite(distanceSquared) || distanceSquared < 0.0D
+                || !Double.isFinite(meleeReach) || meleeReach < 0.0D) return false;
+        return distanceSquared <= Math.pow(meleeReach + 1.25D, 2.0D)
+                || (ammunitionTracked && ammunitionRemaining <= 0);
+    }
+
+    public static CombatMode combatMode(String raw) {
+        if (raw == null || raw.isBlank()) return CombatMode.AUTO;
+        try { return CombatMode.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException invalid) { return CombatMode.AUTO; }
+    }
+
+
 }
