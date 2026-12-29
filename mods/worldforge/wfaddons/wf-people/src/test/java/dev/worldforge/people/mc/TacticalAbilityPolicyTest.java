@@ -114,6 +114,33 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void defensiveAndDodgeActionsRequireAnActualNearbyThreat() {
+        var noThreat = new TacticalAbilityPolicy.Context(
+                0.2D, 0, 0, 3.0D, 12.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.HOLD,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, noThreat,
+                        "ATTACK", false, true, true, false, false, true));
+        assertEquals(TacticalAbilityPolicy.CombatAction.HOLD,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, noThreat,
+                        "MOVE", false, false, true, false, false, true));
+        assertEquals(TacticalAbilityPolicy.CombatAction.HOLD,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, noThreat,
+                        "STOP", false, false, true, false, false, true));
+    }
+
+    @Test
+    void defensiveAndDodgeActionsRemainAvailableWhenThreatened() {
+        var threat = new TacticalAbilityPolicy.Context(
+                0.2D, 2, 0, 3.0D, 12.0D, true, false);
+        assertEquals(TacticalAbilityPolicy.CombatAction.DEFEND,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, threat,
+                        "ATTACK", false, true, true, false, false, true));
+        assertEquals(TacticalAbilityPolicy.CombatAction.DODGE,
+                TacticalAbilityPolicy.chooseCombatAction(TacticalAbilityPolicy.Role.MELEE, threat,
+                        "RETREAT", false, false, true, false, false, true));
+    }
+
+    @Test
     void orderMatchingIsCaseInsensitiveAndWhitespaceTolerant() {
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(" attack_move "));
         assertFalse(TacticalAbilityPolicy.mayStartOffensiveCast(" hold "));
