@@ -118,6 +118,14 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void healerUsesDetourOnlyWhenReachableAndNotThreatened() {
+        assertTrue(TacticalAbilityPolicy.shouldUseHealingDetour(true, false, true));
+        assertFalse(TacticalAbilityPolicy.shouldUseHealingDetour(false, false, true));
+        assertFalse(TacticalAbilityPolicy.shouldUseHealingDetour(true, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldUseHealingDetour(true, false, false));
+    }
+
+    @Test
     void healerDoesNotApproachThroughEnemyCorridorOrWhileEngaged() {
         assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, false, true));
         assertFalse(TacticalAbilityPolicy.shouldApproachHealingPatient(9.0D, 6.0D, true, true, false));
