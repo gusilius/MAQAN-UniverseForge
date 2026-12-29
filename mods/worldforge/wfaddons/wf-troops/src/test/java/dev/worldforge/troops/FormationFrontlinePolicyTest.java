@@ -77,5 +77,35 @@ class FormationFrontlinePolicyTest {
                 FormationFrontlinePolicy.combatMode("melee"));
     }
 
+    @Test
+    void woundedFrontlineRotationRequiresConfiguredLowHealth() {
+        assertTrue(FormationFrontlinePolicy.shouldRotateOut(0.20D, 0.30D));
+        assertFalse(FormationFrontlinePolicy.shouldRotateOut(0.45D, 0.30D));
+        assertFalse(FormationFrontlinePolicy.shouldRotateOut(Double.NaN, 0.30D));
+    }
+
+    @Test
+    void rotationChoosesNearestHealthyReserveBehindTheFront() {
+        var reserve = FormationFrontlinePolicy.nearestRearReserve(0.0D, 0.0D, 0.0D, 0.2D,
+                java.util.List.of(
+                        new FormationFrontlinePolicy.RotationCandidate("front", 0.0D, 1.5D, 1.0D),
+                        new FormationFrontlinePolicy.RotationCandidate("far", 0.0D, -5.0D, 1.0D),
+                        new FormationFrontlinePolicy.RotationCandidate("near", 0.5D, -2.0D, 0.8D),
+                        new FormationFrontlinePolicy.RotationCandidate("wounded", 0.0D, -1.0D, 0.1D)),
+                0.55D);
+        assertNotNull(reserve);
+        assertEquals("near", reserve.id());
+    }
+
+    @Test
+    void rotationRespectsSquadYawAndDoesNotSelectUnhealthyReserve() {
+        var reserve = FormationFrontlinePolicy.nearestRearReserve(90.0D, 0.0D, 0.0D, 0.2D,
+                java.util.List.of(
+                        new FormationFrontlinePolicy.RotationCandidate("wrong-side", 0.0D, -3.0D, 1.0D),
+                        new FormationFrontlinePolicy.RotationCandidate("injured", 2.0D, 0.0D, 0.2D)),
+                0.55D);
+        assertNull(reserve);
+    }
+
 }
 
