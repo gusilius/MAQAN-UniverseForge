@@ -2,6 +2,7 @@ package dev.worldforge.people.mc.epicfight;
 
 import dev.worldforge.people.mc.WFNpc;
 import yesman.epicfight.api.animation.Animator;
+import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
 import yesman.epicfight.world.capabilities.entitypatch.Factions;
 import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
 
@@ -26,6 +27,11 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
     @Override
     protected void initAnimator(Animator animator) {
         commonMobAnimatorInit(animator);
+    }
+
+    public CombatBehaviors<HumanoidMobPatch<?>> createMaqanCombatBehaviors() {
+        CombatBehaviors.Builder<HumanoidMobPatch<?>> builder = getHoldingItemWeaponMotionBuilder();
+        return builder == null ? null : builder.build(this);
     }
 
     @Override
