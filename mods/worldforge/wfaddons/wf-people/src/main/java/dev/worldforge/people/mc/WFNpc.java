@@ -6,6 +6,7 @@ import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.mod.api.SimulationLod;
 import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.CharacterInventory;
+import dev.worldforge.people.mc.epicfight.WFNpcEpicFightPatch;
 import dev.worldforge.people.CharacterStats;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -712,6 +713,19 @@ public class WFNpc extends PathfinderMob {
 
         @Override public boolean canContinueToUse() {
             return (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canContinueToUse();
+        }
+
+        @Override
+        protected void checkAndPerformAttack(LivingEntity target, double distanceToTargetSqr) {
+            if (npc.level().isClientSide || target == null || !target.isAlive()) return;
+            if (!npc.hasLineOfSight(target) || distanceToTargetSqr > getAttackReachSqr(target)) return;
+
+            // If Epic Fight supplied a real humanoid patch, it owns the complete attack
+            // action (animation and hit timing). Never also call vanilla's direct hit.
+            if (EpicFightIntegration.tickMaqanCombat(npc)) return;
+
+            // Safe fallback for unsupported/absent Epic Fight: retain the source vanilla attack.
+            super.checkAndPerformAttack(target, distanceToTargetSqr);
         }
     }
 
