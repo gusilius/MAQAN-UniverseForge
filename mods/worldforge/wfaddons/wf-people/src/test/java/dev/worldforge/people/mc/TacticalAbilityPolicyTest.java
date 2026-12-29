@@ -55,6 +55,27 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void healthySupportHealsWoundedAllyBasedOnTargetHealthNotCasterHealth() {
+        var woundedAlly = new TacticalAbilityPolicy.Context(
+                1.0D, 0.25D, 0, 2, 5.0D, 16.0D, true, false);
+        assertTrue(TacticalAbilityPolicy.shouldUse(TacticalAbilityPolicy.Kind.HEALING,
+                TacticalAbilityPolicy.Role.SUPPORT, woundedAlly, "HOLD"));
+
+        var healthyAlly = new TacticalAbilityPolicy.Context(
+                1.0D, 0.95D, 0, 2, 5.0D, 16.0D, true, false);
+        assertFalse(TacticalAbilityPolicy.shouldUse(TacticalAbilityPolicy.Kind.HEALING,
+                TacticalAbilityPolicy.Role.SUPPORT, healthyAlly, "HOLD"));
+    }
+
+    @Test
+    void healingRequiresAValidSelectedTarget() {
+        var noTarget = new TacticalAbilityPolicy.Context(
+                0.2D, 0.2D, 0, 0, Double.MAX_VALUE, 16.0D, false, false);
+        assertFalse(TacticalAbilityPolicy.shouldUse(TacticalAbilityPolicy.Kind.HEALING,
+                TacticalAbilityPolicy.Role.SUPPORT, noTarget, "HOLD"));
+    }
+
+    @Test
     void areaAttacksAreRejectedWhenAllyOrCasterIsInsideArea() {
         assertTrue(TacticalAbilityPolicy.areaAttackSafe(0, false));
         assertFalse(TacticalAbilityPolicy.areaAttackSafe(1, false));
