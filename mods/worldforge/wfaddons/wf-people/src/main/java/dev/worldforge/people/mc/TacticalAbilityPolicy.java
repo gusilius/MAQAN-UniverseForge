@@ -85,6 +85,11 @@ final class TacticalAbilityPolicy {
         };
     }
 
+    /** Directional shield gate shared by the server damage adapter and its unit tests. */
+    static boolean shouldBlockIncomingHit(double facingDot, boolean shieldAvailable, boolean bypassesShield) {
+        return shieldAvailable && !bypassesShield && Double.isFinite(facingDot) && facingDot >= 0.5D;
+    }
+
     static boolean mayStartOffensiveCast(String order) { return mayUse(Kind.OFFENSIVE, order); }
     static boolean mayContinueOffensiveCast(String order) { return mayStartOffensiveCast(order); }
 
