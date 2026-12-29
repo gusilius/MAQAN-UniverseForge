@@ -27,6 +27,17 @@ class MobCharacterAttributesTest {
         assertEquals(1.5D, MobCharacterAttributes.attackMultiplier(21));
     }
     @Test
+    void builtinAbilityExecutionSupportMatchesConcreteAttributeProjection() {
+        for (String id : java.util.List.of("power_strike", "martial_mastery", "iron_skin",
+                "shield_training", "swift", "fleet_footed", "vitality", "toughness")) {
+            assertTrue(MobCharacterAttributes.supportsBuiltinAbility(id), id);
+        }
+        assertFalse(MobCharacterAttributes.supportsBuiltinAbility("modded:shadow_blink"));
+        assertFalse(MobCharacterAttributes.supportsBuiltinAbility("unknown_ability"));
+        assertFalse(MobCharacterAttributes.supportsBuiltinAbility(null));
+    }
+
+    @Test
     void abilityProjectionIsDeterministicAndUnknownIdsAreInert() {
         var none = MobCharacterAttributes.abilityModifiers(java.util.List.of());
         assertEquals(0.0D, none.attack());
