@@ -41,10 +41,17 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
     flatDir { dir 'libs' }
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        forRepositories(fg.repository)
+        filter { includeGroup 'maven.modrinth' }
+    }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // Optional at runtime; compile against the supported Forge 1.20.1 API only.
+    compileOnly fg.deobf('maven.modrinth:epic-fight:20.15.1-mc1.20.1-forge')
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     // Ядро WorldForge: только чистые классы (api, TitleData, TitleEditor, Json), поэтому деобфускация не нужна.
     compileOnly fileTree(dir: 'libs', include: ['worldforge-*.jar'])
