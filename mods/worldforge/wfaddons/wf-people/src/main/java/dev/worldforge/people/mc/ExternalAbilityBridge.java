@@ -143,20 +143,27 @@ public final class ExternalAbilityBridge {
         // second, independently maintained assignment list.
         if (raw.isBlank()) raw = mob.getPersistentData().getString("wf_people_character_abilities");
         LivingEntity target = mob.getTarget();
-        if (ACTIVE_CASTS.contains(mob.getUUID())) {
-            for (Adapter adapter : ADAPTERS.values()) {
-                if (!adapter.isAvailable() || !adapter.isBusy(mob)) continue;
-                try {
-                    if (adapter.tick(mob, target, "")) return;
-                } catch (RuntimeException failure) {
-                    LOGGER.log(System.Logger.Level.WARNING, "Active external cast failed for {0}: {1}",
-                            mob.getUUID(), failure.toString());
+        // A restored cast may not have an ACTIVE_CASTS entry: adapter-owned state is authoritative.
+        // Advance it before target/assignment checks so a cast can finish after its target dies,
+        // moves out of range, or the NPC's assignment list changes during chunk reload.
+        boolean activeCast = ACTIVE_CASTS.contains(mob.getUUID());
+        for (Adapter adapter : ADAPTERS.values()) {
+            if (!adapter.isAvailable() || !adapter.isBusy(mob)) continue;
+            activeCast = true;
+            try {
+                if (adapter.tick(mob, target, "")) {
+                    if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
+                    else ACTIVE_CASTS.remove(mob.getUUID());
+                    return;
                 }
-                ACTIVE_CASTS.remove(mob.getUUID());
-                return;
+            } catch (RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Active external cast failed for {0}: {1}",
+                        mob.getUUID(), failure.toString());
             }
             ACTIVE_CASTS.remove(mob.getUUID());
+            return;
         }
+        if (activeCast) ACTIVE_CASTS.remove(mob.getUUID());
         if (raw.isBlank()) return;
         if (target == null || !target.isAlive() || target.level() != mob.level()
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)
@@ -184,8 +191,10 @@ public final class ExternalAbilityBridge {
         installBuiltins();
         for (Adapter adapter : ADAPTERS.values()) {
             if (!adapter.isAvailable()) continue;
-            try { adapter.onEntityLoad(mob); }
-            catch (RuntimeException failure) {
+            try {
+                adapter.onEntityLoad(mob);
+                if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
+            } catch (RuntimeException failure) {
                 LOGGER.log(System.Logger.Level.WARNING, "Ability adapter restore failed for {0}: {1}",
                         adapter.modId(), failure.toString());
             }
