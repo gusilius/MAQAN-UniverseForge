@@ -314,6 +314,17 @@ public final class ExternalAbilityBridge {
                 .orElse(null);
     }
 
+    private static boolean healerStillOwnsPatient(Mob claimant, String patientId) {
+        if (!claimant.isAlive()) return false;
+        var data = claimant.getPersistentData();
+        if (patientId.equals(data.getString(HEALER_ASSIGNED_PATIENT))) return true;
+        net.minecraft.nbt.ListTag queue = data.getList(HEAL_PATIENT_QUEUE, net.minecraft.nbt.Tag.TAG_STRING);
+        for (int i = 0; i < queue.size(); i++) {
+            if (patientId.equals(queue.getString(i))) return true;
+        }
+        return false;
+    }
+
     private static boolean availableHealingClaim(Mob healer, LivingEntity patient, long now) {
         var data = patient.getPersistentData();
         long until = data.getLong(HEAL_CLAIM_UNTIL_TAG);
@@ -321,7 +332,9 @@ public final class ExternalAbilityBridge {
         if (raw.isBlank() || until <= now || raw.equals(healer.getUUID().toString())) return true;
         try {
             var claimant = patient.level().getEntity(UUID.fromString(raw));
-            return !(claimant instanceof LivingEntity living && living.isAlive());
+            // A living mob that has already dropped this patient must not hold the
+            // reservation until timeout. Death/unload still falls back to the TTL.
+            return !(claimant instanceof Mob mob) || !healerStillOwnsPatient(mob, patient.getUUID().toString());
         } catch (IllegalArgumentException invalid) {
             return true;
         }
