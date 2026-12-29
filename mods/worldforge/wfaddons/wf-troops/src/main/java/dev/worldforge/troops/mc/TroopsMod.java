@@ -1002,15 +1002,29 @@ public class TroopsMod {
             }
         }
 
-        // No NBT ID and no authority binding: this is the first creation for this physical body.
-        var registry = PeopleMod.worldRegistry();
+        // Prefer the political map partition that owns this physical location. Vanilla and
+        // non-map dimensions use the canonical world partition as a compatibility fallback.
+        CharacterRegistry registry = null;
+        String culture = "";
+        for (MapData map : WorldForgeMod.loadedMaps().values()) {
+            if (map == null || map.titles == null) continue;
+            TitleData.Title province = map.provinceAt(mob.getBlockX(), mob.getBlockZ());
+            TitleData.Realm realm = province == null ? null : map.titles.realmOf(province);
+            if (realm == null) continue;
+            registry = PeopleMod.registry(map);
+            if (registry == null) return false; // Corrupt map identity data must fail closed.
+            if (realm.props != null && realm.props.get("culture") != null)
+                culture = String.valueOf(realm.props.get("culture"));
+            break;
+        }
+        if (registry == null) registry = PeopleMod.worldRegistry();
         if (registry == null) return false;
         String typeId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()));
         String label = productName == null || productName.isBlank() ? typeId : productName.trim();
         String suffix = entityUuid.substring(0, 8);
         dev.worldforge.people.Character created;
         try {
-            created = registry.create(label + " " + suffix, "", "", "m", PeopleMod.YEAR - 20);
+            created = registry.create(label + " " + suffix, "", culture, "m", PeopleMod.YEAR - 20);
         } catch (RuntimeException creationFailure) {
             LOGGER.error("wf_troops: cannot create canonical Character for production entity {}", entityUuid,
                     creationFailure);
