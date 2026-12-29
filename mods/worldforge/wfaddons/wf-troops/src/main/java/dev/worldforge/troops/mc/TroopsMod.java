@@ -38,6 +38,7 @@ import dev.worldforge.people.CharacterRegistry;
 import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.PopulationSimulation.Duty;
 import dev.worldforge.people.mc.PeopleMod;
+import dev.worldforge.people.mc.ExternalAbilityBridge;
 import dev.worldforge.people.mc.ExternalMobAdoptedEvent;
 import dev.worldforge.troops.Formations;
 import dev.worldforge.troops.FormationSlotAvailability;
@@ -4280,6 +4281,32 @@ public class TroopsMod {
     private static ActionResult handleOrderDirect(ServerPlayer p, OrderPacket o) {
         String owner = p.getUUID().toString();
         switch (o.action()) {
+            case OrderPacket.HEAL_ASSIGN -> {
+                Entity rawPatient;
+                try { rawPatient = p.serverLevel().getEntity(UUID.fromString(o.target())); }
+                catch (RuntimeException invalid) { rawPatient = null; }
+                if (!(rawPatient instanceof net.minecraft.world.entity.LivingEntity patient)
+                        || !patient.isAlive() || !p.serverLevel().equals(patient.level())
+                        || patient.getHealth() >= patient.getMaxHealth() * 0.80D)
+                    return ActionResult.fail("Цель лечения недоступна или уже восстановилась");
+                int accepted = 0;
+                for (String raw : o.ids()) {
+                    Entity entity;
+                    try { entity = p.serverLevel().getEntity(UUID.fromString(raw)); }
+                    catch (RuntimeException invalid) { entity = null; }
+                    if (!(entity instanceof Mob healer) || !healer.isAlive()) continue;
+                    var army = healer.getPersistentData().getCompound("wf_army_member");
+                    if (!owner.equals(army.getString("owner"))) continue;
+                    String role = army.getString("role").toLowerCase(Locale.ROOT);
+                    if (!(role.contains("heal") || role.contains("medic") || role.contains("priest")
+                            || role.contains("support"))) continue;
+                    if (dev.worldforge.people.mc.ExternalAbilityBridge.assignHealingPatient(healer, patient))
+                        accepted++;
+                }
+                return accepted > 0
+                        ? ActionResult.ok("Лечебный приказ назначен: " + accepted + " лекарь(я) · цель " + patient.getName().getString())
+                        : ActionResult.fail("Выделенные юниты не являются доступными лекарями вашего отряда");
+            }
             case OrderPacket.SQUAD_ORDER -> {
                 if (o.ids().size() != 1) return ActionResult.fail("Не указан постоянный отряд");
                 Squads.Squad squad = SQUADS.get(o.ids().get(0));
