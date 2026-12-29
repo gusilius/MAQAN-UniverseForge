@@ -29,6 +29,22 @@ public final class ExternalAbilityBridge {
         /** Returns true when an ability started or advanced a cast and the caller must not try another. */
         boolean tick(Mob caster, LivingEntity target, String abilityId);
         default boolean isBusy(Mob mob) { return false; }
+        /** Metadata supplied by an adapter; unknown categories are conservatively offensive. */
+        default TacticalAbilityPolicy.Kind tacticalKind(String abilityId) {
+            return discover().stream().filter(a -> a.id().equals(abilityId)).findFirst()
+                    .map(a -> {
+                        String category = a.category().toUpperCase(Locale.ROOT);
+                        if (category.contains("HEAL")) return TacticalAbilityPolicy.Kind.HEALING;
+                        if (category.contains("DEFEN")) return TacticalAbilityPolicy.Kind.DEFENSIVE;
+                        if (category.contains("CONTROL")) return TacticalAbilityPolicy.Kind.CONTROL;
+                        if (category.contains("SUPPORT") || category.contains("BUFF"))
+                            return TacticalAbilityPolicy.Kind.SUPPORT;
+                        return TacticalAbilityPolicy.Kind.OFFENSIVE;
+                    }).orElse(TacticalAbilityPolicy.Kind.OFFENSIVE);
+        }
+        default double effectiveRange(String abilityId) { return 32.0D; }
+        /** True only when the adapter knows this ability has an area-of-effect hit volume. */
+        default boolean isAreaAbility(String abilityId) { return false; }
         default void onEntityLoad(Mob mob) {}
         default void onEntityUnload(Mob mob) {}
     }
@@ -180,11 +196,31 @@ public final class ExternalAbilityBridge {
                 || !mob.canAttack(target) || !mob.hasLineOfSight(target)
                 || mob.distanceToSqr(target) > 32.0D * 32.0D) return;
 
+        String tacticalOrder = mob.getPersistentData().getString("wf_troops_tactical_order");
         for (String id : assignedIds(raw, null)) {
             String namespace = id.substring(0, id.indexOf(':'));
             Adapter adapter = ADAPTERS.get(namespace);
             if (adapter == null || !adapter.isAvailable()) continue;
             try {
+                TacticalAbilityPolicy.Kind kind = adapter.tacticalKind(id);
+                double range = Math.max(0.0D, adapter.effectiveRange(id));
+                int nearbyEnemies = 0;
+                int nearbyAllies = 0;
+                for (LivingEntity nearby : mob.level().getEntitiesOfClass(LivingEntity.class,
+                        mob.getBoundingBox().inflate(12.0D), entity -> entity != mob && entity.isAlive())) {
+                    if (mob.isAlliedTo(nearby)) nearbyAllies++;
+                    else if (mob.canAttack(nearby)) nearbyEnemies++;
+                }
+                boolean areaWouldHitAlly = adapter.isAreaAbility(id)
+                        && mob.level().getEntitiesOfClass(LivingEntity.class,
+                        mob.getBoundingBox().inflate(range), entity -> entity != mob && entity.isAlive()
+                                && mob.isAlliedTo(entity)).size() > 0;
+                TacticalAbilityPolicy.Context context = new TacticalAbilityPolicy.Context(
+                        mob.getHealth() / Math.max(1.0D, mob.getMaxHealth()), nearbyEnemies, nearbyAllies,
+                        target == null ? Double.MAX_VALUE : mob.distanceTo(target), range,
+                        target != null && target.isAlive(), areaWouldHitAlly);
+                if (!TacticalAbilityPolicy.shouldUse(kind, TacticalAbilityPolicy.Role.UNKNOWN,
+                        context, tacticalOrder)) continue;
                 if (adapter.tick(mob, target, id)) {
                     if (adapter.isBusy(mob)) ACTIVE_CASTS.add(mob.getUUID());
                     break;
