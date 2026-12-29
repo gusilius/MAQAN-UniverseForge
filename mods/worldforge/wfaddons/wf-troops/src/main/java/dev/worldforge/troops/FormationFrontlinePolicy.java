@@ -144,4 +144,50 @@ public final class FormationFrontlinePolicy {
     }
 
 
+
+    public record CoverPoint(double x, double z) {}
+
+    /**
+     * Computes a bounded interception point between a threatened rear-line unit
+     * and its hostile. The defender never receives the hostile's position as a
+     * destination, preventing this policy from becoming an unbounded chase order.
+     */
+    public static CoverPoint medicalCoverPoint(double healerX, double healerZ,
+                                               double hostileX, double hostileZ,
+                                               double defenderX, double defenderZ,
+                                               double standOff, double maxDefenderTravel) {
+        if (!Double.isFinite(healerX) || !Double.isFinite(healerZ)
+                || !Double.isFinite(hostileX) || !Double.isFinite(hostileZ)
+                || !Double.isFinite(defenderX) || !Double.isFinite(defenderZ)
+                || !Double.isFinite(standOff) || !Double.isFinite(maxDefenderTravel)
+                || standOff < 0.5D || maxDefenderTravel <= 0.0D) return null;
+        double dx = hostileX - healerX, dz = hostileZ - healerZ;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (!Double.isFinite(length) || length < 1.0D) return null;
+        double ux = dx / length, uz = dz / length;
+        double desiredX = healerX + ux * Math.max(0.5D, length - standOff);
+        double desiredZ = healerZ + uz * Math.max(0.5D, length - standOff);
+        double moveX = desiredX - defenderX, moveZ = desiredZ - defenderZ;
+        double moveLength = Math.sqrt(moveX * moveX + moveZ * moveZ);
+        if (!Double.isFinite(moveLength)) return null;
+        if (moveLength > maxDefenderTravel) {
+            double scale = maxDefenderTravel / moveLength;
+            desiredX = defenderX + moveX * scale;
+            desiredZ = defenderZ + moveZ * scale;
+        }
+        // A bounded point must remain on the healer-hostile segment, not beyond the attacker.
+        double projection = (desiredX - healerX) * ux + (desiredZ - healerZ) * uz;
+        if (projection < 0.25D || projection > length - 0.25D) return null;
+        return new CoverPoint(desiredX, desiredZ);
+    }
+
+    /** A cover lease is eligible only while threat is live and both entities remain valid. */
+    public static boolean mayMaintainMedicalCover(boolean threatActive, boolean sameSquad,
+                                                   boolean sameDimension, boolean defenderHealthy,
+                                                   boolean defenderAlreadyClaimed,
+                                                   boolean defenderHasOwnEngagement) {
+        return threatActive && sameSquad && sameDimension && defenderHealthy
+                && !defenderAlreadyClaimed && !defenderHasOwnEngagement;
+    }
+
 }
