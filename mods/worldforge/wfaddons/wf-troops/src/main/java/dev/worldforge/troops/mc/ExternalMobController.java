@@ -483,9 +483,14 @@ public final class ExternalMobController {
     }
 
     private static void setDirectOrder(Mob mob, Squads.Order order, boolean queued) {
+        mob.getPersistentData().putString("wf_troops_tactical_order",
+                order == null ? "" : order.kind().name());
+        mob.getPersistentData().putLong("wf_troops_tactical_order_generation",
+                mob.getPersistentData().getLong("wf_troops_tactical_order_generation") + 1L);
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
         if (order.kind() == Squads.Kind.STOP) {
+            mob.getPersistentData().putString("wf_troops_tactical_order", "STOP");
             data.remove(DIRECT_ORDER);
             data.remove(QUEUED_ORDERS);
             mob.getPersistentData().put(ROOT, data);
@@ -947,6 +952,10 @@ public final class ExternalMobController {
         lease.targeting().update(order);
     }
     private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
+        mob.getPersistentData().putString("wf_troops_tactical_order",
+                order == null ? "" : order.kind().name());
+        mob.getPersistentData().putLong("wf_troops_tactical_order_generation",
+                squad == null ? 0L : Math.max(0L, squad.orderGeneration()));
         CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
             acquireCustomAi(mob);
