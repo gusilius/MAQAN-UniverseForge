@@ -59,7 +59,9 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
                     maqanCombatBehaviors.selectRandomBehaviorSeries();
             if (next != null) next.execute(this);
         }
-        return true;
+        // If Epic Fight has neither an active animation nor an eligible behavior,
+        // allow the existing vanilla attack path rather than silently disabling combat.
+        return state.inaction() || maqanCombatBehaviors.hasActivatedMove();
     }
 
     @Override
