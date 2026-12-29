@@ -4298,7 +4298,7 @@ public class TroopsMod {
                     var army = healer.getPersistentData().getCompound("wf_army_member");
                     if (!owner.equals(army.getString("owner"))) continue;
                     String role = army.getString("role").toLowerCase(Locale.ROOT);
-                    if (!(role.contains("heal") || role.contains("medic") || role.contains("priest")
+                    if (!(role.contains("heal") || role.contains("healer") || role.contains("medic") || role.contains("priest")
                             || role.contains("support"))) continue;
                     if (dev.worldforge.people.mc.ExternalAbilityBridge.assignHealingPatient(healer, patient))
                         accepted++;
