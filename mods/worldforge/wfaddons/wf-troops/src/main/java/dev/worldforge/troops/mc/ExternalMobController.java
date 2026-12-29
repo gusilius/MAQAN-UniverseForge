@@ -1484,6 +1484,35 @@ public final class ExternalMobController {
                         stopCommandNavigation();
                         return;
                     }
+                    // An ATTACK order is a local engagement around the member's
+                    // frozen formation post. The squad owns strategic movement; this goal
+                    // only permits a short tactical excursion and then reforms the member.
+                    CompoundTag commandState = mob.getPersistentData().getCompound(ROOT);
+                    if (commandState.contains(COMBAT_ANCHOR)) {
+                        CompoundTag anchor = commandState.getCompound(COMBAT_ANCHOR);
+                        double anchorX = anchor.getDouble("x");
+                        double anchorZ = anchor.getDouble("z");
+                        double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(
+                                commandState.getString(ROLE));
+                        boolean targetInBounds = dev.worldforge.troops.FormationCombatBounds.withinEngagementArea(
+                                anchorX, anchorZ, living.getX(), living.getZ(), radius);
+                        boolean memberInBounds = dev.worldforge.troops.FormationCombatBounds.withinEngagementArea(
+                                anchorX, anchorZ, mob.getX(), mob.getZ(), radius);
+                        if (!targetInBounds || !memberInBounds) {
+                            if (!memberInBounds) {
+                                if (repathDelay > 0) repathDelay--;
+                                if (repathDelay == 0) {
+                                    repathDelay = 8;
+                                    requestNavigation(anchorX, mob.getY(), anchorZ, movementSpeed(), null);
+                                }
+                                mob.getLookControl().setLookAt(anchorX, mob.getY(), anchorZ);
+                            } else {
+                                stopCommandNavigation();
+                                mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
+                            }
+                            break;
+                        }
+                    }
                     boolean ranged = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob;
                     double meleeReach = mob.getBbWidth() + living.getBbWidth() + 1.0;
                     double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
