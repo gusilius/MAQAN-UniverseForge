@@ -19,6 +19,15 @@ public final class EntityProductEditorScreen extends Screen {
     private final Map<String,EditBox> fields = new LinkedHashMap<>();
     private String error = "";
     private final Map<String,Object> existingProfile;
+    private int activeTab = 0;
+
+    private static final String[][] TABS = {
+            {"Профиль", "id", "name", "entity_type", "unit_class", "role"},
+            {"Производство", "staff_profession", "eligible_professions", "preferred_building", "compatible_buildings", "cost", "required_ticks", "adapter", "behavior_profile", "add_to_squad"},
+            {"Характеристики", "combat_attributes"},
+            {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
+            {"Способности", "abilities", "effects"}
+    };
 
     private static final String[][] FIELD_DATA = {
             {"id","ID профиля","new_mob"},
@@ -62,32 +71,51 @@ public final class EntityProductEditorScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override protected void init() {
-        fields.clear();
-        int left=width/2-190, top=Math.max(28,height/12);
-        int rowHeight=31;
-        for(int i=0;i<FIELD_DATA.length;i++) {
-            String[] data=FIELD_DATA[i];
-            int col=i%2, row=i/2;
-            EditBox box=new EditBox(font,left+col*194,top+row*rowHeight+12,186,18,Component.literal(data[1]));
-            box.setMaxLength(data[0].equals("name")?80:(data[0].equals("abilities")?8192:512));
-            box.setValue(initialValue(data[0],data[2]));
-            fields.put(data[0],box);
+        int left=width/2-190, top=Math.max(34,height/10);
+        int tabWidth=74, tabGap=3;
+        for(int i=0;i<TABS.length;i++) {
+            final int tab=i;
+            addRenderableWidget(Button.builder(Component.literal(TABS[i][0]),b -> {
+                activeTab=tab;
+                rebuildWidgets();
+            }).bounds(left+i*(tabWidth+tabGap),top-25,tabWidth,20).build());
+        }
+
+        String[] visible=TABS[activeTab];
+        int rowHeight=43;
+        for(int i=1;i<visible.length;i++) {
+            String key=visible[i];
+            String[] data=Arrays.stream(FIELD_DATA).filter(entry->entry[0].equals(key)).findFirst()
+                    .orElseThrow(()->new IllegalStateException("Unknown editor field "+key));
+            int col=(i-1)%2, row=(i-1)/2;
+            EditBox box=fields.get(key);
+            if(box==null) {
+                box=new EditBox(font,left+col*194,top+row*rowHeight+14,186,18,Component.literal(data[1]));
+                box.setMaxLength(key.equals("name")?80:(key.equals("abilities")?8192:2048));
+                box.setValue(initialValue(key,data[2]));
+                fields.put(key,box);
+            } else {
+                box.setX(left+col*194);
+                box.setY(top+row*rowHeight+14);
+            }
             addRenderableWidget(box);
         }
-        addRenderableWidget(Button.builder(Component.literal("Выбрать Mob"),b ->
+
+        if(activeTab==0) addRenderableWidget(Button.builder(Component.literal("Выбрать Mob"),b ->
                 MobCatalogScreen.openForProduction(this,id -> {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
-                })).bounds(left,top+10*rowHeight+8,185,20).build());
-        addRenderableWidget(Button.builder(Component.literal("Каталог способностей"),b ->
+                })).bounds(left,top+245,185,20).build());
+        if(activeTab==4) addRenderableWidget(Button.builder(Component.literal("Каталог способностей"),b ->
                 minecraft.setScreen(new AbilityCatalogScreen(this,value("abilities"),selected -> {
                     EditBox abilityField=fields.get("abilities");
                     if(abilityField!=null) abilityField.setValue(selected);
-                }))).bounds(left+194,top+10*rowHeight+8,186,20).build());
+                }))).bounds(left+194,top+245,186,20).build());
+
         addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
-                .bounds(left,top+10*rowHeight+32,270,20).build());
+                .bounds(left,top+273,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
-                .bounds(left+278,top+9*rowHeight+32,102,20).build());
+                .bounds(left+278,top+273,102,20).build());
     }
 
     private void save() {
@@ -238,14 +266,19 @@ public final class EntityProductEditorScreen extends Screen {
 
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partialTick) {
         renderBackground(g);
-        int left=width/2-190,top=Math.max(28,height/12);
-        g.drawCenteredString(font,"СОЗДАНИЕ ПРОФИЛЯ ПРОИЗВОДСТВА МОБА",width/2,top-16,0xE8C878);
-        for(int i=0;i<FIELD_DATA.length;i++) {
-            int col=i%2,row=i/2;
-            g.drawString(font,FIELD_DATA[i][1],left+col*194,top+row*31,0xD8D8D8);
+        int left=width/2-190,top=Math.max(34,height/10);
+        g.drawCenteredString(font,"КОНСТРУКТОР БОЕВОЙ ЕДИНИЦЫ · "+TABS[activeTab][0].toUpperCase(Locale.ROOT),
+                width/2,top-42,0xE8C878);
+        String[] visible=TABS[activeTab];
+        for(int i=1;i<visible.length;i++) {
+            String key=visible[i];
+            String[] data=Arrays.stream(FIELD_DATA).filter(entry->entry[0].equals(key)).findFirst().orElseThrow();
+            int col=(i-1)%2,row=(i-1)/2;
+            g.drawString(font,data[1],left+col*194,top+row*43,0xD8D8D8);
         }
-        g.drawString(font,"Профиль сохранится в worldforge/wf_troops_units.json",left,top+9*31+3,0xAFC7D8);
-        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+9*31-4,0xFF7777);
+        g.drawString(font,"Профиль сохраняется в существующий каталог wf_troops_units.json",
+                left,top+225,0xAFC7D8);
+        if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+245,0xFF7777);
         super.render(g,mouseX,mouseY,partialTick);
     }
 }
