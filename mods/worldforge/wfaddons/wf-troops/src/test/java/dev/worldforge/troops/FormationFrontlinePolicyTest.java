@@ -132,7 +132,12 @@ class FormationFrontlinePolicyTest {
         var point = FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 10, 3, 0, 2, 4);
         assertNotNull(point);
         assertEquals(0.0D, point.x(), 1.0E-9D);
-        assertEquals(4.0D, point.z(), 1.0E-9D);
+        // The defender starts 3 blocks sideways from the interception line.
+        // A 4-block movement budget therefore reaches sqrt(4^2 - 3^2), not 4 blocks
+        // along the line; the interception point must remain on the healer-hostile axis.
+        assertEquals(Math.sqrt(7.0D), point.z(), 1.0E-9D);
+        assertEquals(0.0D, point.x(), 1.0E-9D);
+        assertTrue(Math.hypot(point.x() - 3.0D, point.z()) <= 4.0D + 1.0E-9D);
         assertTrue(point.z() > 0.0D && point.z() < 10.0D);
         assertNull(FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 0.2, 0, 0, 2, 4));
         assertNull(FormationFrontlinePolicy.medicalCoverPoint(0, 0, 0, 10, 0, 0, 2, 0));
