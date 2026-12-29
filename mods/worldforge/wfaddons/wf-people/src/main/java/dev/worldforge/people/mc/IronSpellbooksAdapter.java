@@ -20,8 +20,14 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
     private static final System.Logger LOGGER = System.getLogger(IronSpellbooksAdapter.class.getName());
     private static volatile boolean discoveryLogged;
 
-    private record ActiveCast(Object spell, Object magicData, int level, String castType, int tick, int reservedMana) {
-        ActiveCast withTick(int next) { return new ActiveCast(spell, magicData, level, castType, next, reservedMana); }
+    private record ActiveCast(Object spell, Object magicData, int level, String castType, int tick,
+                              int reservedMana, boolean effectCommitted) {
+        ActiveCast withTick(int next) {
+            return new ActiveCast(spell, magicData, level, castType, next, reservedMana, effectCommitted);
+        }
+        ActiveCast withCommittedEffect(int next) {
+            return new ActiveCast(spell, magicData, level, castType, next, reservedMana, true);
+        }
     }
 
     /** Pure bounded refund calculation, also covered by unit tests. */
@@ -29,6 +35,8 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
         if (!Double.isFinite(current) || !Double.isFinite(maximum) || maximum <= 0.0D) return 0.0D;
         return Math.max(0.0D, Math.min(maximum, current) + Math.max(0, reserved));
     }
+
+    static boolean shouldRefundReservedMana(boolean effectCommitted) { return !effectCommitted; }
 
     private static void refundInterruptedCast(Mob mob, int reservedMana) {
         var data = mob.getPersistentData();
@@ -109,7 +117,7 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                     mob.level(), level, mob, magicData);
             data.putDouble("wf_people_mana", Math.max(0.0D, mana - manaCost));
             mob.lookAt(target, 30.0F, 30.0F);
-            ACTIVE.put(mob.getUUID(), new ActiveCast(spell, magicData, level, castType, 0, manaCost));
+            ACTIVE.put(mob.getUUID(), new ActiveCast(spell, magicData, level, castType, 0, manaCost, false));
             return true;
         } catch (ReflectiveOperationException | RuntimeException failure) {
             LOGGER.log(System.Logger.Level.WARNING, "Could not start Iron's spell {0}: {1}",
@@ -140,13 +148,21 @@ final class IronSpellbooksAdapter implements ExternalAbilityBridge.Adapter {
                 mob.getPersistentData().put("wf_external_ability_cooldowns", cooldowns);
                 ACTIVE.remove(mob.getUUID());
             } else {
-                if ("CONTINUOUS".equals(active.castType()) && (remaining + 1) % 10 == 0)
+                if ("CONTINUOUS".equals(active.castType()) && (remaining + 1) % 10 == 0) {
                     performCast(mob, spell, active.level(), magicData);
-                ACTIVE.put(mob.getUUID(), active.withTick(nextTick));
+                    ACTIVE.put(mob.getUUID(), active.withCommittedEffect(nextTick));
+                } else {
+                    ACTIVE.put(mob.getUUID(), active.withTick(nextTick));
+                }
             }
             return true;
         } catch (ReflectiveOperationException | RuntimeException failure) {
             ACTIVE.remove(mob.getUUID());
+            try { complete(mob, active.spell(), active.level(), active.magicData(), true); }
+            catch (ReflectiveOperationException | RuntimeException ignored) {}
+            if (shouldRefundReservedMana(active.effectCommitted()))
+                if (shouldRefundReservedMana(active.effectCommitted()))
+            refundInterruptedCast(mob, active.reservedMana());
             LOGGER.log(System.Logger.Level.WARNING, "Iron's spell tick failed for mob {0}: {1}",
                     mob.getUUID(), failure.toString());
             return false;
