@@ -63,8 +63,12 @@ public final class ProfessionDef {
 
     /** Maximum concurrent apprentices supported by the mentor's demonstrated rank. */
     public int mentorshipCapacity(Character mentor) {
-        if (mentor == null || primarySkill.isEmpty()) return 0;
-        int rank = CharacterStats.skillRank(mentor, primarySkill);
+        return mentorshipCapacity(mentor, primarySkill);
+    }
+
+    public int mentorshipCapacity(Character mentor, String skill) {
+        if (mentor == null || skill == null || !trainingSkills.contains(skill)) return 0;
+        int rank = CharacterStats.skillRank(mentor, skill);
         if (rank >= masterRank) return 3;
         if (rank >= expertRank) return 1;
         return 0;
@@ -81,8 +85,12 @@ public final class ProfessionDef {
 
     /** Curriculum stage is derived from the canonical skill rank, not separately persisted. */
     public String mentorshipStage(Character apprentice) {
-        if (apprentice == null || primarySkill.isEmpty()) return "unqualified";
-        int rank = CharacterStats.skillRank(apprentice, primarySkill);
+        return mentorshipStage(apprentice, primarySkill);
+    }
+
+    public String mentorshipStage(Character apprentice, String skill) {
+        if (apprentice == null || skill == null || !trainingSkills.contains(skill)) return "unqualified";
+        int rank = CharacterStats.skillRank(apprentice, skill);
         if (rank >= expertRank) return "advanced";
         if (rank >= journeymanRank) return "journeyman";
         return "apprentice";
