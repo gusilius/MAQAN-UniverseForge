@@ -1414,7 +1414,7 @@ public final class ExternalMobController {
      * MOVE/LOOK, so ordinary wander/follow/avoidance goals cannot pull the mob away.
      * When the order ends, the goal stops and the original mod AI resumes unchanged.
      */
-    private static final class CommandGoal extends Goal {
+    static final class CommandGoal extends Goal {
         private final Mob mob;
         private Squads.Order order;
         private int attackCooldown;
