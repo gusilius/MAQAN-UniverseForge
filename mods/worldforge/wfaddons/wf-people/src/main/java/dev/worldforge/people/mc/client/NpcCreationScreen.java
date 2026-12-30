@@ -78,6 +78,20 @@ public final class NpcCreationScreen extends Screen {
         return profiles.isEmpty() ? "" : profiles.get(Math.floorMod(profileIndex, profiles.size()));
     }
 
+    void selectVisualProfile(String id) {
+        if (id == null) return;
+        int index = profiles.indexOf(id);
+        if (index < 0) {
+            message = "GLB-модель больше не доступна: " + id;
+            return;
+        }
+        profileIndex = index;
+        mobTypeIndex = -1;
+        if (mobPreview != null) mobPreview.discard();
+        mobPreview = null;
+        message = "Выбран визуальный профиль " + id + ".";
+    }
+
     void selectEntityType(ResourceLocation id) {
         if (id == null || !installedMobTypes.contains(id)) return;
         mobTypeIndex = installedMobTypes.indexOf(id);
