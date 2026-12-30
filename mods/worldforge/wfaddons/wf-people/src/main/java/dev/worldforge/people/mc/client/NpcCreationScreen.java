@@ -674,19 +674,29 @@ public final class NpcCreationScreen extends Screen {
                     Math.max(24, Math.round(62 * zoom)), (float) (mx - (left + 284)),
                     (float) (my - (top + 105)), mobPreview);
         } else if (!profile().isBlank()) {
+            ResourceLocation previewId = ResourceLocation.tryParse(profile());
+            boolean providerPreview = previewId != null && GeckoLibModelProviderRegistry.renderPreview(
+                    g, previewId, left + 228, top + 31, 112, 154, yaw, zoom, "idle", previewSeconds);
             GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
             String idleClip = model == null ? null : NpcAnimationController.resolveClip(
                     NpcModelCatalog.find(profile()).orElse(null), model, "idle");
-            boolean drawn = idleClip == null
+            boolean drawn = providerPreview || (model != null && (idleClip == null
                     ? GlbPreviewRenderer.renderProfile(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, partialTick)
                     : GlbPreviewRenderer.renderAnimated(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
-                    yaw, zoom, idleClip, previewSeconds, true, partialTick);
-            if (!drawn) g.drawCenteredString(font, "Модель не декодирована", left + 284, top + 105, 0xFFFF8888);
+                    yaw, zoom, idleClip, previewSeconds, true, partialTick)));
+            if (!drawn) {
+                boolean providerKnown = previewId != null && !GeckoLibModelProviderRegistry.matching(previewId).isEmpty();
+                g.drawCenteredString(font, providerKnown ? "Provider preview недоступен" : "Модель не декодирована",
+                        left + 284, top + 105, 0xFFFF8888);
+            }
         }
-        if (mobPreview == null && (profile().isBlank() || !GlbPreviewRenderer.isDecoded(profile()))) {
+        if (mobPreview == null && (profile().isBlank()
+                || (!GlbPreviewRenderer.isDecoded(profile())
+                && (ResourceLocation.tryParse(profile()) == null
+                || !GeckoLibModelProviderRegistry.canRender(ResourceLocation.tryParse(profile()))))) {
             if (Minecraft.getInstance().player != null) {
                 InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181, 62,
                         (float) (mx - (left + 284)), (float) (my - (top + 105)),
@@ -701,6 +711,14 @@ public final class NpcCreationScreen extends Screen {
                 : NpcVisualAdapterRegistry.describeVisual(selectedVisual);
         g.drawString(font, font.plainSubstrByWidth(rendererStatus, 204),
                 left + 12, top + 394, 0xFF8FC7D8);
+        if (selectedVisual != null) {
+            List<String> clips = GeckoLibModelProviderRegistry.animationClips(selectedVisual);
+            if (!clips.isEmpty()) {
+                String clipSummary = "Анимации: " + String.join(", ", clips);
+                g.drawString(font, font.plainSubstrByWidth(clipSummary, 204),
+                        left + 12, top + 382, 0xFFB9C7D8);
+            }
+        }
         g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 408, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
