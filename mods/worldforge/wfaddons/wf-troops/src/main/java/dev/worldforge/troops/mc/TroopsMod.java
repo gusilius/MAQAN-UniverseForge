@@ -1778,7 +1778,8 @@ public class TroopsMod {
             Map<String,Object> metadata = DEFS.entityProductExtensions(product.id());
             Object raw = metadata.get("template_metadata");
             if (!(raw instanceof Map<?,?> template)) continue;
-            String category = String.valueOf(template.getOrDefault("category","general"));
+            Object categoryValue = template.get("category");
+            String category = categoryValue instanceof String text ? text : "general";
             String race = String.valueOf(template.getOrDefault("race",""));
             String culture = String.valueOf(template.getOrDefault("culture",""));
             String era = String.valueOf(template.getOrDefault("era",""));
@@ -1788,7 +1789,8 @@ public class TroopsMod {
                     +" · "+category+" · "+race+"/"+culture+" · "+era+" · "+specialization),false);
             count++;
         }
-        source.sendSuccess(() -> Component.literal("Шаблонов в каталоге: "+count),false);
+        final int total = count;
+        source.sendSuccess(() -> Component.literal("Шаблонов в каталоге: "+total),false);
         return 1;
     }
 
