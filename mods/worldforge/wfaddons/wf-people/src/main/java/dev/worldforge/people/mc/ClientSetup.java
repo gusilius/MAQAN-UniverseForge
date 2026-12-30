@@ -85,10 +85,15 @@ public final class ClientSetup {
             dev.worldforge.people.mc.client.NpcAnimationStateMachine machine =
                     ANIMATION_STATES.computeIfAbsent(npc,
                             ignored -> new dev.worldforge.people.mc.client.NpcAnimationStateMachine());
+            String configuredMapping = npc.visualAnimationMapping();
+            int attackDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
+                    visualProfile, "attack", configuredMapping);
+            int hurtDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
+                    visualProfile, "hurt", configuredMapping);
             dev.worldforge.people.mc.client.NpcAnimationStateMachine.Frame frame = machine.update(
                     npc.tickCount, npc.deathTime > 0 || !npc.isAlive(), npc.hurtTime > 0,
                     npc.swinging, npc.visualWorking(),
-                    npc.getDeltaMovement().horizontalDistanceSqr());
+                    npc.getDeltaMovement().horizontalDistanceSqr(), attackDuration, hurtDuration);
             String animationState = frame.semanticId();
             float animationSeconds = Math.max(0.0F, (frame.elapsedTicks() + partialTick) / 20.0F);
             NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
