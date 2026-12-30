@@ -1366,7 +1366,7 @@ public final class ExternalMobController {
             String reason = "";
             if (memberOrder != null) {
                 switch (memberOrder.kind()) {
-                    case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                    case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE, ATTACK_POINT -> {
                         distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
                         completed |= distance <= 1.5D && !moving;
                     }
@@ -2259,7 +2259,8 @@ public final class ExternalMobController {
                 default -> { }
             }
             boolean reached = switch (active.kind()) {
-                case MOVE, ATTACK_MOVE, RETREAT, REFORM, PATROL -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
+                case MOVE, RETREAT, REFORM, PATROL -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
+                case ATTACK_MOVE, ATTACK_POINT -> false;
                 case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
                 default -> false;
             };
