@@ -37,6 +37,8 @@ public final class GlbPreviewRenderer {
     private static final ResourceLocation WHITE_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("wf_people", "textures/misc/model_preview_white");
     private static boolean textureReady;
+    private static final ThreadLocal<Integer> ACTIVE_LIGHT =
+            ThreadLocal.withInitial(() -> LightTexture.FULL_BRIGHT);
     private static final Map<String, ResourceLocation> TEXTURES = new ConcurrentHashMap<>();
     private static volatile long textureGeneration = -1L;
     public enum View { FULL_BODY, BUST, HEAD }
@@ -317,8 +319,14 @@ public final class GlbPreviewRenderer {
         pose.mulPose(Axis.YP.rotationDegrees(180.0F - entityYaw));
         pose.scale(scale, scale, scale);
         pose.translate(-(bounds[0] + bounds[3]) * 0.5F, -bounds[1], -(bounds[2] + bounds[5]) * 0.5F);
-        renderModelNodes(pose, buffers, modelId, model, null);
-        pose.popPose();
+        int previousLight = ACTIVE_LIGHT.get();
+        ACTIVE_LIGHT.set(packedLight);
+        try {
+            renderModelNodes(pose, buffers, modelId, model, null);
+        } finally {
+            ACTIVE_LIGHT.set(previousLight);
+            pose.popPose();
+        }
         return true;
     }
 
@@ -509,7 +517,7 @@ public final class GlbPreviewRenderer {
                 .color(red, green, blue, alpha)
                 .uv(u, v)
                 .overlayCoords(OverlayTexture.NO_OVERLAY)
-                .uv2(LightTexture.FULL_BRIGHT)
+                .uv2(ACTIVE_LIGHT.get())
                 .normal(normalPose, nx, ny, nz)
                 .endVertex();
     }
