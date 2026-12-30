@@ -425,6 +425,19 @@ public final class NpcCreationScreen extends Screen {
                 } else if (preview != null) preview.discard();
             }
         }
+        String savedVisualProfile = String.valueOf(data.getOrDefault("visualProfile", ""));
+        if (!savedVisualProfile.isBlank()) {
+            int visualIndex = profiles.indexOf(savedVisualProfile);
+            if (visualIndex >= 0) {
+                profileIndex = visualIndex;
+                mobTypeIndex = -1;
+                if (mobPreview != null) mobPreview.discard();
+                mobPreview = null;
+                message = "Визуальный профиль восстановлен: " + savedVisualProfile;
+            } else {
+                message = "Визуальный профиль недоступен (мод или ресурс отсутствует): " + savedVisualProfile;
+            }
+        }
         String professionId = String.valueOf(data.getOrDefault("profession", "none"));
         int professionChoice = professions.indexOf(professionId);
         if (professionChoice >= 0) professionIndex = professionChoice;
@@ -487,7 +500,8 @@ public final class NpcCreationScreen extends Screen {
                 abilities.getValue().isBlank() ? "none" : abilities.getValue().trim(),
                 skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
                 equipment.getValue().isBlank() ? "none" : equipment.getValue().trim(),
-                combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim());
+                combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim(),
+                profile());
         message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
     }
 
