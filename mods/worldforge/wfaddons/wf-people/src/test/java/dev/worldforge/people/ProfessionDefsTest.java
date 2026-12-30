@@ -255,8 +255,8 @@ final class ProfessionDefsTest {
         CharacterStats.trainSkill(master, "craftsmanship", 2000L);
         assertEquals(1, smith.mentorshipCapacity(expert));
         assertEquals(3, smith.mentorshipCapacity(master));
-        assertEquals("expert", smith.mentorshipStage(expert));
-        assertEquals("expert", smith.mentorshipStage(master));
+        assertEquals("advanced", smith.mentorshipStage(expert));
+        assertEquals("advanced", smith.mentorshipStage(master));
         CharacterStats.trainSkill(novice, "craftsmanship", 500L);
         assertEquals("journeyman", smith.mentorshipStage(novice));
     }

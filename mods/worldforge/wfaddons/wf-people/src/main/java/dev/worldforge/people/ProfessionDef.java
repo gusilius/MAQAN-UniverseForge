@@ -106,7 +106,7 @@ public final class ProfessionDef {
     public String mentorshipStage(Character apprentice, String skill) {
         if (apprentice == null || skill == null || !trainingSkills.contains(skill)) return "unqualified";
         int rank = CharacterStats.skillRank(apprentice, skill);
-        if (rank >= expertRank) return skill.equals(primarySkill) ? "advanced" : "expert";
+        if (rank >= expertRank) return "advanced";
         if (rank >= journeymanRank) return "journeyman";
         return "apprentice";
     }
