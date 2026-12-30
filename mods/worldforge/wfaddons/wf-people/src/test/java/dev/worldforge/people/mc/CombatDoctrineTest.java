@@ -41,6 +41,20 @@ class CombatDoctrineTest {
     }
 
     @Test
+    void parryStunDurationScalesByAttackerWeaponFamily() {
+        assertEquals(8, TacticalAbilityPolicy.parryStunTicks(
+                WeaponCombatProfile.resolve("minecraft:iron_dagger", "", false)));
+        assertEquals(12, TacticalAbilityPolicy.parryStunTicks(
+                WeaponCombatProfile.resolve("minecraft:iron_sword", "", false)));
+        assertEquals(18, TacticalAbilityPolicy.parryStunTicks(
+                WeaponCombatProfile.resolve("minecraft:iron_axe", "", false)));
+        assertEquals(20, TacticalAbilityPolicy.parryStunTicks(
+                WeaponCombatProfile.resolve("example:greatsword", "", false)));
+        assertEquals(8, TacticalAbilityPolicy.parryStunTicks(
+                WeaponCombatProfile.resolve("minecraft:bow", "", false)));
+    }
+
+    @Test
     void weaponProfileTracksShieldAndTwoHandedConstraintsSeparately() {
         var shielded = WeaponCombatProfile.resolve(
                 "minecraft:iron_sword", "minecraft:shield", true);
