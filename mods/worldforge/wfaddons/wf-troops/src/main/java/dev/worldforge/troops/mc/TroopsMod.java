@@ -3102,7 +3102,8 @@ public class TroopsMod {
         if (entriesRaw instanceof List<?> entries) {
             for (Object rawEntry : entries) {
                 if (!(rawEntry instanceof Map<?, ?> entry)) continue;
-                String itemId = String.valueOf(entry.getOrDefault("item", ""));
+                Object itemValue = entry.get("item");
+                String itemId = itemValue instanceof String text ? text : "";
                 ResourceLocation key = ResourceLocation.tryParse(itemId);
                 net.minecraft.world.item.Item item = key == null ? null : ForgeRegistries.ITEMS.getValue(key);
                 if (item == null || item == net.minecraft.world.item.Items.AIR) continue;
@@ -3148,7 +3149,8 @@ public class TroopsMod {
         double chance = 1.0, volume = 1.0, pitch = 1.0;
         if (event instanceof String text) soundId = text;
         else if (event instanceof Map<?, ?> config) {
-            soundId = String.valueOf(config.getOrDefault("sound", ""));
+            Object soundValue = config.get("sound");
+            soundId = soundValue instanceof String text ? text : "";
             chance = profileNumber(config.get("chance"), 1.0);
             volume = profileNumber(config.get("volume"), 1.0);
             pitch = profileNumber(config.get("pitch"), 1.0);
