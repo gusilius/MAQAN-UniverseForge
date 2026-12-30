@@ -128,7 +128,7 @@ final class ProfessionDefsTest {
         assertEquals(0, smith.mentorApprentice(mentor, apprentice, "forge_metal", "craftsmanship", 25L));
         assertEquals(25L, PopulationSimulation.trainingXp(apprentice, "craftsmanship"));
         for (int i = 0; i < 3; i++)
-            smith.mentorApprentice(mentor, apprentice, "forge_metal", 25L);
+            smith.mentorApprentice(mentor, apprentice, "forge_metal", "craftsmanship", 25L);
         assertEquals(1, CharacterStats.skillRank(apprentice, "craftsmanship"));
         assertThrows(IllegalArgumentException.class,
                 () -> smith.mentorApprentice(mentor, apprentice, "forge_metal", "craftsmanship", 26L));
@@ -137,6 +137,30 @@ final class ProfessionDefsTest {
     }
 
 
+
+    @Test
+    void secondaryCurriculumSkillsCanBeTaughtAfterPrimarySkillIsAdvanced() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"field_medic","name":"Field Medic","primary_skill":"medicine",
+                 "training_skills":["medicine","survival"],"work_actions":["treat_wounded"],
+                 "journeyman_rank":5,"expert_rank":10,"master_rank":20}
+                """);
+        ProfessionDef medic = definitions.get("field_medic");
+        Character mentor = new Character("curriculum-master", "Master");
+        Character apprentice = new Character("curriculum-student", "Student");
+        PopulationSimulation.assignProfession(mentor, definitions, "field_medic", 100);
+        PopulationSimulation.assignProfession(apprentice, definitions, "field_medic", 100);
+        CharacterStats.trainSkill(mentor, "medicine", 3000L);
+        CharacterStats.trainSkill(mentor, "survival", 3000L);
+        CharacterStats.trainSkill(apprentice, "medicine", 3000L);
+        assertEquals("survival", medic.mentorshipSkill(mentor, apprentice));
+        assertEquals(1, medic.mentorshipCapacity(mentor, "survival"));
+        assertEquals("apprentice", medic.mentorshipStage(apprentice, "survival"));
+        assertEquals("advanced", medic.mentorshipStage(apprentice, "medicine"));
+        assertEquals(0, medic.mentorApprentice(mentor, apprentice, "treat_wounded", "survival", 5L));
+        assertEquals(5L, PopulationSimulation.trainingXp(apprentice, "survival"));
+    }
 
     @Test
     void buildsOrderedProfessionCurriculumAndRejectsUnknownSkills() {
