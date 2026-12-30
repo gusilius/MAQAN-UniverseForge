@@ -81,6 +81,10 @@ public final class NpcDefenseEvents {
             if (attacker instanceof WFNpc maqanAttacker) {
                 maqanAttacker.applyCombatStun(stunTicks);
                 EpicFightIntegration.interruptMaqanCombat(maqanAttacker);
+                // Optional Epic Fight animation; the synchronized visualStunned signal is
+                // the fallback for vanilla, GLB and GeckoLib-backed renderers.
+                EpicFightCompatibility.playHumanoidAnimationSynchronized(
+                        maqanAttacker, "epicfight:biped/living/hurt");
             } else if (attacker instanceof net.minecraft.world.entity.Mob externalMob) {
                 applyExternalMobParryStun(externalMob, stunTicks);
             }

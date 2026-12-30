@@ -101,6 +101,18 @@ class NpcAnimationStateMachineTest {
                 machine.updateEvents(13, false, false, 1, 2, false, 0, 20, 7, 0).state());
     }
 
+    @Test void synchronizedStunInterruptsAttackAndReturnsToLocomotion() {
+        var machine = new NpcAnimationStateMachine();
+        assertEquals(NpcAnimationStateMachine.State.ATTACK,
+                machine.updateEvents(1, false, false, false, 1, 0, false, 0, 20, 0, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.STUN,
+                machine.updateEvents(2, false, true, false, 1, 0, false, 0, 20, 0, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.STUN,
+                machine.updateEvents(8, false, true, false, 1, 0, false, 0, 20, 0, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                machine.updateEvents(14, false, false, false, 1, 0, false, 0, 20, 0, 0).state());
+    }
+
     @Test void hurtAndDeathStillOverrideSynchronizedCombatEvents() {
         var machine = new NpcAnimationStateMachine();
         assertEquals(NpcAnimationStateMachine.State.HURT,

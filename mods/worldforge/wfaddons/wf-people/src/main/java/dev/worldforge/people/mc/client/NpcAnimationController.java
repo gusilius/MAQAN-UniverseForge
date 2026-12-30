@@ -42,6 +42,7 @@ public final class NpcAnimationController {
             case "idle", "stand" -> new String[]{"idle", "stand", "stand_1", "stand_2", "stand_3", "rest"};
             case "walk", "move" -> new String[]{"walk", "walk_1", "walk_lumber_1", "walk_gold_1", "run"};
             case "attack", "combat" -> new String[]{"attack", "attack_1", "attack_2", "combat"};
+            case "stun", "stagger" -> new String[]{"stun", "stagger", "parry_stun", "hurt"};
             case "attack_hit", "hit", "impact" -> new String[]{"attack_hit", "hit", "impact", "attack_impact", "attack_1"};
             case "work", "gather" -> new String[]{"work", "stand_work_1", "stand_work_gold_1", "stand_work_lumber_1"};
             case "death", "dead" -> new String[]{"death", "death_1"};

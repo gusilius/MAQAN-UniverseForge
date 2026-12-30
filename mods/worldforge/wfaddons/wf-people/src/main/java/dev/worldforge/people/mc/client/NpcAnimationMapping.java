@@ -15,7 +15,7 @@ import java.util.Set;
  */
 public final class NpcAnimationMapping {
     private static final Set<String> STATES = Set.of(
-            "idle", "walk", "run", "work", "attack", "attack_hit", "hurt", "death", "talk");
+            "idle", "walk", "run", "work", "attack", "attack_hit", "stun", "hurt", "death", "talk");
     private NpcAnimationMapping() {}
 
     public record Playback(String clip, float speed, boolean loop, int priority) {
@@ -97,7 +97,7 @@ public final class NpcAnimationMapping {
 
     public static boolean defaultLoop(String state) {
         return switch (state == null ? "idle" : state.toLowerCase(Locale.ROOT)) {
-            case "attack", "attack_hit", "hurt", "death" -> false;
+            case "attack", "attack_hit", "stun", "hurt", "death" -> false;
             default -> true;
         };
     }
@@ -105,6 +105,7 @@ public final class NpcAnimationMapping {
     public static int priority(String state) {
         return switch (state == null ? "idle" : state.toLowerCase(Locale.ROOT)) {
             case "death" -> 100;
+            case "stun" -> 95;
             case "hurt" -> 90;
             case "attack_hit" -> 85;
             case "attack" -> 80;

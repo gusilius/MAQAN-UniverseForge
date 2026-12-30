@@ -7,10 +7,11 @@ package dev.worldforge.people.mc.client;
 public final class NpcAnimationStateMachine {
     public static final int ATTACK_MIN_TICKS = 10;
     public static final int HURT_MIN_TICKS = 8;
+    public static final int STUN_MIN_TICKS = 8;
 
     public enum State {
         IDLE("idle"), WALK("walk"), RUN("run"), WORK("work"),
-        ATTACK("attack"), ATTACK_HIT("attack_hit"), HURT("hurt"), DEATH("death");
+        ATTACK("attack"), ATTACK_HIT("attack_hit"), STUN("stun"), HURT("hurt"), DEATH("death");
 
         private final String semanticId;
         State(String semanticId) { this.semanticId = semanticId; }
@@ -40,7 +41,7 @@ public final class NpcAnimationStateMachine {
                         int attackDurationTicks, int hurtDurationTicks) {
         boolean attackStarted = attack && !previousAttackSignal;
         previousAttackSignal = attack;
-        return updateSignals(gameTick, dead, hurt, attackStarted, false, working,
+        return updateSignals(gameTick, dead, false, hurt, attackStarted, false, working,
                 horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
     }
 
@@ -49,7 +50,7 @@ public final class NpcAnimationStateMachine {
                               int attackSequence, int confirmedHitSequence,
                               boolean working, double horizontalSpeedSqr,
                               int attackDurationTicks, int hurtDurationTicks) {
-        return updateEvents(gameTick, dead, hurt, attackSequence, confirmedHitSequence,
+        return updateEvents(gameTick, dead, false, hurt, attackSequence, confirmedHitSequence,
                 working, horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
     }
 
@@ -57,15 +58,24 @@ public final class NpcAnimationStateMachine {
                               int attackSequence, int confirmedHitSequence,
                               boolean working, double horizontalSpeedSqr,
                               int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
+        return updateEvents(gameTick, dead, false, hurt, attackSequence, confirmedHitSequence,
+                working, horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, hurtDurationTicks);
+    }
+
+    /** Stun-aware path driven by WFNpc's synchronized server state. */
+    public Frame updateEvents(long gameTick, boolean dead, boolean stunned, boolean hurt,
+                              int attackSequence, int confirmedHitSequence,
+                              boolean working, double horizontalSpeedSqr,
+                              int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
         boolean attackStarted = attackSequence != lastAttackSequence;
         boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
         lastAttackSequence = attackSequence;
         lastHitSequence = confirmedHitSequence;
-        return updateSignals(gameTick, dead, hurt, attackStarted, hitConfirmed, working,
+        return updateSignals(gameTick, dead, stunned, hurt, attackStarted, hitConfirmed, working,
                 horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, hurtDurationTicks);
     }
 
-    private Frame updateSignals(long gameTick, boolean dead, boolean hurt,
+    private Frame updateSignals(long gameTick, boolean dead, boolean stunned, boolean hurt,
                                 boolean attackStarted, boolean hitConfirmed,
                                 boolean working, double horizontalSpeedSqr,
                                 int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
@@ -81,6 +91,14 @@ public final class NpcAnimationStateMachine {
             activeOneShotDuration = Math.max(HURT_MIN_TICKS, Math.min(1200, hurtDurationTicks));
             return frame(gameTick);
         }
+
+        if (stunned) {
+            transition(State.STUN, gameTick);
+            activeOneShotDuration = Math.max(STUN_MIN_TICKS, Math.min(1200, hurtDurationTicks));
+            return frame(gameTick);
+        }
+        if (state == State.STUN && elapsed(gameTick) < activeOneShotDuration)
+            return frame(gameTick);
         if (state == State.HURT && elapsed(gameTick) < activeOneShotDuration)
             return frame(gameTick);
 

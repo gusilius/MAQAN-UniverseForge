@@ -57,6 +57,7 @@ public class WFNpc extends PathfinderMob {
     /** Monotonic client-synchronized combat presentation events; not persisted across entity lifetime. */
     private static final EntityDataAccessor<Integer> ATTACK_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> CONFIRMED_HIT_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> COMBAT_STUNNED = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -132,6 +133,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(VISUAL_WORKING, false);
         this.entityData.define(ATTACK_SEQUENCE, 0);
         this.entityData.define(CONFIRMED_HIT_SEQUENCE, 0);
+        this.entityData.define(COMBAT_STUNNED, false);
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
         this.entityData.define(HOUSE, "");
@@ -157,6 +159,8 @@ public class WFNpc extends PathfinderMob {
     public int attackSequence() { return this.entityData.get(ATTACK_SEQUENCE); }
     /** New value means this NPC actually dealt positive final damage to a living target. */
     public int confirmedHitSequence() { return this.entityData.get(CONFIRMED_HIT_SEQUENCE); }
+    /** Server-authoritative stun state mirrored to clients for vanilla/GLB/GeckoLib presentation. */
+    public boolean visualStunned() { return this.entityData.get(COMBAT_STUNNED); }
     void recordConfirmedHit() {
         if (!level().isClientSide) this.entityData.set(CONFIRMED_HIT_SEQUENCE,
                 this.entityData.get(CONFIRMED_HIT_SEQUENCE) + 1);
@@ -449,8 +453,7 @@ public class WFNpc extends PathfinderMob {
 
     /** A short server-authoritative combat stun that preserves target, orders and formation. */
     public boolean isCombatStunned() {
-        return !level().isClientSide && combatStunnedUntil != Long.MIN_VALUE
-                && level().getGameTime() < combatStunnedUntil;
+        return this.entityData.get(COMBAT_STUNNED);
     }
 
     public void applyCombatStun(int durationTicks) {
@@ -458,6 +461,7 @@ public class WFNpc extends PathfinderMob {
         int boundedDuration = Math.min(durationTicks, 40);
         long until = level().getGameTime() + boundedDuration;
         combatStunnedUntil = Math.max(combatStunnedUntil, until);
+        this.entityData.set(COMBAT_STUNNED, true);
         getNavigation().stop();
     }
 
@@ -1013,6 +1017,10 @@ public class WFNpc extends PathfinderMob {
     @Override
     protected void customServerAiStep() {
         super.customServerAiStep();
+        if (combatStunnedUntil != Long.MIN_VALUE && this.level().getGameTime() >= combatStunnedUntil) {
+            combatStunnedUntil = Long.MIN_VALUE;
+            this.entityData.set(COMBAT_STUNNED, false);
+        }
         if (!(this.level() instanceof ServerLevel sl)) return;
         if (!followPlayerId.isBlank() && tickCount % 20 == 0) {
             try {

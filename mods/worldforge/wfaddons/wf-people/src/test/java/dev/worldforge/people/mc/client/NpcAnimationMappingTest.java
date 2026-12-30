@@ -50,6 +50,14 @@ class NpcAnimationMappingTest {
         assertTrue(NpcAnimationMapping.priority("attack_hit") > NpcAnimationMapping.priority("attack"));
     }
 
+    @Test void stunUsesOneShotClipAndOverridesCombatButNotDeath() {
+        var parsed = NpcAnimationMapping.parsePlayback("stun=Stagger@1.15@once");
+        assertEquals("Stagger", parsed.get("stun").clip());
+        assertFalse(parsed.get("stun").loop());
+        assertTrue(NpcAnimationMapping.priority("death") > NpcAnimationMapping.priority("stun"));
+        assertTrue(NpcAnimationMapping.priority("stun") > NpcAnimationMapping.priority("hurt"));
+    }
+
     @Test void assignsHigherPriorityToInterruptingStates() {
         assertTrue(NpcAnimationMapping.priority("death") > NpcAnimationMapping.priority("hurt"));
         assertTrue(NpcAnimationMapping.priority("hurt") > NpcAnimationMapping.priority("attack"));
