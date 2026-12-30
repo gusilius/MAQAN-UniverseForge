@@ -90,23 +90,30 @@ public final class ClientSetup {
                     visualProfile, "attack", configuredMapping);
             int hurtDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
                     visualProfile, "hurt", configuredMapping);
+            int hitDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
+                    visualProfile, "attack_hit", configuredMapping);
             ResourceLocation animationVisualId = ResourceLocation.tryParse(visualProfile);
             if (animationVisualId != null) {
                 var attackPlayback = NpcAnimationMapping.resolvePlayback("attack", configuredMapping)
                         .orElse(new NpcAnimationMapping.Playback("attack", 1.0F, false, 80));
+                var hitPlayback = NpcAnimationMapping.resolvePlayback("attack_hit", configuredMapping)
+                        .orElse(new NpcAnimationMapping.Playback("attack_hit", 1.0F, false, 85));
                 var hurtPlayback = NpcAnimationMapping.resolvePlayback("hurt", configuredMapping)
                         .orElse(new NpcAnimationMapping.Playback("hurt", 1.0F, false, 90));
                 int geckoAttack = dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry
                         .animationDurationTicks(animationVisualId, attackPlayback.clip());
+                int geckoHit = dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry
+                        .animationDurationTicks(animationVisualId, hitPlayback.clip());
                 int geckoHurt = dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry
                         .animationDurationTicks(animationVisualId, hurtPlayback.clip());
                 if (geckoAttack > 0) attackDuration = geckoAttack;
+                if (geckoHit > 0) hitDuration = geckoHit;
                 if (geckoHurt > 0) hurtDuration = geckoHurt;
             }
             dev.worldforge.people.mc.client.NpcAnimationStateMachine.Frame frame = machine.updateEvents(
                     npc.tickCount, npc.deathTime > 0 || !npc.isAlive(), npc.hurtTime > 0,
                     npc.attackSequence(), npc.confirmedHitSequence(), npc.visualWorking(),
-                    npc.getDeltaMovement().horizontalDistanceSqr(), attackDuration, hurtDuration);
+                    npc.getDeltaMovement().horizontalDistanceSqr(), attackDuration, hitDuration, hurtDuration);
             String animationState = frame.semanticId();
             float animationSeconds = Math.max(0.0F, (frame.elapsedTicks() + partialTick) / 20.0F);
             NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
