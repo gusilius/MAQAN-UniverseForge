@@ -54,6 +54,9 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_ANIMATION_MAPPING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> VISUAL_WORKING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
+    /** Monotonic client-synchronized combat presentation events; not persisted across entity lifetime. */
+    private static final EntityDataAccessor<Integer> ATTACK_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> CONFIRMED_HIT_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -121,6 +124,8 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(VISUAL_PROFILE, "");
         this.entityData.define(VISUAL_ANIMATION_MAPPING, "");
         this.entityData.define(VISUAL_WORKING, false);
+        this.entityData.define(ATTACK_SEQUENCE, 0);
+        this.entityData.define(CONFIRMED_HIT_SEQUENCE, 0);
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
         this.entityData.define(HOUSE, "");
@@ -142,6 +147,14 @@ public class WFNpc extends PathfinderMob {
     public String visualAnimationMapping() { return this.entityData.get(VISUAL_ANIMATION_MAPPING); }
     /** Client-visible work intent used only to select the visual animation clip. */
     public boolean visualWorking() { return this.entityData.get(VISUAL_WORKING); }
+    /** New value means a new authoritative attack animation event occurred on the server. */
+    public int attackSequence() { return this.entityData.get(ATTACK_SEQUENCE); }
+    /** New value means this NPC actually dealt positive final damage to a living target. */
+    public int confirmedHitSequence() { return this.entityData.get(CONFIRMED_HIT_SEQUENCE); }
+    void recordConfirmedHit() {
+        if (!level().isClientSide) this.entityData.set(CONFIRMED_HIT_SEQUENCE,
+                this.entityData.get(CONFIRMED_HIT_SEQUENCE) + 1);
+    }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
     public String syncedCharacterId() { return globalCharacterId(); }
     public String ownerId() { return this.entityData.get(OWNER); }
@@ -929,9 +942,13 @@ public class WFNpc extends PathfinderMob {
     public void swing(InteractionHand hand) {
         super.swing(hand);
         if (level().isClientSide || hand != InteractionHand.MAIN_HAND) return;
-        String animation = getPersistentData().getString("wf_people_epicfight_attack_animation");
-        if (animation.isBlank()) animation = "epicfight:biped/combat/mob_onehand1";
-        EpicFightCompatibility.playHumanoidAnimation(this, animation);
+        this.entityData.set(ATTACK_SEQUENCE, this.entityData.get(ATTACK_SEQUENCE) + 1);
+        // The registered MAQAN HumanoidMobPatch owns Epic Fight attack clips. Do not
+        // start a second one-shot animation on top of its weapon behavior series.
+        if (!EpicFightIntegration.hasMaqanPatch(this)) {
+            String animation = getPersistentData().getString("wf_people_epicfight_attack_animation");
+            if (!animation.isBlank()) EpicFightCompatibility.playHumanoidAnimation(this, animation);
+        }
     }
 
     @Override
