@@ -133,6 +133,23 @@ public final class GeckoLibModelProviderRegistry {
         return false;
     }
 
+    public static boolean renderPreview(net.minecraft.client.gui.GuiGraphics graphics,
+                                        ResourceLocation visualId, int x, int y, int width, int height,
+                                        float yaw, float scale, NpcAnimationMapping.Playback playback,
+                                        float animationSeconds) {
+        if (graphics == null || visualId == null || playback == null) return false;
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (provider.isReady() && provider.renderPreview(graphics, visualId, x, y, width, height,
+                        yaw, scale, playback, animationSeconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} preview failed for {}: {}",
+                        provider.id(), visualId, failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
     public static List<GeckoLibModelProvider> snapshot() {
         synchronized (GeckoLibModelProviderRegistry.class) {
             return List.copyOf(PROVIDERS.values());
