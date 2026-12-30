@@ -16,8 +16,10 @@ import java.util.Locale;
 /** Searchable view over the real Forge EntityType registry, including installed mod namespaces. */
 final class NpcEntityCatalogScreen extends Screen {
     private final NpcCreationScreen parent;
-    private final List<ResourceLocation> all = ForgeRegistries.ENTITY_TYPES.getKeys().stream()
-            .filter(id -> !id.getPath().equals("player")).sorted().toList();
+    private final List<ResourceLocation> all = ForgeRegistries.ENTITY_TYPES.getValues().stream()
+            .filter(type -> ForgeRegistries.ENTITY_TYPES.getKey(type) != null)
+            .filter(type -> net.minecraft.world.entity.Mob.class.isAssignableFrom(type.getBaseClass()))
+            .map(ForgeRegistries.ENTITY_TYPES::getKey).sorted().toList();
     private final List<String> namespaces = all.stream().map(ResourceLocation::getNamespace)
             .distinct().sorted().toList();
     private final List<Button> rows = new ArrayList<>();
@@ -85,12 +87,12 @@ final class NpcEntityCatalogScreen extends Screen {
         int left = width / 2 - 190, top = height / 2 - 150;
         graphics.fill(left, top, left + 378, top + 316, 0xEE101821);
         graphics.fill(left, top, left + 378, top + 2, 0xFFD4AD68);
-        graphics.drawString(font, "КАТАЛОГ УСТАНОВЛЕННЫХ МОДОВ · EntityType", left + 12, top + 10, 0xFFF1D9A4);
+        graphics.drawString(font, "КАТАЛОГ МОДОВ · УПРАВЛЯЕМЫЕ MOB EntityType", left + 12, top + 10, 0xFFF1D9A4);
         List<ResourceLocation> filtered = filtered();
         int pages = Math.max(1, (filtered.size() + 9) / 10);
         graphics.drawString(font, "Найдено: " + filtered.size() + " · Страница " + (page + 1) + "/" + pages,
                 left + 12, top + 270, 0xFFB9C7D8);
-        if (filtered.isEmpty()) graphics.drawCenteredString(font, "Нет сущностей по заданным фильтрам",
+        if (filtered.isEmpty()) graphics.drawCenteredString(font, "Нет Mob-сущностей по заданным фильтрам",
                 left + 189, top + 150, 0xFFFF8888);
         super.render(graphics, mouseX, mouseY, partialTick);
     }

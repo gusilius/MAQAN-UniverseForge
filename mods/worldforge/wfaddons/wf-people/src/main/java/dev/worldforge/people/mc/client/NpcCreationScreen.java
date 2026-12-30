@@ -28,6 +28,8 @@ public final class NpcCreationScreen extends Screen {
     private final List<ResourceLocation> installedMobTypes = new ArrayList<>();
     private int mobTypeIndex = -1;
     private LivingEntity mobPreview;
+    /** True when the selected/edited NPC must keep its original EntityType renderer. */
+    private boolean nativeModelSelected;
     private int profileIndex, professionIndex;
     private EditBox name;
     private EditBox squadId;
@@ -61,7 +63,7 @@ public final class NpcCreationScreen extends Screen {
         PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
         ForgeRegistries.ENTITY_TYPES.getValues().stream()
                 .filter(type -> ForgeRegistries.ENTITY_TYPES.getKey(type) != null)
-                .filter(type -> !"player".equals(ForgeRegistries.ENTITY_TYPES.getKey(type).getPath()))
+                .filter(type -> net.minecraft.world.entity.Mob.class.isAssignableFrom(type.getBaseClass()))
                 .map(type -> ForgeRegistries.ENTITY_TYPES.getKey(type))
                 .sorted().forEach(installedMobTypes::add);
     }
@@ -75,6 +77,7 @@ public final class NpcCreationScreen extends Screen {
     }
 
     private String profile() {
+        if (nativeModelSelected || mobTypeIndex >= 0) return "";
         return profiles.isEmpty() ? "" : profiles.get(Math.floorMod(profileIndex, profiles.size()));
     }
 
@@ -86,6 +89,7 @@ public final class NpcCreationScreen extends Screen {
             return;
         }
         profileIndex = index;
+        nativeModelSelected = false;
         mobTypeIndex = -1;
         if (mobPreview != null) mobPreview.discard();
         mobPreview = null;
@@ -95,6 +99,7 @@ public final class NpcCreationScreen extends Screen {
     void selectEntityType(ResourceLocation id) {
         if (id == null || !installedMobTypes.contains(id)) return;
         mobTypeIndex = installedMobTypes.indexOf(id);
+        nativeModelSelected = true;
         if (mobPreview != null) mobPreview.discard();
         mobPreview = null;
         if (Minecraft.getInstance().level != null) {
@@ -128,10 +133,10 @@ public final class NpcCreationScreen extends Screen {
         squadId.setHint(Component.literal("ID отряда (необязательно)"));
         addRenderableWidget(squadId);
         addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
-            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex - 1, profiles.size());
+            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; if (mobPreview != null) mobPreview.discard(); mobPreview = null; profileIndex = Math.floorMod(profileIndex - 1, profiles.size()); }
         }).bounds(left + 12, top + 66, 24, 20).build());
         addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
-            if (!profiles.isEmpty()) profileIndex = Math.floorMod(profileIndex + 1, profiles.size());
+            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; if (mobPreview != null) mobPreview.discard(); mobPreview = null; profileIndex = Math.floorMod(profileIndex + 1, profiles.size()); }
         }).bounds(left + 178, top + 66, 24, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Профессия ◀"), b -> {
             professionIndex = Math.floorMod(professionIndex - 1, professions.size());
@@ -180,6 +185,7 @@ public final class NpcCreationScreen extends Screen {
             entityNamespace = entityNamespace.equals("all") ? (namespaces.isEmpty() ? "all" : namespaces.get(0))
                     : current >= namespaces.size() - 1 ? "all" : namespaces.get(current + 1);
             mobTypeIndex = -1;
+            nativeModelSelected = false;
             if (mobPreview != null) mobPreview.discard();
             mobPreview = null;
             b.setMessage(Component.literal("Мод: " + entityNamespace));
@@ -332,6 +338,7 @@ public final class NpcCreationScreen extends Screen {
         for (int i = 0; i < installedMobTypes.size(); i++) {
             if (!installedMobTypes.get(i).toString().equals(entity)) continue;
             mobTypeIndex = i;
+            nativeModelSelected = true;
             if (mobPreview != null) mobPreview.discard();
             mobPreview = null;
             if (Minecraft.getInstance().level != null) {
@@ -366,6 +373,7 @@ public final class NpcCreationScreen extends Screen {
 
     private void cycleMob(int direction) {
         if (direction == 0) {
+            nativeModelSelected = false;
             mobTypeIndex = -1;
             if (mobPreview != null) mobPreview.discard();
             mobPreview = null;
@@ -377,6 +385,7 @@ public final class NpcCreationScreen extends Screen {
         int next = current < 0 ? (direction > 0 ? 0 : visible.size() - 1)
                 : Math.floorMod(current + direction, visible.size());
         mobTypeIndex = installedMobTypes.indexOf(visible.get(next));
+        nativeModelSelected = true;
         if (mobPreview != null) mobPreview.discard();
         mobPreview = null;
         if (Minecraft.getInstance().level != null) {
@@ -427,6 +436,7 @@ public final class NpcCreationScreen extends Screen {
         }
         String savedVisualProfile = String.valueOf(data.getOrDefault("visualProfile", ""));
         if (!savedVisualProfile.isBlank()) {
+            nativeModelSelected = false;
             int visualIndex = profiles.indexOf(savedVisualProfile);
             if (visualIndex >= 0) {
                 profileIndex = visualIndex;
@@ -437,6 +447,10 @@ public final class NpcCreationScreen extends Screen {
             } else {
                 message = "Визуальный профиль недоступен (мод или ресурс отсутствует): " + savedVisualProfile;
             }
+        } else {
+            // The snapshot belongs to an existing Mob; keep its registered renderer/model.
+            nativeModelSelected = mobPreview != null;
+            if (nativeModelSelected) message = "Сохранена исходная модель сущности; настройки применяются без замены EntityType.";
         }
         String professionId = String.valueOf(data.getOrDefault("profession", "none"));
         int professionChoice = professions.indexOf(professionId);
@@ -576,11 +590,15 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, editingEntityUuid == null ? "КОНСТРУКТОР NPC · ПРОСМОТР МОДЕЛИ"
                 : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
-        g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
-        g.drawString(font, profile().isBlank() ? "Нет GLB-моделей" : profile(), left + 42, top + 72, 0xFFE4D6B8);
+        g.drawString(font, "МОДЕЛЬ / ENTITYTYPE", left + 12, top + 57, 0xFFB9C7D8);
+        String modelChoice = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
+                ? installedMobTypes.get(mobTypeIndex).toString()
+                : nativeModelSelected ? "Исходная модель NPC" : (profile().isBlank() ? "Нет GLB-моделей" : profile());
+        g.drawString(font, font.plainSubstrByWidth(modelChoice, 176), left + 42, top + 72, 0xFFE4D6B8);
         g.drawString(font, "ПРОФЕССИЯ: " + profession(), left + 12, top + 126, 0xFFB9C7D8);
         String selectedMob = mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()
-                ? installedMobTypes.get(mobTypeIndex).toString() : "GLB / стандартный NPC";
+                ? installedMobTypes.get(mobTypeIndex).toString()
+                : nativeModelSelected ? "Исходная модель выбранного NPC" : "GLB / стандартный NPC";
         g.drawString(font, "ПОИСК И ФИЛЬТР МОДА", left + 12, top + 184, 0xFFB9C7D8);
         g.drawString(font, "Найдено: " + visibleMobTypes().size() + " / " + installedMobTypes.size(),
                 left + 12, top + 210, 0xFF8998A8);
