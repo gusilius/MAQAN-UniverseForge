@@ -1656,6 +1656,36 @@ public class TroopsMod {
         }
     }
 
+    /**
+     * Enforces the queue-capacity part of an EntityProduct recruitment policy.
+     * The existing RecruitmentQueue remains the sole source of truth, so blocked,
+     * paid and in-flight orders all count until their durable terminal transition.
+     */
+    private static boolean entityProductRecruitmentPolicyAllows(
+            TroopDefs.EntityProduct product, String buildingKey, String ownerId) {
+        if (product == null) return false;
+        Object raw = DEFS.entityProductExtensions(product.id()).get("recruitment_policy");
+        if (!(raw instanceof Map<?, ?> policy)) return true;
+        Object enabled = policy.get("enabled");
+        if (enabled instanceof Boolean value && !value) return false;
+        int maxActive = (int) Math.max(0, Math.min(20000,
+                profileNumber(policy.get("max_active_orders"), 20000)));
+        int maxPerBuilding = (int) Math.max(0, Math.min(20000,
+                profileNumber(policy.get("max_active_per_building"), 20000)));
+        if (maxActive == 0 || maxPerBuilding == 0) return false;
+        int activeForProduct = 0;
+        int activeForBuilding = 0;
+        for (RecruitmentQueue.Order order : RECRUITMENT.orders()) {
+            if (order.terminal() || order.productKind() != RecruitmentQueue.ProductKind.ENTITY_TYPE
+                    || !product.id().equals(order.productionProfileId())
+                    || !ownerId.equals(order.ownerId())) continue;
+            activeForProduct++;
+            if (buildingKey.equals(order.buildingId())) activeForBuilding++;
+            if (activeForProduct >= maxActive || activeForBuilding >= maxPerBuilding) return false;
+        }
+        return true;
+    }
+
     /** Creates an entity-type production order through the same durable payment and recruitment queue. */
     public static synchronized String createPaidEntityProductionOrder(
             ServerPlayer player, String colonyId, int buildingUid, String productId) {
@@ -1684,9 +1714,10 @@ public class TroopsMod {
         try (PersonBinding instructor = acquirePersonGlobal(instructorId)) {
             if (instructor == null || instructor.character() == null || !instructor.character().alive) return "";
         } catch (RuntimeException unavailable) { return ""; }
+        String buildingKey = colonyId + "." + buildingUid;
+        if (!entityProductRecruitmentPolicyAllows(product, buildingKey, player.getUUID().toString())) return "";
         Map<String,Integer> payment = new LinkedHashMap<>(product.cost());
         if (payment.isEmpty() || !site.colony().s.canPay(payment)) return "";
-        String buildingKey = colonyId + "." + buildingUid;
         String orderId = UUID.randomUUID().toString();
         var order = RecruitmentQueue.Order.entityProduction(orderId, buildingKey,
                 player.getUUID().toString(), product.id(), product.entityTypeId(), product.id(),
