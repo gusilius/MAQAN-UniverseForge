@@ -177,6 +177,19 @@ public final class EntityProductEditorScreen extends Screen {
         String saveLabel=!liveEntityUuid.isBlank()?"Применить к выбранному мобу"
                 :worldLibraryMode?"Сохранить профиль мира"
                 :existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить";
+        if (worldLibraryMode) {
+            addRenderableWidget(Button.builder(Component.literal("Список шаблонов"),b ->
+                    ClientViews.command("wftroops production templates list"))
+                    .bounds(left,top+249,120,20).build());
+            if (!String.valueOf(existingProfile.getOrDefault("id","")).isBlank()) {
+                addRenderableWidget(Button.builder(Component.literal("Создать копию"),b -> {
+                    String sourceId = String.valueOf(existingProfile.get("id"));
+                    String copyId = value("id");
+                    if (copyId.equals(sourceId)) copyId = sourceId + "_copy";
+                    ClientViews.command("wftroops production templates copy "+sourceId+" "+copyId);
+                }).bounds(left+126,top+249,128,20).build());
+            }
+        }
         addRenderableWidget(Button.builder(Component.literal(saveLabel),b -> save())
                 .bounds(left,top+273,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
