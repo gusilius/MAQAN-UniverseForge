@@ -97,8 +97,9 @@ public final class ClientSetup {
             String animationState;
             if (npc.deathTime > 0) animationState = "death";
             else if (npc.hurtTime > 0) animationState = "hurt";
-            else if (npc.visualWorking()) animationState = "work";
             else if (npc.swinging) animationState = "attack";
+            else if (npc.visualWorking()) animationState = "work";
+            else if (npc.getDeltaMovement().horizontalDistanceSqr() > 0.0064D) animationState = "run";
             else if (npc.getDeltaMovement().horizontalDistanceSqr() > 0.0004D) animationState = "walk";
             else animationState = "idle";
 
@@ -110,6 +111,8 @@ public final class ClientSetup {
                             NpcAnimationMapping.defaultLoop(animationState),
                             NpcAnimationMapping.priority(animationState)));
             ResourceLocation visualId = ResourceLocation.tryParse(visualProfile);
+            if (visualId != null && dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry.render(
+                    npc, visualId, poseStack, buffer, netHeadYaw, packedLight, playback, animationSeconds)) return;
             if (visualId != null && NpcVisualAdapterRegistry.renderEntity(npc, visualId, poseStack,
                     buffer, netHeadYaw, packedLight, playback, animationSeconds)) return;
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
