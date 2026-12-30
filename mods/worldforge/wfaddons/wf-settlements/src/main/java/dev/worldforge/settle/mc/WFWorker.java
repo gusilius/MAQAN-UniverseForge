@@ -239,9 +239,10 @@ public class WFWorker extends PathfinderMob {
                 Character mentor = mentorLease.get();
                 if (!mentor.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(mentor))
                         || !definition.canPerform(mentor, action)) continue;
-                int rank = CharacterStats.skillRank(mentor, definition.primarySkill);
-                if (rank < definition.expertRank || rank <= CharacterStats.skillRank(apprentice, definition.primarySkill)
-                        || rank <= bestRank) continue;
+                String lessonSkill = definition.mentorshipSkill(mentor, apprentice);
+                if (lessonSkill.isEmpty()) continue;
+                int rank = CharacterStats.skillRank(mentor, lessonSkill);
+                if (rank <= bestRank) continue;
                 int mentorCapacity = definition.mentorshipCapacity(mentor);
                 if (mentorCapacity <= 0) continue;
                 boolean alreadyAssigned = mentor.id.equals(storedMentor)
@@ -275,7 +276,10 @@ public class WFWorker extends PathfinderMob {
             }
             if (bestMentor == null) return;
             Character mentor = bestMentor.canonicalCharacterLease.get();
-            definition.mentorApprentice(mentor, apprentice, action, 5L);
+            String lessonSkill = definition.mentorshipSkill(mentor, apprentice);
+            if (lessonSkill.isEmpty()) return;
+            definition.mentorApprentice(mentor, apprentice, action, lessonSkill, 5L);
+            apprentice.props.put("profession.mentorship.skill_id", lessonSkill);
             apprentice.props.put("profession.mentorship.mentor_id", mentor.id);
             apprentice.props.put("profession.mentorship.workplace_id", workplace.uid);
             apprentice.props.put("profession.mentorship.action_id", action);
