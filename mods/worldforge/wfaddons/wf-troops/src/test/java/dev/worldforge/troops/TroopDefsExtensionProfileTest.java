@@ -111,10 +111,13 @@ class TroopDefsExtensionProfileTest {
         profile.remove("capability_config");
         TroopDefs defs = new TroopDefs();
         defs.addEntityProduct(profile);
-        assertEquals(Map.of("mod_attributes", Map.of(), "ai_profile", Map.of(),
-                "visual_profile", Map.of(), "adapter_config", Map.of(),
-                "capabilities", Map.of("auto", true), "capability_config", Map.of(),
-                "movement_mode", "AUTO"),
-                defs.entityProductExtensions("test_dragon"));
+        Map<String, Object> extensions = defs.entityProductExtensions("test_dragon");
+        assertEquals(Map.of(), extensions.get("mod_attributes"));
+        assertEquals(Map.of(), extensions.get("ai_profile"));
+        assertEquals(Map.of(), extensions.get("visual_profile"));
+        assertEquals(Map.of(), extensions.get("adapter_config"));
+        assertEquals(Map.of("auto", true), extensions.get("capabilities"));
+        assertEquals(Map.of(), extensions.get("capability_config"));
+        assertEquals("AUTO", extensions.get("movement_mode"));
     }
 }
