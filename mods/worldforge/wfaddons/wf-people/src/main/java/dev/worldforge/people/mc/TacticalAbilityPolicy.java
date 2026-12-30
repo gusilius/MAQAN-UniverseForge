@@ -110,7 +110,7 @@ final class TacticalAbilityPolicy {
             case SWORD -> 12;
             case GREAT_WEAPON -> 18;
             case POLEARM, TRIDENT -> 14;
-            case AXE -> 16;
+            case AXE -> 18;
             case MACE -> 18;
             case GENERIC -> 10;
         };

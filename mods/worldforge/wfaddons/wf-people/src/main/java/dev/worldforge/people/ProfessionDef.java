@@ -82,9 +82,11 @@ public final class ProfessionDef {
     public int mentorshipCapacity(Character mentor, String skill) {
         if (mentor == null || skill == null || !trainingSkills.contains(skill)) return 0;
         int rank = CharacterStats.skillRank(mentor, skill);
-        if (rank >= masterRank) return 3;
-        if (rank >= expertRank) return 1;
-        return 0;
+        if (rank < expertRank) return 0;
+        // Secondary curriculum skills can have one apprentice; the primary profession
+        // skill retains the larger master-level capacity.
+        if (!skill.equals(primarySkill)) return 1;
+        return rank >= masterRank ? 3 : 1;
     }
 
     /**
@@ -104,7 +106,7 @@ public final class ProfessionDef {
     public String mentorshipStage(Character apprentice, String skill) {
         if (apprentice == null || skill == null || !trainingSkills.contains(skill)) return "unqualified";
         int rank = CharacterStats.skillRank(apprentice, skill);
-        if (rank >= expertRank) return "advanced";
+        if (rank >= expertRank) return skill.equals(primarySkill) ? "advanced" : "expert";
         if (rank >= journeymanRank) return "journeyman";
         return "apprentice";
     }
