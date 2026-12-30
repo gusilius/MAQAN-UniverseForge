@@ -52,13 +52,20 @@ public final class ProfessionDefs {
                     throw new IllegalArgumentException("Invalid or duplicate work action for profession " + id);
             }
         }
+        String specializationParent = optionalId(map, "specialization_parent", id);
+        String cultureScope = optionalId(map, "culture_scope", id);
+        String eraScope = optionalId(map, "era_scope", id);
+        String specializationAxis = optionalId(map, "specialization_axis", id);
+        if (!specializationParent.isEmpty() && !definitions.containsKey(specializationParent))
+            throw new IllegalArgumentException("Unknown specialization parent for profession " + id + ": " + specializationParent);
         int journeyman = rank(map, "journeyman_rank", 5, id);
         int expert = rank(map, "expert_rank", 10, id);
         int master = rank(map, "master_rank", PopulationSimulation.MAX_SKILL_RANK, id);
         if (journeyman > expert || expert > master)
             throw new IllegalArgumentException("Invalid career rank progression for profession " + id);
         if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill,
-                skills, actions, journeyman, expert, master, duty)) != null)
+                skills, actions, journeyman, expert, master, duty,
+                specializationParent, cultureScope, eraScope, specializationAxis)) != null)
             throw new IllegalArgumentException("Duplicate profession id: " + id);
     }
 
@@ -83,6 +90,15 @@ public final class ProfessionDefs {
         for (ProfessionDef definition : definitions.values())
             if (definition.workActions.contains(normalized)) result.add(definition);
         return Collections.unmodifiableList(result);
+    }
+
+    private static String optionalId(Map<?, ?> map, String key, String profession) {
+        Object value = map.get(key);
+        if (value == null) return "";
+        String normalized = String.valueOf(value).trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty() || !normalized.matches("[a-z0-9_.:-]{1,96}"))
+            throw new IllegalArgumentException("Invalid " + key + " for profession " + profession);
+        return normalized;
     }
 
     private static int rank(Map<?, ?> map, String key, int fallback, String profession) {
