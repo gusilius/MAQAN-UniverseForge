@@ -85,10 +85,10 @@ public final class CharacterProfileNet {
     public static void saveNpcProfile(UUID entityUuid, String name, String profession, String role,
                                        String behavior, String culture, String traits, int age,
                                        String attributes, String abilities, String skills,
-                                       String equipment, String combatStats, String visualProfile) {
+                                       String equipment, String combatStats, String visualProfile, String animationMapping) {
         if (entityUuid == null || !registered) return;
         CHANNEL.sendToServer(new SaveNpcProfile(entityUuid, name, profession, role, behavior,
-                culture, traits, age, attributes, abilities, skills, equipment, combatStats, visualProfile));
+                culture, traits, age, attributes, abilities, skills, equipment, combatStats, visualProfile, animationMapping));
     }
 
     public static void openNpcEditor(ServerPlayer player, UUID entityUuid) {
@@ -150,18 +150,18 @@ public final class CharacterProfileNet {
     private record SaveNpcProfile(UUID entityUuid, String name, String profession, String role,
                                    String behavior, String culture, String traits, int age,
                                    String attributes, String abilities, String skills,
-                                   String equipment, String combatStats, String visualProfile) {
+                                   String equipment, String combatStats, String visualProfile, String animationMapping) {
         static void encode(SaveNpcProfile m, FriendlyByteBuf b) {
             b.writeUUID(m.entityUuid);
             b.writeUtf(m.name, 128); b.writeUtf(m.profession, 96); b.writeUtf(m.role, 48);
             b.writeUtf(m.behavior, 48); b.writeUtf(m.culture, 48); b.writeUtf(m.traits, 2048); b.writeVarInt(m.age);
             b.writeUtf(m.attributes, 128); b.writeUtf(m.abilities, 1024); b.writeUtf(m.skills, 4096);
-            b.writeUtf(m.equipment, 4096); b.writeUtf(m.combatStats, 2048); b.writeUtf(m.visualProfile, 96);
+            b.writeUtf(m.equipment, 4096); b.writeUtf(m.combatStats, 2048); b.writeUtf(m.visualProfile, 96); b.writeUtf(m.animationMapping, 512);
         }
         static SaveNpcProfile decode(FriendlyByteBuf b) {
             return new SaveNpcProfile(b.readUUID(), b.readUtf(128), b.readUtf(96), b.readUtf(48),
                     b.readUtf(48), b.readUtf(48), b.readUtf(2048), b.readVarInt(), b.readUtf(128),
-                    b.readUtf(1024), b.readUtf(4096), b.readUtf(4096), b.readUtf(2048), b.readUtf(96));
+                    b.readUtf(1024), b.readUtf(4096), b.readUtf(4096), b.readUtf(2048), b.readUtf(96), b.readUtf(512));
         }
         static void handle(SaveNpcProfile m, Supplier<NetworkEvent.Context> supplier) {
             NetworkEvent.Context context = supplier.get();
@@ -170,7 +170,7 @@ public final class CharacterProfileNet {
                 if (sender == null) return;
                 boolean saved = PeopleMod.updateNpcProfile(sender, m.entityUuid, m.name, m.profession,
                         m.role, m.behavior, m.culture, m.traits, m.age,
-                        m.attributes, m.abilities, m.skills, m.equipment, m.combatStats, m.visualProfile);
+                        m.attributes, m.abilities, m.skills, m.equipment, m.combatStats, m.visualProfile, m.animationMapping);
                 sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(saved
                         ? "Профиль NPC сохранён через Character WAL."
                         : "Не удалось сохранить профиль NPC. Проверьте права, дистанцию и данные."));
