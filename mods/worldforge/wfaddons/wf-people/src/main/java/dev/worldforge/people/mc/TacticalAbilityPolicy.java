@@ -97,6 +97,14 @@ final class TacticalAbilityPolicy {
                 && Double.isFinite(facingDot) && facingDot >= 0.5D;
     }
 
+    /** Parry requires a fresh guard input, a held shield, a frontal melee strike and no bypass tag. */
+    static boolean shouldParryIncomingHit(double facingDot, boolean shieldAvailable,
+                                          boolean parryWindowActive, boolean directMeleeHit,
+                                          boolean bypassesShield) {
+        return parryWindowActive && directMeleeHit
+                && shouldBlockIncomingHit(facingDot, shieldAvailable, true, bypassesShield);
+    }
+
     /** Compatibility overload for policy callers that explicitly model an active guard. */
     static boolean shouldBlockIncomingHit(double facingDot, boolean shieldAvailable, boolean bypassesShield) {
         return shouldBlockIncomingHit(facingDot, shieldAvailable, true, bypassesShield);

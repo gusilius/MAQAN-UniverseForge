@@ -39,6 +39,16 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void parryRequiresFreshGuardWindowAndDirectMeleeHit() {
+        assertTrue(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, true, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, false, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, true, false, false));
+        assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(0.49D, true, true, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, false, true, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, true, true, true));
+    }
+
+    @Test
     void autonomousNpcMayUseOffensiveAbilitiesWithoutAnRtsOrder() {
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(""));
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(null));

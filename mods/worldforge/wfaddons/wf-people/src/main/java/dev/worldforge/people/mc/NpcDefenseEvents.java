@@ -60,15 +60,23 @@ public final class NpcDefenseEvents {
 
         long now = npc.level().getGameTime();
         var data = npc.getPersistentData();
-        if (data.contains(LAST_SHIELD_BLOCK) && now - data.getLong(LAST_SHIELD_BLOCK) < BLOCK_COOLDOWN_TICKS)
-            return;
+        boolean parry = TacticalAbilityPolicy.shouldParryIncomingHit(facingDot, true,
+                npc.isParryWindowActive(), source.getDirectEntity() == attacker, false);
+        if (!parry && data.contains(LAST_SHIELD_BLOCK)
+                && now - data.getLong(LAST_SHIELD_BLOCK) < BLOCK_COOLDOWN_TICKS) return;
 
         data.putLong(LAST_SHIELD_BLOCK, now);
-        int durabilityCost = Math.max(1, (int) Math.ceil(event.getAmount()));
+        int durabilityCost = parry ? 1 : Math.max(1, (int) Math.ceil(event.getAmount()));
         shield.hurtAndBreak(durabilityCost, npc, broken -> broken.broadcastBreakEvent(shieldSlot));
         event.setAmount(0.0F);
         npc.level().playSound(null, npc.blockPosition(), SoundEvents.SHIELD_BLOCK,
-                SoundSource.PLAYERS, 0.8F, 0.9F + npc.getRandom().nextFloat() * 0.2F);
+                SoundSource.PLAYERS, parry ? 1.0F : 0.8F,
+                parry ? 1.35F : 0.9F + npc.getRandom().nextFloat() * 0.2F);
+        if (parry) {
+            // A successful parry creates space; it does not apply reflected damage or alter ownership.
+            attacker.knockback(0.65D, npc.getX() - attacker.getX(), npc.getZ() - attacker.getZ());
+            attacker.hurtMarked = true;
+        }
 
         // Do not replace an attack/combo animation with a guard pose.
         if (!EpicFightIntegration.isMaqanCombatActive(npc))

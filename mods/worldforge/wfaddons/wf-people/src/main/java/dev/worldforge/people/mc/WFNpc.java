@@ -93,6 +93,8 @@ public class WFNpc extends PathfinderMob {
     private boolean patrolReturning;
     private boolean holdPosition;
     private boolean guardOrder;
+    /** Ephemeral start tick for the short manual-GUARD parry window; never persisted. */
+    private long guardParryWindowStart = Long.MIN_VALUE;
     /** Persistent mixed-squad formation post and bounded local-combat anchor. */
     private boolean hasFormationHold;
     private double formationHoldX, formationHoldZ;
@@ -443,16 +445,25 @@ public class WFNpc extends PathfinderMob {
         return guardOrder;
     }
 
+    /** Parry is available only briefly after an explicit GUARD command, never after reload. */
+    public boolean isParryWindowActive() {
+        if (!guardOrder || level().isClientSide || guardParryWindowStart == Long.MIN_VALUE) return false;
+        long elapsed = level().getGameTime() - guardParryWindowStart;
+        return elapsed >= 0L && elapsed <= 6L;
+    }
+
     /** Hold ground and actively engage hostile mobs entering the local guard radius. */
     public void commandGuard() {
         commandHold();
         guardOrder = true;
+        guardParryWindowStart = level().isClientSide ? Long.MIN_VALUE : level().getGameTime();
     }
 
     /** Hold the current ground; autonomous strolling is suppressed until another order arrives. */
     public void commandHold() {
         commandStop();
         guardOrder = false;
+        guardParryWindowStart = Long.MIN_VALUE;
         holdPosition = true;
         hasPost = true;
         postX = net.minecraft.util.Mth.floor(getX());
