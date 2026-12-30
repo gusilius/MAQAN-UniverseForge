@@ -75,6 +75,27 @@ public final class EpicFightIntegration {
      * concrete humanoid patch. A GlobalMobPatch or an unknown source-mod patch
      * returns false so WFNpc keeps its vanilla attack path.
      */
+    /** True only when this WFNpc owns MAQAN's concrete Epic Fight humanoid patch. */
+    public static boolean hasMaqanPatch(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return false;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> capabilities = Class.forName(
+                    "yesman.epicfight.world.capabilities.EpicFightCapabilities", false, loader);
+            Class<?> humanoidPatch = Class.forName(
+                    "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch", false, loader);
+            Object patch = capabilities.getMethod("getEntityPatch",
+                    net.minecraft.world.entity.Entity.class, Class.class).invoke(null, mob, humanoidPatch);
+            return patch != null && patch.getClass().getName().equals(NPC_PATCH);
+        } catch (ClassNotFoundException absent) {
+            return false;
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight patch ownership query unavailable: {0}",
+                    failure.toString());
+            return false;
+        }
+    }
+
     public static boolean isMaqanCombatActive(Mob mob) {
         if (mob == null || mob.level().isClientSide) return false;
         try {
