@@ -71,6 +71,21 @@ public final class GeckoLibModelProviderRegistry {
         return false;
     }
 
+    public static int animationDurationTicks(ResourceLocation visualId, String clipName) {
+        if (visualId == null || clipName == null || clipName.isBlank()) return 0;
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (!provider.isReady()) continue;
+                int ticks = provider.animationDurationTicks(visualId, clipName);
+                if (ticks > 0) return Math.min(1200, ticks);
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} duration lookup failed: {}",
+                        provider.id(), failure.getClass().getSimpleName());
+            }
+        }
+        return 0;
+    }
+
     public static List<String> animationClips(ResourceLocation visualId) {
         java.util.LinkedHashSet<String> clips = new java.util.LinkedHashSet<>();
         for (GeckoLibModelProvider provider : matching(visualId)) {
