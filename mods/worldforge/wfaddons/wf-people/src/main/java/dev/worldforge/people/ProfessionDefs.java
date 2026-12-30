@@ -52,6 +52,14 @@ public final class ProfessionDefs {
                     throw new IllegalArgumentException("Invalid or duplicate work action for profession " + id);
             }
         }
+        Set<String> certifiedActions = new LinkedHashSet<>();
+        if (map.get("certified_actions") instanceof List<?> rawCertifiedActions) {
+            for (Object rawAction : rawCertifiedActions) {
+                String action = String.valueOf(rawAction).trim().toLowerCase(Locale.ROOT);
+                if (!actions.contains(action) || !certifiedActions.add(action))
+                    throw new IllegalArgumentException("Invalid or duplicate certified action for profession " + id + ": " + action);
+            }
+        }
         Map<String, Integer> practicalRequirements = new LinkedHashMap<>();
         if (map.get("practical_requirements") instanceof Map<?, ?> rawPractice) {
             for (Map.Entry<?, ?> entry : rawPractice.entrySet()) {
@@ -91,7 +99,7 @@ public final class ProfessionDefs {
         if (journeyman > expert || expert > master)
             throw new IllegalArgumentException("Invalid career rank progression for profession " + id);
         if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill,
-                skills, actions, practicalRequirements, trainingSkills, journeyman, expert, master, duty,
+                skills, actions, certifiedActions, practicalRequirements, trainingSkills, journeyman, expert, master, duty,
                 specializationParent, cultureScope, eraScope, specializationAxis)) != null)
             throw new IllegalArgumentException("Duplicate profession id: " + id);
     }

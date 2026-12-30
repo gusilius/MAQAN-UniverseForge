@@ -11,14 +11,14 @@ public final class ProfessionDef {
     public final String id, name, category, workDomain, primarySkill;
     public final String specializationParent, cultureScope, eraScope, specializationAxis;
     public final Map<String, Integer> requiredSkills;
-    public final Set<String> workActions;
+    public final Set<String> workActions, certifiedActions;
     public final Map<String, Integer> practicalRequirements;
     public final java.util.List<String> trainingSkills;
     public final int journeymanRank, expertRank, masterRank;
     public final PopulationSimulation.Duty duty;
 
     ProfessionDef(String id, String name, String category, String workDomain, String primarySkill,
-                  Map<String, Integer> requiredSkills, Set<String> workActions, Map<String, Integer> practicalRequirements, java.util.List<String> trainingSkills,
+                  Map<String, Integer> requiredSkills, Set<String> workActions, Set<String> certifiedActions, Map<String, Integer> practicalRequirements, java.util.List<String> trainingSkills,
                   int journeymanRank, int expertRank, int masterRank, PopulationSimulation.Duty duty,
                   String specializationParent, String cultureScope, String eraScope, String specializationAxis) {
         this.id = id;
@@ -28,6 +28,7 @@ public final class ProfessionDef {
         this.primarySkill = primarySkill;
         this.requiredSkills = Collections.unmodifiableMap(new LinkedHashMap<>(requiredSkills));
         this.workActions = Collections.unmodifiableSet(new LinkedHashSet<>(workActions));
+        this.certifiedActions = Collections.unmodifiableSet(new LinkedHashSet<>(certifiedActions));
         this.practicalRequirements = Collections.unmodifiableMap(new LinkedHashMap<>(practicalRequirements));
         this.trainingSkills = Collections.unmodifiableList(new java.util.ArrayList<>(trainingSkills));
         this.journeymanRank = journeymanRank;
@@ -181,6 +182,8 @@ public final class ProfessionDef {
             return false;
         for (Map.Entry<String, Integer> requirement : requiredSkills.entrySet())
             if (CharacterStats.skillRank(character, requirement.getKey()) < requirement.getValue()) return false;
+        if (certifiedActions.contains(action.toLowerCase(java.util.Locale.ROOT))
+                && !PopulationSimulation.hasProfessionCertificate(character, id)) return false;
         return true;
     }
 }

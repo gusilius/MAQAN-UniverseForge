@@ -314,4 +314,30 @@ final class ProfessionDefsTest {
         PopulationSimulation.assignProfession(smith, "carpenter", 102);
         assertTrue(PopulationSimulation.hasProfessionCertificate(smith, "smith"));
     }
+
+    @Test
+    void certificationGatesOnlyExplicitlyProtectedProfessionalActions() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"smith","name":"Smith","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal","temper_blade"],
+                 "certified_actions":["temper_blade"],
+                 "journeyman_rank":5,"expert_rank":10,"master_rank":20}
+                """);
+        ProfessionDef smith = definitions.get("smith");
+        Character smithCharacter = new Character("licensed-smith", "Licensed Smith");
+        PopulationSimulation.assignProfession(smithCharacter, definitions, "smith", 100);
+        CharacterStats.trainSkill(smithCharacter, "craftsmanship", 500L);
+
+        assertTrue(smith.canPerform(smithCharacter, "forge_metal"));
+        assertFalse(smith.canPerform(smithCharacter, "temper_blade"));
+        assertTrue(PopulationSimulation.issueProfessionCertificate(
+                smithCharacter, definitions, "smith", "blacksmith_guild", 101));
+        assertTrue(smith.canPerform(smithCharacter, "temper_blade"));
+
+        assertThrows(IllegalArgumentException.class, () -> definitions.add("""
+                {"id":"invalid_license","name":"Invalid","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal"],"certified_actions":["unknown_action"]}
+                """));
+    }
 }
