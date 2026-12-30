@@ -23,6 +23,7 @@ final class NpcEntityCatalogScreen extends Screen {
     private final List<Button> rows = new ArrayList<>();
     private EditBox search;
     private String namespace = "all";
+    private String searchText = "";
     private int page;
 
     NpcEntityCatalogScreen(NpcCreationScreen parent) {
@@ -35,6 +36,12 @@ final class NpcEntityCatalogScreen extends Screen {
         search = new EditBox(font, left + 12, top + 28, 240, 20, Component.literal("Поиск"));
         search.setMaxLength(96);
         search.setHint(Component.literal("ID сущности или название мода"));
+        search.setValue(searchText);
+        search.setResponder(value -> {
+            searchText = value;
+            page = 0;
+            rebuildWidgets();
+        });
         addRenderableWidget(search);
         addRenderableWidget(Button.builder(Component.literal("Мод: " + namespace),
                 b -> { cycleNamespace(); rebuildWidgets(); })
