@@ -90,4 +90,15 @@ final class ExternalMobAdapterSpiTest {
         assertFalse(ExternalMobController.CommandGoal.shouldClearNativeDefensiveTarget(false, true));
     }
 
+    @Test
+    void defensiveNativeCombatMustStayNearItsProtectedAnchor() {
+        double radius = ExternalMobController.CommandGoal.defensiveEngagementRadius("infantry");
+        assertTrue(ExternalMobController.CommandGoal.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, radius, 2.0D, 1.0D, 3.0D, 2.0D));
+        assertFalse(ExternalMobController.CommandGoal.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, radius, 2.0D, 1.0D, 13.0D, 0.0D));
+        assertFalse(ExternalMobController.CommandGoal.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, radius, 13.0D, 0.0D, 2.0D, 1.0D));
+    }
+
 }

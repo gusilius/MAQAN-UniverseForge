@@ -1603,6 +1603,16 @@ public final class ExternalMobController {
             this.order = next;
             this.role = normalizedRole;
             this.owner = normalizedOwner;
+            CompoundTag defensiveState = mob.getPersistentData().getCompound(ROOT);
+            if (next == null || !isDefensiveOrder(next.kind())) {
+                defensiveState.remove("defensive_order_anchor");
+            } else if (next.kind() == Squads.Kind.HOLD && !resumingPersistedOrder) {
+                CompoundTag anchor = new CompoundTag();
+                anchor.putDouble("x", mob.getX());
+                anchor.putDouble("z", mob.getZ());
+                defensiveState.put("defensive_order_anchor", anchor);
+            }
+            mob.getPersistentData().put(ROOT, defensiveState);
             if (next != null && next.kind() == Squads.Kind.ATTACK)
                 this.attackTarget = parseUuid(next.target());
             else this.attackTarget = null;
@@ -1713,14 +1723,40 @@ public final class ExternalMobController {
          * cause a native melee goal to bypass MAQAN's chase boundary.
          */
         private boolean nativeTargetWithinCommandBounds(LivingEntity target) {
-            if (order == null || order.kind() != Squads.Kind.ATTACK) return true;
+            if (order == null) return true;
             CompoundTag state = mob.getPersistentData().getCompound(ROOT);
-            if (!state.contains(COMBAT_ANCHOR)) return true;
-            CompoundTag anchor = state.getCompound(COMBAT_ANCHOR);
-            double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(
-                    state.getString(ROLE));
-            return isCombatEngagementWithinAnchor(anchor.getDouble("x"), anchor.getDouble("z"), radius,
+            if (order.kind() == Squads.Kind.ATTACK) {
+                if (!state.contains(COMBAT_ANCHOR)) return true;
+                CompoundTag anchor = state.getCompound(COMBAT_ANCHOR);
+                double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(role);
+                return isCombatEngagementWithinAnchor(anchor.getDouble("x"), anchor.getDouble("z"), radius,
+                        mob.getX(), mob.getZ(), target.getX(), target.getZ());
+            }
+            if (!isDefensiveOrder(order.kind())) return false;
+
+            double anchorX;
+            double anchorZ;
+            if (order.kind() == Squads.Kind.HOLD) {
+                if (!state.contains("defensive_order_anchor")) return false;
+                CompoundTag anchor = state.getCompound("defensive_order_anchor");
+                anchorX = anchor.getDouble("x");
+                anchorZ = anchor.getDouble("z");
+            } else {
+                UUID protectedId = parseUuid(order.target().isBlank() ? owner : order.target());
+                Entity protectedEntity = findInMobLevel(mob, protectedId);
+                if (!(protectedEntity instanceof LivingEntity living) || !living.isAlive() || living == mob)
+                    return false;
+                anchorX = living.getX();
+                anchorZ = living.getZ();
+            }
+            double radius = defensiveEngagementRadius(role);
+            return isCombatEngagementWithinAnchor(anchorX, anchorZ, radius,
                     mob.getX(), mob.getZ(), target.getX(), target.getZ());
+        }
+
+        static double defensiveEngagementRadius(String role) {
+            return Math.max(6.0D, Math.min(12.0D,
+                    dev.worldforge.troops.FormationCombatBounds.engagementRadius(role)));
         }
 
         static boolean isCombatEngagementWithinAnchor(double anchorX, double anchorZ, double radius,
