@@ -71,6 +71,9 @@ public interface GeckoLibModelProvider {
     /** Available clip names for this profile, used by the editor's animation mapper. */
     default List<String> animationClips(ResourceLocation visualId) { return List.of(); }
 
+    /** Native clip duration in game ticks; return zero when the provider cannot report it. */
+    default int animationDurationTicks(ResourceLocation visualId, String clipName) { return 0; }
+
     /**
      * Render the existing WFNpc using the provider's GeckoLib model and animation controllers.
      * Return true only after a complete render. Returning false permits the normal fallback.
