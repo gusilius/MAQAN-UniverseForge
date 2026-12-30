@@ -170,7 +170,7 @@ public class WFWorker extends PathfinderMob {
      * Forestry and extraction keep their existing resource-specific progression paths to avoid double credit.
      */
     private void recordProfessionWork(String mode) {
-        if (mode == null || mode.isBlank() || "wood".equals(mode) || "stone".equals(mode) || "ore".equals(mode)) return;
+        if (mode == null || mode.isBlank()) return;
         Worker resident = worker();
         if (resident == null || resident.generalist()) return;
         var definitions = PeopleMod.PROFESSIONS;
@@ -179,11 +179,15 @@ public class WFWorker extends PathfinderMob {
         if (definition == null || lease == null || lease.isClosed()) return;
         try {
             Character person = lease.get();
+            String action = definition.actionForWorkMode(mode);
+            if (action.isEmpty()) return;
+            PopulationSimulation.recordProfessionPractice(person, definition.id, action);
+            // Forestry and extraction retain their established resource-specific XP paths.
+            if ("wood".equals(mode) || "stone".equals(mode) || "ore".equals(mode)) return;
             String skill = definition.skillForWorkMode(person, mode);
-            if (skill.isEmpty()) return;
-            CharacterStats.trainSkill(person, skill, 1L);
+            if (!skill.isEmpty()) CharacterStats.trainSkill(person, skill, 1L);
         } catch (IllegalArgumentException | IllegalStateException ignored) {
-            // An optional/legacy skill must not roll back a completed physical task.
+            // Optional career progression must never roll back a completed physical task.
         }
     }
 
