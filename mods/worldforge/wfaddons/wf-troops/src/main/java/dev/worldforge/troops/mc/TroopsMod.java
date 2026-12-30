@@ -1780,10 +1780,14 @@ public class TroopsMod {
             if (!(raw instanceof Map<?,?> template)) continue;
             Object categoryValue = template.get("category");
             String category = categoryValue instanceof String text ? text : "general";
-            String race = String.valueOf(template.getOrDefault("race",""));
-            String culture = String.valueOf(template.getOrDefault("culture",""));
-            String era = String.valueOf(template.getOrDefault("era",""));
-            String specialization = String.valueOf(template.getOrDefault("specialization",""));
+            Object raceValue = template.get("race");
+            String race = raceValue instanceof String text ? text : "";
+            Object cultureValue = template.get("culture");
+            String culture = cultureValue instanceof String text ? text : "";
+            Object eraValue = template.get("era");
+            String era = eraValue instanceof String text ? text : "";
+            Object specializationValue = template.get("specialization");
+            String specialization = specializationValue instanceof String text ? text : "";
             int version = template.get("version") instanceof Number n ? n.intValue() : 1;
             source.sendSuccess(() -> Component.literal(product.id()+" · "+product.name()+" · v"+version
                     +" · "+category+" · "+race+"/"+culture+" · "+era+" · "+specialization),false);
