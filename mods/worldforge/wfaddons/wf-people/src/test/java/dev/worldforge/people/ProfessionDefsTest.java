@@ -163,6 +163,37 @@ final class ProfessionDefsTest {
     }
 
     @Test
+    void practicalQualificationRequiresCompletedProfessionOwnedActions() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"smith","name":"Smith","primary_skill":"craftsmanship",
+                 "training_skills":["craftsmanship"],
+                 "work_actions":["forge_metal","temper_blade"],
+                 "practical_requirements":{"forge_metal":3,"temper_blade":2},
+                 "journeyman_rank":5,"expert_rank":10,"master_rank":20}
+                """);
+        ProfessionDef smith = definitions.get("smith");
+        Character character = new Character("practical-smith", "Practical Smith");
+        PopulationSimulation.assignProfession(character, definitions, "smith", 100);
+        CharacterStats.trainSkill(character, "craftsmanship", 2000L);
+        assertEquals("apprentice", smith.qualification(character));
+        for (int i = 0; i < 3; i++)
+            PopulationSimulation.recordProfessionPractice(character, "smith", "forge_metal");
+        assertFalse(smith.meetsPracticalRequirements(character));
+        PopulationSimulation.recordProfessionPractice(character, "smith", "temper_blade");
+        assertFalse(smith.meetsPracticalRequirements(character));
+        PopulationSimulation.recordProfessionPractice(character, "smith", "temper_blade");
+        assertTrue(smith.meetsPracticalRequirements(character));
+        assertEquals("master", smith.qualification(character));
+        assertThrows(IllegalStateException.class,
+                () -> PopulationSimulation.recordProfessionPractice(character, "carpenter", "forge_metal"));
+        assertThrows(IllegalArgumentException.class, () -> definitions.add("""
+                {"id":"bad_practice","name":"Bad","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal"],"practical_requirements":{"temper_blade":1}}
+                """));
+    }
+
+    @Test
     void buildsOrderedProfessionCurriculumAndRejectsUnknownSkills() {
         ProfessionDefs definitions = new ProfessionDefs();
         definitions.add("""
