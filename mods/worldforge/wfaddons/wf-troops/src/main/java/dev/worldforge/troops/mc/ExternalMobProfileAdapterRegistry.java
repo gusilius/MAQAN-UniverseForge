@@ -307,6 +307,15 @@ public final class ExternalMobProfileAdapterRegistry {
         return false;
     }
 
+    /**
+     * Every Minecraft Mob has the native goal/target/navigation contracts consumed by
+     * ExternalMobController. This is the adapter-free baseline for third-party mobs.
+     * It does not claim that every special locomotion or ability is available.
+     */
+    public static boolean supportsUniversalCommands(Mob mob) {
+        return mob != null && mob.getNavigation() != null;
+    }
+
     /** Detects broad movement/body capabilities without guessing a mod-specific API. */
     public static Set<String> detectCapabilities(Mob mob, Map<String, Object> extensionData) {
         if (mob == null) return Set.of();
@@ -315,6 +324,11 @@ public final class ExternalMobProfileAdapterRegistry {
         Map<?, ?> flags = rawFlags instanceof Map<?, ?> map ? map : Map.of();
         boolean auto = flags.isEmpty() || Boolean.TRUE.equals(flags.get("auto"));
         Set<String> result = new LinkedHashSet<>();
+        // This capability is independent of optional adapters: the existing controller
+        // can issue baseline RTS orders to any Mob using its native navigation contract.
+        if (supportsUniversalCommands(mob)) result.add("rts_commandable");
+        if (mob.getNavigation() != null) result.add("native_navigation");
+        result.add("native_targeting");
         if (auto) {
             String nav = mob.getNavigation() == null ? "" : mob.getNavigation().getClass().getName().toLowerCase(java.util.Locale.ROOT);
             String type = hierarchyNames(mob.getClass()).toLowerCase(java.util.Locale.ROOT);

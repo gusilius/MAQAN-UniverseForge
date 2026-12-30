@@ -36,6 +36,13 @@ final class ExternalMobAdapterSpiTest {
     }
 
     @Test
+    void universalCommandCapabilityIsIndependentOfOptionalAdapters() {
+        // The contract is deliberately based on Minecraft Mob's native navigation
+        // rather than a mod ID or a provider being installed.
+        assertFalse(ExternalMobProfileAdapterRegistry.supportsUniversalCommands(null));
+    }
+
+    @Test
     void nullMobNeverAdvertisesCompatibleAdapters() {
         assertTrue(ExternalMobProfileAdapterRegistry.availableAdapters(null).isEmpty());
         assertTrue(ExternalMobProfileAdapterRegistry.detectCapabilities(null, Map.of()).isEmpty());
