@@ -1732,7 +1732,7 @@ public class TroopsMod {
                 fields.addAll(parent.keySet());
                 fields.removeAll(Set.of("id","name","entity_type","template_metadata"));
             }
-            for (String field : fields) if (parent.containsKey(field) && !profile.containsKey(field))
+            for (String field : fields) if (parent.containsKey(field))
                 profile.put(field,parent.get(field));
             metadata.put("inherited_from",parentId);
         } else {
@@ -1770,6 +1770,74 @@ public class TroopsMod {
             return result;
         }
         return null;
+    }
+
+    private static int listEntityTemplates(CommandSourceStack source) {
+        int count = 0;
+        for (TroopDefs.EntityProduct product : DEFS.entityProducts.values()) {
+            Map<String,Object> metadata = DEFS.entityProductExtensions(product.id());
+            Object raw = metadata.get("template_metadata");
+            if (!(raw instanceof Map<?,?> template)) continue;
+            String category = String.valueOf(template.getOrDefault("category","general"));
+            String race = String.valueOf(template.getOrDefault("race",""));
+            String culture = String.valueOf(template.getOrDefault("culture",""));
+            String era = String.valueOf(template.getOrDefault("era",""));
+            String specialization = String.valueOf(template.getOrDefault("specialization",""));
+            int version = template.get("version") instanceof Number n ? n.intValue() : 1;
+            source.sendSuccess(() -> Component.literal(product.id()+" · "+product.name()+" · v"+version
+                    +" · "+category+" · "+race+"/"+culture+" · "+era+" · "+specialization),false);
+            count++;
+        }
+        source.sendSuccess(() -> Component.literal("Шаблонов в каталоге: "+count),false);
+        return 1;
+    }
+
+    private static int copyEntityTemplate(CommandSourceStack source, String sourceId, String newId) {
+        ServerPlayer player;
+        try { player = source.getPlayerOrException(); }
+        catch (Exception failure) { source.sendFailure(Component.literal("Только для игрока")); return 0; }
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return 0;
+        try {
+            Path root = dir(server), file = root.resolve("wf_troops_units.json");
+            Map<String,Object> original = readEntityProductDocument(file,sourceId);
+            if (original == null) throw new IllegalArgumentException("Исходный шаблон не найден: "+sourceId);
+            if (!newId.matches("[a-z0-9_.-]{1,64}") || DEFS.entityProducts.containsKey(newId))
+                throw new IllegalArgumentException("Новый ID некорректен или уже занят");
+            Map<String,Object> copy = new LinkedHashMap<>(original);
+            copy.put("id",newId);
+            copy.put("name",String.valueOf(original.getOrDefault("name",sourceId))+" · копия");
+            Map<String,Object> metadata = new LinkedHashMap<>();
+            Object raw = original.get("template_metadata");
+            if (raw instanceof Map<?,?> values)
+                values.forEach((key,value) -> { if (key instanceof String name) metadata.put(name,value); });
+            metadata.put("template_id",newId);
+            metadata.put("parent_id",sourceId);
+            metadata.put("version",1);
+            metadata.put("inherit_fields",List.of());
+            copy.put("template_metadata",metadata);
+            TroopDefs staged = new TroopDefs();
+            staged.addEntityProduct(copy);
+            if (!staged.validateEntityProducts().isEmpty())
+                throw new IllegalArgumentException("Копия не прошла проверку профиля");
+            Map<String,Object> document = new LinkedHashMap<>();
+            if (Files.exists(file)) {
+                Object parsed = dev.worldforge.mod.Json.parse(Files.readString(file));
+                if (parsed instanceof Map<?,?> old)
+                    old.forEach((key,value) -> { if (key instanceof String name) document.put(name,value); });
+            }
+            List<Object> products = new ArrayList<>();
+            if (document.get("entity_products") instanceof List<?> oldProducts) products.addAll(oldProducts);
+            products.add(copy);
+            document.put("entity_products",products);
+            Files.createDirectories(root);
+            AtomicFileBatch.commit(root,Map.of(file,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
+            DEFS = load(file);
+            source.sendSuccess(() -> Component.literal("Создан шаблон "+newId+" на основе "+sourceId),false);
+            return 1;
+        } catch (Exception failure) {
+            source.sendFailure(Component.literal("Копирование шаблона отклонено: "+failure.getMessage()));
+            return 0;
+        }
     }
 
     /** Creates a world-persistent Forge Mob production profile and attaches it to the selected completed building. */
@@ -7086,6 +7154,15 @@ public class TroopsMod {
                                 .then(Commands.argument("payload", StringArgumentType.word())
                                         .executes(ctx -> createEntityProductionProfileCommand(ctx.getSource(),
                                                 "_library", 0, StringArgumentType.getString(ctx,"payload")))))
+                        .then(Commands.literal("templates")
+                                .then(Commands.literal("list").executes(ctx -> listEntityTemplates(ctx.getSource())))
+                                .then(Commands.literal("copy")
+                                        .then(Commands.argument("source",StringArgumentType.word())
+                                                .suggests((ctx,builder) -> SharedSuggestionProvider.suggest(DEFS.entityProducts.keySet(),builder))
+                                                .then(Commands.argument("new_id",StringArgumentType.word())
+                                                        .executes(ctx -> copyEntityTemplate(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx,"source"),
+                                                                StringArgumentType.getString(ctx,"new_id")))))))
                         .then(Commands.literal("profile")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
