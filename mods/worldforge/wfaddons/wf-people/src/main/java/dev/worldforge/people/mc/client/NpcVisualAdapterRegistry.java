@@ -121,6 +121,32 @@ public final class NpcVisualAdapterRegistry {
         return false;
     }
 
+    /** Playback-aware renderer dispatch with legacy adapter fallback. */
+    public static boolean renderEntity(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                                       MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                                       NpcAnimationMapping.Playback playback, float animationSeconds) {
+        if (npc == null || visualId == null || playback == null) return false;
+        List<NpcVisualAdapter> providers;
+        synchronized (NpcVisualAdapterRegistry.class) {
+            providers = ADAPTERS.values().stream()
+                    .filter(adapter -> adapter.isAvailable() && adapter.supports(visualId)
+                            && adapter.canRenderInWorld(visualId))
+                    .sorted(Comparator.comparing(adapter -> adapter.id().toString()))
+                    .toList();
+        }
+        for (NpcVisualAdapter provider : providers) {
+            try {
+                if (provider.renderEntity(npc, visualId, poseStack, buffer, netHeadYaw, packedLight,
+                        playback, animationSeconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                dev.worldforge.people.mc.PeopleMod.LOGGER.warn(
+                        "NPC visual provider {} failed for {}: {}", provider.id(), visualId,
+                        failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
     /** Concise diagnostics for the editor; unavailable providers remain visible instead of disappearing. */
     public static String describeVisual(ResourceLocation visualId) {
         if (visualId == null) return "Выберите модель для проверки renderer.";
