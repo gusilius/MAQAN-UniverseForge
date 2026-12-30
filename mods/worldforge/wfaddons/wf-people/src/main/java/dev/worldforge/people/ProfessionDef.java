@@ -59,6 +59,24 @@ public final class ProfessionDef {
         return 1.0D;
     }
 
+    /** Maximum concurrent apprentices supported by the mentor's demonstrated rank. */
+    public int mentorshipCapacity(Character mentor) {
+        if (mentor == null || primarySkill.isEmpty()) return 0;
+        int rank = CharacterStats.skillRank(mentor, primarySkill);
+        if (rank >= masterRank) return 3;
+        if (rank >= expertRank) return 1;
+        return 0;
+    }
+
+    /** Curriculum stage is derived from the canonical skill rank, not separately persisted. */
+    public String mentorshipStage(Character apprentice) {
+        if (apprentice == null || primarySkill.isEmpty()) return "unqualified";
+        int rank = CharacterStats.skillRank(apprentice, primarySkill);
+        if (rank >= expertRank) return "advanced";
+        if (rank >= journeymanRank) return "journeyman";
+        return "apprentice";
+    }
+
     /**
      * Transfers a small amount of canonical skill XP from a qualified expert to a same-profession
      * apprentice. The caller owns mentor assignment and scheduling; this method owns eligibility.
@@ -75,8 +93,12 @@ public final class ProfessionDef {
             throw new IllegalStateException("Mentor and apprentice must share this profession");
         if (!canPerform(mentor, action) || CharacterStats.skillRank(mentor, primarySkill) < expertRank)
             throw new IllegalStateException("Mentor is not qualified to teach this action");
-        if (CharacterStats.skillRank(apprentice, primarySkill) >= expertRank)
+        int mentorRank = CharacterStats.skillRank(mentor, primarySkill);
+        int apprenticeRank = CharacterStats.skillRank(apprentice, primarySkill);
+        if (apprenticeRank >= expertRank)
             throw new IllegalStateException("Apprentice has already reached expert rank");
+        if (mentorRank <= apprenticeRank)
+            throw new IllegalStateException("Mentor must have a higher skill rank than the apprentice");
         return CharacterStats.trainSkill(apprentice, primarySkill, xp);
     }
 
