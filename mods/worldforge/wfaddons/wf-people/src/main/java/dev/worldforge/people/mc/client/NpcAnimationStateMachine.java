@@ -41,7 +41,7 @@ public final class NpcAnimationStateMachine {
         boolean attackStarted = attack && !previousAttackSignal;
         previousAttackSignal = attack;
         return updateSignals(gameTick, dead, hurt, attackStarted, false, working,
-                horizontalSpeedSqr, attackDurationTicks, hurtDurationTicks);
+                horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
     }
 
     /** Event-sequence path used by WFNpc; does not depend on a one-tick swing boolean. */
@@ -53,14 +53,26 @@ public final class NpcAnimationStateMachine {
         boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
         lastAttackSequence = attackSequence;
         lastHitSequence = confirmedHitSequence;
+        return updateEvents(gameTick, dead, hurt, attackSequence, confirmedHitSequence,
+                working, horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
+    }
+
+    public Frame updateEvents(long gameTick, boolean dead, boolean hurt,
+                              int attackSequence, int confirmedHitSequence,
+                              boolean working, double horizontalSpeedSqr,
+                              int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
+        boolean attackStarted = attackSequence != lastAttackSequence;
+        boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
+        lastAttackSequence = attackSequence;
+        lastHitSequence = confirmedHitSequence;
         return updateSignals(gameTick, dead, hurt, attackStarted, hitConfirmed, working,
-                horizontalSpeedSqr, attackDurationTicks, hurtDurationTicks);
+                horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, hurtDurationTicks);
     }
 
     private Frame updateSignals(long gameTick, boolean dead, boolean hurt,
                                 boolean attackStarted, boolean hitConfirmed,
                                 boolean working, double horizontalSpeedSqr,
-                                int attackDurationTicks, int hurtDurationTicks) {
+                                int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
         if (dead) {
             terminal = true;
             transition(State.DEATH, gameTick);
@@ -78,7 +90,8 @@ public final class NpcAnimationStateMachine {
 
         if (hitConfirmed) {
             transition(State.ATTACK_HIT, gameTick);
-            activeOneShotDuration = 4;
+            activeOneShotDuration = hitDurationTicks > 0
+                    ? Math.max(1, Math.min(1200, hitDurationTicks)) : 4;
             return frame(gameTick);
         }
         if (state == State.ATTACK_HIT && elapsed(gameTick) < activeOneShotDuration)
