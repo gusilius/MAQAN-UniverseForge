@@ -49,6 +49,27 @@ public final class ProfessionDef {
         return "apprentice";
     }
 
+    /**
+     * Maps an existing settlement work-order mode to the canonical profession action.
+     * Unknown modes are denied for catalogued professions instead of silently granting work.
+     */
+    public boolean canPerformWorkMode(Character character, String mode) {
+        if (mode == null) return false;
+        String action = switch (mode.toLowerCase(java.util.Locale.ROOT)) {
+            case "wood" -> "fell_trees";
+            case "stone" -> "extract_stone";
+            case "ore" -> "extract_ore";
+            case "harvest" -> "harvest_crops";
+            case "honey" -> "harvest_honey";
+            case "herbs" -> "gather_herbs";
+            case "level" -> "survey_site";
+            case "clear" -> "clear_site";
+            case "demolish" -> "demolish_structure";
+            default -> null;
+        };
+        return action != null && canPerform(character, action);
+    }
+
     public boolean canPerform(Character character, String action) {
         if (character == null || action == null || !workActions.contains(action.toLowerCase(java.util.Locale.ROOT)))
             return false;
