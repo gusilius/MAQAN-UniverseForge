@@ -363,6 +363,13 @@ public final class TroopDefs {
         return Map.copyOf(result);
     }
 
+    private static boolean validAdapterId(String id) {
+        if (id == null || id.length() > 128 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) return false;
+        for (String segment : id.substring(id.indexOf(':') + 1).split("/", -1))
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
+        return true;
+    }
+
     public void addEntityProduct(Map<String, Object> raw) {
         String id = str(raw.get("id"), "");
         if (!id.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Некорректный id entity product");
@@ -391,7 +398,9 @@ public final class TroopDefs {
         int duration = (int) dbl(raw.get("required_ticks"), 1200);
         if (duration < 1 || duration > 20_000_000) throw new IllegalArgumentException(id + ": некорректная длительность");
         String adapter = str(raw.get("adapter"), "none");
-        if (!adapter.matches("[a-z0-9_.:-]{1,64}")) throw new IllegalArgumentException(id + ": некорректный adapter");
+        if (!adapter.equals("none") && !adapter.equals("external_mob")
+                && !validAdapterId(adapter))
+            throw new IllegalArgumentException(id + ": некорректный namespaced adapter ID");
         String behavior = str(raw.get("behavior_profile"), "balanced");
         if (!Set.of("balanced", "aggressive", "defensive", "passive").contains(behavior))
             throw new IllegalArgumentException(id + ": некорректный behavior_profile");
