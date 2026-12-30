@@ -138,6 +138,8 @@ public class WFWorker extends PathfinderMob {
             String archetype = CharacterDevelopment.characterClass(person).toLowerCase(java.util.Locale.ROOT);
             if (archetype.contains("architect") || archetype.contains("engineer") || archetype.contains("builder"))
                 rate *= 1.08D;
+            var profession = PeopleMod.PROFESSIONS == null ? null : PeopleMod.PROFESSIONS.get(professionId());
+            if (profession != null) rate *= profession.masteryWorkRate(person);
         } catch (RuntimeException ignored) {
             // A missing/evicted optional profile must never stop an otherwise valid build.
         }
@@ -154,6 +156,8 @@ public class WFWorker extends PathfinderMob {
             double rate = 1.0D + Math.min(0.50D, Math.max(0, CharacterStats.skillRank(person, skill)) * 0.025D);
             if (person.traits.contains("diligent") || person.traits.contains("industrious")) rate *= 1.05D;
             if (person.traits.contains("lazy")) rate *= 0.90D;
+            var profession = PeopleMod.PROFESSIONS == null ? null : PeopleMod.PROFESSIONS.get(professionId());
+            if (profession != null) rate *= profession.masteryWorkRate(person);
             return Math.max(0.75D, Math.min(1.75D, rate));
         } catch (RuntimeException ignored) {
             return 1.0D;
@@ -1166,6 +1170,8 @@ public class WFWorker extends PathfinderMob {
                     if (characterClass.contains("lumber") || characterClass.contains("woodcut")
                             || characterClass.contains("forester") || characterClass.contains("ranger")) bonus *= 1.15D;
                     bonus += Math.min(0.30D, Math.max(0, CharacterStats.skillRank(character, "survival")) * 0.02D);
+                    var profession = PeopleMod.PROFESSIONS == null ? null : PeopleMod.PROFESSIONS.get(worker.professionId());
+                    if (profession != null) bonus *= profession.masteryWorkRate(character);
                     for (Character.Post post : character.posts)
                         if ("lumberjack".equalsIgnoreCase(post.role) || "woodcutter".equalsIgnoreCase(post.role)
                                 || "forester".equalsIgnoreCase(post.role)) bonus *= 1.10D;
