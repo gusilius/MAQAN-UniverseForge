@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc.client;
 
 import dev.worldforge.people.mc.WFNpc;
+import net.minecraft.client.gui.GuiGraphics;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
@@ -42,6 +43,19 @@ public interface GeckoLibModelProvider {
     default String status() {
         return isReady() ? "Geckolib renderer ready" : "Provider registered; resources unavailable";
     }
+
+    /**
+     * Render the provider's model in the NPC editor. Providers should use their native
+     * GeoRenderer/GeoModel path and the supplied semantic clip name; no world entity is spawned.
+     */
+    default boolean renderPreview(GuiGraphics graphics, ResourceLocation visualId,
+                                  int x, int y, int width, int height, float yaw,
+                                  float scale, String animationState, float animationSeconds) {
+        return false;
+    }
+
+    /** Available clip names for this profile, used by the editor's animation mapper. */
+    default List<String> animationClips(ResourceLocation visualId) { return List.of(); }
 
     /**
      * Render the existing WFNpc using the provider's GeckoLib model and animation controllers.
