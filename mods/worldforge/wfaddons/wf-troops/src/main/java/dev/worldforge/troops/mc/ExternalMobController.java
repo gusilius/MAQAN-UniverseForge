@@ -1052,6 +1052,22 @@ public final class ExternalMobController {
         }
     }
 
+    private static void notifyCommandAdapters(Mob mob, Squads.Order order, long generation, String owner) {
+        if (mob == null || order == null) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        String target = order.target() == null ? "" : order.target();
+        String signature = generation + "|" + order.kind().name() + "|" + target + "|"
+                + Double.doubleToLongBits(order.x()) + "|" + Double.doubleToLongBits(order.y()) + "|"
+                + Double.doubleToLongBits(order.z());
+        if (signature.equals(data.getString("adapter_command_signature"))) return;
+        data.putString("adapter_command_signature", signature);
+        mob.getPersistentData().put(ROOT, data);
+        ExternalMobProfileAdapterRegistry.notifyCommand(mob, order.kind().name(), target,
+                order.x(), order.y(), order.z(),
+                Map.of("generation", generation, "owner", owner == null ? "" : owner,
+                        "movement_mode", CommandMovementCapabilities.movementMode(mob)));
+    }
+
     private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
         CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
@@ -1067,6 +1083,8 @@ public final class ExternalMobController {
         data = mob.getPersistentData().getCompound(ROOT);
         lease.movement().update(order, data.getString(ROLE), owner);
         lease.targeting().update(order);
+        notifyCommandAdapters(mob, order,
+                mob.getPersistentData().getLong("wf_troops_tactical_order_generation"), owner);
     }
     private static void attach(Mob mob, Squads.Squad squad, Squads.Order order) {
         mob.getPersistentData().putString("wf_troops_tactical_order",
@@ -1093,6 +1111,7 @@ public final class ExternalMobController {
         data = mob.getPersistentData().getCompound(ROOT);
         lease.movement().update(order, data.getString(ROLE), squad.owner);
         lease.targeting().update(order);
+        notifyCommandAdapters(mob, order, squad.orderGeneration(), squad.owner);
     }
 
     private static void acquireCustomAi(Mob mob) {
@@ -1141,6 +1160,12 @@ public final class ExternalMobController {
     private static void detachCommandGoals(Mob mob) {
         CommandLease lease = COMMAND_GOALS.remove(mob.getUUID());
         if (lease == null) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        ExternalMobProfileAdapterRegistry.notifyCommand(mob, "STOP", "", mob.getX(), mob.getY(), mob.getZ(),
+                Map.of("generation", mob.getPersistentData().getLong("wf_troops_tactical_order_generation"),
+                        "movement_mode", CommandMovementCapabilities.movementMode(mob)));
+        data.remove("adapter_command_signature");
+        mob.getPersistentData().put(ROOT, data);
         mob.goalSelector.removeGoal(lease.movement());
         mob.targetSelector.removeGoal(lease.targeting());
         lease.movement().stop();

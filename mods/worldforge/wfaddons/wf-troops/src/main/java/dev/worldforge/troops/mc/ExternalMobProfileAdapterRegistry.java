@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.ServiceLoader;
+import java.util.ServiceConfigurationError;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -37,6 +39,9 @@ public final class ExternalMobProfileAdapterRegistry {
         default boolean applyMovementMode(Mob mob, String mode, Map<String, Object> config) { return false; }
         /** True when this adapter exposes the mob's native combat loop to command arbitration. */
         default boolean supportsNativeCombat(Mob mob) { return false; }
+        /** Receive strategic orders without suspending or replacing the mob's native AI. */
+        default void onCommand(Mob mob, String order, String target, double x, double y, double z,
+                               Map<String, Object> context) {}
         /** Capture and suspend only the native state this adapter owns; true creates a lease. */
         default boolean beginControl(Mob mob) { return false; }
         /** Restore the exact state captured by beginControl. */
@@ -49,6 +54,7 @@ public final class ExternalMobProfileAdapterRegistry {
 
     private static final Map<String, Adapter> ADAPTERS = new ConcurrentHashMap<>();
     private static final Map<UUID, ControlLease> CONTROL_LEASES = new ConcurrentHashMap<>();
+    private static volatile boolean discoveryComplete;
     private static final System.Logger LOGGER = System.getLogger(ExternalMobProfileAdapterRegistry.class.getName());
     private record ControlLease(Mob mob, List<Adapter> adapters) {}
 
@@ -58,7 +64,45 @@ public final class ExternalMobProfileAdapterRegistry {
         Objects.requireNonNull(adapter, "adapter");
         if (adapter.id() == null || !adapter.id().matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
             throw new IllegalArgumentException("Mob profile adapter ID must be namespaced");
-        ADAPTERS.put(adapter.id(), adapter);
+        Adapter existing = ADAPTERS.putIfAbsent(adapter.id(), adapter);
+        if (existing != null && existing != adapter)
+            throw new IllegalStateException("Duplicate mob profile adapter ID: " + adapter.id());
+    }
+
+    /**
+     * Discovers optional adapter providers from META-INF/services. Third-party integrations
+     * compile against this SPI and remain optional; no mod is referenced by wf-troops itself.
+     * Safe to call repeatedly during setup.
+     */
+    public static synchronized int discoverAdapters() {
+        if (discoveryComplete) return 0;
+        int discovered = 0;
+        ServiceLoader<Adapter> loader = ServiceLoader.load(Adapter.class, Adapter.class.getClassLoader());
+        var providers = loader.iterator();
+        while (true) {
+            final Adapter adapter;
+            try {
+                if (!providers.hasNext()) break;
+                adapter = providers.next();
+            } catch (ServiceConfigurationError | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.ERROR, "Optional mob adapter provider could not be loaded: {0}", failure.toString());
+                break;
+            }
+            try {
+                register(adapter);
+                discovered++;
+                LOGGER.log(System.Logger.Level.INFO, "Discovered optional mob adapter {0}", adapter.id());
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.ERROR, "Optional mob adapter registration failed: {0}", failure.toString());
+            }
+        }
+        discoveryComplete = true;
+        return discovered;
+    }
+
+    /** Stable diagnostic list for the editor and compatibility reports. */
+    public static List<String> registeredAdapterIds() {
+        return ADAPTERS.keySet().stream().sorted().toList();
     }
 
     public static void unregister(String id) {
@@ -69,7 +113,7 @@ public final class ExternalMobProfileAdapterRegistry {
             for (Adapter adapter : lease.adapters()) {
                 if (!id.equals(adapter.id())) continue;
                 try { adapter.endControl(lease.mob()); retained.remove(adapter); }
-                catch (RuntimeException failure) {
+                catch (RuntimeException | LinkageError failure) {
                     LOGGER.log(System.Logger.Level.ERROR, "Failed to restore adapter {0} while unregistering: {1}", id, failure.toString());
                 }
             }
@@ -162,6 +206,30 @@ public final class ExternalMobProfileAdapterRegistry {
     }
 
     /** Whether any installed adapter exposes a native combat loop for this mob. */
+    /**
+     * Dispatch a tactical order to compatible mod APIs. This hook never acquires an AI
+     * suspension lease; adapters must translate the order into their own command interface.
+     */
+    public static int notifyCommand(Mob mob, String order, String target, double x, double y, double z,
+                                    Map<String, Object> context) {
+        if (mob == null || order == null || mob.level().isClientSide) return 0;
+        int delivered = 0;
+        List<Adapter> candidates = new ArrayList<>(ADAPTERS.values());
+        candidates.sort(Comparator.comparing(Adapter::id));
+        for (Adapter adapter : candidates) {
+            try {
+                if (!adapter.supports(mob)) continue;
+                adapter.onCommand(mob, order, target == null ? "" : target, x, y, z,
+                        context == null ? Map.of() : Map.copyOf(context));
+                delivered++;
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.ERROR, "Adapter {0} rejected {1} command for {2}: {3}",
+                        adapter.id(), order, mob.getType(), failure.toString());
+            }
+        }
+        return delivered;
+    }
+
     public static boolean supportsNativeCombat(Mob mob) {
         if (mob == null) return false;
         for (Adapter adapter : ADAPTERS.values()) {

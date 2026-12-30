@@ -275,6 +275,7 @@ public class TroopsMod {
         }));
         bus.addListener((EntityAttributeCreationEvent e) -> e.put(TROOP.get(), TroopEntity.attributes().build()));
         bus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> {
+            ExternalMobProfileAdapterRegistry.discoverAdapters();
             NET.registerMessage(0, OrderPacket.class, OrderPacket::encode, OrderPacket::decode, OrderPacket::handle);
             NET.registerMessage(1, OrderResultPacket.class, OrderResultPacket::encode,
                     OrderResultPacket::decode, OrderResultPacket::handle);

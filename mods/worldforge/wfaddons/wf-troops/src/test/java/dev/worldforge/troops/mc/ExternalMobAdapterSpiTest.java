@@ -1,0 +1,43 @@
+package dev.worldforge.troops.mc;
+
+import dev.worldforge.troops.TroopDefs;
+import net.minecraft.world.entity.Mob;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ExternalMobAdapterSpiTest {
+    private static final class ProbeAdapter implements ExternalMobProfileAdapterRegistry.Adapter {
+        private final String id;
+        private ProbeAdapter(String id) { this.id = id; }
+        @Override public String id() { return id; }
+        @Override public boolean supports(Mob mob) { return false; }
+        @Override public void apply(Mob mob, TroopDefs.EntityProduct product, Map<String, Object> extensionData) {}
+        @Override public Set<String> capabilities(Mob mob) { return Set.of(); }
+    }
+
+    @Test
+    void adapterIdsMustBeNamespacedAndUnique() {
+        ProbeAdapter adapter = new ProbeAdapter("test:spi_probe");
+        ExternalMobProfileAdapterRegistry.register(adapter);
+        try {
+            assertTrue(ExternalMobProfileAdapterRegistry.registeredAdapterIds().contains("test:spi_probe"));
+            assertThrows(IllegalStateException.class,
+                    () -> ExternalMobProfileAdapterRegistry.register(new ProbeAdapter("test:spi_probe")));
+            assertThrows(IllegalArgumentException.class,
+                    () -> ExternalMobProfileAdapterRegistry.register(new ProbeAdapter("not-namespaced")));
+        } finally {
+            ExternalMobProfileAdapterRegistry.unregister("test:spi_probe");
+        }
+        assertFalse(ExternalMobProfileAdapterRegistry.registeredAdapterIds().contains("test:spi_probe"));
+    }
+
+    @Test
+    void nullMobNeverAdvertisesCompatibleAdapters() {
+        assertTrue(ExternalMobProfileAdapterRegistry.availableAdapters(null).isEmpty());
+        assertTrue(ExternalMobProfileAdapterRegistry.detectCapabilities(null, Map.of()).isEmpty());
+    }
+}
