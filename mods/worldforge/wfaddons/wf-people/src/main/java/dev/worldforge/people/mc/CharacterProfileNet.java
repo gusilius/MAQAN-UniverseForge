@@ -156,7 +156,7 @@ public final class CharacterProfileNet {
             b.writeUtf(m.name, 128); b.writeUtf(m.profession, 96); b.writeUtf(m.role, 48);
             b.writeUtf(m.behavior, 48); b.writeUtf(m.culture, 48); b.writeUtf(m.traits, 2048); b.writeVarInt(m.age);
             b.writeUtf(m.attributes, 128); b.writeUtf(m.abilities, 1024); b.writeUtf(m.skills, 4096);
-            b.writeUtf(m.equipment, 4096); b.writeUtf(m.combatStats, 2048); b.writeUtf(m.visualProfile, 96); b.writeUtf(m.animationMapping, 512);
+            b.writeUtf(m.equipment, 4096); b.writeUtf(m.combatStats, 2048); b.writeUtf(m.visualProfile, 96); b.writeUtf(m.animationMapping, 512); b.writeUtf(m.animationMapping, 512);
         }
         static SaveNpcProfile decode(FriendlyByteBuf b) {
             return new SaveNpcProfile(b.readUUID(), b.readUtf(128), b.readUtf(96), b.readUtf(48),
