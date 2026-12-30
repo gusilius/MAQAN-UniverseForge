@@ -71,6 +71,33 @@ public final class GeckoLibModelProviderRegistry {
         return false;
     }
 
+    public static List<String> animationClips(ResourceLocation visualId) {
+        java.util.LinkedHashSet<String> clips = new java.util.LinkedHashSet<>();
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try { clips.addAll(provider.animationClips(visualId)); }
+            catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} animation discovery failed: {}",
+                        provider.id(), failure.getClass().getSimpleName());
+            }
+        }
+        return List.copyOf(clips);
+    }
+
+    public static boolean renderPreview(net.minecraft.client.gui.GuiGraphics graphics,
+                                        ResourceLocation visualId, int x, int y, int width, int height,
+                                        float yaw, float scale, String animationState, float seconds) {
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (provider.isReady() && provider.renderPreview(graphics, visualId, x, y, width, height,
+                        yaw, scale, animationState, seconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} preview failed for {}: {}",
+                        provider.id(), visualId, failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
     public static boolean render(WFNpc npc, ResourceLocation visualId,
                                  com.mojang.blaze3d.vertex.PoseStack poseStack,
                                  net.minecraft.client.renderer.MultiBufferSource buffer,
