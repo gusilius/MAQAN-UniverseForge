@@ -28,6 +28,13 @@ public final class ProfessionDefs {
         if (!category.equals("worker") && !category.equals("specialist")) throw new IllegalArgumentException("Invalid profession category: " + category);
         PopulationSimulation.Duty duty = category.equals("specialist")
                 ? PopulationSimulation.Duty.SPECIALIST : PopulationSimulation.Duty.WORKER;
+        String workDomain = map.get("work_domain") == null ? "general"
+                : String.valueOf(map.get("work_domain")).toLowerCase(Locale.ROOT);
+        String primarySkill = map.get("primary_skill") == null ? ""
+                : String.valueOf(map.get("primary_skill")).toLowerCase(Locale.ROOT);
+        if (!workDomain.matches("[a-z0-9_.:-]{1,64}")
+                || (!primarySkill.isEmpty() && !primarySkill.matches("[a-z0-9_.:-]{1,64}")))
+            throw new IllegalArgumentException("Invalid work domain or primary skill for profession " + id);
         Map<String, Integer> skills = new LinkedHashMap<>();
         if (map.get("required_skills") instanceof Map<?, ?> requirements) {
             for (Map.Entry<?, ?> entry : requirements.entrySet()) {
@@ -37,7 +44,7 @@ public final class ProfessionDefs {
                 skills.put(skill, n.intValue());
             }
         }
-        if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, skills, duty)) != null)
+        if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill, skills, duty)) != null)
             throw new IllegalArgumentException("Duplicate profession id: " + id);
     }
 
