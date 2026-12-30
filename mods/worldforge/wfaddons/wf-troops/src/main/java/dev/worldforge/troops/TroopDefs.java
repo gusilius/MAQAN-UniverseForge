@@ -72,7 +72,7 @@ public final class TroopDefs {
         if (values.size() > 128) throw new IllegalArgumentException(profileId + ": слишком много полей в " + field);
         Map<String, Object> result = new LinkedHashMap<>();
         for (var entry : values.entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:-]{1,96}"))
+            if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:/-]{1,128}"))
                 throw new IllegalArgumentException(profileId + ": некорректный ключ в " + field);
             result.put(key, copyExtensionValue(entry.getValue(), profileId, field, 0));
         }
@@ -99,7 +99,7 @@ public final class TroopDefs {
             if (map.size() > 128) throw new IllegalArgumentException(profileId + ": слишком большой объект " + field);
             Map<String, Object> copy = new LinkedHashMap<>();
             for (var entry : map.entrySet()) {
-                if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:-]{1,96}"))
+                if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:/-]{1,128}"))
                     throw new IllegalArgumentException(profileId + ": некорректный вложенный ключ " + field);
                 copy.put(key, copyExtensionValue(entry.getValue(), profileId, field, depth + 1));
             }

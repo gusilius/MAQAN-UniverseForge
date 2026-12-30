@@ -45,6 +45,16 @@ class TroopDefsExtensionProfileTest {
     }
 
     @Test
+    void acceptsNamespacedAttributeIdsWithRegistryPaths() {
+        Map<String, Object> profile = profile();
+        profile.put("mod_attributes", Map.of("example:dragon/flight-speed", 1.75D));
+        TroopDefs defs = new TroopDefs();
+        defs.addEntityProduct(profile);
+        assertEquals(1.75D, ((Number) ((Map<?, ?>) defs.entityProductExtensions("test_dragon")
+                .get("mod_attributes")).get("example:dragon/flight-speed")).doubleValue(), 0.0001D);
+    }
+
+    @Test
     void rejectsUnknownCapabilityNames() {
         Map<String, Object> profile = profile();
         profile.put("capabilities", List.of("dragon_magic_unregistered"));
