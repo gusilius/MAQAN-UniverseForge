@@ -696,9 +696,18 @@ public class TroopsMod {
             TroopDefs.EntityProduct productionProfile = productionProfileId.isBlank()
                     ? null : DEFS.entityProducts.get(productionProfileId);
             if (productionProfile != null) {
-                if (ModList.get().isLoaded("wf_people"))
-                    dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
-                            externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+                if (ModList.get().isLoaded("wf_people")) {
+                    // Chunk reloads must restore the same canonical identity before the
+                    // production profile is allowed to affect the physical mob again.
+                    if (!ensureProductionCharacter(externalMob, productionProfile)) {
+                        LOGGER.warn("wf_troops: canonical Character is not ready for reloaded production mob {}; "
+                                + "keeping its persisted identity and retrying on a later production pass",
+                                externalMob.getUUID());
+                    } else {
+                        dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
+                                externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+                    }
+                }
                 applyEntityProductLoadout(externalMob, productionProfile);
             }
         }
