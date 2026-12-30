@@ -700,8 +700,6 @@ public final class NpcCreationScreen extends Screen {
                     (float) (my - (top + 105)), mobPreview);
         } else if (!profile().isBlank()) {
             ResourceLocation previewId = ResourceLocation.tryParse(profile());
-            boolean providerPreview = previewId != null && GeckoLibModelProviderRegistry.renderPreview(
-                    g, previewId, left + 228, top + 31, 112, 154, yaw, zoom, "idle", previewSeconds);
             GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
             NpcAnimationMapping.Playback previewPlayback = NpcAnimationMapping.resolvePlayback(
                     "idle", animationMapping == null ? "" : animationMapping.getValue())
@@ -711,6 +709,11 @@ public final class NpcCreationScreen extends Screen {
                         return legacyClip == null ? null
                                 : new NpcAnimationMapping.Playback(legacyClip, 1.0F, true, 10);
                     });
+            if (previewPlayback == null) previewPlayback =
+                    new NpcAnimationMapping.Playback("idle", 1.0F, true, 10);
+            boolean providerPreview = previewId != null && GeckoLibModelProviderRegistry.renderPreview(
+                    g, previewId, left + 228, top + 31, 112, 154, yaw, zoom,
+                    previewPlayback, previewSeconds);
             boolean drawn = providerPreview || (model != null && (previewPlayback == null
                     ? GlbPreviewRenderer.renderProfile(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
