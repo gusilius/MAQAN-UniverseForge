@@ -36,6 +36,16 @@ final class ExternalMobAdapterSpiTest {
     }
 
     @Test
+    void explicitCommandCanClaimAnyUnownedMobButNeverStealsOrOverridesUnsupportedOwnership() {
+        assertTrue(ExternalMobController.mayAdoptForDirectCommand("", "", "", "player-a"));
+        assertTrue(ExternalMobController.mayAdoptForDirectCommand("player-a", "controlled", "", "player-a"));
+        assertFalse(ExternalMobController.mayAdoptForDirectCommand("player-b", "controlled", "", "player-a"));
+        assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "unsupported", "", "player-a"));
+        assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "", "squad-foreign", "player-a"));
+        assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "", "", ""));
+    }
+
+    @Test
     void universalCommandCapabilityIsIndependentOfOptionalAdapters() {
         // The contract is deliberately based on Minecraft Mob's native navigation
         // rather than a mod ID or a provider being installed.

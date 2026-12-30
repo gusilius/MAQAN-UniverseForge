@@ -143,7 +143,23 @@ public final class ExternalMobController {
         return new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString());
     }
 
-    /** Direct orders for individually selected adopted mobs; no permanent squad is created. */
+    /**
+     * A player may claim an unowned third-party Mob through an explicit RTS command.
+     * Existing ownership is never transferred; unsupported or squad-linked records
+     * are not silently overwritten. The range check is applied only to first adoption.
+     */
+    static boolean mayAdoptForDirectCommand(String currentOwner, String controlMode,
+                                            String squadId, String requestingOwner) {
+        if (requestingOwner == null || requestingOwner.isBlank()) return false;
+        if (currentOwner != null && !currentOwner.isBlank()
+                && !currentOwner.equals(requestingOwner)) return false;
+        if (controlMode != null && !controlMode.isBlank()
+                && !CONTROLLED.equals(controlMode)) return false;
+        return currentOwner != null && !currentOwner.isBlank()
+                || squadId == null || squadId.isBlank();
+    }
+
+    /** Direct orders for individually selected mobs; first explicit command adopts any unowned Mob. */
     static ActionResult command(ServerPlayer player, OrderPacket packet) {
         int accepted = 0, rejected = 0, candidates = 0;
         List<String> diagnostics = new java.util.ArrayList<>();
@@ -152,7 +168,19 @@ public final class ExternalMobController {
             try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); } catch (RuntimeException invalid) { entity = null; }
             if (!(entity instanceof Mob mob)) continue;
             CompoundTag data = mob.getPersistentData().getCompound(ROOT);
-            if (!player.getUUID().toString().equals(data.getString(OWNER)) || !CONTROLLED.equals(data.getString(CONTROL_MODE))) continue;
+            String requestingOwner = player.getUUID().toString();
+            String currentOwner = data.getString(OWNER);
+            String controlMode = data.getString(CONTROL_MODE);
+            boolean alreadyOwned = requestingOwner.equals(currentOwner) && CONTROLLED.equals(controlMode);
+            if (!alreadyOwned) {
+                if (!mayAdoptForDirectCommand(currentOwner, controlMode, data.getString(SQUAD), requestingOwner)
+                        || mob.distanceToSqr(player) > 128.0D * 128.0D) continue;
+                // Adoption is explicit (the player issued a command for this UUID), bounded
+                // to the current dimension and nearby entities, and never steals another
+                // player's mob. The original Mob/UUID/renderer/AI remain intact.
+                if (!adopt(mob, requestingOwner, "general")) continue;
+                data = mob.getPersistentData().getCompound(ROOT);
+            }
             candidates++;
             if (packet.kind() < 0 || packet.kind() >= Squads.Kind.values().length) { rejected++; continue; }
             Squads.Kind kind = Squads.Kind.values()[packet.kind()];
