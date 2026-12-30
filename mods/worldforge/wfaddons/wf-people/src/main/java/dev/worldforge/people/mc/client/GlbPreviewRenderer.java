@@ -104,7 +104,7 @@ public final class GlbPreviewRenderer {
         pose.mulPose(Axis.XP.rotationDegrees(view == View.FULL_BODY ? -7.0F : -3.0F));
         pose.translate(-centerX, -centerY, -centerZ);
 
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+        MultiBufferSource buffers = minecraft.renderBuffers().bufferSource();
         renderModelNodes(pose, buffers, modelId, model, animationPose);
         buffers.endBatch();
         pose.popPose();
@@ -129,7 +129,7 @@ public final class GlbPreviewRenderer {
                 view, yaw, zoom, animationPose);
     }
 
-    private static void renderModelNodes(PoseStack pose, MultiBufferSource.BufferSource buffers,
+    private static void renderModelNodes(PoseStack pose, MultiBufferSource buffers,
                                          String modelId, GlbModelLoader.Model model,
                                          GlbAnimationSampler.Pose animationPose) {
         if (model.nodes().isEmpty()) {
@@ -291,6 +291,37 @@ public final class GlbPreviewRenderer {
                 "preview/" + Integer.toUnsignedString(key.hashCode(), 36));
     }
 
+    /**
+     * World-entity render entry point. Uses the entity's existing pose, buffers and light;
+     * never creates/replaces an Entity and never owns the buffer batch lifecycle.
+     */
+    public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
+                                       float entityYaw, float entityHeight, int packedLight) {
+        if (modelId == null || modelId.isBlank() || pose == null || buffers == null
+                || !RenderSystem.isOnRenderThread()) return false;
+        GlbModelLoader.Model model = resolveModel(modelId);
+        if (model == null || model.meshes().isEmpty()) return false;
+        float[] bounds = bounds(model);
+        float height = bounds[4] - bounds[1];
+        float width = Math.max(bounds[3] - bounds[0], bounds[5] - bounds[2]);
+        if (!Float.isFinite(height) || height < 1.0e-6F || !Float.isFinite(width)) return false;
+        NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
+        float configuredScale = definition == null ? 1.0F : definition.scale();
+        float targetHeight = Math.max(0.25F, Math.min(8.0F, entityHeight));
+        float scale = targetHeight / height * Math.max(0.05F, Math.min(8.0F, configuredScale));
+        if (!Float.isFinite(scale) || scale <= 0.0F || scale > 64.0F) return false;
+
+        pose.pushPose();
+        // glTF convention is +Y up; Minecraft entity origin is at the feet.
+        pose.translate(0.0D, 0.0D, 0.0D);
+        pose.mulPose(Axis.YP.rotationDegrees(180.0F - entityYaw));
+        pose.scale(scale, scale, scale);
+        pose.translate(-(bounds[0] + bounds[3]) * 0.5F, -bounds[1], -(bounds[2] + bounds[5]) * 0.5F);
+        renderModelNodes(pose, buffers, modelId, model, null);
+        pose.popPose();
+        return true;
+    }
+
     private static GlbModelLoader.Model resolveModel(String id) {
         if (id == null || id.isBlank()) return null;
         GlbModelLoader.Model direct = NpcModelCatalog.decoded(id).orElse(null);
@@ -304,7 +335,7 @@ public final class GlbPreviewRenderer {
         return null;
     }
 
-    private static void renderNode(PoseStack pose, MultiBufferSource.BufferSource buffers, String modelId,
+    private static void renderNode(PoseStack pose, MultiBufferSource buffers, String modelId,
                                    GlbModelLoader.Model model, int nodeIndex,
                                    Set<Integer> visited, int depth,
                                    GlbAnimationSampler.Pose animationPose,
@@ -328,7 +359,7 @@ public final class GlbPreviewRenderer {
     }
 
     /** CPU skinning fallback for preview meshes; final vertices are still submitted through the GPU buffer. */
-    private static void emitSkinnedMesh(MultiBufferSource.BufferSource buffers, String modelId,
+    private static void emitSkinnedMesh(MultiBufferSource buffers, String modelId,
                                         Matrix4f modelPose, Matrix3f modelNormal,
                                         GlbModelLoader.Mesh mesh, GlbModelLoader.Model model,
                                         GlbModelLoader.Skin skin, Matrix4f meshGlobal,
@@ -393,7 +424,7 @@ public final class GlbPreviewRenderer {
         }
     }
 
-    private static void emitMesh(MultiBufferSource.BufferSource buffers, String modelId,
+    private static void emitMesh(MultiBufferSource buffers, String modelId,
                                  Matrix4f matrix, Matrix3f normalMatrix,
                                  GlbModelLoader.Mesh mesh, GlbModelLoader.Model model) {
         for (GlbModelLoader.Primitive primitive : mesh.primitives()) {
