@@ -84,8 +84,8 @@ public final class ProfessionDef {
      * Maps an existing settlement work-order mode to the canonical profession action.
      * Unknown modes are denied for catalogued professions instead of silently granting work.
      */
-    public boolean canPerformWorkMode(Character character, String mode) {
-        if (mode == null) return false;
+    public String actionForWorkMode(String mode) {
+        if (mode == null) return "";
         String action = switch (mode.toLowerCase(java.util.Locale.ROOT)) {
             case "wood" -> "fell_trees";
             case "stone" -> "extract_stone";
@@ -96,9 +96,14 @@ public final class ProfessionDef {
             case "level" -> "survey_site";
             case "clear" -> "clear_site";
             case "demolish" -> "demolish_structure";
-            default -> null;
+            default -> "";
         };
-        return action != null && canPerform(character, action);
+        return workActions.contains(action) ? action : "";
+    }
+
+    public boolean canPerformWorkMode(Character character, String mode) {
+        String action = actionForWorkMode(mode);
+        return !action.isEmpty() && canPerform(character, action);
     }
 
     /** Skill credited for a completed settlement work order; eligibility is checked first. */
