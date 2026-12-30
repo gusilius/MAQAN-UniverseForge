@@ -65,6 +65,36 @@ class NpcAnimationStateMachineTest {
                 hurt.update(19, false, false, false, false, 0, 0, 18).state());
     }
 
+
+    @Test void synchronizedAttackSequenceStartsExactlyOneAttackTransition() {
+        var machine = new NpcAnimationStateMachine();
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                machine.updateEvents(1, false, false, 0, 0, false, 0, 12, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.ATTACK,
+                machine.updateEvents(2, false, false, 1, 0, false, 0, 12, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.ATTACK,
+                machine.updateEvents(3, false, false, 1, 0, false, 0, 12, 0).state());
+    }
+
+    @Test void confirmedDamageHasItsOwnShortVisualState() {
+        var machine = new NpcAnimationStateMachine();
+        machine.updateEvents(1, false, false, 1, 0, false, 0, 20, 0);
+        assertEquals(NpcAnimationStateMachine.State.ATTACK_HIT,
+                machine.updateEvents(5, false, false, 1, 1, false, 0, 20, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.ATTACK_HIT,
+                machine.updateEvents(8, false, false, 1, 1, false, 0, 20, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                machine.updateEvents(9, false, false, 1, 1, false, 0, 20, 0).state());
+    }
+
+    @Test void hurtAndDeathStillOverrideSynchronizedCombatEvents() {
+        var machine = new NpcAnimationStateMachine();
+        assertEquals(NpcAnimationStateMachine.State.HURT,
+                machine.updateEvents(1, false, true, 1, 1, false, 0, 20, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.DEATH,
+                machine.updateEvents(2, true, false, 2, 2, false, 0, 20, 0).state());
+    }
+
     @Test void workAndIdleStatesAreSelectedFromExistingNpcSignals() {
         var machine = new NpcAnimationStateMachine();
         assertEquals(NpcAnimationStateMachine.State.WORK,
