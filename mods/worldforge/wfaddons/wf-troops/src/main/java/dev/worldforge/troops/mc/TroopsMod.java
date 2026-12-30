@@ -3358,10 +3358,22 @@ public class TroopsMod {
                 event.getDrops().add(drop);
             }
         }
-        if (Boolean.TRUE.equals(loot.get("drop_equipment"))) {
+        Object equipmentChanceRaw = loot.get("equipment_drop_chance");
+        Object legacyDropEquipment = loot.get("drop_equipment");
+        if (equipmentChanceRaw instanceof Number || equipmentChanceRaw instanceof Map<?, ?>
+                || Boolean.TRUE.equals(legacyDropEquipment)) {
             for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
                 net.minecraft.world.item.ItemStack stack = mob.getItemBySlot(slot);
-                if (stack.isEmpty() || mob.getRandom().nextFloat() >= 0.25F) continue;
+                if (stack.isEmpty()) continue;
+                double chance = Boolean.TRUE.equals(legacyDropEquipment) ? 0.25 : 0.0;
+                if (equipmentChanceRaw instanceof Number number) {
+                    chance = number.doubleValue();
+                } else if (equipmentChanceRaw instanceof Map<?, ?> chances) {
+                    Object configured = chances.get(slot.getName());
+                    if (configured instanceof Number number) chance = number.doubleValue();
+                }
+                chance = Math.max(0.0, Math.min(1.0, chance));
+                if (mob.getRandom().nextDouble() >= chance) continue;
                 event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(
                         mob.level(), mob.getX(), mob.getY() + 0.25, mob.getZ(), stack.copy()));
             }
