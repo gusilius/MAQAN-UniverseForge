@@ -163,10 +163,10 @@ public final class NpcCreationScreen extends Screen {
         squadId.setHint(Component.literal("ID отряда (необязательно)"));
         addRenderableWidget(squadId);
         addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
-            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; if (mobPreview != null) mobPreview.discard(); mobPreview = null; profileIndex = Math.floorMod(profileIndex - 1, profiles.size()); }
+            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; selectedEntityTypeId = ""; clearMobPreview(); profileIndex = Math.floorMod(profileIndex - 1, profiles.size()); }
         }).bounds(left + 12, top + 66, 24, 20).build());
         addRenderableWidget(Button.builder(Component.literal("▶"), b -> {
-            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; if (mobPreview != null) mobPreview.discard(); mobPreview = null; profileIndex = Math.floorMod(profileIndex + 1, profiles.size()); }
+            if (!profiles.isEmpty()) { nativeModelSelected = false; mobTypeIndex = -1; selectedEntityTypeId = ""; clearMobPreview(); profileIndex = Math.floorMod(profileIndex + 1, profiles.size()); }
         }).bounds(left + 178, top + 66, 24, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Профессия ◀"), b -> {
             professionIndex = Math.floorMod(professionIndex - 1, professions.size());
@@ -216,8 +216,8 @@ public final class NpcCreationScreen extends Screen {
                     : current >= namespaces.size() - 1 ? "all" : namespaces.get(current + 1);
             mobTypeIndex = -1;
             nativeModelSelected = false;
-            if (mobPreview != null) mobPreview.discard();
-            mobPreview = null;
+            selectedEntityTypeId = "";
+            clearMobPreview();
             b.setMessage(Component.literal("Мод: " + entityNamespace));
         }).bounds(left + 208, top + 194, 136, 18).build());
         culture = new EditBox(font, left + 12, top + 216, 88, 18, Component.literal("Культура"));
@@ -452,6 +452,7 @@ public final class NpcCreationScreen extends Screen {
         String savedVisualProfile = String.valueOf(data.getOrDefault("visualProfile", ""));
         if (!savedVisualProfile.isBlank()) {
             nativeModelSelected = false;
+            selectedEntityTypeId = "";
             int visualIndex = profiles.indexOf(savedVisualProfile);
             if (visualIndex >= 0) {
                 profileIndex = visualIndex;
