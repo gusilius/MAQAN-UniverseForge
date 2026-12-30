@@ -593,7 +593,7 @@ public final class NpcCreationScreen extends Screen {
         String traitIds = traits.getValue().isBlank() ? "none" : traits.getValue().trim();
         if (ageYears < 1 || ageYears > 120 || !cultureId.matches("none|[a-zA-Z0-9_.-]{1,48}")
                 || (!traitIds.equalsIgnoreCase("none") && !java.util.Arrays.stream(traitIds.split(",", -1))
-                .allMatch(value -> value.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
+                .allMatch(traitId -> traitId.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
             message = "Проверьте возраст, ID культуры и черты (через запятую)."; return;
         }
         if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {

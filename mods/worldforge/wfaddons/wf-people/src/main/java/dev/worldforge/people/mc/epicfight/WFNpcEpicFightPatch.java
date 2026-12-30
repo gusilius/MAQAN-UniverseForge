@@ -80,7 +80,7 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
             if (maqanCombatBehaviors.hasActivatedMove() && state.canBasicAttack()) {
                 CombatBehaviors.Behavior<HumanoidMobPatch<?>> next = maqanCombatBehaviors.tryProceed();
                 if (next != null) {
-                    if (getOriginal() instanceof WFNpc npc) npc.recordAttackStarted();
+                    getOriginal().recordAttackStarted();
                     next.execute(this);
                 }
             }
@@ -94,7 +94,7 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
                 ? maqanCombatBehaviors.tryProceed()
                 : maqanCombatBehaviors.selectRandomBehaviorSeries();
         if (next == null) return false;
-        if (getOriginal() instanceof WFNpc npc) npc.recordAttackStarted();
+        getOriginal().recordAttackStarted();
         next.execute(this);
         return true;
     }

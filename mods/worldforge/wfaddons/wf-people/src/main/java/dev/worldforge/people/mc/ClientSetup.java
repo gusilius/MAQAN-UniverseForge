@@ -75,12 +75,17 @@ public final class ClientSetup {
         }
 
         @Override
-        protected void renderModel(WFNpc npc, com.mojang.blaze3d.vertex.PoseStack poseStack,
-                                   com.mojang.blaze3d.vertex.VertexConsumer vertexConsumer,
-                                   int packedLight, float limbSwing, float limbSwingAmount,
-                                   float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            net.minecraft.client.renderer.MultiBufferSource.BufferSource buffer =
-                    net.minecraft.client.Minecraft.getInstance().renderBuffers().bufferSource();
+        public void render(WFNpc npc, float entityYaw, float partialTick,
+                           com.mojang.blaze3d.vertex.PoseStack poseStack,
+                           net.minecraft.client.renderer.MultiBufferSource buffer, int packedLight) {
+            float ageInTicks = npc.tickCount + partialTick;
+            float bodyYaw = net.minecraft.util.Mth.rotLerp(partialTick, npc.yBodyRotO, npc.yBodyRot);
+            float netHeadYaw = net.minecraft.util.Mth.rotLerp(partialTick, npc.yHeadRotO, npc.yHeadRot) - bodyYaw;
+            poseStack.pushPose();
+            this.setupRotations(npc, poseStack, ageInTicks, bodyYaw, partialTick);
+            poseStack.scale(-1.0F, -1.0F, 1.0F);
+            this.scale(npc, poseStack, partialTick);
+            poseStack.translate(0.0D, -1.501F, 0.0D);
             String visualProfile = npc.visualProfileId();
             dev.worldforge.people.mc.client.NpcAnimationStateMachine machine =
                     ANIMATION_STATES.computeIfAbsent(npc,
@@ -132,18 +137,25 @@ public final class ClientSetup {
                             NpcAnimationMapping.priority(animationState)));
             ResourceLocation visualId = ResourceLocation.tryParse(visualProfile);
             if (visualId != null && dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry.render(
-                    npc, visualId, poseStack, buffer, netHeadYaw, packedLight, playback, animationSeconds)) return;
+                    npc, visualId, poseStack, buffer, netHeadYaw, packedLight, playback, animationSeconds)) {
+                poseStack.popPose();
+                return;
+            }
             if (visualId != null && NpcVisualAdapterRegistry.renderEntity(npc, visualId, poseStack,
-                    buffer, netHeadYaw, packedLight, playback, animationSeconds)) return;
+                    buffer, netHeadYaw, packedLight, playback, animationSeconds)) {
+                poseStack.popPose();
+                return;
+            }
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
                     poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight,
                     playback, animationSeconds)) {
+                poseStack.popPose();
                 return;
             }
             // Missing/unsupported optional visual assets safely retain the vanilla humanoid renderer.
-            buffer.endBatch();
-            super.renderModel(npc, poseStack, vertexConsumer, packedLight, limbSwing,
-                    limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch);
+            poseStack.popPose();
+            super.render(npc, entityYaw, partialTick, poseStack, buffer, packedLight);
+            return;
         }
 
         @Override
