@@ -192,14 +192,27 @@ public class WFWorker extends PathfinderMob {
      * Pairing is derived from already-loaded workers in this colony; the apprentice's cooldown
      * is stored on the canonical Character so unloading/restarting cannot reset lesson frequency.
      */
+    /**
+     * A completed work order can trigger one lesson at the apprentice's actual assigned workplace.
+     * Both workers must be rostered to the same active building; its production slots bound the
+     * shared classroom capacity while the mentor's rank bounds their personal student load.
+     */
     private void recordNearbyMentorship(String mode) {
         if (!(level() instanceof net.minecraft.server.level.ServerLevel server)
                 || !retainCanonicalCharacter()) return;
+        Worker apprenticeWorker = worker();
+        Colony settlement = colony();
+        if (apprenticeWorker == null || apprenticeWorker.building <= 0 || settlement == null) return;
+        Building workplace = settlement.s.building(apprenticeWorker.building);
+        if (workplace == null || workplace.state != Building.State.DONE || workplace.paused) return;
+        int workplaceCapacity;
         var definitions = PeopleMod.PROFESSIONS;
         var definition = definitions == null ? null : definitions.get(professionId());
         CharacterAccessService.Lease apprenticeLease = canonicalCharacterLease;
         if (definition == null || apprenticeLease == null || apprenticeLease.isClosed()
                 || definition.primarySkill.isEmpty()) return;
+        workplaceCapacity = definition.mentorshipWorkplaceCapacity(workplace.def.slots());
+        if (workplaceCapacity <= 0) return;
         String action = definition.actionForWorkMode(mode);
         if (action.isEmpty()) return;
         try {
@@ -211,12 +224,16 @@ public class WFWorker extends PathfinderMob {
             long now = server.getGameTime();
             if (now < nextLesson) return;
 
+            Object storedWorkplace = apprentice.props.get("profession.mentorship.workplace_id");
+            Object storedMentor = apprentice.props.get("profession.mentorship.mentor_id");
             WFWorker bestMentor = null;
             int bestRank = -1;
-            for (WFWorker candidate : server.getEntitiesOfClass(WFWorker.class, getBoundingBox().inflate(8.0D),
+            for (WFWorker candidate : server.getEntitiesOfClass(WFWorker.class, getBoundingBox().inflate(16.0D),
                     other -> other != this && colonyId.equals(other.colonyId)
                             && professionId().equals(other.professionId()) && other.isAlive())) {
-                if (!candidate.retainCanonicalCharacter()) continue;
+                Worker mentorWorker = candidate.worker();
+                if (mentorWorker == null || mentorWorker.building != workplace.uid
+                        || !candidate.retainCanonicalCharacter()) continue;
                 CharacterAccessService.Lease mentorLease = candidate.canonicalCharacterLease;
                 if (mentorLease == null || mentorLease.isClosed()) continue;
                 Character mentor = mentorLease.get();
@@ -225,26 +242,34 @@ public class WFWorker extends PathfinderMob {
                 int rank = CharacterStats.skillRank(mentor, definition.primarySkill);
                 if (rank < definition.expertRank || rank <= CharacterStats.skillRank(apprentice, definition.primarySkill)
                         || rank <= bestRank) continue;
-                int capacity = definition.mentorshipCapacity(mentor);
-                if (capacity <= 0) continue;
-                Object currentMentor = apprentice.props.get("profession.mentorship.mentor_id");
-                boolean alreadyAssigned = mentor.id.equals(currentMentor);
-                int activeStudents = 0;
+                int mentorCapacity = definition.mentorshipCapacity(mentor);
+                if (mentorCapacity <= 0) continue;
+                boolean alreadyAssigned = mentor.id.equals(storedMentor)
+                        && storedWorkplace instanceof Number id && id.intValue() == workplace.uid;
+                int mentorStudents = 0;
+                int workplaceStudents = 0;
                 for (WFWorker studentWorker : server.getEntitiesOfClass(WFWorker.class,
-                        candidate.getBoundingBox().inflate(8.0D),
+                        candidate.getBoundingBox().inflate(16.0D),
                         student -> student != candidate && colonyId.equals(student.colonyId)
                                 && professionId().equals(student.professionId()) && student.isAlive())) {
-                    if (!studentWorker.retainCanonicalCharacter()) continue;
+                    Worker roster = studentWorker.worker();
+                    if (roster == null || roster.building != workplace.uid
+                            || !studentWorker.retainCanonicalCharacter()) continue;
                     CharacterAccessService.Lease studentLease = studentWorker.canonicalCharacterLease;
                     if (studentLease == null || studentLease.isClosed()) continue;
                     Character student = studentLease.get();
                     Object assignedMentor = student.props.get("profession.mentorship.mentor_id");
-                    if (mentor.id.equals(assignedMentor) && student.alive
-                            && CharacterStats.skillRank(student, definition.primarySkill) < definition.expertRank)
-                        activeStudents++;
+                    Object assignedWorkplace = student.props.get("profession.mentorship.workplace_id");
+                    boolean sameWorkplace = assignedWorkplace instanceof Number id && id.intValue() == workplace.uid;
+                    if (student.alive && sameWorkplace
+                            && CharacterStats.skillRank(student, definition.primarySkill) < definition.expertRank) {
+                        workplaceStudents++;
+                        if (mentor.id.equals(assignedMentor)) mentorStudents++;
+                    }
                 }
-                // Keep existing pairs stable and allow their next lesson; capacity applies only to new pairs.
-                if (!alreadyAssigned && activeStudents >= capacity) continue;
+                // Existing pairs remain stable; new pairs must fit both the mentor and workplace.
+                if (!alreadyAssigned && (mentorStudents >= mentorCapacity
+                        || workplaceStudents >= workplaceCapacity)) continue;
                 bestRank = rank;
                 bestMentor = candidate;
             }
@@ -252,11 +277,13 @@ public class WFWorker extends PathfinderMob {
             Character mentor = bestMentor.canonicalCharacterLease.get();
             definition.mentorApprentice(mentor, apprentice, action, 5L);
             apprentice.props.put("profession.mentorship.mentor_id", mentor.id);
+            apprentice.props.put("profession.mentorship.workplace_id", workplace.uid);
+            apprentice.props.put("profession.mentorship.action_id", action);
             apprentice.props.put("profession.mentorship.stage", definition.mentorshipStage(apprentice));
             apprentice.props.put("profession.mentorship.next_game_time", now + 2400L);
             apprenticeLease.markDirty();
         } catch (RuntimeException ignored) {
-            // Mentorship is optional progression and must never interrupt completed physical work.
+            // Optional mentorship must never interrupt a completed physical work order.
         }
     }
 
