@@ -27,4 +27,31 @@ class CombatDoctrineTest {
     void roleEngagementRadiusHasAUsefulFallbackWithoutAnEntity() {
         assertEquals(8.0D, CombatDoctrine.formationEngagementRadius(null));
     }
+    
+    @Test
+    void weaponProfilesRecognizeVanillaAndModdedWeaponFamilies() {
+        assertEquals(WeaponCombatProfile.Family.SWORD, WeaponCombatProfile.classify("minecraft:iron_sword"));
+        assertEquals(WeaponCombatProfile.Family.AXE, WeaponCombatProfile.classify("minecraft:diamond_axe"));
+        assertEquals(WeaponCombatProfile.Family.POLEARM, WeaponCombatProfile.classify("examplemod:war_spear"));
+        assertEquals(WeaponCombatProfile.Family.BOW, WeaponCombatProfile.classify("minecraft:bow"));
+        assertEquals(WeaponCombatProfile.Family.CROSSBOW, WeaponCombatProfile.classify("minecraft:crossbow"));
+        assertEquals(WeaponCombatProfile.Family.TRIDENT, WeaponCombatProfile.classify("minecraft:trident"));
+        assertEquals(WeaponCombatProfile.Family.MACE, WeaponCombatProfile.classify("minecraft:mace"));
+        assertEquals(WeaponCombatProfile.Family.UNARMED, WeaponCombatProfile.classify(""));
+    }
+
+    @Test
+    void weaponProfileTracksShieldAndTwoHandedConstraintsSeparately() {
+        var shielded = WeaponCombatProfile.resolve(
+                "minecraft:iron_sword", "minecraft:shield", true);
+        assertEquals(WeaponCombatProfile.Family.SWORD, shielded.family());
+        assertTrue(shielded.shieldEquipped());
+        assertFalse(shielded.twoHanded());
+
+        var polearm = WeaponCombatProfile.resolve(
+                "examplemod:steel_halberd", "minecraft:shield", true);
+        assertEquals(WeaponCombatProfile.Family.POLEARM, polearm.family());
+        assertTrue(polearm.twoHanded());
+        assertFalse(polearm.shieldEquipped());
+    }
 }

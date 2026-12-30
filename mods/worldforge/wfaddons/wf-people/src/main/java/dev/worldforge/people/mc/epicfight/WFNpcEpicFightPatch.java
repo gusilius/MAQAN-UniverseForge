@@ -1,10 +1,13 @@
 package dev.worldforge.people.mc.epicfight;
 
 import dev.worldforge.people.mc.WFNpc;
+import dev.worldforge.people.mc.WeaponCombatProfile;
 import yesman.epicfight.api.animation.Animator;
 import yesman.epicfight.world.entity.ai.goal.CombatBehaviors;
 import yesman.epicfight.api.animation.types.EntityState;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ShieldItem;
+import net.minecraftforge.registries.ForgeRegistries;
 import yesman.epicfight.world.capabilities.entitypatch.Factions;
 import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
 
@@ -19,6 +22,8 @@ import yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch;
 public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
     private CombatBehaviors<HumanoidMobPatch<?>> maqanCombatBehaviors;
     private ItemStack weaponSnapshot = ItemStack.EMPTY;
+    private ItemStack offhandSnapshot = ItemStack.EMPTY;
+    private WeaponCombatProfile weaponProfile = WeaponCombatProfile.unarmed();
     public WFNpcEpicFightPatch() {
         super(Factions.VILLAGER);
     }
@@ -32,6 +37,9 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
     protected void initAnimator(Animator animator) {
         commonMobAnimatorInit(animator);
     }
+
+    /** Resolved from both hands; exposed for diagnostics and optional combat adapters. */
+    public WeaponCombatProfile weaponProfile() { return weaponProfile; }
 
     public boolean isMaqanCombatActive() {
         // INACTION means no animation is currently playing. A non-inaction state
@@ -47,11 +55,21 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
     public boolean tickMaqanCombat() {
         if (getOriginal().getTarget() == null || !getOriginal().getTarget().isAlive()) return false;
         ItemStack held = getOriginal().getMainHandItem();
-        if (maqanCombatBehaviors == null || !ItemStack.isSameItemSameTags(weaponSnapshot, held)) {
+        ItemStack offhand = getOriginal().getOffhandItem();
+        if (maqanCombatBehaviors == null
+                || !ItemStack.isSameItemSameTags(weaponSnapshot, held)
+                || !ItemStack.isSameItemSameTags(offhandSnapshot, offhand)) {
             CombatBehaviors.Builder<HumanoidMobPatch<?>> builder = getHoldingItemWeaponMotionBuilder();
             if (builder == null) return false;
             maqanCombatBehaviors = builder.build(this);
             weaponSnapshot = held.copy();
+            offhandSnapshot = offhand.copy();
+            var mainId = ForgeRegistries.ITEMS.getKey(held.getItem());
+            var offhandId = ForgeRegistries.ITEMS.getKey(offhand.getItem());
+            weaponProfile = WeaponCombatProfile.resolve(
+                    mainId == null ? "" : mainId.toString(),
+                    offhandId == null ? "" : offhandId.toString(),
+                    offhand.getItem() instanceof ShieldItem);
         }
 
         EntityState state = getEntityState();
