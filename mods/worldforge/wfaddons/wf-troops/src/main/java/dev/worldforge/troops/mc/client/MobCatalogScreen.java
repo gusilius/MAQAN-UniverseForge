@@ -239,12 +239,28 @@ public final class MobCatalogScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Роль: " + ROLES[roleIndex]), b -> {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
-        addRenderableWidget(Button.builder(Component.literal(productionTypeConsumer == null
-                        ? "СОЗДАТЬ И ВКЛЮЧИТЬ" : "ВЫБРАТЬ ЭТОТ MOB"),
-                b -> { if (productionTypeConsumer == null) create(); else selectForProduction(); })
-                .bounds(x + 236, y + 244, 118, 24).build());
+        if (productionTypeConsumer == null) {
+            addRenderableWidget(Button.builder(Component.literal("РЕДАКТОР ПРОФИЛЯ"),
+                    b -> openSelectedInEditor()).bounds(x + 10, y + 244, 216, 24).build());
+            addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ И ВКЛЮЧИТЬ"),
+                    b -> create()).bounds(x + 236, y + 244, 118, 24).build());
+        } else {
+            addRenderableWidget(Button.builder(Component.literal("ВЫБРАТЬ ЭТОТ MOB"),
+                    b -> selectForProduction()).bounds(x + 236, y + 244, 118, 24).build());
+        }
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(x + 10, y + 278, 344, 18).build());
+    }
+
+    private void openSelectedInEditor() {
+        if (filtered.isEmpty() || !(preview instanceof Mob)) {
+            message = "Выберите Mob из любого установленного мода.";
+            return;
+        }
+        String entityType = filtered.get(selected).id().toString();
+        if (preview != null) preview.discard();
+        preview = null;
+        EntityProductEditorScreen.openForMobType(this, entityType);
     }
 
     private void selectForProduction() {

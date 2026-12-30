@@ -19,6 +19,7 @@ public final class EntityProductEditorScreen extends Screen {
     private final Map<String,EditBox> fields = new LinkedHashMap<>();
     private String error = "";
     private final Map<String,Object> existingProfile;
+    private final boolean worldLibraryMode;
     private int activeTab = 0;
 
     private static final String[][] TABS = {
@@ -63,8 +64,13 @@ public final class EntityProductEditorScreen extends Screen {
     }
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson) {
-        super(Component.literal("MAQAN · Профиль производства моба"));
+        this(parent,colonyId,buildingUid,profileJson,false);
+    }
+
+    private EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson,boolean worldLibraryMode) {
+        super(Component.literal(worldLibraryMode ? "MAQAN · Универсальный профиль моба" : "MAQAN · Профиль производства моба"));
         this.parent=parent; this.colonyId=colonyId; this.buildingUid=buildingUid;
+        this.worldLibraryMode=worldLibraryMode;
         Map<String,Object> parsedProfile = new LinkedHashMap<>();
         if(profileJson!=null && !profileJson.isBlank()) {
             Object parsed=Json.parse(profileJson);
@@ -72,6 +78,18 @@ public final class EntityProductEditorScreen extends Screen {
                 if(entry.getKey() instanceof String key) parsedProfile.put(key,entry.getValue());
         }
         this.existingProfile=Map.copyOf(parsedProfile);
+    }
+
+    public static void openForMobType(Screen parent,String entityType) {
+        Map<String,Object> defaults = new LinkedHashMap<>();
+        String path = entityType == null ? "mob" : entityType.replace(':','_').replace('/','_');
+        defaults.put("id", "mob_" + path);
+        defaults.put("name", entityType == null ? "Modded Mob" : entityType);
+        defaults.put("entity_type", entityType == null ? "minecraft:zombie" : entityType);
+        defaults.put("adapter", "external_mob");
+        defaults.put("add_to_squad", "false");
+        Minecraft.getInstance().setScreen(new EntityProductEditorScreen(parent,"_library",0,
+                Json.write(defaults),true));
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -242,7 +260,8 @@ public final class EntityProductEditorScreen extends Screen {
                 throw new IllegalArgumentException("Укажите EntityType и допустимые профессии специалиста");
             String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(
                     Json.write(profile).getBytes(StandardCharsets.UTF_8));
-            ClientViews.command("wftroops production profile "+colonyId+" "+buildingUid+" "+encoded);
+            if (worldLibraryMode) ClientViews.command("wftroops entityprofile "+encoded);
+            else ClientViews.command("wftroops production profile "+colonyId+" "+buildingUid+" "+encoded);
             minecraft.setScreen(parent);
         } catch(RuntimeException failure) {
             error=failure.getMessage()==null?"Проверьте поля профиля":failure.getMessage();

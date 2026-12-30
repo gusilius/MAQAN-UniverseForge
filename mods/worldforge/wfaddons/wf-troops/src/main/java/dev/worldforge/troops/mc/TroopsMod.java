@@ -1702,8 +1702,10 @@ public class TroopsMod {
         ServerPlayer player;
         try { player = src.getPlayerOrException(); }
         catch (Exception failure) { src.sendFailure(Component.literal("Только для игрока")); return 0; }
+        boolean libraryOnly = "_library".equals(colonyId) && buildingUid == 0;
         if (server == null || actionPersistenceBlocked || militaryLoadFailed
-                || !ModList.get().isLoaded("wf_settle") || encodedProfile == null || encodedProfile.length() > 8192) {
+                || (!libraryOnly && !ModList.get().isLoaded("wf_settle"))
+                || encodedProfile == null || encodedProfile.length() > 8192) {
             src.sendFailure(Component.literal("Редактор профиля сейчас недоступен")); return 0;
         }
         try {
@@ -1742,9 +1744,11 @@ public class TroopsMod {
             if (!Set.of("none","external_mob").contains(product.adapter())
                     || (product.addToSquad() && !"external_mob".equals(product.adapter())))
                 throw new IllegalArgumentException("Для отряда требуется адаптер external_mob");
-            var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
-                    player.serverLevel(),player.getUUID().toString(),colonyId,buildingUid);
-            if (site == null) throw new IllegalArgumentException("Нужно выбрать готовое здание своего поселения");
+            if (!libraryOnly) {
+                var site = dev.worldforge.settle.mc.SettleMod.recruitmentSiteByUid(
+                        player.serverLevel(),player.getUUID().toString(),colonyId,buildingUid);
+                if (site == null) throw new IllegalArgumentException("Нужно выбрать готовое здание своего поселения");
+            }
             Path root = dir(server);
             Path profileFile = root.resolve("wf_troops_units.json");
             Map<String,Object> document = new LinkedHashMap<>();
@@ -1775,6 +1779,11 @@ public class TroopsMod {
             DEFS = load(profileFile);
             TroopDefs.EntityProduct saved = DEFS.entityProducts.get(id);
             if (saved == null) throw new IllegalStateException("Профиль записан, но не загрузился из world override");
+            if (libraryOnly) {
+                src.sendSuccess(() -> Component.literal("Универсальный профиль " + saved.name()
+                        + " сохранён в библиотеке мира для " + saved.entityType()),false);
+                return 1;
+            }
             if (!dev.worldforge.settle.mc.SettleMod.attachProductionProfile(
                     player,colonyId,buildingUid,id,saved.staffProfession()))
                 throw new IllegalStateException("Профиль сохранён, но не удалось привязать его к зданию; повторите подключение в панели");
@@ -6629,6 +6638,10 @@ public class TroopsMod {
                                                                 StringArgumentType.getString(ctx,"colony"),
                                                                 IntegerArgumentType.getInteger(ctx,"building"),
                                                                 StringArgumentType.getString(ctx,"product")))))))
+                        .then(Commands.literal("entityprofile")
+                                .then(Commands.argument("payload", StringArgumentType.word())
+                                        .executes(ctx -> createEntityProductionProfileCommand(ctx.getSource(),
+                                                "_library", 0, StringArgumentType.getString(ctx,"payload")))))
                         .then(Commands.literal("profile")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
