@@ -68,6 +68,15 @@ public final class ProfessionDef {
         return 0;
     }
 
+    /**
+     * A workplace reserves one training seat per two staffed production slots.
+     * This is derived from the building definition; no second persisted slot registry is needed.
+     */
+    public int mentorshipWorkplaceCapacity(int staffedSlots) {
+        if (staffedSlots <= 0) return 0;
+        return Math.min(8, Math.max(1, (staffedSlots + 1) / 2));
+    }
+
     /** Curriculum stage is derived from the canonical skill rank, not separately persisted. */
     public String mentorshipStage(Character apprentice) {
         if (apprentice == null || primarySkill.isEmpty()) return "unqualified";
