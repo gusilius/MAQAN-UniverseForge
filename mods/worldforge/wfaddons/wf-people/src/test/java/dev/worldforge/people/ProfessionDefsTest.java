@@ -107,6 +107,36 @@ final class ProfessionDefsTest {
     }
 
     @Test
+    void masteryUnlocksBoundedWorkRateAndExpertCanTrainSameProfessionApprentice() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"smith","name":"Smith","category":"specialist",
+                 "work_domain":"crafts","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal"],"journeyman_rank":5,
+                 "expert_rank":10,"master_rank":20}
+                """);
+        ProfessionDef smith = definitions.get("smith");
+        Character mentor = new Character("smith-mentor", "Smith Mentor");
+        Character apprentice = new Character("smith-apprentice", "Smith Apprentice");
+        PopulationSimulation.assignProfession(mentor, "smith", 0);
+        PopulationSimulation.assignProfession(apprentice, "smith", 0);
+
+        assertEquals(1.0D, smith.masteryWorkRate(apprentice), 0.0001D);
+        CharacterStats.trainSkill(mentor, "craftsmanship", 1000L);
+        assertEquals(1.12D, smith.masteryWorkRate(mentor), 0.0001D);
+
+        assertEquals(0, smith.mentorApprentice(mentor, apprentice, "forge_metal", 25L));
+        assertEquals(25L, PopulationSimulation.trainingXp(apprentice, "craftsmanship"));
+        for (int i = 0; i < 3; i++)
+            smith.mentorApprentice(mentor, apprentice, "forge_metal", 25L);
+        assertEquals(1, CharacterStats.skillRank(apprentice, "craftsmanship"));
+        assertThrows(IllegalArgumentException.class,
+                () -> smith.mentorApprentice(mentor, apprentice, "forge_metal", 26L));
+        assertThrows(IllegalStateException.class,
+                () -> smith.mentorApprentice(apprentice, mentor, "forge_metal", 10L));
+    }
+
+    @Test
     void rejectsInvalidCareerThresholdOrdering() {
         ProfessionDefs definitions = new ProfessionDefs();
         assertThrows(IllegalArgumentException.class, () -> definitions.add("""
