@@ -696,7 +696,7 @@ public final class NpcCreationScreen extends Screen {
         if (mobPreview == null && (profile().isBlank()
                 || (!GlbPreviewRenderer.isDecoded(profile())
                 && (ResourceLocation.tryParse(profile()) == null
-                || !GeckoLibModelProviderRegistry.canRender(ResourceLocation.tryParse(profile()))))) {
+                || !GeckoLibModelProviderRegistry.canRender(ResourceLocation.tryParse(profile())))))) {
             if (Minecraft.getInstance().player != null) {
                 InventoryScreen.renderEntityInInventoryFollowsMouse(g, left + 284, top + 181, 62,
                         (float) (mx - (left + 284)), (float) (my - (top + 105)),
