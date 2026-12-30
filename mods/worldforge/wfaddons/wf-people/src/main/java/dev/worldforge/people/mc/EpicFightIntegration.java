@@ -116,6 +116,27 @@ public final class EpicFightIntegration {
         }
     }
 
+    /** Interrupts the current MAQAN weapon series after real incoming damage. */
+    public static void interruptMaqanCombat(Mob mob) {
+        if (mob == null || mob.level().isClientSide) return;
+        try {
+            ClassLoader loader = EpicFightIntegration.class.getClassLoader();
+            Class<?> capabilities = Class.forName(
+                    "yesman.epicfight.world.capabilities.EpicFightCapabilities", false, loader);
+            Class<?> humanoidPatch = Class.forName(
+                    "yesman.epicfight.world.capabilities.entitypatch.HumanoidMobPatch", false, loader);
+            Object patch = capabilities.getMethod("getEntityPatch",
+                    net.minecraft.world.entity.Entity.class, Class.class).invoke(null, mob, humanoidPatch);
+            if (patch == null || !patch.getClass().getName().equals(NPC_PATCH)) return;
+            patch.getClass().getMethod("interruptMaqanCombo").invoke(patch);
+        } catch (ClassNotFoundException absent) {
+            // Epic Fight is optional.
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            LOGGER.log(System.Logger.Level.DEBUG, "Epic Fight combo interruption unavailable: {0}",
+                    failure.toString());
+        }
+    }
+
     public static boolean tickMaqanCombat(Mob mob) {
         if (mob == null || mob.level().isClientSide) return false;
         try {

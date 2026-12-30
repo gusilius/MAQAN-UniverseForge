@@ -85,6 +85,11 @@ final class TacticalAbilityPolicy {
         };
     }
 
+    /** Positive incoming damage interrupts a queued combo; zero-damage contacts do not. */
+    static boolean shouldInterruptCombo(float incomingDamage) {
+        return Float.isFinite(incomingDamage) && incomingDamage > 0.0F;
+    }
+
     /** Directional shield gate shared by the server damage adapter and its unit tests. */
     static boolean shouldBlockIncomingHit(double facingDot, boolean shieldAvailable, boolean bypassesShield) {
         return shieldAvailable && !bypassesShield && Double.isFinite(facingDot) && facingDot >= 0.5D;

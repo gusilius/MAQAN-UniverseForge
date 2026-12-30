@@ -99,6 +99,14 @@ public final class WFNpcEpicFightPatch extends HumanoidMobPatch<WFNpc> {
         return true;
     }
 
+    /**
+     * Damage cancels the queued continuation. The current Epic Fight animation is
+     * allowed to finish naturally; vanilla never overlaps it with a replacement hit.
+     */
+    public void interruptMaqanCombo() {
+        maqanCombatBehaviors = null;
+    }
+
     @Override
     protected void initAI() {
         // Deliberately preserve WFNpc's existing command-aware GoalSelector.

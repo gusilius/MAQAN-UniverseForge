@@ -7,6 +7,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class TacticalAbilityPolicyTest {
 
     @Test
+    void onlyPositiveFiniteDamageInterruptsQueuedCombo() {
+        assertTrue(TacticalAbilityPolicy.shouldInterruptCombo(0.01F));
+        assertTrue(TacticalAbilityPolicy.shouldInterruptCombo(4.0F));
+        assertFalse(TacticalAbilityPolicy.shouldInterruptCombo(0.0F));
+        assertFalse(TacticalAbilityPolicy.shouldInterruptCombo(-1.0F));
+        assertFalse(TacticalAbilityPolicy.shouldInterruptCombo(Float.NaN));
+        assertFalse(TacticalAbilityPolicy.shouldInterruptCombo(Float.POSITIVE_INFINITY));
+    }
+
+    @Test
     void shieldBlocksOnlyWhenShieldIsAvailableAndThreatComesFromFront() {
         assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, false));
         assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(0.5D, true, false));
