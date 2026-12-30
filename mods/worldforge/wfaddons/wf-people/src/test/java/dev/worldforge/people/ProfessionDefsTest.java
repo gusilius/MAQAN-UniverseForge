@@ -137,6 +137,31 @@ final class ProfessionDefsTest {
     }
 
 
+
+    @Test
+    void mentorshipCapacityAndCurriculumFollowCanonicalSkillRanks() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"smith","name":"Smith","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal"],"journeyman_rank":5,
+                 "expert_rank":10,"master_rank":20}
+                """);
+        ProfessionDef smith = definitions.get("smith");
+        Character novice = new Character("smith-novice", "Smith Novice");
+        Character expert = new Character("smith-expert", "Smith Expert");
+        Character master = new Character("smith-master", "Smith Master");
+        assertEquals(0, smith.mentorshipCapacity(novice));
+        assertEquals("apprentice", smith.mentorshipStage(novice));
+        CharacterStats.trainSkill(expert, "craftsmanship", 1000L);
+        CharacterStats.trainSkill(master, "craftsmanship", 2000L);
+        assertEquals(1, smith.mentorshipCapacity(expert));
+        assertEquals(3, smith.mentorshipCapacity(master));
+        assertEquals("expert", smith.mentorshipStage(expert));
+        assertEquals("expert", smith.mentorshipStage(master));
+        CharacterStats.trainSkill(novice, "craftsmanship", 500L);
+        assertEquals("journeyman", smith.mentorshipStage(novice));
+    }
+
     @Test
     void resolvesWorkModeActionOnlyWhenProfessionOwnsTheAction() {
         ProfessionDefs definitions = new ProfessionDefs();
