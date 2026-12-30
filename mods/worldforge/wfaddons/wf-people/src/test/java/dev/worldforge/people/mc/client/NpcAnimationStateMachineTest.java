@@ -48,6 +48,23 @@ class NpcAnimationStateMachineTest {
                 machine.update(11, false, false, false, false, 0.01).state());
     }
 
+
+    @Test void configuredOneShotDurationOverridesFallbackAndIsClamped() {
+        var machine = new NpcAnimationStateMachine();
+        machine.update(1, false, false, true, false, 0, 24, 0);
+        assertEquals(NpcAnimationStateMachine.State.ATTACK,
+                machine.update(20, false, false, false, false, 0, 24, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                machine.update(25, false, false, false, false, 0, 24, 0).state());
+
+        var hurt = new NpcAnimationStateMachine();
+        hurt.update(1, false, true, false, false, 0, 0, 18);
+        assertEquals(NpcAnimationStateMachine.State.HURT,
+                hurt.update(18, false, false, false, false, 0, 0, 18).state());
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                hurt.update(19, false, false, false, false, 0, 0, 18).state());
+    }
+
     @Test void workAndIdleStatesAreSelectedFromExistingNpcSignals() {
         var machine = new NpcAnimationStateMachine();
         assertEquals(NpcAnimationStateMachine.State.WORK,
