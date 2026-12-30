@@ -942,6 +942,8 @@ public class WFNpc extends PathfinderMob {
     public void swing(InteractionHand hand) {
         super.swing(hand);
         if (level().isClientSide || hand != InteractionHand.MAIN_HAND) return;
+        // Work/tool swings also call swing(); only a live combat target represents an attack.
+        if (getTarget() == null || !getTarget().isAlive()) return;
         this.entityData.set(ATTACK_SEQUENCE, this.entityData.get(ATTACK_SEQUENCE) + 1);
         // The registered MAQAN HumanoidMobPatch owns Epic Fight attack clips. Do not
         // start a second one-shot animation on top of its weapon behavior series.
