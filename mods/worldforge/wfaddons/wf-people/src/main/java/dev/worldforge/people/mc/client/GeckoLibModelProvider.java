@@ -5,6 +5,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.List;
+
 /**
  * Optional GeckoLib bridge implemented by a mod-specific integration.
  *
@@ -15,11 +17,23 @@ import net.minecraft.resources.ResourceLocation;
  * This SPI intentionally contains no GeckoLib types, so wf-people does not link GeckoLib.
  */
 public interface GeckoLibModelProvider {
+    /** A selectable visual profile exposed to the MAQAN editor. */
+    record VisualProfile(ResourceLocation id, String displayName, String description) {
+        public VisualProfile {
+            if (id == null) throw new IllegalArgumentException("visual profile id is required");
+            displayName = displayName == null || displayName.isBlank() ? id.toString() : displayName;
+            description = description == null ? "" : description;
+        }
+    }
+
     /** Stable provider ID, normally the contributing mod namespace. */
     ResourceLocation id();
 
     /** Whether this provider owns the requested model/profile identifier. */
     boolean supports(ResourceLocation visualId);
+
+    /** Profiles this provider explicitly exposes; no reflective guessing of private mod models. */
+    default List<VisualProfile> profiles() { return List.of(); }
 
     /** True only when the provider's renderer/model resources are ready on this client. */
     boolean isReady();
