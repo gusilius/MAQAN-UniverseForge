@@ -55,6 +55,16 @@ public interface GeckoLibModelProvider {
         return false;
     }
 
+    /** Playback-aware editor preview; providers can honor one-shot and speed settings. */
+    default boolean renderPreview(GuiGraphics graphics, ResourceLocation visualId,
+                                  int x, int y, int width, int height, float yaw,
+                                  float scale, NpcAnimationMapping.Playback playback,
+                                  float animationSeconds) {
+        if (playback == null) return false;
+        return renderPreview(graphics, visualId, x, y, width, height, yaw, scale,
+                playback.clip(), animationSeconds * playback.speed());
+    }
+
     /** Optional provider defaults: semantic state to native clip identifier. */
     default Map<String, String> defaultAnimationMappings(ResourceLocation visualId) { return Map.of(); }
 
