@@ -51,6 +51,7 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> OWNER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CONTROLLER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -115,6 +116,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(OWNER, "");
         this.entityData.define(CONTROLLER, "");
         this.entityData.define(CHARACTER, "");
+        this.entityData.define(VISUAL_PROFILE, "");
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
         this.entityData.define(HOUSE, "");
@@ -131,6 +133,8 @@ public class WFNpc extends PathfinderMob {
     public String characterId() { return charId; }
     /** Stable world-wide identity used by RTS, maps, UI and cross-module integrations. */
     public String globalCharacterId() { return this.entityData.get(CHARACTER); }
+    /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
+    public String visualProfileId() { return this.entityData.get(VISUAL_PROFILE); }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
     public String syncedCharacterId() { return globalCharacterId(); }
     public String ownerId() { return this.entityData.get(OWNER); }
@@ -180,6 +184,10 @@ public class WFNpc extends PathfinderMob {
             this.entityData.set(CHARACTER, globalCharacterId);
         this.entityData.set(VARIANT, "f".equals(c.gender) ? 1 : 0);
         if (!level().isClientSide) {
+            Object visual = c.props.get("visual.model_profile");
+            String visualId = visual instanceof String value ? value.trim() : "";
+            if (visualId.length() > 96) visualId = visualId.substring(0, 96);
+            this.entityData.set(VISUAL_PROFILE, visualId);
             this.entityData.set(PROFESSION, safeInspectorValue(CharacterDevelopment.characterClass(c), "unassigned"));
             this.entityData.set(RACE, safeInspectorValue(CharacterDevelopment.race(c), "unassigned"));
             this.entityData.set(HOUSE, safeInspectorValue(c.house, ""));
