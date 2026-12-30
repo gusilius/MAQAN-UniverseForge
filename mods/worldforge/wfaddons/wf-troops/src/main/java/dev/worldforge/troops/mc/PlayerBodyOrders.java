@@ -172,7 +172,7 @@ final class PlayerBodyOrders {
             int action=switch(order.kind()) {
                 case MOVE, RETREAT -> OrderPacket.BODY_MOVE;
                 case ATTACK -> OrderPacket.BODY_ATTACK;
-                case ATTACK_MOVE -> OrderPacket.BODY_ATTACK_MOVE;
+                case ATTACK_MOVE, ATTACK_POINT -> OrderPacket.BODY_ATTACK_MOVE;
                 case FOLLOW -> Objects.equals(order.target(), id.toString())
                         ? OrderPacket.BODY_HOLD : OrderPacket.BODY_FOLLOW;
                 case GUARD -> OrderPacket.BODY_GUARD;
