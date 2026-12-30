@@ -21,6 +21,8 @@ public final class NpcVisualAdapterRegistry {
     private static final Map<ResourceLocation, NpcVisualAdapter> ADAPTERS = new LinkedHashMap<>();
 
     static {
+        register(new EpicFightVisualAdapter());
+        register(new GeckoLibVisualAdapter());
         register(new NpcVisualAdapter() {
             private final ResourceLocation id = ResourceLocation.fromNamespaceAndPath("wf_people", "gltf2");
 
