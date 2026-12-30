@@ -1770,7 +1770,7 @@ public class TroopsMod {
         } else {
             metadata.remove("inherited_from");
         }
-        Object oldRaw = readEntityProductDocument(profileFile,id);
+        Map<String,Object> oldRaw = readEntityProductDocument(profileFile,id);
         int previousVersion = 0;
         if (oldRaw != null && oldRaw.get("template_metadata") instanceof Map<?,?> oldMetadata
                 && oldMetadata.get("version") instanceof Number version)
