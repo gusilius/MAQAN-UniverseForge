@@ -111,12 +111,17 @@ final class ExternalMobAdapterSpiTest {
                 4.0D, -2.0D, 4.0D, 5.0D, 6.0D));
     }
 
-}
     @Test
     void defensiveLeashRadiusRejectsTargetsBeyondAnchor() {
         assertTrue(ExternalMobController.CommandGoal.outsideDefensiveLeash(
                 10.0D, -10.0D, 17.0D, -10.0D, 6.0D));
         assertFalse(ExternalMobController.CommandGoal.outsideDefensiveLeash(
                 10.0D, -10.0D, 15.0D, -14.0D, 6.0D));
+    } {
+        assertTrue(ExternalMobController.CommandGoal.outsideDefensiveLeash(
+                10.0D, -10.0D, 17.0D, -10.0D, 6.0D));
+        assertFalse(ExternalMobController.CommandGoal.outsideDefensiveLeash(
+                10.0D, -10.0D, 15.0D, -14.0D, 6.0D));
     }
 
+}
