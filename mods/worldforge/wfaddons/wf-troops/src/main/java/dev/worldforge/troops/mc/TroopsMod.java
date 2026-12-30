@@ -2236,6 +2236,9 @@ public class TroopsMod {
 
     private static void applyLiveMobProfile(Mob mob,TroopDefs.EntityProduct product) {
         if(mob==null || product==null || mob.level().isClientSide)return;
+        // The same profile lookup powers authored audio and loot hooks for both
+        // newly produced mobs and mobs configured directly through the live editor.
+        mob.getPersistentData().putString("wf_production_profile", product.id());
         applyLiveMobAttributes(mob,product);
         mob.getPersistentData().remove("wf_production_loadout_applied");
         applyEntityProductLoadout(mob,product);
