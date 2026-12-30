@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc.client;
 
 import dev.worldforge.people.mc.PeopleMod;
+import dev.worldforge.people.mc.WFNpc;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Comparator;
