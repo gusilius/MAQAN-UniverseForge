@@ -1735,23 +1735,33 @@ public final class ExternalMobController {
             return allied || !hostile;
         }
 
-        private void acquireAttackMoveTarget() {
+        private void acquireAttackMoveTarget(Squads.Order active) {
             if ("passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))) return;
             LivingEntity current = mob.getTarget();
+            double radius = active.kind() == Squads.Kind.ATTACK_POINT ? 12.0D : 16.0D;
             if (current != null && current.isAlive() && hostileToCharacter(mob, current)
-                    && mob.distanceToSqr(current) <= 16.0D * 16.0D) return;
-            if (current != null && !hostileToCharacter(mob, current)) mob.setTarget(null);
+                    && mob.distanceToSqr(current) <= radius * radius
+                    && (active.kind() != Squads.Kind.ATTACK_POINT
+                        || current.distanceToSqr(active.x(), current.getY(), active.z()) <= radius * radius)) return;
+            if (current != null && (!hostileToCharacter(mob, current)
+                    || active.kind() == Squads.Kind.ATTACK_POINT
+                    && current.distanceToSqr(active.x(), current.getY(), active.z()) > radius * radius)) mob.setTarget(null);
             CompoundTag state = mob.getPersistentData().getCompound(ROOT);
             long now = mob.level().getGameTime();
             if (now < state.getLong("attack_move_next_scan")) return;
             state.putLong("attack_move_next_scan", now + 8L);
             mob.getPersistentData().put(ROOT, state);
-            double range = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
-            if (!Double.isFinite(range) || range < 4.0D) range = 16.0D;
-            range = Math.min(16.0D, range);
-            var box = mob.getBoundingBox().inflate(range, 6.0D, range);
+            double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+            if (!Double.isFinite(followRange) || followRange < 4.0D) followRange = 16.0D;
+            double range = Math.min(radius, Math.min(16.0D, followRange));
+            var box = active.kind() == Squads.Kind.ATTACK_POINT
+                    ? new net.minecraft.world.phys.AABB(active.x() - radius, mob.getY() - 6.0D,
+                        active.z() - radius, active.x() + radius, mob.getY() + 6.0D, active.z() + radius)
+                    : mob.getBoundingBox().inflate(range, 6.0D, range);
             LivingEntity target = mob.level().getEntitiesOfClass(LivingEntity.class, box,
-                            candidate -> hostileToCharacter(mob, candidate))
+                            candidate -> hostileToCharacter(mob, candidate)
+                                    && (active.kind() != Squads.Kind.ATTACK_POINT
+                                        || candidate.distanceToSqr(active.x(), candidate.getY(), active.z()) <= radius * radius))
                     .stream().min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
             if (target != null) mob.setTarget(target);
         }
@@ -1764,7 +1774,8 @@ public final class ExternalMobController {
                 Entity entity = findInMobLevel(mob, parseUuid(order.target()));
                 if (entity instanceof LivingEntity living) target = living;
             } else if (order.kind() == Squads.Kind.HOLD || order.kind() == Squads.Kind.GUARD
-                    || order.kind() == Squads.Kind.FOLLOW || order.kind() == Squads.Kind.ATTACK_MOVE) {
+                    || order.kind() == Squads.Kind.FOLLOW || order.kind() == Squads.Kind.ATTACK_MOVE
+                    || order.kind() == Squads.Kind.ATTACK_POINT) {
                 target = mob.getTarget();
             } else {
                 return false;
@@ -1783,6 +1794,11 @@ public final class ExternalMobController {
         private boolean nativeTargetWithinCommandBounds(LivingEntity target) {
             if (order == null) return true;
             CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            if (order.kind() == Squads.Kind.ATTACK_POINT) {
+                double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(role);
+                return dev.worldforge.troops.FormationCombatBounds.withinEngagementArea(
+                        order.x(), order.z(), target.getX(), target.getZ(), radius);
+            }
             if (order.kind() == Squads.Kind.ATTACK) {
                 if (!state.contains(COMBAT_ANCHOR)) return true;
                 CompoundTag anchor = state.getCompound(COMBAT_ANCHOR);
@@ -2092,8 +2108,8 @@ public final class ExternalMobController {
                     }
                     mob.getLookControl().setLookAt(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z());
                 }
-                case ATTACK_MOVE -> {
-                    acquireAttackMoveTarget();
+                case ATTACK_MOVE, ATTACK_POINT -> {
+                    acquireAttackMoveTarget(active);
                     if (nativeCombatInReach()) {
                         stopCommandNavigation();
                         LivingEntity target = mob.getTarget();
