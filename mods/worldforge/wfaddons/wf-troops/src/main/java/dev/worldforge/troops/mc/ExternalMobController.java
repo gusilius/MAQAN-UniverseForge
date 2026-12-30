@@ -617,15 +617,19 @@ public final class ExternalMobController {
     }
 
     private static CompoundTag encodeOrder(Squads.Order order) {
-        CompoundTag tag = new CompoundTag(); tag.putInt("kind", order.kind().ordinal()); tag.putDouble("x", order.x()); tag.putDouble("z", order.z()); tag.putString("target", order.target() == null ? "" : order.target()); return tag;
+        CompoundTag tag = new CompoundTag(); tag.putInt("kind", order.kind().ordinal()); tag.putDouble("x", order.x());
+        if (order.hasAltitude()) tag.putDouble("y", order.y());
+        tag.putDouble("z", order.z()); tag.putString("target", order.target() == null ? "" : order.target()); return tag;
     }
 
     private static Squads.Order decodeOrder(CompoundTag tag) {
         int kind = tag.getInt("kind");
         double x = tag.getDouble("x"), z = tag.getDouble("z");
+        double y = tag.contains("y") ? tag.getDouble("y") : Double.NaN;
+        if (!Double.isNaN(y) && (!Double.isFinite(y) || y < -2048.0D || y > 4096.0D)) return null;
         if (!ExternalOrderQueuePolicy.validPersistedOrder(kind, Squads.Kind.values().length,
                 Squads.Kind.STOP.ordinal(), x, z)) return null;
-        return new Squads.Order(Squads.Kind.values()[kind], x, z, tag.getString("target"));
+        return new Squads.Order(Squads.Kind.values()[kind], x, y, z, tag.getString("target"));
     }
 
     private static void advanceDirectQueue(Mob mob) {
@@ -1739,7 +1743,7 @@ public final class ExternalMobController {
                     if (repathDelay == 0) {
                         double x = active.x(), z = active.z();
                         repathDelay = 10;
-                        requestNavigation(x, mob.getY(), z, movementSpeed(), null);
+                        requestNavigation(x, active.hasAltitude() ? active.y() : mob.getY(), z, movementSpeed(), null);
                     }
                     mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
                 }
@@ -1774,7 +1778,7 @@ public final class ExternalMobController {
                                 if (repathDelay > 0) repathDelay--;
                                 if (repathDelay == 0) {
                                     repathDelay = 8;
-                                    requestNavigation(anchorX, mob.getY(), anchorZ, movementSpeed(), null);
+                                    requestNavigation(anchorX, active.hasAltitude() ? active.y() : mob.getY(), anchorZ, movementSpeed(), null);
                                 }
                                 mob.getLookControl().setLookAt(anchorX, mob.getY(), anchorZ);
                             } else {

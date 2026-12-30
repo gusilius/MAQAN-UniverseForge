@@ -4042,7 +4042,7 @@ public class TroopsMod {
             if (actionPersistenceBlocked) throw new IllegalStateException(
                     "Военные приказы заблокированы после ошибки сохранения; требуется перезапуск и сверка");
             Squads.Order command = new Squads.Order(Squads.Kind.values()[order.kind()],
-                    order.x(), order.z(), "");
+                    order.x(), order.y(), order.z(), "");
             ArmyHierarchy.DispatchStats[] dispatched = {new ArmyHierarchy.DispatchStats(0, 0, 0)};
             List<String> affectedSquads = new ArrayList<>();
             ArmyHierarchy.ArmyNode army;
@@ -4635,7 +4635,7 @@ public class TroopsMod {
                 Squads.Order ord = o.kind() == Squads.Kind.ATTACK.ordinal()
                         ? new Squads.Order(Squads.Kind.ATTACK, 0, 0, o.target())
                         : new Squads.Order(Squads.Kind.values()[Math.max(0, Math.min(o.kind(), Squads.Kind.values().length - 1))],
-                                o.x(), o.z(), o.target());
+                                o.x(), o.y(), o.z(), o.target());
                 List<String> selectedTroops = troopIds(o);
                 boolean selectedWorkers = ModList.get().isLoaded("wf_settle") && WorkerControl.anyWorker(p, o);
                 MixedOrders.Plan mixed = MixedOrders.plan(ord.kind(), selectedWorkers, !selectedTroops.isEmpty());

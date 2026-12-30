@@ -10,22 +10,26 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /** Клиент -> сервер: приказ выделенным. requestId is generated once per client intent and reused for packet retries. */
-public record OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
+public record OrderPacket(int action, List<String> ids, int kind, double x, double y, double z, String target,
                           boolean queue, int arg, String requestId) {
     public static final int BODY_MOVE=0,BODY_ATTACK=1,BODY_CHOP=2,BODY_BUILD=3,BODY_STOP=4,
             BODY_HOLD=5,BODY_ATTACK_MOVE=6,BODY_FOLLOW=7,BODY_PATROL=8,BODY_GUARD=9;
     public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26,MOB_PROFILE=27,HIERARCHY_ORDER=28,CONSTRUCTION_SITE=29,HEAL_ASSIGN=30;
 
-    /** Source-compatible constructor for existing UI and internal call sites. */
+    /** Source-compatible constructors: legacy orders leave altitude unspecified. */
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
-        this(action, ids, kind, x, z, target, queue, arg, UUID.randomUUID().toString());
+        this(action, ids, kind, x, Double.NaN, z, target, queue, arg, UUID.randomUUID().toString());
+    }
+    public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target,
+                       boolean queue, int arg, String requestId) {
+        this(action, ids, kind, x, Double.NaN, z, target, queue, arg, requestId);
     }
 
     public static void encode(OrderPacket p, FriendlyByteBuf b) {
         b.writeVarInt(p.action);
         b.writeVarInt(Math.min(p.ids.size(), 200));
         for (int i = 0; i < p.ids.size() && i < 200; i++) b.writeUtf(p.ids.get(i), 40);
-        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : (p.action == BUILD || p.action == BUILD_LIST || p.action >= CAMPAIGN_BATTLE_LIST || p.action == SQUAD_SELECT ? 128 : 40));
+        b.writeVarInt(p.kind); b.writeDouble(p.x); b.writeDouble(p.y); b.writeDouble(p.z); b.writeUtf(p.target, p.action == WORK_AREA ? 8192 : (p.action == BUILD || p.action == BUILD_LIST || p.action >= CAMPAIGN_BATTLE_LIST || p.action == SQUAD_SELECT ? 128 : 40));
         b.writeBoolean(p.queue); b.writeVarInt(p.arg); b.writeUtf(p.requestId, 36);
     }
 
@@ -34,12 +38,12 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < n; i++) ids.add(b.readUtf(40));
         int kind = b.readVarInt();
-        double x = b.readDouble(), z = b.readDouble();
+        double x = b.readDouble(), y = b.readDouble(), z = b.readDouble();
         String target = b.readUtf(a == WORK_AREA ? 8192 : (a == BUILD || a == BUILD_LIST || a >= CAMPAIGN_BATTLE_LIST || a == SQUAD_SELECT ? 128 : 40));
         boolean queue = b.readBoolean();
         int arg = b.readVarInt();
         String requestId = b.readUtf(36);
-        return new OrderPacket(a, ids, kind, x, z, target, queue, arg, requestId);
+        return new OrderPacket(a, ids, kind, x, y, z, target, queue, arg, requestId);
     }
 
     public boolean valid() {
@@ -68,7 +72,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             return Double.isFinite(x)&&Double.isFinite(z)&&x==0.0D&&z==0.0D;
         }
         if(action==HIERARCHY_ORDER){
-            return ids.isEmpty() && target != null
+            return validAltitude(y) && ids.isEmpty() && target != null
                     && (target.matches("army:[0-9a-fA-F-]{36}/[A-Za-z0-9_-]{1,512}/[1-9][0-9]{0,8}")
                     || target.matches("corps:[A-Za-z0-9_.-]{1,64}")
                     || target.matches("division:[A-Za-z0-9_.-]{1,64}"))
@@ -133,6 +137,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         if(action==APPOINT&&(arg< -1||arg>10))return false;
         if(action==ORDER){
             if(kind<0||kind>=dev.worldforge.troops.Squads.Kind.values().length)return false;
+            if(!validAltitude(y))return false;
             if(kind!=dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()
                     &&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
             if(kind==dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()){
@@ -146,6 +151,10 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
         if((action==WORK||action==WORK_STOP||action==WORK_HOLD||action==BUILD_LIST)
                 &&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
         return true;
+    }
+
+    private static boolean validAltitude(double y) {
+        return Double.isNaN(y) || (Double.isFinite(y) && y >= -2048.0D && y <= 4096.0D);
     }
 
     public static void handle(OrderPacket p, Supplier<NetworkEvent.Context> ctx) {

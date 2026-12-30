@@ -31,9 +31,13 @@ public final class Squads {
     public enum Stance { AGGRESSIVE("Агрессивно"), DEFENSIVE("Оборонительно"), HOLD("Не двигаться"), PASSIVE("Не драться");
         public final String title; Stance(String t) { title = t; } public Stance next() { return values()[(ordinal() + 1) % values().length]; } }
 
-    public record Order(Kind kind, double x, double z, String target) {
-        public static Order move(double x, double z) { return new Order(Kind.MOVE, x, z, ""); }
-        public static Order of(Kind k) { return new Order(k, 0, 0, ""); }
+    /** NaN Y preserves legacy ground-plane semantics / current altitude. */
+    public record Order(Kind kind, double x, double y, double z, String target) {
+        public Order(Kind kind, double x, double z, String target) { this(kind, x, Double.NaN, z, target); }
+        public static Order move(double x, double z) { return new Order(Kind.MOVE, x, Double.NaN, z, ""); }
+        public static Order move3d(double x, double y, double z) { return new Order(Kind.MOVE, x, y, z, ""); }
+        public static Order of(Kind k) { return new Order(k, 0, Double.NaN, 0, ""); }
+        public boolean hasAltitude() { return Double.isFinite(y); }
     }
 
     public static final class Squad {
