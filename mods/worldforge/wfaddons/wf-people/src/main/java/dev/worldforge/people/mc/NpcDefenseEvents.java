@@ -77,14 +77,32 @@ public final class NpcDefenseEvents {
             // MAQAN remains the sole owner of combat damage and attacker attribution.
             attacker.knockback(0.65D, npc.getX() - attacker.getX(), npc.getZ() - attacker.getZ());
             attacker.hurtMarked = true;
+            int stunTicks = TacticalAbilityPolicy.parryStunTicks(12);
             if (attacker instanceof WFNpc maqanAttacker) {
-                maqanAttacker.applyCombatStun(TacticalAbilityPolicy.parryStunTicks(12));
+                maqanAttacker.applyCombatStun(stunTicks);
                 EpicFightIntegration.interruptMaqanCombat(maqanAttacker);
+            } else if (attacker instanceof net.minecraft.world.entity.Mob externalMob) {
+                applyExternalMobParryStun(externalMob, stunTicks);
             }
         }
 
         // Do not replace an attack/combo animation with a guard pose.
         if (!EpicFightIntegration.isMaqanCombatActive(npc))
             EpicFightCompatibility.playHumanoidAnimationSynchronized(npc, SHIELD_BLOCK_ANIMATION);
+    }
+
+    /** wf-troops is optional, so resolve its existing controller without a hard addon dependency. */
+    private static void applyExternalMobParryStun(net.minecraft.world.entity.Mob mob, int durationTicks) {
+        try {
+            Class<?> controller = Class.forName("dev.worldforge.troops.mc.ExternalMobController", false,
+                    NpcDefenseEvents.class.getClassLoader());
+            controller.getMethod("applyParryStun", net.minecraft.world.entity.Mob.class, int.class)
+                    .invoke(null, mob, durationTicks);
+        } catch (ClassNotFoundException absent) {
+            // The external-mob controller is an optional addon.
+        } catch (ReflectiveOperationException | LinkageError failure) {
+            System.getLogger(NpcDefenseEvents.class.getName()).log(System.Logger.Level.DEBUG,
+                    "External mob parry reaction unavailable: {0}", failure.toString());
+        }
     }
 }

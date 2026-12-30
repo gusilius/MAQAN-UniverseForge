@@ -47,6 +47,7 @@ public final class ExternalMobController {
     private static final String MOVEMENT_FEEDBACK = "movement_feedback";
     private static final String FAILED_WAYPOINTS = "failed_waypoints";
     private static final String LAST_WAYPOINT = "last_waypoint";
+    private static final String PARRY_STUN_UNTIL = "parry_stunned_until";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
     private static final Map<UUID, AutonomousCombatGoal> AUTONOMOUS_GOALS = new ConcurrentHashMap<>();
@@ -483,6 +484,38 @@ public final class ExternalMobController {
         }
     }
 
+
+
+    /** Apply a bounded stun to an adopted mob without discarding its current order or target. */
+    public static boolean applyParryStun(Mob mob, int durationTicks) {
+        if (mob == null || mob.level().isClientSide || !mob.isAlive() || !isControlled(mob)) return false;
+        CompoundTag root = mob.getPersistentData().getCompound(ROOT);
+        long now = mob.level().getGameTime();
+        long until = parryStunUntil(now, root.getLong(PARRY_STUN_UNTIL), durationTicks);
+        if (until <= now) return false;
+        root.putLong(PARRY_STUN_UNTIL, until);
+        mob.getPersistentData().put(ROOT, root);
+        mob.getNavigation().stop();
+        return true;
+    }
+
+    private static boolean isParryStunned(Mob mob) {
+        CompoundTag root = mob.getPersistentData().getCompound(ROOT);
+        long until = root.getLong(PARRY_STUN_UNTIL);
+        if (until <= mob.level().getGameTime()) {
+            if (root.contains(PARRY_STUN_UNTIL)) {
+                root.remove(PARRY_STUN_UNTIL);
+                mob.getPersistentData().put(ROOT, root);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    static long parryStunUntil(long now, long existingUntil, int durationTicks) {
+        int bounded = Math.max(0, Math.min(40, durationTicks));
+        return Math.max(existingUntil, now + bounded);
+    }
 
     /** Explicit tactical override. AUTO restores distance/ammunition-based switching. */
     public static void setCombatMode(Mob mob, String mode) {
@@ -977,6 +1010,10 @@ public final class ExternalMobController {
         }
 
         @Override public void tick() {
+            if (isParryStunned(mob)) {
+                if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+                return;
+            }
             if (target == null || !target.isAlive() || hasExplicitOrders(mob)) return;
             mob.setTarget(target);
             mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
@@ -1636,6 +1673,10 @@ public final class ExternalMobController {
         @Override public void tick() {
             Squads.Order active = order;
             PathNavigation navigation = mob.getNavigation();
+            if (isParryStunned(mob)) {
+                stopCommandNavigation();
+                return;
+            }
             String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
             if (profile.isBlank()) profile = "balanced";
             if (active == null) {
