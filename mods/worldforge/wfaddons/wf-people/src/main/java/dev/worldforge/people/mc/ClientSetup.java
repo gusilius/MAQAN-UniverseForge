@@ -1,6 +1,7 @@
 package dev.worldforge.people.mc;
 
 import dev.worldforge.people.mc.client.NpcModelCatalog;
+import dev.worldforge.people.mc.client.GlbPreviewRenderer;
 import dev.worldforge.people.mc.client.NpcCreationScreen;
 import dev.worldforge.mod.client.ClientViews;
 import net.minecraft.client.KeyMapping;
@@ -61,6 +62,22 @@ public final class ClientSetup {
 
         NpcRenderer(EntityRendererProvider.Context ctx) {
             super(ctx, new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER)), 0.5F);
+        }
+
+        @Override
+        protected void renderModel(WFNpc npc, float limbSwing, float limbSwingAmount,
+                                   float partialTick, float netHeadYaw, float headPitch,
+                                   com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                   net.minecraft.client.renderer.MultiBufferSource buffer,
+                                   int packedLight) {
+            String visualProfile = npc.visualProfileId();
+            if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
+                    poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight)) {
+                return;
+            }
+            // Missing/unsupported optional visual assets safely retain the vanilla humanoid renderer.
+            super.renderModel(npc, limbSwing, limbSwingAmount, partialTick, netHeadYaw, headPitch,
+                    poseStack, buffer, packedLight);
         }
 
         @Override
