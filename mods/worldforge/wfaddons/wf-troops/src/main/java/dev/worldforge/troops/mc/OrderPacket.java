@@ -148,6 +148,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             if(kind==dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()){
                 try{java.util.UUID.fromString(target);}catch(RuntimeException ex){return false;}
             }
+            if(kind==dev.worldforge.troops.Squads.Kind.ATTACK_POINT.ordinal()&&!target.isEmpty())return false;
         }
         if(action==BUILD&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000
                 ||kind<0||kind>3||arg< -64||arg>64))return false;
