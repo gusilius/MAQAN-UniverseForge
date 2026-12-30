@@ -168,12 +168,19 @@ public final class ExternalMobController {
             try { entity = player.serverLevel().getEntity(UUID.fromString(raw)); } catch (RuntimeException invalid) { entity = null; }
             if (!(entity instanceof Mob mob)) continue;
             CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+            if (packet.kind() < 0 || packet.kind() >= Squads.Kind.values().length) {
+                rejected++;
+                continue;
+            }
+            Squads.Kind kind = Squads.Kind.values()[packet.kind()];
             String requestingOwner = player.getUUID().toString();
             String currentOwner = data.getString(OWNER);
             String controlMode = data.getString(CONTROL_MODE);
             boolean alreadyOwned = requestingOwner.equals(currentOwner) && CONTROLLED.equals(controlMode);
             if (!alreadyOwned) {
-                if (!mayAdoptForDirectCommand(currentOwner, controlMode, data.getString(SQUAD), requestingOwner)
+                if (kind == Squads.Kind.STOP
+                        || !ExternalMobProfileAdapterRegistry.supportsUniversalCommands(mob)
+                        || !mayAdoptForDirectCommand(currentOwner, controlMode, data.getString(SQUAD), requestingOwner)
                         || mob.distanceToSqr(player) > 128.0D * 128.0D) continue;
                 // Adoption is explicit (the player issued a command for this UUID), bounded
                 // to the current dimension and nearby entities, and never steals another
@@ -182,8 +189,6 @@ public final class ExternalMobController {
                 data = mob.getPersistentData().getCompound(ROOT);
             }
             candidates++;
-            if (packet.kind() < 0 || packet.kind() >= Squads.Kind.values().length) { rejected++; continue; }
-            Squads.Kind kind = Squads.Kind.values()[packet.kind()];
             String target = packet.target() == null ? "" : packet.target();
             if (kind == Squads.Kind.ATTACK || ((kind == Squads.Kind.FOLLOW || kind == Squads.Kind.GUARD) && !target.isBlank())) {
                 try {
