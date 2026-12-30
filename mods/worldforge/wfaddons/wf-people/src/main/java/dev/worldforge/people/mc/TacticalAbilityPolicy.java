@@ -102,6 +102,20 @@ final class TacticalAbilityPolicy {
         return Math.max(0, Math.min(40, configuredTicks));
     }
 
+    /** Weapon-family response tuning; MAQAN owns the stun lease, not the animation adapter. */
+    static int parryStunTicks(WeaponCombatProfile attackerWeapon) {
+        if (attackerWeapon == null) return 10;
+        int base = switch (attackerWeapon.family()) {
+            case DAGGER, BOW, CROSSBOW, UNARMED -> 8;
+            case SWORD -> 12;
+            case POLEARM, TRIDENT -> 14;
+            case AXE -> 16;
+            case MACE -> 18;
+            case GENERIC -> 10;
+        };
+        return parryStunTicks(base + (attackerWeapon.twoHanded() ? 2 : 0));
+    }
+
     /** Parry requires a fresh guard input, a held shield, a frontal melee strike and no bypass tag. */
     static boolean shouldParryIncomingHit(double facingDot, boolean shieldAvailable,
                                           boolean parryWindowActive, boolean directMeleeHit,

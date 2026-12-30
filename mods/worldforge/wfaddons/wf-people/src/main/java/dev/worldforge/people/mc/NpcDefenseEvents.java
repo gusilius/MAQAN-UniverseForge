@@ -77,14 +77,16 @@ public final class NpcDefenseEvents {
             // MAQAN remains the sole owner of combat damage and attacker attribution.
             attacker.knockback(0.65D, npc.getX() - attacker.getX(), npc.getZ() - attacker.getZ());
             attacker.hurtMarked = true;
-            int stunTicks = TacticalAbilityPolicy.parryStunTicks(12);
+            int stunTicks = TacticalAbilityPolicy.parryStunTicks(
+                    WeaponCombatProfile.resolve(attacker));
+            // Source-mod renderers receive the ordinary entity hurt event; Epic Fight adds
+            // its registered humanoid reaction when a compatible patch is installed.
+            attacker.level().broadcastEntityEvent(attacker, (byte) 2);
+            if (attacker instanceof net.minecraft.world.entity.Mob mob)
+                EpicFightCompatibility.playHumanoidAnimationSynchronized(
+                        mob, "epicfight:biped/living/hurt");
             if (attacker instanceof WFNpc maqanAttacker) {
                 maqanAttacker.applyCombatStun(stunTicks);
-                EpicFightIntegration.interruptMaqanCombat(maqanAttacker);
-                // Optional Epic Fight animation; the synchronized visualStunned signal is
-                // the fallback for vanilla, GLB and GeckoLib-backed renderers.
-                EpicFightCompatibility.playHumanoidAnimationSynchronized(
-                        maqanAttacker, "epicfight:biped/living/hurt");
             } else if (attacker instanceof net.minecraft.world.entity.Mob externalMob) {
                 applyExternalMobParryStun(externalMob, stunTicks);
             }

@@ -28,6 +28,7 @@ public final class NpcAnimationStateMachine {
     private boolean previousAttackSignal;
     private int lastAttackSequence;
     private int lastHitSequence;
+    private int lastStunSequence;
     private boolean terminal;
     private int activeOneShotDuration = ATTACK_MIN_TICKS;
 
@@ -41,8 +42,8 @@ public final class NpcAnimationStateMachine {
                         int attackDurationTicks, int hurtDurationTicks) {
         boolean attackStarted = attack && !previousAttackSignal;
         previousAttackSignal = attack;
-        return updateSignals(gameTick, dead, false, hurt, attackStarted, false, working,
-                horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
+        return updateSignals(gameTick, dead, false, false, hurt, attackStarted, false, working,
+                horizontalSpeedSqr, attackDurationTicks, 0, 0, hurtDurationTicks);
     }
 
     /** Event-sequence path used by WFNpc; does not depend on a one-tick swing boolean. */
@@ -62,23 +63,37 @@ public final class NpcAnimationStateMachine {
                 working, horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, hurtDurationTicks);
     }
 
-    /** Stun-aware path driven by WFNpc's synchronized server state. */
+    /** Backward-compatible stun-aware path; callers without a stun sequence still get edge detection. */
     public Frame updateEvents(long gameTick, boolean dead, boolean stunned, boolean hurt,
                               int attackSequence, int confirmedHitSequence,
                               boolean working, double horizontalSpeedSqr,
                               int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
-        boolean attackStarted = attackSequence != lastAttackSequence;
-        boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
-        lastAttackSequence = attackSequence;
-        lastHitSequence = confirmedHitSequence;
-        return updateSignals(gameTick, dead, stunned, hurt, attackStarted, hitConfirmed, working,
-                horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, hurtDurationTicks);
+        return updateEvents(gameTick, dead, stunned, hurt, attackSequence, confirmedHitSequence,
+                lastStunSequence + (stunned && state != State.STUN ? 1 : 0),
+                working, horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, 0, hurtDurationTicks);
     }
 
-    private Frame updateSignals(long gameTick, boolean dead, boolean stunned, boolean hurt,
+    /** Full event path; sequence changes restart a repeated stun animation without resetting its lease. */
+    public Frame updateEvents(long gameTick, boolean dead, boolean stunned, boolean hurt,
+                              int attackSequence, int confirmedHitSequence, int stunSequence,
+                              boolean working, double horizontalSpeedSqr,
+                              int attackDurationTicks, int hitDurationTicks,
+                              int stunDurationTicks, int hurtDurationTicks) {
+        boolean attackStarted = attackSequence != lastAttackSequence;
+        boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
+        boolean stunStarted = stunSequence != lastStunSequence;
+        lastAttackSequence = attackSequence;
+        lastHitSequence = confirmedHitSequence;
+        lastStunSequence = stunSequence;
+        return updateSignals(gameTick, dead, stunned, stunStarted, hurt, attackStarted, hitConfirmed, working,
+                horizontalSpeedSqr, attackDurationTicks, hitDurationTicks, stunDurationTicks, hurtDurationTicks);
+    }
+
+    private Frame updateSignals(long gameTick, boolean dead, boolean stunned, boolean stunStarted, boolean hurt,
                                 boolean attackStarted, boolean hitConfirmed,
                                 boolean working, double horizontalSpeedSqr,
-                                int attackDurationTicks, int hitDurationTicks, int hurtDurationTicks) {
+                                int attackDurationTicks, int hitDurationTicks,
+                                int stunDurationTicks, int hurtDurationTicks) {
         if (dead) {
             terminal = true;
             transition(State.DEATH, gameTick);
@@ -86,15 +101,15 @@ public final class NpcAnimationStateMachine {
         }
         if (terminal) return frame(gameTick);
 
-        if (hurt) {
-            transition(State.HURT, gameTick);
-            activeOneShotDuration = Math.max(HURT_MIN_TICKS, Math.min(1200, hurtDurationTicks));
+        if (stunned) {
+            if (stunStarted || state != State.STUN) restartOneShot(State.STUN, gameTick);
+            activeOneShotDuration = Math.max(STUN_MIN_TICKS, Math.min(1200, stunDurationTicks));
             return frame(gameTick);
         }
 
-        if (stunned) {
-            transition(State.STUN, gameTick);
-            activeOneShotDuration = Math.max(STUN_MIN_TICKS, Math.min(1200, hurtDurationTicks));
+        if (hurt) {
+            transition(State.HURT, gameTick);
+            activeOneShotDuration = Math.max(HURT_MIN_TICKS, Math.min(1200, hurtDurationTicks));
             return frame(gameTick);
         }
         if (state == State.STUN && elapsed(gameTick) < activeOneShotDuration)

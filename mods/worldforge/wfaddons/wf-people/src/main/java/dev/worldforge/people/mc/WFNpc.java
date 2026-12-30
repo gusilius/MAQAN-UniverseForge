@@ -58,6 +58,7 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<Integer> ATTACK_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> CONFIRMED_HIT_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> COMBAT_STUNNED = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> COMBAT_STUN_SEQUENCE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -134,6 +135,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(ATTACK_SEQUENCE, 0);
         this.entityData.define(CONFIRMED_HIT_SEQUENCE, 0);
         this.entityData.define(COMBAT_STUNNED, false);
+        this.entityData.define(COMBAT_STUN_SEQUENCE, 0);
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
         this.entityData.define(HOUSE, "");
@@ -161,6 +163,7 @@ public class WFNpc extends PathfinderMob {
     public int confirmedHitSequence() { return this.entityData.get(CONFIRMED_HIT_SEQUENCE); }
     /** Server-authoritative stun state mirrored to clients for vanilla/GLB/GeckoLib presentation. */
     public boolean visualStunned() { return this.entityData.get(COMBAT_STUNNED); }
+    public int combatStunSequence() { return this.entityData.get(COMBAT_STUN_SEQUENCE); }
     void recordConfirmedHit() {
         if (!level().isClientSide) this.entityData.set(CONFIRMED_HIT_SEQUENCE,
                 this.entityData.get(CONFIRMED_HIT_SEQUENCE) + 1);
@@ -462,7 +465,10 @@ public class WFNpc extends PathfinderMob {
         long until = level().getGameTime() + boundedDuration;
         combatStunnedUntil = Math.max(combatStunnedUntil, until);
         this.entityData.set(COMBAT_STUNNED, true);
+        this.entityData.set(COMBAT_STUN_SEQUENCE, this.entityData.get(COMBAT_STUN_SEQUENCE) + 1);
         getNavigation().stop();
+        EpicFightIntegration.interruptMaqanCombat(this);
+        EpicFightCompatibility.playHumanoidAnimationSynchronized(this, "epicfight:biped/living/hurt");
     }
 
     /** Parry is available only briefly after an explicit GUARD command, never after reload. */

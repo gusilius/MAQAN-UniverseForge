@@ -1,6 +1,10 @@
 package dev.worldforge.people.mc;
 
 import java.util.Locale;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.common.ToolActions;
 
 /**
  * Lightweight equipment classification shared by MAQAN combat diagnostics and optional
@@ -26,6 +30,18 @@ public record WeaponCombatProfile(Family family, String mainhandId, String offha
         Family family = classify(mainhandId);
         boolean twoHanded = isTwoHanded(mainhandId, family);
         return new WeaponCombatProfile(family, mainhandId, offhandId, offhandIsShield, twoHanded);
+    }
+
+    /** Resolve live equipment, including Forge's shared shield action for modded shields. */
+    public static WeaponCombatProfile resolve(LivingEntity entity) {
+        if (entity == null) return unarmed();
+        ItemStack main = entity.getMainHandItem();
+        ItemStack off = entity.getOffhandItem();
+        var mainId = ForgeRegistries.ITEMS.getKey(main.getItem());
+        var offId = ForgeRegistries.ITEMS.getKey(off.getItem());
+        boolean shield = off.canPerformAction(ToolActions.SHIELD_BLOCK);
+        return resolve(mainId == null ? "" : mainId.toString(),
+                offId == null ? "" : offId.toString(), shield);
     }
 
     /** Classifies both vanilla and third-party item registry paths conservatively. */
