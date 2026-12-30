@@ -163,7 +163,7 @@ public class WFNpc extends PathfinderMob {
         long now = level().getGameTime();
         if (lastAttackSequenceTick == now) return;
         lastAttackSequenceTick = now;
-        recordAttackStarted();
+        this.entityData.set(ATTACK_SEQUENCE, this.entityData.get(ATTACK_SEQUENCE) + 1);
     }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
     public String syncedCharacterId() { return globalCharacterId(); }
@@ -954,7 +954,7 @@ public class WFNpc extends PathfinderMob {
         if (level().isClientSide || hand != InteractionHand.MAIN_HAND) return;
         // Work/tool swings also call swing(); only a live combat target represents an attack.
         if (getTarget() == null || !getTarget().isAlive()) return;
-        this.entityData.set(ATTACK_SEQUENCE, this.entityData.get(ATTACK_SEQUENCE) + 1);
+        recordAttackStarted();
         // The registered MAQAN HumanoidMobPatch owns Epic Fight attack clips. Do not
         // start a second one-shot animation on top of its weapon behavior series.
         if (!EpicFightIntegration.hasMaqanPatch(this)) {
