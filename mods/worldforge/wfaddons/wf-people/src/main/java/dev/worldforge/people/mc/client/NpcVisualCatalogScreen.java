@@ -88,24 +88,25 @@ final class NpcVisualCatalogScreen extends Screen {
         for (Button row : rows) removeWidget(row);
         rows.clear();
         List<String> filtered = filtered();
-        int pages = Math.max(1, (filtered.size() + 8) / 9);
+        int pages = Math.max(1, (filtered.size() + 7) / 8);
         page = Math.max(0, Math.min(page, pages - 1));
         int left = width / 2 - 190, top = height / 2 - 150;
-        int from = page * 9;
-        for (int i = from; i < Math.min(filtered.size(), from + 9); i++) {
+        int from = page * 8;
+        for (int i = from; i < Math.min(filtered.size(), from + 8); i++) {
             String id = filtered.get(i);
             NpcModelCatalog.Definition definition = NpcModelCatalog.find(id).orElse(null);
             ResourceLocation resourceId = ResourceLocation.tryParse(id);
             NpcVisualAdapter adapter = resourceId == null ? null
-                    : NpcVisualAdapterRegistry.findFor(resourceId).orElse(null);
-            String renderer = adapter == null ? "нет адаптера" : adapter.displayName();
+                    : NpcVisualAdapterRegistry.findAnyFor(resourceId).orElse(null);
+            String renderer = adapter == null ? "нет адаптера"
+                    : adapter.isAvailable() ? adapter.displayName() : adapter.displayName() + " · недоступен";
             String detail = (definition == null ? id : id + " · " + definition.model())
                     + " · " + renderer;
             Button row = Button.builder(Component.literal(detail),
                     b -> {
                         parent.selectVisualProfile(id);
                         Minecraft.getInstance().setScreen(parent);
-                    }).bounds(left + 12, top + 58 + (i - from) * 23, 354, 21).build();
+                    }).bounds(left + 12, top + 84 + (i - from) * 22, 354, 20).build();
             rows.add(row);
             addRenderableWidget(row);
         }
@@ -119,16 +120,20 @@ final class NpcVisualCatalogScreen extends Screen {
         graphics.fill(left, top, left + 378, top + 2, 0xFFD4AD68);
         graphics.drawString(font, "ВНЕШНОСТЬ · ДОСТУПНЫЕ ВИЗУАЛЬНЫЕ АДАПТЕРЫ",
                 left + 12, top + 10, 0xFFF1D9A4);
-        graphics.drawString(font, "Адаптеры: " + NpcVisualAdapterRegistry.snapshot().stream()
-                        .map(NpcVisualAdapter::displayName).collect(java.util.stream.Collectors.joining(", ")),
-                left + 12, top + 42, 0xFF9FC7E8);
+        int adapterLine = 42;
+        for (NpcVisualAdapter adapter : NpcVisualAdapterRegistry.snapshot()) {
+            String status = adapter.displayName() + ": " + adapter.integrationStatus();
+            graphics.drawString(font, font.plainSubstrByWidth(status, 350),
+                    left + 12, top + adapterLine, adapter.isAvailable() ? 0xFF9FC7E8 : 0xFFFFC477);
+            adapterLine += 12;
+        }
         List<String> filtered = filtered();
-        int pages = Math.max(1, (filtered.size() + 8) / 9);
+        int pages = Math.max(1, (filtered.size() + 7) / 8);
         graphics.drawString(font, "Найдено: " + filtered.size() + " · Страница " + (page + 1) + "/" + pages,
                 left + 12, top + 270, 0xFFB9C7D8);
         if (filtered.isEmpty()) graphics.drawCenteredString(font,
-                "Нет GLB-профилей. Выберите EntityType в соседнем каталоге.",
-                left + 189, top + 154, 0xFFFFC477);
+                "Нет GLB-профилей. Для других форматов нужен provider адаптера.",
+                left + 189, top + 180, 0xFFFFC477);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
