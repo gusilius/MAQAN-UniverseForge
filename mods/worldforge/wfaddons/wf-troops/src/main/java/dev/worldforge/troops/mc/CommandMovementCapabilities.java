@@ -27,7 +27,6 @@ final class CommandMovementCapabilities {
         String mode = extensions != null && extensions.get("movement_mode") instanceof String value ? value : "AUTO";
         if (!mode.equals("AUTO") && !mode.equals("FLIGHT_ONLY") && !mode.equals("GROUND_ONLY")) mode = "AUTO";
         CompoundTag data = mob.getPersistentData();
-        String previous = data.getString(MODE);
         data.putString(MODE, mode);
         boolean adapterApplied = ExternalMobProfileAdapterRegistry.applyMovementMode(mob, mode, config);
         boolean applied = "AUTO".equals(mode) || adapterApplied;
@@ -39,7 +38,7 @@ final class CommandMovementCapabilities {
             else applied = capabilities.contains("flying") && !(navigation instanceof GroundPathNavigation);
             data.putBoolean(MODE_APPLIED, applied);
         }
-        if (!previous.equals(mode) && !mode.equals("AUTO") && !data.getBoolean(MODE_APPLIED))
+        if (!mode.equals("AUTO") && !data.getBoolean(MODE_APPLIED))
             data.putString("wf_troops_movement_mode_status", "UNSUPPORTED_" + mode);
         else data.remove("wf_troops_movement_mode_status");
         Object altitude = config.get("flight_altitude");
