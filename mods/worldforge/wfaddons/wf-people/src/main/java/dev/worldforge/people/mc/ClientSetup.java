@@ -103,9 +103,9 @@ public final class ClientSetup {
                 if (geckoAttack > 0) attackDuration = geckoAttack;
                 if (geckoHurt > 0) hurtDuration = geckoHurt;
             }
-            dev.worldforge.people.mc.client.NpcAnimationStateMachine.Frame frame = machine.update(
+            dev.worldforge.people.mc.client.NpcAnimationStateMachine.Frame frame = machine.updateEvents(
                     npc.tickCount, npc.deathTime > 0 || !npc.isAlive(), npc.hurtTime > 0,
-                    npc.swinging, npc.visualWorking(),
+                    npc.attackSequence(), npc.confirmedHitSequence(), npc.visualWorking(),
                     npc.getDeltaMovement().horizontalDistanceSqr(), attackDuration, hurtDuration);
             String animationState = frame.semanticId();
             float animationSeconds = Math.max(0.0F, (frame.elapsedTicks() + partialTick) / 20.0F);
