@@ -68,4 +68,14 @@ final class ExternalMobAdapterSpiTest {
         assertFalse(ExternalMobController.isRecognizedNativeCombatGoalName(null));
     }
 
+    @Test
+    void nativeCombatYieldCannotBypassAttackFormationAnchor() {
+        assertTrue(ExternalMobController.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, 8.0D, 2.0D, 1.0D, 3.0D, 2.0D));
+        assertFalse(ExternalMobController.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, 8.0D, 2.0D, 1.0D, 9.0D, 0.0D));
+        assertFalse(ExternalMobController.isCombatEngagementWithinAnchor(
+                0.0D, 0.0D, 8.0D, 9.0D, 0.0D, 2.0D, 1.0D));
+    }
+
 }

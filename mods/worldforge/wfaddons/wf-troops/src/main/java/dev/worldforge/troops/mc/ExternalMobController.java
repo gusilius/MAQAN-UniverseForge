@@ -1685,8 +1685,34 @@ public final class ExternalMobController {
                 return false;
             }
             if (target == null || !target.isAlive() || target == mob || target.level() != mob.level()) return false;
+            if (!nativeTargetWithinCommandBounds(target)) return false;
             double reach = nativeCombatReach(target);
             return mob.distanceToSqr(target) <= reach * reach;
+        }
+
+        /**
+         * Native combat may borrow movement only inside the tactical engagement area.
+         * In particular, a close target outside an ATTACK formation anchor must not
+         * cause a native melee goal to bypass MAQAN's chase boundary.
+         */
+        private boolean nativeTargetWithinCommandBounds(LivingEntity target) {
+            if (order == null || order.kind() != Squads.Kind.ATTACK) return true;
+            CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            if (!state.contains(COMBAT_ANCHOR)) return true;
+            CompoundTag anchor = state.getCompound(COMBAT_ANCHOR);
+            double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(
+                    state.getString(ROLE));
+            return isCombatEngagementWithinAnchor(anchor.getDouble("x"), anchor.getDouble("z"), radius,
+                    mob.getX(), mob.getZ(), target.getX(), target.getZ());
+        }
+
+        static boolean isCombatEngagementWithinAnchor(double anchorX, double anchorZ, double radius,
+                                                       double memberX, double memberZ,
+                                                       double targetX, double targetZ) {
+            return dev.worldforge.troops.FormationCombatBounds.withinEngagementArea(
+                    anchorX, anchorZ, memberX, memberZ, radius)
+                    && dev.worldforge.troops.FormationCombatBounds.withinEngagementArea(
+                    anchorX, anchorZ, targetX, targetZ, radius);
         }
 
         private double nativeCombatReach(LivingEntity target) {
