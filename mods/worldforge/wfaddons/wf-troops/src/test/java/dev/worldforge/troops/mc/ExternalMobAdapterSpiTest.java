@@ -39,8 +39,8 @@ final class ExternalMobAdapterSpiTest {
     @Test
     void explicitCommandCanClaimAnyUnownedMobButNeverStealsOrOverridesUnsupportedOwnership() {
         assertTrue(ExternalMobController.mayAdoptForDirectCommand("", "", "", "player-a"));
-        assertTrue(ExternalMobController.mayAdoptForDirectCommand("player-a", "controlled", "", "player-a"));
-        assertFalse(ExternalMobController.mayAdoptForDirectCommand("player-b", "controlled", "", "player-a"));
+        assertTrue(ExternalMobController.mayAdoptForDirectCommand("player-a", "WORLD_FORGE_CONTROLLED", "", "player-a"));
+        assertFalse(ExternalMobController.mayAdoptForDirectCommand("player-b", "WORLD_FORGE_CONTROLLED", "", "player-a"));
         assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "unsupported", "", "player-a"));
         assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "", "squad-foreign", "player-a"));
         assertFalse(ExternalMobController.mayAdoptForDirectCommand("", "", "", ""));
@@ -117,7 +117,7 @@ final class ExternalMobAdapterSpiTest {
         assertTrue(ExternalMobController.CommandGoal.outsideDefensiveLeash(
                 10.0D, -10.0D, 17.0D, -10.0D, 6.0D));
         assertFalse(ExternalMobController.CommandGoal.outsideDefensiveLeash(
-                10.0D, -10.0D, 15.0D, -14.0D, 6.0D));
+                10.0D, -10.0D, 14.0D, -14.0D, 6.0D));
     }
 
 }
