@@ -32,7 +32,9 @@ public final class EntityProductEditorScreen extends Screen {
             {"Способности", "abilities", "effects"},
             {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"},
             {"Возможности", "capabilities", "movement_mode", "capability_config"},
-            {"Модовые API", "mod_attributes", "ai_profile", "visual_profile", "adapter_config"}
+            {"Модовые API", "mod_attributes", "ai_profile", "visual_profile", "adapter_config"},
+            {"Контент", "audio_profile", "loot_profile", "progression_profile"},
+            {"Фракции и библиотека", "faction_profile", "recruitment_policy", "template_metadata"}
     };
 
     private static final String[][] FIELD_DATA = {
@@ -67,7 +69,13 @@ public final class EntityProductEditorScreen extends Screen {
             {"adapter_config","Конфигурация выбранного адаптера · JSON object","{}"},
             {"capabilities","Возможности: auto,ground,flying,aquatic,rideable,humanoid,ranged,combat,special","auto"},
             {"movement_mode","Режим движения (AUTO/FLIGHT_ONLY/GROUND_ONLY)","AUTO"},
-            {"capability_config","Параметры возможностей (flight_altitude и настройки адаптера) · JSON object","{}"}
+            {"capability_config","Параметры возможностей (flight_altitude и настройки адаптера) · JSON object","{}"},
+            {"audio_profile","Звуки событий: event -> sound, weight, volume, pitch, delay · JSON object","{}"},
+            {"loot_profile","Добыча: предметы, min/max, шанс, экипировка · JSON object","{}"},
+            {"progression_profile","Опыт за убийства/действия, пороги рангов и бонусы · JSON object","{}"},
+            {"faction_profile","Цвета, эмблема, визуальные настройки фракции/юнита · JSON object","{}"},
+            {"recruitment_policy","Источники, фракции, эпоха, технологии, отношения, лимиты · JSON object","{}"},
+            {"template_metadata","Категории, теги, раса, культура, эпоха, версия, наследование · JSON object","{}"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -226,6 +234,12 @@ public final class EntityProductEditorScreen extends Screen {
                 throw new IllegalArgumentException("Режим движения: AUTO, FLIGHT_ONLY или GROUND_ONLY");
             profile.put("movement_mode",movementMode);
             profile.put("capability_config",jsonObjectField("capability_config"));
+            profile.put("audio_profile",jsonObjectField("audio_profile"));
+            profile.put("loot_profile",jsonObjectField("loot_profile"));
+            profile.put("progression_profile",jsonObjectField("progression_profile"));
+            profile.put("faction_profile",jsonObjectField("faction_profile"));
+            profile.put("recruitment_policy",jsonObjectField("recruitment_policy"));
+            profile.put("template_metadata",jsonObjectField("template_metadata"));
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();
             for(String token:value("equipment").split("[,;]")) {
@@ -350,7 +364,8 @@ public final class EntityProductEditorScreen extends Screen {
                 tokens.add(effect.get("id")+":"+effect.get("duration")+":"+effect.get("amplifier"));
             return String.join(",",tokens);
         }
-        if(value instanceof Map<?,?> map && Set.of("mod_attributes","ai_profile","visual_profile","adapter_config","capability_config").contains(key))
+        if(value instanceof Map<?,?> map && Set.of("mod_attributes","ai_profile","visual_profile","adapter_config","capability_config",
+                "audio_profile","loot_profile","progression_profile","faction_profile","recruitment_policy","template_metadata").contains(key))
             return Json.write(map);
         if(value instanceof List<?> list)
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
