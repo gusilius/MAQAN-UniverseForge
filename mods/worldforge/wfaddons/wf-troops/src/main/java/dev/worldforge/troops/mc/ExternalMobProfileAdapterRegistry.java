@@ -177,7 +177,7 @@ public final class ExternalMobProfileAdapterRegistry {
         candidates.sort(Comparator.comparing(Adapter::id));
         for (Adapter adapter : candidates) {
             try {
-                if (adapter.navigate(mob, x, y, z, speed, target)) return true;
+                if (adapter.supports(mob) && adapter.navigate(mob, x, y, z, speed, target)) return true;
             } catch (RuntimeException | LinkageError failure) {
                 LOGGER.log(System.Logger.Level.ERROR, "Adapter {0} navigation failed for {1}: {2}",
                         adapter.id(), mob.getType(), failure.toString());
@@ -194,7 +194,7 @@ public final class ExternalMobProfileAdapterRegistry {
         candidates.sort(Comparator.comparing(Adapter::id));
         for (Adapter adapter : candidates) {
             try {
-                if (adapter.activateAbility(mob, abilityId, target, context == null ? Map.of() : context))
+                if (adapter.supports(mob) && adapter.activateAbility(mob, abilityId, target, context == null ? Map.of() : context))
                     return true;
             } catch (RuntimeException | LinkageError failure) {
                 LOGGER.log(System.Logger.Level.ERROR, "Adapter {0} ability {1} failed for {2}: {3}",
