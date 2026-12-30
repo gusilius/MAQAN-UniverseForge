@@ -1,0 +1,68 @@
+package dev.worldforge.people.mc.client;
+
+import net.minecraft.resources.ResourceLocation;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Small extension registry for optional visual integrations.
+ *
+ * This is intentionally separate from Character/profile storage. Addons register their
+ * adapter during client setup; duplicate IDs are rejected rather than silently replacing
+ * another integration. The built-in GLB adapter describes the existing MAQAN asset path.
+ */
+public final class NpcVisualAdapterRegistry {
+    private static final Map<ResourceLocation, NpcVisualAdapter> ADAPTERS = new LinkedHashMap<>();
+
+    static {
+        register(new NpcVisualAdapter() {
+            private final ResourceLocation id = ResourceLocation.fromNamespaceAndPath("wf_people", "gltf2");
+
+            @Override public ResourceLocation id() { return id; }
+            @Override public String displayName() { return "glTF 2.0 / GLB"; }
+            @Override public boolean supports(ResourceLocation visualId) {
+                return NpcModelCatalog.find(visualId.toString()).isPresent();
+            }
+            @Override public boolean isAvailable() { return true; }
+        });
+    }
+
+    private NpcVisualAdapterRegistry() {}
+
+    /** Register an optional addon adapter. Safe to call repeatedly for the same instance. */
+    public static synchronized boolean register(NpcVisualAdapter adapter) {
+        if (adapter == null || adapter.id() == null || adapter.displayName() == null
+                || adapter.displayName().isBlank()) return false;
+        NpcVisualAdapter existing = ADAPTERS.get(adapter.id());
+        if (existing == adapter) return true;
+        if (existing != null) return false;
+        ADAPTERS.put(adapter.id(), adapter);
+        return true;
+    }
+
+    public static synchronized Optional<NpcVisualAdapter> find(ResourceLocation id) {
+        return Optional.ofNullable(ADAPTERS.get(id));
+    }
+
+    public static synchronized Optional<NpcVisualAdapter> findFor(ResourceLocation visualId) {
+        if (visualId == null) return Optional.empty();
+        return ADAPTERS.values().stream()
+                .filter(adapter -> adapter.isAvailable() && adapter.supports(visualId))
+                .sorted(Comparator.comparing(adapter -> adapter.id().toString()))
+                .findFirst();
+    }
+
+    public static synchronized List<NpcVisualAdapter> snapshot() {
+        return List.copyOf(ADAPTERS.values());
+    }
+
+    public static synchronized Collection<ResourceLocation> adapterIds() {
+        return List.copyOf(ADAPTERS.keySet());
+    }
+}
