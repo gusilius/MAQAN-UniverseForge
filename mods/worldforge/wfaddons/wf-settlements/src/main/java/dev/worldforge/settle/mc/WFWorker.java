@@ -124,6 +124,22 @@ public class WFWorker extends PathfinderMob {
         return Math.max(0.65D, Math.min(2.5D, rate));
     }
 
+    /** Bounded canonical skill and trait multiplier for physical extraction work. */
+    private double extractionWorkRate(String resource) {
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return 1.0D;
+        try {
+            Character person = lease.get();
+            String skill = "stone".equals(resource) ? "craftsmanship" : "engineering";
+            double rate = 1.0D + Math.min(0.50D, Math.max(0, CharacterStats.skillRank(person, skill)) * 0.025D);
+            if (person.traits.contains("diligent") || person.traits.contains("industrious")) rate *= 1.05D;
+            if (person.traits.contains("lazy")) rate *= 0.90D;
+            return Math.max(0.75D, Math.min(1.75D, rate));
+        } catch (RuntimeException ignored) {
+            return 1.0D;
+        }
+    }
+
     /** Forestry progression is credited only after a real log was removed and stored. */
     private void recordForestryWork(int logs) {
         if (logs <= 0) return;
@@ -151,7 +167,7 @@ public class WFWorker extends PathfinderMob {
                 || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)
                 || state.is(BlockTags.GOLD_ORES) || state.is(BlockTags.REDSTONE_ORES)
                 || state.is(BlockTags.LAPIS_ORES) || state.is(BlockTags.DIAMOND_ORES)
-                || state.is(BlockTags.EMERALD_ORES) || state.is(BlockTags. baseStoneOverworld()))) {
+                || state.is(BlockTags.EMERALD_ORES) )) {
             skill = "engineering";
         } else {
             return;
@@ -983,9 +999,51 @@ public class WFWorker extends PathfinderMob {
                 }
                 return false;
             }
-            if (!level.destroyBlock(pos, false, worker)) return false;
+            return workExtractionBlock(worker, level, state, pos, colony, order, resource);
+        }
+
+        /** Mine one resource block over time; progress is persisted on the existing WorkOrder. */
+        private static boolean workExtractionBlock(WFWorker worker, net.minecraft.server.level.ServerLevel level,
+                                                   BlockState state, BlockPos pos, Colony colony,
+                                                   Colony.WorkOrder order, String resource) {
+            if (!pos.equals(worker.clearanceTarget)) {
+                worker.clearClearance();
+                worker.clearanceTarget = pos.immutable();
+                order.clearanceProgress = Math.max(0, order.clearanceProgress);
+            }
+            float hardness = state.getDestroySpeed(level, pos);
+            if (hardness < 0.0F || level.getBlockEntity(pos) != null) {
+                worker.clearClearance();
+                return false;
+            }
+            net.minecraft.world.item.ItemStack tool = worker.getMainHandItem();
+            double toolSpeed = Math.max(0.5D, tool.getDestroySpeed(state));
+            if (!tool.isCorrectToolForDrops(state)) toolSpeed *= 0.35D;
+            double skillRate = worker.extractionWorkRate(resource);
+            double professionRate = colony.s.worker(worker.workerId) == null ? 1.0D
+                    : Math.max(0.65D, colony.s.worker(worker.workerId).productivity(
+                            "stone".equals(resource) ? "stonemason" : "miner"));
+            int calculated = Math.max(8, Math.min(240,
+                    (int) Math.ceil(Math.max(0.1F, hardness) * 30.0D / (toolSpeed * professionRate * skillRate))));
+            if (order.clearanceRequiredTicks <= 0) order.clearanceRequiredTicks = calculated;
+            int required = Math.max(8, Math.min(240, order.clearanceRequiredTicks));
+            order.clearanceProgress = Math.min(required, order.clearanceProgress + 1);
+            if (order.clearanceProgress % 8 == 1) worker.swing(InteractionHand.MAIN_HAND);
+            level.destroyBlockProgress(worker.getId(), pos, Math.min(9, order.clearanceProgress * 10 / required));
+            if (order.clearanceProgress < required) return false;
+            level.destroyBlockProgress(worker.getId(), pos, -1);
+            if (!level.destroyBlock(pos, false, worker)) {
+                worker.clearClearance();
+                order.clearanceProgress = 0;
+                order.clearanceRequiredTicks = 0;
+                return false;
+            }
             colony.s.receiveResource(resource, 1);
             worker.recordExtractionWork(resource, state);
+            worker.clearanceTarget = null;
+            worker.clearanceProgress = 0;
+            order.clearanceProgress = 0;
+            order.clearanceRequiredTicks = 0;
             return true;
         }
 
