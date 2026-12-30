@@ -3526,17 +3526,32 @@ public class TroopsMod {
     public void externalMobProductSoundTick(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
         if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide) return;
         var data = mob.getPersistentData();
+        long now = mob.level().getGameTime();
         String soundId = data.getString(PENDING_PRODUCT_SOUND);
-        if (soundId.isBlank() || mob.level().getGameTime() < data.getLong(PENDING_PRODUCT_SOUND_DUE)) return;
-        data.remove(PENDING_PRODUCT_SOUND);
-        data.remove(PENDING_PRODUCT_SOUND_DUE);
-        ResourceLocation key = ResourceLocation.tryParse(soundId);
-        net.minecraft.sounds.SoundEvent sound = key == null ? null : ForgeRegistries.SOUND_EVENTS.getValue(key);
-        if (sound != null) mob.level().playSound(null, mob.blockPosition(), sound,
-                net.minecraft.sounds.SoundSource.HOSTILE,
-                data.getFloat(PENDING_PRODUCT_SOUND_VOLUME), data.getFloat(PENDING_PRODUCT_SOUND_PITCH));
-        data.remove(PENDING_PRODUCT_SOUND_VOLUME);
-        data.remove(PENDING_PRODUCT_SOUND_PITCH);
+        if (!soundId.isBlank() && now >= data.getLong(PENDING_PRODUCT_SOUND_DUE)) {
+            data.remove(PENDING_PRODUCT_SOUND);
+            data.remove(PENDING_PRODUCT_SOUND_DUE);
+            ResourceLocation key = ResourceLocation.tryParse(soundId);
+            net.minecraft.sounds.SoundEvent sound = key == null ? null : ForgeRegistries.SOUND_EVENTS.getValue(key);
+            if (sound != null) mob.level().playSound(null, mob.blockPosition(), sound,
+                    net.minecraft.sounds.SoundSource.HOSTILE,
+                    data.getFloat(PENDING_PRODUCT_SOUND_VOLUME), data.getFloat(PENDING_PRODUCT_SOUND_PITCH));
+            data.remove(PENDING_PRODUCT_SOUND_VOLUME);
+            data.remove(PENDING_PRODUCT_SOUND_PITCH);
+        }
+        TroopDefs.EntityProduct product = productionProduct(mob);
+        if (product == null || !mob.isAlive()) return;
+        Object rawAudio = DEFS.entityProductExtensions(product.id()).get("audio_profile");
+        if (!(rawAudio instanceof Map<?, ?> audio) || audio.get("ambient") == null) return;
+        long nextAmbient = data.getLong("wf_product_next_ambient_sound");
+        if (now < nextAmbient) return;
+        Object ambient = audio.get("ambient");
+        int interval = 200;
+        if (ambient instanceof Map<?, ?> config)
+            interval = (int) Math.max(20, Math.min(12000, profileNumber(config.get("interval_ticks"), 200)));
+        data.putLong("wf_product_next_ambient_sound", now + interval
+                + mob.getRandom().nextInt(Math.max(1, interval / 2)));
+        playEntityProductSound(mob, "ambient");
     }
 
     private static void awardEntityProductKillExperience(Entity killerEntity, Mob victim) {
