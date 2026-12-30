@@ -29,6 +29,15 @@ public final class MobCharacterAttributes {
     private MobCharacterAttributes() {}
 
     /**
+     * Public bridge for addons that already resolved a canonical Character lease.
+     * Keeps all physical stat, ability, equipment and doctrine projection in wf-people.
+     */
+    public static void applyCanonicalCharacter(Mob mob, dev.worldforge.people.Character character) {
+        if (mob == null || mob.level().isClientSide || character == null || !character.alive) return;
+        apply(mob, character);
+    }
+
+    /**
      * Combat stats scale the source Mob's real attributes instead of adding tiny fixed
      * amounts that are almost invisible on high-health/high-damage modded creatures.
      * 10 is neutral; 0 is 50%; 20 is 150%. The source EntityType base value remains intact.
