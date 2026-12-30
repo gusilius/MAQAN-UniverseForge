@@ -2007,6 +2007,9 @@ public class TroopsMod {
         // Apply generic registered attributes and movement mode without linking to the owning mod's classes.
         applyRegisteredModAttributes(mob,extension.get("mod_attributes"));
         ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
+        applyEntityProductFaction(mob, product);
+        Object progression = extension.get("progression_profile");
+        if (progression instanceof Map<?, ?> values) applyEntityProductProgression(mob, product, values);
         // Apply locomotion policy after the selected mod adapter has initialized its native controls.
         CommandMovementCapabilities.applyProfile(mob,extension);
     }
@@ -3073,7 +3076,145 @@ public class TroopsMod {
     @SubscribeEvent
     public void externalMobDeath(LivingDeathEvent event) {
         if (event.getEntity().level().isClientSide) return;
-        if (event.getEntity() instanceof Mob mob) ExternalMobController.forget(mob);
+        if (event.getEntity() instanceof Mob mob) {
+            playEntityProductSound(mob, "death");
+            awardEntityProductKillExperience(event.getSource().getEntity(), mob);
+            ExternalMobController.forget(mob);
+        }
+    }
+
+    /** Authored sound events are resolved through Forge's registry, so optional sound-provider mods remain optional. */
+    @SubscribeEvent
+    public void externalMobHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
+        playEntityProductSound(mob, "hurt");
+    }
+
+    /** Additional profile loot is appended to the vanilla/modded drop collection; original loot is never replaced. */
+    @SubscribeEvent
+    public void externalMobDrops(net.minecraftforge.event.entity.living.LivingDropsEvent event) {
+        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
+        TroopDefs.EntityProduct product = productionProduct(mob);
+        if (product == null) return;
+        Object raw = DEFS.entityProductExtensions(product.id()).get("loot_profile");
+        if (!(raw instanceof Map<?, ?> loot)) return;
+        Object entriesRaw = loot.get("entries");
+        if (entriesRaw instanceof List<?> entries) {
+            for (Object rawEntry : entries) {
+                if (!(rawEntry instanceof Map<?, ?> entry)) continue;
+                String itemId = String.valueOf(entry.getOrDefault("item", ""));
+                ResourceLocation key = ResourceLocation.tryParse(itemId);
+                net.minecraft.world.item.Item item = key == null ? null : ForgeRegistries.ITEMS.getValue(key);
+                if (item == null || item == net.minecraft.world.item.Items.AIR) continue;
+                double chance = Math.max(0.0, Math.min(1.0, profileNumber(entry.get("chance"), 1.0)));
+                if (mob.getRandom().nextDouble() >= chance) continue;
+                int min = Math.max(1, Math.min(64, (int) profileNumber(entry.get("min_count"), profileNumber(entry.get("count"), 1))));
+                int max = Math.max(min, Math.min(64, (int) profileNumber(entry.get("max_count"), min)));
+                int count = min + (max == min ? 0 : mob.getRandom().nextInt(max - min + 1));
+                net.minecraft.world.entity.item.ItemEntity drop = new net.minecraft.world.entity.item.ItemEntity(
+                        mob.level(), mob.getX(), mob.getY() + 0.25, mob.getZ(), new net.minecraft.world.item.ItemStack(item, count));
+                event.getDrops().add(drop);
+            }
+        }
+        if (Boolean.TRUE.equals(loot.get("drop_equipment"))) {
+            for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+                net.minecraft.world.item.ItemStack stack = mob.getItemBySlot(slot);
+                if (stack.isEmpty() || mob.getRandom().nextFloat() >= 0.25F) continue;
+                event.getDrops().add(new net.minecraft.world.entity.item.ItemEntity(
+                        mob.level(), mob.getX(), mob.getY() + 0.25, mob.getZ(), stack.copy()));
+            }
+        }
+    }
+
+    private static TroopDefs.EntityProduct productionProduct(Mob mob) {
+        if (mob == null) return null;
+        String id = mob.getPersistentData().getString("wf_production_profile");
+        return id.isBlank() ? null : DEFS.entityProducts.get(id);
+    }
+
+    private static double profileNumber(Object value, double fallback) {
+        return value instanceof Number number && Double.isFinite(number.doubleValue())
+                ? number.doubleValue() : fallback;
+    }
+
+    private static void playEntityProductSound(Mob mob, String eventName) {
+        TroopDefs.EntityProduct product = productionProduct(mob);
+        if (product == null) return;
+        Object raw = DEFS.entityProductExtensions(product.id()).get("audio_profile");
+        if (!(raw instanceof Map<?, ?> audio)) return;
+        Object event = audio.get(eventName);
+        if (event == null) return;
+        String soundId;
+        double chance = 1.0, volume = 1.0, pitch = 1.0;
+        if (event instanceof String text) soundId = text;
+        else if (event instanceof Map<?, ?> config) {
+            soundId = String.valueOf(config.getOrDefault("sound", ""));
+            chance = profileNumber(config.get("chance"), 1.0);
+            volume = profileNumber(config.get("volume"), 1.0);
+            pitch = profileNumber(config.get("pitch"), 1.0);
+        } else return;
+        if (soundId.isBlank() || mob.getRandom().nextDouble() >= Math.max(0.0, Math.min(1.0, chance))) return;
+        ResourceLocation key = ResourceLocation.tryParse(soundId);
+        net.minecraft.sounds.SoundEvent sound = key == null ? null : ForgeRegistries.SOUND_EVENTS.getValue(key);
+        if (sound == null) return;
+        mob.level().playSound(null, mob.blockPosition(), sound, net.minecraft.sounds.SoundSource.HOSTILE,
+                (float) Math.max(0.0, Math.min(4.0, volume)),
+                (float) Math.max(0.5, Math.min(2.0, pitch)));
+    }
+
+    private static void awardEntityProductKillExperience(Entity killerEntity, Mob victim) {
+        if (!(killerEntity instanceof Mob killer) || killer == victim) return;
+        TroopDefs.EntityProduct product = productionProduct(killer);
+        if (product == null) return;
+        Object raw = DEFS.entityProductExtensions(product.id()).get("progression_profile");
+        if (!(raw instanceof Map<?, ?> progression)) return;
+        int reward = Math.max(0, Math.min(10000, (int) profileNumber(progression.get("xp_per_kill"), 0)));
+        if (reward <= 0) return;
+        var data = killer.getPersistentData();
+        int xp = Math.max(0, Math.min(dev.worldforge.troops.TroopProgression.MAX_XP,
+                data.getInt("wf_product_combat_xp") + reward));
+        data.putInt("wf_product_combat_xp", xp);
+        applyEntityProductProgression(killer, product, progression);
+    }
+
+    private static void applyEntityProductProgression(Mob mob, TroopDefs.EntityProduct product, Map<?, ?> progression) {
+        if (mob == null || product == null) return;
+        var data = mob.getPersistentData();
+        int xp = Math.max(0, Math.min(dev.worldforge.troops.TroopProgression.MAX_XP, data.getInt("wf_product_combat_xp")));
+        int rank = dev.worldforge.troops.TroopProgression.rank(xp);
+        if (data.getInt("wf_product_progression_rank") == rank && data.contains("wf_product_progression_rank")) return;
+        applyRankAttribute(mob, net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE,
+                "wf_product_base_damage", rank, profileNumber(progression.get("damage_per_rank"), 0.05));
+        applyRankAttribute(mob, net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH,
+                "wf_product_base_health", rank, profileNumber(progression.get("health_per_rank"), 0.03));
+        applyRankAttribute(mob, net.minecraft.world.entity.ai.attributes.Attributes.ARMOR,
+                "wf_product_base_armor", rank, profileNumber(progression.get("armor_per_rank"), 0.5));
+        data.putInt("wf_product_progression_rank", rank);
+        mob.setHealth(Math.min(mob.getHealth(), mob.getMaxHealth()));
+    }
+
+    private static void applyRankAttribute(Mob mob, net.minecraft.world.entity.ai.attributes.Attribute attribute,
+                                           String baseKey, int rank, double perRank) {
+        var instance = mob.getAttribute(attribute);
+        if (instance == null) return;
+        var data = mob.getPersistentData();
+        if (!data.contains(baseKey)) data.putDouble(baseKey, instance.getBaseValue());
+        double base = data.getDouble(baseKey);
+        double value = base * (1.0 + Math.max(0, Math.min(4, rank)) * Math.max(0.0, perRank));
+        instance.setBaseValue(attribute.sanitizeValue(value));
+    }
+
+    private static void applyEntityProductFaction(Mob mob, TroopDefs.EntityProduct product) {
+        if (mob == null || product == null) return;
+        Object raw = DEFS.entityProductExtensions(product.id()).get("faction_profile");
+        if (!(raw instanceof Map<?, ?> faction)) return;
+        var data = mob.getPersistentData();
+        Object id = faction.get("faction_id");
+        Object color = faction.get("color");
+        if (id instanceof String text) data.putString("wf_faction_id", text);
+        if (color instanceof String text) data.putString("wf_faction_color", text);
+        Object unitColor = faction.get("unit_color");
+        if (unitColor instanceof String text) data.putString("wf_unit_color", text);
     }
 
     /** Removes a dead fort defender from the durable roster without treating chunk unload as death. */
