@@ -56,6 +56,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             equipment.put(entry.getKey(), new Equipment(item.id(), item.count(), item.data()));
         }
         Object visual = character.props.get("visual.model_profile");
+        // Keep a stable string even when the resource pack/mod that supplied it is absent.
+        String visualProfile = visual instanceof String value ? value : "";
         Map<String, Double> combatStats = new TreeMap<>(dev.worldforge.people.mc.MobCharacterAttributes.combatProfile(character));
         if (mob != null) {
             var attributesView = mob.getAttributes();
@@ -84,7 +86,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             combatStats.put("stamina_regen_live", nbt.getDouble("wf_people_stamina_regen"));
         }
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
-                PopulationSimulation.profession(character), visual instanceof String value ? value : "",
+                PopulationSimulation.profession(character), visualProfile,
                 String.valueOf(character.props.getOrDefault("npc.role", "general")),
                 String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
                 CharacterDevelopment.level(character), attributes, skills, abilities, equipment, combatStats);
