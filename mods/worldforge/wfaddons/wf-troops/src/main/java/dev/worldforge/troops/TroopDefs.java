@@ -58,6 +58,55 @@ public final class TroopDefs {
     public static final Set<String> ROLES = Set.of("melee", "ranged", "cavalry", "support", "siege", "worker", "civilian", "mount");
     public final Map<String, Unit> units = new LinkedHashMap<>();
     public final Map<String, EntityProduct> entityProducts = new LinkedHashMap<>();
+    /** Namespaced addon data retained losslessly with each product; interpreted only by an installed adapter. */
+    public final Map<String, Map<String, Object>> entityProductExtensions = new LinkedHashMap<>();
+
+    public Map<String, Object> entityProductExtensions(String productId) {
+        return entityProductExtensions.getOrDefault(productId, Map.of());
+    }
+
+    private static Map<String, Object> extensionObject(Object raw, String profileId, String field) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> values))
+            throw new IllegalArgumentException(profileId + ": " + field + " должен быть JSON-объектом");
+        if (values.size() > 128) throw new IllegalArgumentException(profileId + ": слишком много полей в " + field);
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:-]{1,96}"))
+                throw new IllegalArgumentException(profileId + ": некорректный ключ в " + field);
+            result.put(key, copyExtensionValue(entry.getValue(), profileId, field, 0));
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static Object copyExtensionValue(Object value, String profileId, String field, int depth) {
+        if (depth > 8) throw new IllegalArgumentException(profileId + ": превышена глубина " + field);
+        if (value == null) throw new IllegalArgumentException(profileId + ": null запрещён в " + field);
+        if (value instanceof Boolean || value instanceof String || value instanceof Number) {
+            if (value instanceof String text && text.length() > 4096)
+                throw new IllegalArgumentException(profileId + ": слишком длинная строка в " + field);
+            if (value instanceof Number number && !Double.isFinite(number.doubleValue()))
+                throw new IllegalArgumentException(profileId + ": нечисловое значение в " + field);
+            return value;
+        }
+        if (value instanceof List<?> list) {
+            if (list.size() > 256) throw new IllegalArgumentException(profileId + ": слишком большой массив " + field);
+            List<Object> copy = new ArrayList<>(list.size());
+            for (Object item : list) copy.add(copyExtensionValue(item, profileId, field, depth + 1));
+            return List.copyOf(copy);
+        }
+        if (value instanceof Map<?, ?> map) {
+            if (map.size() > 128) throw new IllegalArgumentException(profileId + ": слишком большой объект " + field);
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (var entry : map.entrySet()) {
+                if (!(entry.getKey() instanceof String key) || !key.matches("[a-zA-Z0-9_.:-]{1,96}"))
+                    throw new IllegalArgumentException(profileId + ": некорректный вложенный ключ " + field);
+                copy.put(key, copyExtensionValue(entry.getValue(), profileId, field, depth + 1));
+            }
+            return Collections.unmodifiableMap(copy);
+        }
+        throw new IllegalArgumentException(profileId + ": неподдерживаемый тип значения в " + field);
+    }
     /** Соответствие типов армии wf-army типам солдат (секция "army_map"); пусто - Muster.defaultMap(). */
     public final Map<String, String> armyMap = new LinkedHashMap<>();
     /** Реальные производственные здания и расход материалов для найма каждого архетипа. */
@@ -362,6 +411,12 @@ public final class TroopDefs {
                 skillRequirements(raw.get("character_skills"), id),
                 boundedProfileValues(raw.get("character_temperament"), id, "character_temperament"),
                 boundedProfileValues(raw.get("character_drives"), id, "character_drives")));
+        Map<String, Object> extensions = new LinkedHashMap<>();
+        extensions.put("mod_attributes", extensionObject(raw.get("mod_attributes"), id, "mod_attributes"));
+        extensions.put("ai_profile", extensionObject(raw.get("ai_profile"), id, "ai_profile"));
+        extensions.put("visual_profile", extensionObject(raw.get("visual_profile"), id, "visual_profile"));
+        extensions.put("adapter_config", extensionObject(raw.get("adapter_config"), id, "adapter_config"));
+        entityProductExtensions.put(id, Collections.unmodifiableMap(extensions));
     }
 
     public List<String> validateEntityProducts() {

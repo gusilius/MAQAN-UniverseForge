@@ -719,6 +719,7 @@ public class TroopsMod {
                 // the explicit mob profile remains the final source for these attributes.
                 applyLiveMobAttributes(externalMob, productionProfile);
                 applyEntityProductLoadout(externalMob, productionProfile);
+                applyExternalMobProfileExtensions(externalMob, productionProfile);
             }
         }
         // Canonical non-troop members keep their domain identity in the saved squad
@@ -1915,7 +1916,8 @@ public class TroopsMod {
                 dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(mob,saved.combatAttributes(),saved.abilities());
             applyLiveMobProfile(mob,saved);
             src.sendSuccess(()->Component.literal("Изменения применены к "+saved.name()
-                    +" · UUID сохранён · профиль восстановится после перезагрузки чанка."),true);
+                    +" · UUID сохранён · профиль восстановится после перезагрузки чанка. "
+                    + ExternalMobProfileAdapterRegistry.status(mob,saved.adapter())),true);
             return 1;
         }catch(Exception failure){
             src.sendFailure(Component.literal("Изменения не применены: "+failure.getMessage()));
@@ -1946,6 +1948,13 @@ public class TroopsMod {
         applyLiveMobAttributes(mob,product);
         mob.getPersistentData().remove("wf_production_loadout_applied");
         applyEntityProductLoadout(mob,product);
+        applyExternalMobProfileExtensions(mob,product);
+    }
+
+    private static void applyExternalMobProfileExtensions(Mob mob,TroopDefs.EntityProduct product) {
+        if(mob==null || product==null || mob.level().isClientSide)return;
+        Map<String,Object> extension=DEFS.entityProductExtensions(product.id());
+        ExternalMobProfileAdapterRegistry.apply(mob,product.adapter(),extension);
     }
 
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,

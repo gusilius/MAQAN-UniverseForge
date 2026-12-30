@@ -30,7 +30,8 @@ public final class EntityProductEditorScreen extends Screen {
             {"Характеристики", "combat_attributes"},
             {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
             {"Способности", "abilities", "effects"},
-            {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"}
+            {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"},
+            {"Модовые API", "mod_attributes", "ai_profile", "visual_profile", "adapter_config"}
     };
 
     private static final String[][] FIELD_DATA = {
@@ -58,7 +59,11 @@ public final class EntityProductEditorScreen extends Screen {
             {"character_traits","Черты личности через запятую (ID из каталога wf-people)","brave,dutiful"},
             {"character_skills","Навыки skill:rank через запятую","melee:2,leadership:1"},
             {"character_temperament","Темперамент facet:value (0..100)","risk:60,discipline:75,empathy:50"},
-            {"character_drives","Мотивация drive:value (0..100)","duty:80,security:55,prestige:30"}
+            {"character_drives","Мотивация drive:value (0..100)","duty:80,security:55,prestige:30"},
+            {"mod_attributes","Модовые атрибуты · JSON object","{}"},
+            {"ai_profile","Настройки AI/поведения · JSON object","{}"},
+            {"visual_profile","Модель/анимация · JSON object; renderer моба не заменяется","{}"},
+            {"adapter_config","Конфигурация выбранного адаптера · JSON object","{}"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -199,6 +204,10 @@ public final class EntityProductEditorScreen extends Screen {
             profile.put("character_skills",characterSkills);
             profile.put("character_temperament", profileValues(value("character_temperament"), "Темперамент"));
             profile.put("character_drives", profileValues(value("character_drives"), "Мотивация"));
+            profile.put("mod_attributes",jsonObjectField("mod_attributes"));
+            profile.put("ai_profile",jsonObjectField("ai_profile"));
+            profile.put("visual_profile",jsonObjectField("visual_profile"));
+            profile.put("adapter_config",jsonObjectField("adapter_config"));
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();
             for(String token:value("equipment").split("[,;]")) {
@@ -268,8 +277,8 @@ public final class EntityProductEditorScreen extends Screen {
             if(!Set.of("melee","ranged","cavalry","support","siege","worker","civilian","mount").contains(role))
                 throw new IllegalArgumentException("Неизвестная роль моба");
             String adapter=value("adapter");
-            if(!Set.of("none","external_mob").contains(adapter))
-                throw new IllegalArgumentException("Неизвестный адаптер");
+            if(!adapter.matches("(none|external_mob|[a-z0-9_.-]+:[a-z0-9_./-]+)"))
+                throw new IllegalArgumentException("Адаптер должен быть none, external_mob или namespaced ID addon");
             if(Boolean.parseBoolean(addToSquad) && !adapter.equals("external_mob"))
                 throw new IllegalArgumentException("Для постоянного отряда нужен адаптер external_mob");
             if(value("entity_type").isBlank() || value("staff_profession").isBlank()
@@ -284,6 +293,16 @@ public final class EntityProductEditorScreen extends Screen {
         } catch(RuntimeException failure) {
             error=failure.getMessage()==null?"Проверьте поля профиля":failure.getMessage();
         }
+    }
+
+    private Map<String,Object> jsonObjectField(String key) {
+        String raw=value(key);
+        if(raw.isBlank())return Map.of();
+        Object parsed=Json.parse(raw);
+        if(!(parsed instanceof Map<?,?> map))throw new IllegalArgumentException(key+": ожидается JSON object");
+        Map<String,Object> result=new LinkedHashMap<>();
+        map.forEach((k,v)->{if(k instanceof String name)result.put(name,v);});
+        return result;
     }
 
     private String initialValue(String key,String fallback) {
@@ -313,6 +332,8 @@ public final class EntityProductEditorScreen extends Screen {
                 tokens.add(effect.get("id")+":"+effect.get("duration")+":"+effect.get("amplifier"));
             return String.join(",",tokens);
         }
+        if(value instanceof Map<?,?> map && Set.of("mod_attributes","ai_profile","visual_profile","adapter_config").contains(key))
+            return Json.write(map);
         if(value instanceof List<?> list)
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         return String.valueOf(value);

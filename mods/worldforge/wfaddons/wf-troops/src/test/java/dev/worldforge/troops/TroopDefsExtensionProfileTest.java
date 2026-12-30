@@ -1,0 +1,76 @@
+package dev.worldforge.troops;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TroopDefsExtensionProfileTest {
+    private static Map<String, Object> profile() {
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("id", "test_dragon");
+        profile.put("name", "Test Dragon");
+        profile.put("entity_type", "example:dragon");
+        profile.put("role", "support");
+        profile.put("staff_profession", "guard");
+        profile.put("eligible_professions", List.of("guard"));
+        profile.put("adapter", "example:dragon");
+        profile.put("mod_attributes", Map.of("example:flight_speed", 1.75D));
+        profile.put("ai_profile", Map.of("example:flight", Map.of("hover", true, "altitude", 48)));
+        profile.put("visual_profile", Map.of("example:animation", "fly"));
+        profile.put("adapter_config", Map.of("example:mode", "native"));
+        return profile;
+    }
+
+    @Test
+    void preservesNamespacedAddonFieldsAndNestedValues() {
+        TroopDefs defs = new TroopDefs();
+        defs.addEntityProduct(profile());
+
+        Map<String, Object> extensions = defs.entityProductExtensions("test_dragon");
+        Object flightSpeed = ((Map<?, ?>) extensions.get("mod_attributes")).get("example:flight_speed");
+        assertInstanceOf(Number.class, flightSpeed);
+        assertEquals(1.75D, ((Number) flightSpeed).doubleValue(), 0.0001D);
+        assertTrue(extensions.get("ai_profile") instanceof Map<?, ?>);
+        assertEquals("fly", ((Map<?, ?>) extensions.get("visual_profile")).get("example:animation"));
+        assertEquals("native", ((Map<?, ?>) extensions.get("adapter_config")).get("example:mode"));
+    }
+
+    @Test
+    void rejectsUnsupportedObjectValuesInsteadOfPersistingRuntimeObjects() {
+        Map<String, Object> profile = profile();
+        profile.put("adapter_config", Map.of("example:invalid", new Object()));
+        assertThrows(IllegalArgumentException.class, () -> new TroopDefs().addEntityProduct(profile));
+    }
+
+    @Test
+    void rejectsOverlyDeepAdapterPayloads() {
+        Map<String, Object> nested = new LinkedHashMap<>();
+        Map<String, Object> cursor = nested;
+        for (int i = 0; i < 10; i++) {
+            Map<String, Object> next = new LinkedHashMap<>();
+            cursor.put("level", next);
+            cursor = next;
+        }
+        Map<String, Object> profile = profile();
+        profile.put("ai_profile", nested);
+        assertThrows(IllegalArgumentException.class, () -> new TroopDefs().addEntityProduct(profile));
+    }
+
+    @Test
+    void exposesEmptyExtensionsForLegacyProfiles() {
+        Map<String, Object> profile = profile();
+        profile.remove("mod_attributes");
+        profile.remove("ai_profile");
+        profile.remove("visual_profile");
+        profile.remove("adapter_config");
+        TroopDefs defs = new TroopDefs();
+        defs.addEntityProduct(profile);
+        assertEquals(Map.of("mod_attributes", Map.of(), "ai_profile", Map.of(),
+                "visual_profile", Map.of(), "adapter_config", Map.of()),
+                defs.entityProductExtensions("test_dragon"));
+    }
+}
