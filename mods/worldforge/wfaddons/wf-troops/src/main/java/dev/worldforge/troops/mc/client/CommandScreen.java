@@ -1602,7 +1602,8 @@ public final class CommandScreen extends Screen {
                                      + (group + 1) + ": " + squadCard.name())
                         : controlGroupCommandPage
                         ? (slot == 7 ? (hasShiftDown() ? "← Командир" : "Отряды →") : slot == 6 ? "Объединить отряды" : "Группа " + (group == 9 ? "0" : Integer.toString(group + 1)))
-                        : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные" : abilityNames[i])
+                        : commanderCommandPage ? (slot == 7 && hasShiftDown() ? "← Основные"
+                            : slot == 0 && hasShiftDown() ? "Атаковать позицию" : abilityNames[i])
                         : slot == 7 && hasShiftDown() ? "← Строи" : primaryNames[i];
                 boolean active = formationCommandPage && slot < 8
                         ? Formations.Type.values()[Math.floorMod(CommandMode.formation, Formations.Type.values().length)]
@@ -1908,7 +1909,7 @@ public final class CommandScreen extends Screen {
             return;
         }
         switch (action) {
-            case "attack" -> armOrder(Squads.Kind.ATTACK);
+            case "attack" -> armOrder(hasShiftDown() ? Squads.Kind.ATTACK_POINT : Squads.Kind.ATTACK);
             case "move" -> armOrder(Squads.Kind.MOVE);
             case "defend" -> sendSelectedOrder(Squads.Kind.GUARD);
             case "stop" -> sendSelectedOrder(Squads.Kind.STOP);
@@ -1931,7 +1932,7 @@ public final class CommandScreen extends Screen {
 
     private void runLiveCommandCardAction(int slot) {
         switch (slot) {
-            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 0 -> armOrder(hasShiftDown() ? Squads.Kind.ATTACK_POINT : Squads.Kind.ATTACK);
             case 1 -> sendSelectedOrder(Squads.Kind.STOP);
             case 2 -> sendSelectedOrder(Squads.Kind.GUARD);
             case 3 -> armOrder(Squads.Kind.MOVE);
@@ -1954,7 +1955,7 @@ public final class CommandScreen extends Screen {
 
     private void runCommanderCardAction(int slot) {
         switch (slot) {
-            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 0 -> armOrder(hasShiftDown() ? Squads.Kind.ATTACK_POINT : Squads.Kind.ATTACK);
             case 1 -> cycleSelectedFormation();
             case 2 -> cycleSelectedStance();
             case 3 -> armOrder(Squads.Kind.PATROL);
@@ -2006,7 +2007,7 @@ public final class CommandScreen extends Screen {
 
     private void runCommandIcon(int command) {
         switch (command) {
-            case 0 -> armOrder(Squads.Kind.ATTACK);
+            case 0 -> armOrder(hasShiftDown() ? Squads.Kind.ATTACK_POINT : Squads.Kind.ATTACK);
             case 1 -> sendSelectedOrder(Squads.Kind.GUARD);
             case 2 -> sendSelectedOrder(Squads.Kind.STOP);
             case 3 -> armOrder(Squads.Kind.MOVE);
@@ -4472,10 +4473,16 @@ public final class CommandScreen extends Screen {
                         exactBlock.getY() + 0.5D, exactBlock.getZ() + 0.5D) : null);
         if (foe != null) {
             Squads.Kind selectedOrder = pendingOrderKind == null ? Squads.Kind.ATTACK : pendingOrderKind;
-            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
-                    0, 0, foe.getUUID().toString(), shift, 0));
-            if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
-            else CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
+            if (selectedOrder == Squads.Kind.ATTACK_POINT) {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
+                        foe.getX(), foe.getY(), foe.getZ(), "", shift, 0));
+                CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
+            } else {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
+                        0, 0, foe.getUUID().toString(), shift, 0));
+                if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
+                else CommandMode.recordMoveOrders(CommandMode.selected(), foe.position(), shift);
+            }
         } else if (g != null) {
             // The single ORDER packet is routed by the server to workers and troops independently.
             Squads.Kind selectedOrder = pendingOrderKind == null
@@ -4485,7 +4492,7 @@ public final class CommandScreen extends Screen {
                     g.x, g.y, g.z, "", shift, 0, java.util.UUID.randomUUID().toString()));
             if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
             else if (selectedOrder == Squads.Kind.MOVE || selectedOrder == Squads.Kind.ATTACK_MOVE
-                    || selectedOrder == Squads.Kind.PATROL)
+                    || selectedOrder == Squads.Kind.ATTACK_POINT || selectedOrder == Squads.Kind.PATROL)
                 CommandMode.recordMoveOrders(CommandMode.selected(), g, shift);
             CommandMode.marker = g;
             CommandMode.markerUntil = System.currentTimeMillis() + 1500;
