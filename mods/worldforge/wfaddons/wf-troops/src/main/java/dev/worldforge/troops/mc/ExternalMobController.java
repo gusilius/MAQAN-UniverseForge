@@ -177,17 +177,11 @@ public final class ExternalMobController {
             String currentOwner = data.getString(OWNER);
             String controlMode = data.getString(CONTROL_MODE);
             boolean alreadyOwned = requestingOwner.equals(currentOwner) && CONTROLLED.equals(controlMode);
-            if (!alreadyOwned) {
-                if (kind == Squads.Kind.STOP
-                        || !ExternalMobProfileAdapterRegistry.supportsUniversalCommands(mob)
-                        || !mayAdoptForDirectCommand(currentOwner, controlMode, data.getString(SQUAD), requestingOwner)
-                        || mob.distanceToSqr(player) > 128.0D * 128.0D) continue;
-                // Adoption is explicit (the player issued a command for this UUID), bounded
-                // to the current dimension and nearby entities, and never steals another
-                // player's mob. The original Mob/UUID/renderer/AI remain intact.
-                if (!adopt(mob, requestingOwner, "general")) continue;
-                data = mob.getPersistentData().getCompound(ROOT);
-            }
+            boolean eligibleForAdoption = !alreadyOwned && kind != Squads.Kind.STOP
+                    && ExternalMobProfileAdapterRegistry.supportsUniversalCommands(mob)
+                    && mayAdoptForDirectCommand(currentOwner, controlMode, data.getString(SQUAD), requestingOwner)
+                    && mob.distanceToSqr(player) <= 128.0D * 128.0D;
+            if (!alreadyOwned && !eligibleForAdoption) continue;
             candidates++;
             String target = packet.target() == null ? "" : packet.target();
             if (kind == Squads.Kind.ATTACK || ((kind == Squads.Kind.FOLLOW || kind == Squads.Kind.GUARD) && !target.isBlank())) {
@@ -209,6 +203,14 @@ public final class ExternalMobController {
                 rejected++;
                 if (diagnostics.size() < 4) diagnostics.add(raw + ": очередь приказов заполнена (32)");
                 continue;
+            }
+            if (!alreadyOwned) {
+                // Claim only after the command, target and coordinates have passed validation.
+                // This avoids adopting a mob as a side effect of a malformed command.
+                if (!adopt(mob, requestingOwner, "general")) {
+                    rejected++;
+                    continue;
+                }
             }
             setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.y(), packet.z(), target), packet.queue());
             accepted++;
