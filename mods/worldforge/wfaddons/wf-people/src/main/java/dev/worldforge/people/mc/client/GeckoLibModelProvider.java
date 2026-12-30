@@ -7,6 +7,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Optional GeckoLib bridge implemented by a mod-specific integration.
@@ -53,6 +54,9 @@ public interface GeckoLibModelProvider {
                                   float scale, String animationState, float animationSeconds) {
         return false;
     }
+
+    /** Optional provider defaults: semantic state to native clip identifier. */
+    default Map<String, String> defaultAnimationMappings(ResourceLocation visualId) { return Map.of(); }
 
     /** Available clip names for this profile, used by the editor's animation mapper. */
     default List<String> animationClips(ResourceLocation visualId) { return List.of(); }
