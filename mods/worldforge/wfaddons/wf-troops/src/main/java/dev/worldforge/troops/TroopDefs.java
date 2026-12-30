@@ -458,6 +458,12 @@ public final class TroopDefs {
         extensions.put("adapter_config", extensionObject(raw.get("adapter_config"), id, "adapter_config"));
         extensions.put("capabilities", capabilityFlags(raw.get("capabilities"), id));
         extensions.put("capability_config", extensionObject(raw.get("capability_config"), id, "capability_config"));
+        extensions.put("audio_profile", extensionObject(raw.get("audio_profile"), id, "audio_profile"));
+        extensions.put("loot_profile", extensionObject(raw.get("loot_profile"), id, "loot_profile"));
+        extensions.put("progression_profile", extensionObject(raw.get("progression_profile"), id, "progression_profile"));
+        extensions.put("faction_profile", extensionObject(raw.get("faction_profile"), id, "faction_profile"));
+        extensions.put("recruitment_policy", extensionObject(raw.get("recruitment_policy"), id, "recruitment_policy"));
+        extensions.put("template_metadata", extensionObject(raw.get("template_metadata"), id, "template_metadata"));
         extensions.put("movement_mode", movementMode(raw.get("movement_mode"), id));
         entityProductExtensions.put(id, Collections.unmodifiableMap(extensions));
     }
