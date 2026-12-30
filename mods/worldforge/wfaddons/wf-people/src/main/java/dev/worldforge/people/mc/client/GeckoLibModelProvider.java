@@ -1,0 +1,39 @@
+package dev.worldforge.people.mc.client;
+
+import dev.worldforge.people.mc.WFNpc;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * Optional GeckoLib bridge implemented by a mod-specific integration.
+ *
+ * The provider owns its GeoModel/GeoRenderer implementation and maps the supplied semantic
+ * MAQAN animation state to its own GeckoLib controllers. It must render the supplied WFNpc;
+ * it must never create a replacement entity or mutate its Character, AI, equipment or orders.
+ *
+ * This SPI intentionally contains no GeckoLib types, so wf-people does not link GeckoLib.
+ */
+public interface GeckoLibModelProvider {
+    /** Stable provider ID, normally the contributing mod namespace. */
+    ResourceLocation id();
+
+    /** Whether this provider owns the requested model/profile identifier. */
+    boolean supports(ResourceLocation visualId);
+
+    /** True only when the provider's renderer/model resources are ready on this client. */
+    boolean isReady();
+
+    /** Short diagnostic shown in the NPC visual catalog. */
+    default String status() {
+        return isReady() ? "Geckolib renderer ready" : "Provider registered; resources unavailable";
+    }
+
+    /**
+     * Render the existing WFNpc using the provider's GeckoLib model and animation controllers.
+     * Return true only after a complete render. Returning false permits the normal fallback.
+     */
+    boolean render(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                   MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                   String animationState, float animationSeconds);
+}
