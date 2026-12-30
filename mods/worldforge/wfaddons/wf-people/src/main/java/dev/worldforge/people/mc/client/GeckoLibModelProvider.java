@@ -68,4 +68,13 @@ public interface GeckoLibModelProvider {
     boolean render(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
                    MultiBufferSource buffer, float netHeadYaw, int packedLight,
                    String animationState, float animationSeconds);
+
+    /** New providers can honor once/loop; legacy providers remain source-compatible. */
+    default boolean render(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                           MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                           NpcAnimationMapping.Playback playback, float animationSeconds) {
+        if (playback == null) return false;
+        return render(npc, visualId, poseStack, buffer, netHeadYaw, packedLight,
+                playback.clip(), animationSeconds * playback.speed());
+    }
 }
