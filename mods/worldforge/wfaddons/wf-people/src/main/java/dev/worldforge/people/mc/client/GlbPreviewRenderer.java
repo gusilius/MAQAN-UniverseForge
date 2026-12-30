@@ -106,7 +106,7 @@ public final class GlbPreviewRenderer {
         pose.mulPose(Axis.XP.rotationDegrees(view == View.FULL_BODY ? -7.0F : -3.0F));
         pose.translate(-centerX, -centerY, -centerZ);
 
-        MultiBufferSource buffers = minecraft.renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         renderModelNodes(pose, buffers, modelId, model, animationPose);
         buffers.endBatch();
         pose.popPose();
