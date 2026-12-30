@@ -1718,7 +1718,7 @@ public class TroopsMod {
         boolean libraryOnly = "_library".equals(colonyId) && buildingUid == 0;
         if (server == null || actionPersistenceBlocked || militaryLoadFailed
                 || (!libraryOnly && !ModList.get().isLoaded("wf_settle"))
-                || encodedProfile == null || encodedProfile.length() > 8192) {
+                || encodedProfile == null || encodedProfile.length() > 32768) {
             src.sendFailure(Component.literal("Редактор профиля сейчас недоступен")); return 0;
         }
         try {
