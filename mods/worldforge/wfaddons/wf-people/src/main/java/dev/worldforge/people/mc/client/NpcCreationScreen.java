@@ -41,6 +41,7 @@ public final class NpcCreationScreen extends Screen {
     private EditBox skills;
     private EditBox equipment;
     private EditBox combatStats;
+    private EditBox animationMapping;
     private EditBox culture;
     private EditBox traits;
     private EditBox age;
@@ -103,7 +104,25 @@ public final class NpcCreationScreen extends Screen {
         mobTypeIndex = -1;
         selectedEntityTypeId = "";
         clearMobPreview();
+        applyProviderAnimationDefaults(id);
         message = "Выбран визуальный профиль " + id + ".";
+    }
+
+    private void applyProviderAnimationDefaults(String rawId) {
+        if (animationMapping == null || !animationMapping.getValue().isBlank()) return;
+        ResourceLocation id = ResourceLocation.tryParse(rawId);
+        if (id == null) return;
+        for (GeckoLibModelProvider provider : GeckoLibModelProviderRegistry.matching(id)) {
+            try {
+                var defaults = provider.defaultAnimationMappings(id);
+                if (defaults != null && !defaults.isEmpty()) {
+                    animationMapping.setValue(NpcAnimationMapping.serialize(defaults));
+                    return;
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                message = "Не удалось получить стандартные анимации provider: " + provider.id();
+            }
+        }
     }
 
     void selectEntityType(ResourceLocation id) {
@@ -258,7 +277,11 @@ public final class NpcCreationScreen extends Screen {
         combatStats.setMaxLength(512);
         combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,attack_speed:1.2,mana_max:50"));
         addRenderableWidget(combatStats);
-        templateId = new EditBox(font, left + 12, top + 364, 150, 18);
+        animationMapping = new EditBox(font, left + 12, top + 364, 332, 18);
+        animationMapping.setMaxLength(512);
+        animationMapping.setHint(Component.literal("idle=Idle,walk=Walk,run=Run,work=Work,attack=Attack,hurt=Hurt,death=Death"));
+        addRenderableWidget(animationMapping);
+        templateId = new EditBox(font, left + 12, top + 386, 150, 18);
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
         addRenderableWidget(templateId);
@@ -267,11 +290,11 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 224, top + 250, 120, 22).build());
         addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
                 b -> cycleSavedTemplate())
-                .bounds(left + 170, top + 364, 174, 18).build());
+                .bounds(left + 170, top + 386, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
-                .bounds(left + 12, top + 386, 150, 18).build());
+                .bounds(left + 12, top + 408, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 224, top + 386, 120, 18).build());
+                .bounds(left + 224, top + 408, 120, 18).build());
     }
 
 
@@ -391,6 +414,8 @@ public final class NpcCreationScreen extends Screen {
         if (skills != null) skills.setValue(data.getOrDefault("skills", "none"));
         if (equipment != null) equipment.setValue(data.getOrDefault("equipment", "none"));
         if (combatStats != null) combatStats.setValue(data.getOrDefault("combat_stats", ""));
+        if (animationMapping != null)
+            animationMapping.setValue(String.valueOf(data.getOrDefault("animationMapping", "")));
         appliedTemplateId = pendingTemplateId;
         message = "Загружен шаблон " + pendingTemplateId + ". Параметры применены к редактору.";
     }
@@ -551,7 +576,7 @@ public final class NpcCreationScreen extends Screen {
                 skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
                 equipment.getValue().isBlank() ? "none" : equipment.getValue().trim(),
                 combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim(),
-                profile());
+                profile(), animationMapping.getValue().trim());
         message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
     }
 
@@ -638,7 +663,7 @@ public final class NpcCreationScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
         int left = width / 2 - 178, top = Math.max(8, height / 2 - 220);
-        g.fill(left, top, left + 356, top + 430, 0xEE101821);
+        g.fill(left, top, left + 356, top + 460, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, editingEntityUuid == null ? "КОНСТРУКТОР NPC · ПРОСМОТР МОДЕЛИ"
                 : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
@@ -709,8 +734,9 @@ public final class NpcCreationScreen extends Screen {
                 ? (!selectedEntityTypeId.isBlank() ? "Исходный renderer: " + selectedEntityTypeId
                 : "Renderer: штатный fallback")
                 : NpcVisualAdapterRegistry.describeVisual(selectedVisual);
+        g.drawString(font, "ПРИВЯЗКА КЛИПОВ (state=clip)", left + 12, top + 352, 0xFFB9C7D8);
         g.drawString(font, font.plainSubstrByWidth(rendererStatus, 204),
-                left + 12, top + 394, 0xFF8FC7D8);
+                left + 12, top + 434, 0xFF8FC7D8);
         if (selectedVisual != null) {
             List<String> clips = GeckoLibModelProviderRegistry.animationClips(selectedVisual);
             if (!clips.isEmpty()) {
@@ -719,7 +745,7 @@ public final class NpcCreationScreen extends Screen {
                         left + 12, top + 382, 0xFFB9C7D8);
             }
         }
-        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 408, 0xFFE4D6B8);
+        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 446, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
 
