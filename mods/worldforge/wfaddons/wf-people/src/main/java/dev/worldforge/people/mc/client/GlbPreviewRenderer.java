@@ -299,6 +299,16 @@ public final class GlbPreviewRenderer {
      */
     public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
                                        float entityYaw, float entityHeight, int packedLight) {
+        return renderEntity(pose, buffers, modelId, entityYaw, entityHeight, packedLight, "", 0.0F);
+    }
+
+    /**
+     * World renderer animation entry point. The manifest maps semantic states (idle, walk,
+     * attack, hurt, death, work) to actual glTF clip names. Missing clips safely stay static.
+     */
+    public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
+                                       float entityYaw, float entityHeight, int packedLight,
+                                       String animationState, float animationSeconds) {
         if (modelId == null || modelId.isBlank() || pose == null || buffers == null
                 || !RenderSystem.isOnRenderThread()) return false;
         GlbModelLoader.Model model = resolveModel(modelId);
@@ -313,6 +323,20 @@ public final class GlbPreviewRenderer {
         float scale = targetHeight / height * Math.max(0.05F, Math.min(8.0F, configuredScale));
         if (!Float.isFinite(scale) || scale <= 0.0F || scale > 64.0F) return false;
 
+        GlbAnimationSampler.Pose animationPose = null;
+        if (definition != null && animationState != null && !animationState.isBlank()) {
+            String clip = definition.animations().entrySet().stream()
+                    .filter(entry -> entry.getKey().equalsIgnoreCase(animationState.trim()))
+                    .map(Map.Entry::getValue).findFirst().orElse("");
+            if (!clip.isBlank()) {
+                try {
+                    animationPose = GlbAnimationSampler.sample(model, clip, animationSeconds, true);
+                } catch (RuntimeException invalidClip) {
+                    // A bad or stale optional clip must never make the NPC invisible.
+                }
+            }
+        }
+
         pose.pushPose();
         // glTF convention is +Y up; Minecraft entity origin is at the feet.
         pose.translate(0.0D, 0.0D, 0.0D);
@@ -323,7 +347,7 @@ public final class GlbPreviewRenderer {
         int previousLight = ACTIVE_LIGHT.get();
         ACTIVE_LIGHT.set(packedLight);
         try {
-            renderModelNodes(pose, buffers, modelId, model, null);
+            renderModelNodes(pose, buffers, modelId, model, animationPose);
         } finally {
             ACTIVE_LIGHT.set(previousLight);
             pose.popPose();

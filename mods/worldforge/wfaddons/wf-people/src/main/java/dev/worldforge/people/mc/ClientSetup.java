@@ -71,8 +71,12 @@ public final class ClientSetup {
                                    net.minecraft.client.renderer.MultiBufferSource buffer,
                                    int packedLight) {
             String visualProfile = npc.visualProfileId();
+            boolean moving = npc.getDeltaMovement().horizontalDistanceSqr() > 0.0004D;
+            String animationState = moving ? "walk" : "idle";
+            float animationSeconds = (npc.tickCount + partialTick) / 20.0F;
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
-                    poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight)) {
+                    poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight,
+                    animationState, animationSeconds)) {
                 return;
             }
             // Missing/unsupported optional visual assets safely retain the vanilla humanoid renderer.
