@@ -9,6 +9,7 @@ import java.util.Set;
 /** Data-driven profession definition. Political posts remain separate from professions. */
 public final class ProfessionDef {
     public final String id, name, category, workDomain, primarySkill;
+    public final String specializationParent, cultureScope, eraScope, specializationAxis;
     public final Map<String, Integer> requiredSkills;
     public final Set<String> workActions;
     public final int journeymanRank, expertRank, masterRank;
@@ -16,7 +17,8 @@ public final class ProfessionDef {
 
     ProfessionDef(String id, String name, String category, String workDomain, String primarySkill,
                   Map<String, Integer> requiredSkills, Set<String> workActions,
-                  int journeymanRank, int expertRank, int masterRank, PopulationSimulation.Duty duty) {
+                  int journeymanRank, int expertRank, int masterRank, PopulationSimulation.Duty duty,
+                  String specializationParent, String cultureScope, String eraScope, String specializationAxis) {
         this.id = id;
         this.name = name;
         this.category = category;
@@ -28,6 +30,10 @@ public final class ProfessionDef {
         this.expertRank = expertRank;
         this.masterRank = masterRank;
         this.duty = duty;
+        this.specializationParent = specializationParent;
+        this.cultureScope = cultureScope;
+        this.eraScope = eraScope;
+        this.specializationAxis = specializationAxis;
     }
 
     /** Qualification is derived from the canonical skill sheet; no parallel career state is stored. */
