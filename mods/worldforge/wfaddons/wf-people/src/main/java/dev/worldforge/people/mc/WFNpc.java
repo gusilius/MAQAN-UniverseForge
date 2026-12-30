@@ -68,6 +68,8 @@ public class WFNpc extends PathfinderMob {
     private static final double LEASH = 12.0;
 
     private String charId = "";
+    /** Deduplicates vanilla swing and Epic Fight behavior callbacks in the same server tick. */
+    private long lastAttackSequenceTick = Long.MIN_VALUE;
     private int postX, postZ;
     private boolean hasPost;
     private String ownerId="";
@@ -154,6 +156,14 @@ public class WFNpc extends PathfinderMob {
     void recordConfirmedHit() {
         if (!level().isClientSide) this.entityData.set(CONFIRMED_HIT_SEQUENCE,
                 this.entityData.get(CONFIRMED_HIT_SEQUENCE) + 1);
+    }
+    /** Called by vanilla swing and the optional Epic Fight behavior executor; deduplicated per tick. */
+    public void recordAttackStarted() {
+        if (level().isClientSide) return;
+        long now = level().getGameTime();
+        if (lastAttackSequenceTick == now) return;
+        lastAttackSequenceTick = now;
+        recordAttackStarted();
     }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
     public String syncedCharacterId() { return globalCharacterId(); }
