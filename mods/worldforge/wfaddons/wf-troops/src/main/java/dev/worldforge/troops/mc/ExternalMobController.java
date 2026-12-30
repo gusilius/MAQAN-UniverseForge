@@ -1366,9 +1366,14 @@ public final class ExternalMobController {
             String reason = "";
             if (memberOrder != null) {
                 switch (memberOrder.kind()) {
-                    case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE, ATTACK_POINT -> {
+                    case MOVE, REFORM, RETREAT, PATROL -> {
                         distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
                         completed |= distance <= 1.5D && !moving;
+                    }
+                    case ATTACK_MOVE, ATTACK_POINT -> {
+                        distance = Math.sqrt(mob.distanceToSqr(memberOrder.x(), mob.getY(), memberOrder.z()));
+                        // Persistent engagement orders do not complete when their anchor is reached.
+                        completed = false;
                     }
                     case FOLLOW, GUARD -> {
                         UUID followId = parseUuid(memberOrder.target().isBlank() ? squad.owner : memberOrder.target());
