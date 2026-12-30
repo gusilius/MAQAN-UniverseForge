@@ -187,6 +187,56 @@ public class WFWorker extends PathfinderMob {
         }
     }
 
+    /**
+     * A completed work order can trigger one nearby master-led lesson.
+     * Pairing is derived from already-loaded workers in this colony; the apprentice's cooldown
+     * is stored on the canonical Character so unloading/restarting cannot reset lesson frequency.
+     */
+    private void recordNearbyMentorship(String mode) {
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel server)
+                || !retainCanonicalCharacter()) return;
+        var definitions = PeopleMod.PROFESSIONS;
+        var definition = definitions == null ? null : definitions.get(professionId());
+        CharacterAccessService.Lease apprenticeLease = canonicalCharacterLease;
+        if (definition == null || apprenticeLease == null || apprenticeLease.isClosed()
+                || definition.primarySkill.isEmpty()) return;
+        String action = definition.actionForWorkMode(mode);
+        if (action.isEmpty()) return;
+        try {
+            Character apprentice = apprenticeLease.get();
+            if (!apprentice.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(apprentice))
+                    || CharacterStats.skillRank(apprentice, definition.primarySkill) >= definition.expertRank) return;
+            Object nextRaw = apprentice.props.get("profession.mentorship.next_game_time");
+            long nextLesson = nextRaw instanceof Number number ? Math.max(0L, number.longValue()) : 0L;
+            long now = server.getGameTime();
+            if (now < nextLesson) return;
+
+            WFWorker bestMentor = null;
+            int bestRank = -1;
+            for (WFWorker candidate : server.getEntitiesOfClass(WFWorker.class, getBoundingBox().inflate(8.0D),
+                    other -> other != this && colonyId.equals(other.colonyId)
+                            && professionId().equals(other.professionId()) && other.isAlive())) {
+                if (!candidate.retainCanonicalCharacter()) continue;
+                CharacterAccessService.Lease mentorLease = candidate.canonicalCharacterLease;
+                if (mentorLease == null || mentorLease.isClosed()) continue;
+                Character mentor = mentorLease.get();
+                if (!mentor.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(mentor))
+                        || !definition.canPerform(mentor, action)) continue;
+                int rank = CharacterStats.skillRank(mentor, definition.primarySkill);
+                if (rank < definition.expertRank || rank <= bestRank) continue;
+                bestRank = rank;
+                bestMentor = candidate;
+            }
+            if (bestMentor == null) return;
+            Character mentor = bestMentor.canonicalCharacterLease.get();
+            definition.mentorApprentice(mentor, apprentice, action, 5L);
+            apprentice.props.put("profession.mentorship.next_game_time", now + 2400L);
+            apprentice.markDirty();
+        } catch (RuntimeException ignored) {
+            // Mentorship is optional progression and must never interrupt completed physical work.
+        }
+    }
+
     /** Forestry progression is credited only after a real log was removed and stored. */
     private void recordForestryWork(int logs) {
         if (logs <= 0) return;
@@ -979,6 +1029,7 @@ public class WFWorker extends PathfinderMob {
             boolean completed = performWorkInternal(worker, colony, order, pos);
             if (completed) {
                 worker.recordProfessionWork(order.mode);
+                worker.recordNearbyMentorship(order.mode);
                 ResidentEquipment.onWork(worker, colony, order.mode);
             }
             return completed;
