@@ -7,6 +7,7 @@ import dev.worldforge.people.CharacterAccessService;
 import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.mc.PeopleMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
