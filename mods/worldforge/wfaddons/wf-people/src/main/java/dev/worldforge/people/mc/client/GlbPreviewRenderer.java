@@ -302,13 +302,25 @@ public final class GlbPreviewRenderer {
         return renderEntity(pose, buffers, modelId, entityYaw, entityHeight, packedLight, "", 0.0F);
     }
 
-    /**
-     * World renderer animation entry point. The manifest maps semantic states (idle, walk,
-     * attack, hurt, death, work) to actual glTF clip names. Missing clips safely stay static.
-     */
+    /** Backward-compatible semantic state entry point for older integrations. */
     public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
                                        float entityYaw, float entityHeight, int packedLight,
                                        String animationState, float animationSeconds) {
+        NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
+                animationState, NpcModelCatalog.find(modelId).map(definition ->
+                        NpcAnimationMapping.serialize(definition.animations())).orElse(""))
+                .orElseGet(() -> new NpcAnimationMapping.Playback(
+                        animationState == null || animationState.isBlank() ? "idle" : animationState,
+                        1.0F, NpcAnimationMapping.defaultLoop(animationState),
+                        NpcAnimationMapping.priority(animationState)));
+        return renderEntity(pose, buffers, modelId, entityYaw, entityHeight, packedLight,
+                playback, animationSeconds);
+    }
+
+    /** Playback-aware world renderer: explicit clip, speed and loop mode. */
+    public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
+                                       float entityYaw, float entityHeight, int packedLight,
+                                       NpcAnimationMapping.Playback playback, float animationSeconds) {
         if (modelId == null || modelId.isBlank() || pose == null || buffers == null
                 || !RenderSystem.isOnRenderThread()) return false;
         GlbModelLoader.Model model = resolveModel(modelId);
@@ -324,19 +336,13 @@ public final class GlbPreviewRenderer {
         if (!Float.isFinite(scale) || scale <= 0.0F || scale > 64.0F) return false;
 
         GlbAnimationSampler.Pose animationPose = null;
-        if (definition != null && animationState != null && !animationState.isBlank()) {
-            String clip = definition.animations().entrySet().stream()
-                    .filter(entry -> entry.getKey().equalsIgnoreCase(animationState.trim()))
-                    .map(Map.Entry::getValue).findFirst().orElse("");
-            if (!clip.isBlank()) {
-                boolean loop = "idle".equalsIgnoreCase(animationState)
-                        || "walk".equalsIgnoreCase(animationState)
-                        || "work".equalsIgnoreCase(animationState);
-                try {
-                    animationPose = GlbAnimationSampler.sample(model, clip, animationSeconds, loop);
-                } catch (RuntimeException invalidClip) {
-                    // A bad or stale optional clip must never make the NPC invisible.
-                }
+        if (playback != null && playback.clip() != null && !playback.clip().isBlank()) {
+            float playbackSeconds = animationSeconds * playback.speed();
+            try {
+                animationPose = GlbAnimationSampler.sample(model, playback.clip(),
+                        playbackSeconds, playback.loop());
+            } catch (RuntimeException invalidClip) {
+                // A bad or stale optional clip must never make the NPC invisible.
             }
         }
 
