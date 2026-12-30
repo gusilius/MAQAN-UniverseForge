@@ -52,6 +52,7 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> CONTROLLER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> VISUAL_ANIMATION_MAPPING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> VISUAL_WORKING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -118,6 +119,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(CONTROLLER, "");
         this.entityData.define(CHARACTER, "");
         this.entityData.define(VISUAL_PROFILE, "");
+        this.entityData.define(VISUAL_ANIMATION_MAPPING, "");
         this.entityData.define(VISUAL_WORKING, false);
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
@@ -137,6 +139,7 @@ public class WFNpc extends PathfinderMob {
     public String globalCharacterId() { return this.entityData.get(CHARACTER); }
     /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
     public String visualProfileId() { return this.entityData.get(VISUAL_PROFILE); }
+    public String visualAnimationMapping() { return this.entityData.get(VISUAL_ANIMATION_MAPPING); }
     /** Client-visible work intent used only to select the visual animation clip. */
     public boolean visualWorking() { return this.entityData.get(VISUAL_WORKING); }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
@@ -192,6 +195,10 @@ public class WFNpc extends PathfinderMob {
             String visualId = visual instanceof String value ? value.trim() : "";
             if (visualId.length() > 96) visualId = visualId.substring(0, 96);
             this.entityData.set(VISUAL_PROFILE, visualId);
+            Object mapping = c.props.get("visual.animation_mapping");
+            String mappingValue = mapping instanceof String value ? value.trim() : "";
+            if (mappingValue.length() > 512) mappingValue = mappingValue.substring(0, 512);
+            this.entityData.set(VISUAL_ANIMATION_MAPPING, mappingValue);
             this.entityData.set(PROFESSION, safeInspectorValue(CharacterDevelopment.characterClass(c), "unassigned"));
             this.entityData.set(RACE, safeInspectorValue(CharacterDevelopment.race(c), "unassigned"));
             this.entityData.set(HOUSE, safeInspectorValue(c.house, ""));
