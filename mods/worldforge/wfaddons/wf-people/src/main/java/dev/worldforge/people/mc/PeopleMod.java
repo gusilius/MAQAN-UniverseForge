@@ -326,7 +326,7 @@ public class PeopleMod {
     /** Applies a saved canonical profile to the same loaded physical Mob and commits it through the Character WAL. */
     public static boolean updateNpcProfile(ServerPlayer player, UUID entityUuid, String name,
                                            String profession, String role, String behavior,
-                                           String attributes, String abilities, String skills, String equipment, String combatStats) {
+                                           String attributes, String abilities, String skills, String equipment, String combatStats, String visualProfile) {
         if (player == null || entityUuid == null || !identityPartitionsReady) return false;
         ServerLevel level = player.serverLevel();
         net.minecraft.world.entity.Entity entity = level.getEntity(entityUuid);
@@ -340,7 +340,7 @@ public class PeopleMod {
             return false;
         try {
             if (ModEntityNpcFactory.update(player, entityUuid.toString(), name, profession, role, behavior,
-                    attributes, abilities, skills, equipment, combatStats) <= 0) return false;
+                    attributes, abilities, skills, equipment, combatStats, visualProfile) <= 0) return false;
             // Factory has committed canonical changes to WAL and updated the physical Mob in place.
             return true;
         } catch (RuntimeException failure) {
