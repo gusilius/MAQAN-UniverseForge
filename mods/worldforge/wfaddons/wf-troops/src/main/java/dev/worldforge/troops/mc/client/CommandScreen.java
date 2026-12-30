@@ -4481,7 +4481,8 @@ public final class CommandScreen extends Screen {
             Squads.Kind selectedOrder = pendingOrderKind == null
                     ? (ctrl ? Squads.Kind.ATTACK_MOVE : Squads.Kind.MOVE) : pendingOrderKind;
             if (selectedOrder == Squads.Kind.ATTACK) selectedOrder = Squads.Kind.ATTACK_MOVE;
-            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(), g.x, g.z, "", shift, 0));
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, CommandMode.selected(), selectedOrder.ordinal(),
+                    g.x, g.y, g.z, "", shift, 0, java.util.UUID.randomUUID().toString()));
             if (selectedOrder == Squads.Kind.STOP) CommandMode.clearCommandRoutes(CommandMode.selected());
             else if (selectedOrder == Squads.Kind.MOVE || selectedOrder == Squads.Kind.ATTACK_MOVE
                     || selectedOrder == Squads.Kind.PATROL)
@@ -5251,7 +5252,8 @@ public final class CommandScreen extends Screen {
                 minecraft.player.displayClientMessage(Component.literal("Атака с продвижением: наведите курсор на землю"), true);
             } else {
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.ATTACK_MOVE.ordinal(),
-                        destination.x, destination.z, "", hasShiftDown(), 0));
+                        destination.x, destination.y, destination.z, "", hasShiftDown(), 0,
+                        java.util.UUID.randomUUID().toString()));
                 minecraft.player.displayClientMessage(Component.literal("Атака с продвижением · точка назначена"), true);
             }
             return true;

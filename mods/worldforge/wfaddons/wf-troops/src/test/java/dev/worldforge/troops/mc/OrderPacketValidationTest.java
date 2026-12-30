@@ -50,6 +50,32 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void acceptsExplicitThreeDimensionalMoveAndLegacyMove() {
+        String id = UUID.randomUUID().toString();
+        OrderPacket threeDimensional = new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.MOVE.ordinal(), 120.5D, 180.0D, -42.25D,
+                "", false, 0, UUID.randomUUID().toString());
+        assertTrue(threeDimensional.valid());
+        OrderPacket legacy = new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.MOVE.ordinal(), 120.5D, -42.25D,
+                "", false, 0);
+        assertTrue(legacy.valid());
+    }
+
+    @Test
+    void rejectsInvalidAltitudeForMove() {
+        String id = UUID.randomUUID().toString();
+        OrderPacket invalid = new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.MOVE.ordinal(), 120.5D, Double.POSITIVE_INFINITY, -42.25D,
+                "", false, 0, UUID.randomUUID().toString());
+        assertFalse(invalid.valid());
+        OrderPacket outOfBounds = new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.MOVE.ordinal(), 120.5D, 4097.0D, -42.25D,
+                "", false, 0, UUID.randomUUID().toString());
+        assertFalse(outOfBounds.valid());
+    }
+
+    @Test
     void guardIsAStableSquadCommandKind() {
         assertEquals("GUARD", Squads.Kind.GUARD.name());
         assertNotEquals(Squads.Kind.HOLD, Squads.Kind.GUARD);

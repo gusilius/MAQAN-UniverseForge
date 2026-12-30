@@ -4430,7 +4430,7 @@ public class TroopsMod {
             receiptIds = resolveLoadedSquadMembers(player, squad);
         }
         double x = order.x();
-        double y = player.getY();
+        double y = order.hasAltitude() ? order.y() : player.getY();
         double z = order.z();
         if (accepted && order.action() == OrderPacket.ORDER
                 && order.kind() == Squads.Kind.ATTACK.ordinal()) {
@@ -4496,7 +4496,7 @@ public class TroopsMod {
                         squad.formationLocked = true;
                     MixedOrders.RosterPlan plan = MixedOrders.plan(kind, squad.roster);
                     OrderPacket adapterOrder = new OrderPacket(OrderPacket.ORDER, loaded, o.kind(),
-                            o.x(), o.z(), o.target(), o.queue(), 0, o.requestId());
+                            o.x(), o.y(), o.z(), o.target(), o.queue(), 0, o.requestId());
                     ActionResult npcResult = plan.characters() ? NpcBodyOrders.command(p, adapterOrder) : null;
                     ActionResult workerResult = null;
                     if (plan.workers() != MixedOrders.WorkerAction.NONE) {
@@ -4515,7 +4515,7 @@ public class TroopsMod {
                     if (plan.troops() || plan.externalMobs()) {
                         Squads.Order command = kind == Squads.Kind.ATTACK
                                 ? new Squads.Order(kind, 0, 0, o.target())
-                                : new Squads.Order(kind, o.x(), o.z(), o.target());
+                                : new Squads.Order(kind, o.x(), o.y(), o.z(), o.target());
                         SQUADS.command(squad.id, command, o.queue());
                     }
                     boolean anyAccepted = plan.troops() || plan.externalMobs()

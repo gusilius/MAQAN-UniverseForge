@@ -175,7 +175,7 @@ public final class ExternalMobController {
                 if (diagnostics.size() < 4) diagnostics.add(raw + ": очередь приказов заполнена (32)");
                 continue;
             }
-            setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.z(), target), packet.queue());
+            setDirectOrder(mob, new Squads.Order(kind, packet.x(), packet.y(), packet.z(), target), packet.queue());
             accepted++;
         }
         if (candidates == 0) return null;
@@ -1745,7 +1745,7 @@ public final class ExternalMobController {
                         repathDelay = 10;
                         requestNavigation(x, active.hasAltitude() ? active.y() : mob.getY(), z, movementSpeed(), null);
                     }
-                    mob.getLookControl().setLookAt(active.x(), mob.getY(), active.z());
+                    mob.getLookControl().setLookAt(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z());
                 }
                 case ATTACK -> {
                     if ("passive".equals(profile)) {
@@ -1863,7 +1863,7 @@ public final class ExternalMobController {
                 default -> { }
             }
             boolean reached = switch (active.kind()) {
-                case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), mob.getY(), active.z()) <= 2.25D;
+                case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
                 case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
                 default -> false;
             };

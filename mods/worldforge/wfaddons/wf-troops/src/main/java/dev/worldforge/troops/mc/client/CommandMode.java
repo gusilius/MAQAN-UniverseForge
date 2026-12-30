@@ -651,10 +651,10 @@ public final class CommandMode {
                     // one ephemeral mixed selection. Troops, NPCs, workers, external mobs
                     // and the player then share one command generation and one executor.
                     sendDirect(new OrderPacket(OrderPacket.ORDER, p.ids(), p.kind(),
-                            p.x(), p.z(), p.target(), p.queue(), 0, p.requestId()));
+                            p.x(), p.y(), p.z(), p.target(), p.queue(), 0, p.requestId()));
                 } else {
                     OrderPacket squadOrder = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.kind(),
-                            p.x(), p.z(), p.target(), p.queue(), 0, p.requestId());
+                            p.x(), p.y(), p.z(), p.target(), p.queue(), 0, p.requestId());
                     TroopsMod.NET.sendToServer(squadOrder);
                 }
                 return;
@@ -663,7 +663,7 @@ public final class CommandMode {
                         && p.ids().contains(mc.player.getUUID().toString());
                 if (playerAlsoSelected) {
                     sendDirect(new OrderPacket(OrderPacket.FORMATION, p.ids(), p.kind(),
-                            p.x(), p.z(), p.target(), p.queue(), p.arg(), p.requestId()));
+                            p.x(), p.y(), p.z(), p.target(), p.queue(), p.arg(), p.requestId()));
                     return;
                 }
                 p = new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), p.arg(),
@@ -722,7 +722,7 @@ public final class CommandMode {
                 }
             }
             send(new OrderPacket(OrderPacket.SQUAD_ORDER, List.of(squadId), kind,
-                    x, z, command.target(), command.queue(), operation));
+                    x, command.y(), z, command.target(), command.queue(), operation));
         }
         List<String> individuals = TYPED_SELECTION.individualIds();
         if (command.action() == OrderPacket.STANCE && !individuals.isEmpty()
@@ -734,7 +734,7 @@ public final class CommandMode {
         if (!individuals.isEmpty()) {
             if (command.action() == OrderPacket.ORDER) {
                 sendDirect(new OrderPacket(OrderPacket.ORDER, individuals, command.kind(),
-                        command.x(), command.z(), command.target(), command.queue(), 0));
+                        command.x(), command.y(), command.z(), command.target(), command.queue(), 0));
             } else if (command.action() == OrderPacket.FORMATION) {
                 double x = command.x(), z = command.z();
                 if (selectionCenter != null) {
@@ -745,7 +745,7 @@ public final class CommandMode {
                     }
                 }
                 sendDirect(new OrderPacket(OrderPacket.FORMATION, individuals, 0,
-                        x, z, command.target(), command.queue(), command.arg()));
+                        x, command.y(), z, command.target(), command.queue(), command.arg()));
             }
         }
     }
@@ -852,7 +852,7 @@ public final class CommandMode {
                 boolean queue = down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT)
                         || down(mc.getWindow().getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
                 send(new OrderPacket(OrderPacket.ORDER, selected(), Squads.Kind.MOVE.ordinal(),
-                        point.x, point.z, "", queue, 0));
+                        point.x, point.y, point.z, "", queue, 0, java.util.UUID.randomUUID().toString()));
             }
             return;
         }

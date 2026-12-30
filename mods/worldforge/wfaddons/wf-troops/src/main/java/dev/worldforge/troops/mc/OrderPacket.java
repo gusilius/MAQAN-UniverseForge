@@ -110,6 +110,7 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
             if(arg==0&&(kind<0||kind>=dev.worldforge.troops.Squads.Kind.values().length))return false;
             if(arg==1&&(kind<0||kind>=dev.worldforge.troops.Formations.Type.values().length))return false;
             if(arg==2&&(kind<0||kind>=dev.worldforge.troops.Squads.Stance.values().length))return false;
+            if(arg==0 && !validAltitude(y)) return false;
             if(arg==0&&kind==dev.worldforge.troops.Squads.Kind.ATTACK.ordinal()){
                 try{UUID.fromString(target);}catch(RuntimeException ex){return false;}
             } else if(arg<2&&(!Double.isFinite(x)||!Double.isFinite(z)||Math.abs(x)>30_000_000||Math.abs(z)>30_000_000))return false;
