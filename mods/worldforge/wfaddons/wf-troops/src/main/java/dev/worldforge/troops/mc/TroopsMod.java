@@ -1709,6 +1709,69 @@ public class TroopsMod {
         }
     }
 
+    /** Canonical metadata contract for the world-scoped reusable unit-template library. */
+    private static Map<String,Object> prepareEntityTemplateProfile(Map<String,Object> authored, Path profileFile) throws IOException {
+        Map<String,Object> profile = new LinkedHashMap<>(authored);
+        Map<String,Object> metadata = new LinkedHashMap<>();
+        Object rawMetadata = profile.get("template_metadata");
+        if (rawMetadata instanceof Map<?,?> values)
+            values.forEach((key,value) -> { if (key instanceof String name) metadata.put(name,value); });
+        String id = String.valueOf(profile.getOrDefault("id",""));
+        String parentId = String.valueOf(metadata.getOrDefault("parent_id","")).trim();
+        if (!parentId.isBlank()) {
+            if (!parentId.matches("[a-z0-9_.-]{1,64}") || parentId.equals(id))
+                throw new IllegalArgumentException("Некорректный parent_id шаблона или наследование от самого себя");
+            Map<String,Object> parent = readEntityProductDocument(profileFile, parentId);
+            if (parent == null) throw new IllegalArgumentException("Родительский шаблон не найден: " + parentId);
+            Object rawFields = metadata.get("inherit_fields");
+            Set<String> fields = new LinkedHashSet<>();
+            if (rawFields instanceof List<?> list) {
+                for (Object value : list) if (value instanceof String field && field.matches("[a-z_]{1,48}"))
+                    fields.add(field);
+            } else {
+                fields.addAll(parent.keySet());
+                fields.removeAll(Set.of("id","name","entity_type","template_metadata"));
+            }
+            for (String field : fields) if (parent.containsKey(field) && !profile.containsKey(field))
+                profile.put(field,parent.get(field));
+            metadata.put("inherited_from",parentId);
+        } else {
+            metadata.remove("inherited_from");
+        }
+        Object oldRaw = readEntityProductDocument(profileFile,id);
+        int previousVersion = 0;
+        if (oldRaw != null && oldRaw.get("template_metadata") instanceof Map<?,?> oldMetadata
+                && oldMetadata.get("version") instanceof Number version)
+            previousVersion = Math.max(0,version.intValue());
+        int requestedVersion = metadata.get("version") instanceof Number version
+                ? Math.max(0,version.intValue()) : 0;
+        metadata.put("version",Math.max(previousVersion + 1, requestedVersion == 0 ? 1 : requestedVersion));
+        metadata.put("template_id",String.valueOf(metadata.getOrDefault("template_id",id)));
+        metadata.put("category",String.valueOf(metadata.getOrDefault("category","general")));
+        metadata.put("race",String.valueOf(metadata.getOrDefault("race","")));
+        metadata.put("culture",String.valueOf(metadata.getOrDefault("culture","")));
+        metadata.put("era",String.valueOf(metadata.getOrDefault("era","")));
+        metadata.put("specialization",String.valueOf(metadata.getOrDefault("specialization","")));
+        Object tags = metadata.get("tags");
+        if (tags instanceof String text)
+            metadata.put("tags",Arrays.stream(text.split("[,;]")).map(String::trim).filter(tag -> !tag.isBlank()).distinct().limit(64).toList());
+        else if (!(tags instanceof List<?>)) metadata.put("tags",List.of());
+        profile.put("template_metadata",metadata);
+        return profile;
+    }
+
+    private static Map<String,Object> readEntityProductDocument(Path profileFile, String id) throws IOException {
+        if (id == null || id.isBlank() || !Files.exists(profileFile)) return null;
+        Object parsed = dev.worldforge.mod.Json.parse(Files.readString(profileFile));
+        if (!(parsed instanceof Map<?,?> root) || !(root.get("entity_products") instanceof List<?> products)) return null;
+        for (Object raw : products) if (raw instanceof Map<?,?> values && id.equals(String.valueOf(values.get("id")))) {
+            Map<String,Object> result = new LinkedHashMap<>();
+            values.forEach((key,value) -> { if (key instanceof String name) result.put(name,value); });
+            return result;
+        }
+        return null;
+    }
+
     /** Creates a world-persistent Forge Mob production profile and attaches it to the selected completed building. */
     private static int createEntityProductionProfileCommand(CommandSourceStack src, String colonyId,
                                                               int buildingUid, String encodedProfile) {
@@ -1730,6 +1793,9 @@ public class TroopsMod {
                 if (!(entry.getKey() instanceof String key)) throw new IllegalArgumentException("Некорректный ключ профиля");
                 profile.put(key,entry.getValue());
             }
+            Path root = dir(server);
+            Path profileFile = root.resolve("wf_troops_units.json");
+            profile = prepareEntityTemplateProfile(profile, profileFile);
             String id = String.valueOf(profile.getOrDefault("id",""));
             String entityId = String.valueOf(profile.getOrDefault("entity_type",""));
             if (!id.matches("[a-z0-9_.-]{1,64}"))
@@ -1762,8 +1828,6 @@ public class TroopsMod {
                         player.serverLevel(),player.getUUID().toString(),colonyId,buildingUid);
                 if (site == null) throw new IllegalArgumentException("Нужно выбрать готовое здание своего поселения");
             }
-            Path root = dir(server);
-            Path profileFile = root.resolve("wf_troops_units.json");
             Map<String,Object> document = new LinkedHashMap<>();
             if (Files.exists(profileFile)) {
                 Object existing = dev.worldforge.mod.Json.parse(Files.readString(profileFile));
