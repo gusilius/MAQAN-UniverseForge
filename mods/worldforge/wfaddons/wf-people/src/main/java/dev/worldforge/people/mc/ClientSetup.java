@@ -4,6 +4,7 @@ import dev.worldforge.people.mc.client.NpcModelCatalog;
 import dev.worldforge.people.mc.client.GlbPreviewRenderer;
 import dev.worldforge.people.mc.client.NpcCreationScreen;
 import dev.worldforge.people.mc.client.NpcVisualAdapterRegistry;
+import dev.worldforge.people.mc.client.NpcAnimationMapping;
 import dev.worldforge.mod.client.ClientViews;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
