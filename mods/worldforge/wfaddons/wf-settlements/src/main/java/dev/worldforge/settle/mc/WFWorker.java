@@ -217,8 +217,7 @@ public class WFWorker extends PathfinderMob {
         if (action.isEmpty()) return;
         try {
             Character apprentice = apprenticeLease.get();
-            if (!apprentice.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(apprentice))
-                    || CharacterStats.skillRank(apprentice, definition.primarySkill) >= definition.expertRank) return;
+            if (!apprentice.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(apprentice))) return;
             Object nextRaw = apprentice.props.get("profession.mentorship.next_game_time");
             long nextLesson = nextRaw instanceof Number number ? Math.max(0L, number.longValue()) : 0L;
             long now = server.getGameTime();
@@ -243,10 +242,12 @@ public class WFWorker extends PathfinderMob {
                 if (lessonSkill.isEmpty()) continue;
                 int rank = CharacterStats.skillRank(mentor, lessonSkill);
                 if (rank <= bestRank) continue;
-                int mentorCapacity = definition.mentorshipCapacity(mentor);
+                int mentorCapacity = definition.mentorshipCapacity(mentor, lessonSkill);
                 if (mentorCapacity <= 0) continue;
+                Object storedSkill = apprentice.props.get("profession.mentorship.skill_id");
                 boolean alreadyAssigned = mentor.id.equals(storedMentor)
-                        && storedWorkplace instanceof Number id && id.intValue() == workplace.uid;
+                        && storedWorkplace instanceof Number id && id.intValue() == workplace.uid
+                        && lessonSkill.equals(storedSkill);
                 int mentorStudents = 0;
                 int workplaceStudents = 0;
                 for (WFWorker studentWorker : server.getEntitiesOfClass(WFWorker.class,
@@ -261,9 +262,11 @@ public class WFWorker extends PathfinderMob {
                     Character student = studentLease.get();
                     Object assignedMentor = student.props.get("profession.mentorship.mentor_id");
                     Object assignedWorkplace = student.props.get("profession.mentorship.workplace_id");
+                    Object assignedSkill = student.props.get("profession.mentorship.skill_id");
                     boolean sameWorkplace = assignedWorkplace instanceof Number id && id.intValue() == workplace.uid;
-                    if (student.alive && sameWorkplace
-                            && CharacterStats.skillRank(student, definition.primarySkill) < definition.expertRank) {
+                    if (student.alive && sameWorkplace && assignedSkill instanceof String skill
+                            && definition.trainingSkills.contains(skill)
+                            && CharacterStats.skillRank(student, skill) < definition.expertRank) {
                         workplaceStudents++;
                         if (mentor.id.equals(assignedMentor)) mentorStudents++;
                     }
@@ -283,7 +286,7 @@ public class WFWorker extends PathfinderMob {
             apprentice.props.put("profession.mentorship.mentor_id", mentor.id);
             apprentice.props.put("profession.mentorship.workplace_id", workplace.uid);
             apprentice.props.put("profession.mentorship.action_id", action);
-            apprentice.props.put("profession.mentorship.stage", definition.mentorshipStage(apprentice));
+            apprentice.props.put("profession.mentorship.stage", definition.mentorshipStage(apprentice, lessonSkill));
             apprentice.props.put("profession.mentorship.next_game_time", now + 2400L);
             apprenticeLease.markDirty();
         } catch (RuntimeException ignored) {
