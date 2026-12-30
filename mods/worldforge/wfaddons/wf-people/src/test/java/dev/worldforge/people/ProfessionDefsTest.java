@@ -63,6 +63,32 @@ final class ProfessionDefsTest {
     }
 
     @Test
+    void mapsSettlementWorkOrdersToProfessionActionsWithoutGeneralWorkBypass() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                [
+                  {"id":"lumberjack","name":"Lumberjack","primary_skill":"survival",
+                   "work_actions":["fell_trees","process_timber"]},
+                  {"id":"miner","name":"Miner","primary_skill":"engineering",
+                   "work_actions":["extract_ore","extract_stone"]},
+                  {"id":"builder","name":"Builder","primary_skill":"construction",
+                   "work_actions":["survey_site","clear_site","demolish_structure"]},
+                  {"id":"generic","name":"Generic","primary_skill":"survival",
+                   "work_actions":["perform_general_work"]}
+                ]
+                """);
+        Character character = new Character("work-mode-test", "Work Mode Test");
+        assertTrue(definitions.get("lumberjack").canPerformWorkMode(character, "wood"));
+        assertFalse(definitions.get("lumberjack").canPerformWorkMode(character, "ore"));
+        assertTrue(definitions.get("miner").canPerformWorkMode(character, "ore"));
+        assertTrue(definitions.get("builder").canPerformWorkMode(character, "level"));
+        assertTrue(definitions.get("builder").canPerformWorkMode(character, "clear"));
+        assertTrue(definitions.get("builder").canPerformWorkMode(character, "demolish"));
+        assertFalse(definitions.get("generic").canPerformWorkMode(character, "wood"));
+        assertFalse(definitions.get("generic").canPerformWorkMode(character, "unknown"));
+    }
+
+    @Test
     void rejectsInvalidCareerThresholdOrdering() {
         ProfessionDefs definitions = new ProfessionDefs();
         assertThrows(IllegalArgumentException.class, () -> definitions.add("""
