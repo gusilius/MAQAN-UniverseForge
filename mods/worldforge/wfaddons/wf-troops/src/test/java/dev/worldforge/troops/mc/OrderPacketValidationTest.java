@@ -76,6 +76,29 @@ class OrderPacketValidationTest {
     }
 
     @Test
+    void acceptsAttackPointCoordinatesWithoutTargetUuid() {
+        String id = UUID.randomUUID().toString();
+        OrderPacket packet = new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.ATTACK_POINT.ordinal(), 120.5D, 68.0D, -42.25D,
+                "", false, 0, UUID.randomUUID().toString());
+        assertTrue(packet.valid());
+    }
+
+    @Test
+    void rejectsAttackPointWithEntityTargetOrInvalidCoordinates() {
+        String id = UUID.randomUUID().toString();
+        assertFalse(new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.ATTACK_POINT.ordinal(), 120.5D, 68.0D, -42.25D,
+                UUID.randomUUID().toString(), false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.ATTACK_POINT.ordinal(), Double.NaN, 68.0D, -42.25D,
+                "", false, 0).valid());
+        assertFalse(new OrderPacket(OrderPacket.ORDER, List.of(id),
+                Squads.Kind.ATTACK_POINT.ordinal(), 120.5D, 4097.0D, -42.25D,
+                "", false, 0).valid());
+    }
+
+    @Test
     void guardIsAStableSquadCommandKind() {
         assertEquals("GUARD", Squads.Kind.GUARD.name());
         assertNotEquals(Squads.Kind.HOLD, Squads.Kind.GUARD);
