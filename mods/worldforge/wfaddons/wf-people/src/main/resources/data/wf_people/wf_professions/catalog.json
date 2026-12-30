@@ -3,13 +3,17 @@
     "id": "lumberjack",
     "name": "Лесоруб",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "forestry",
+    "primary_skill": "survival"
   },
   {
     "id": "porter",
     "name": "Носильщик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "logistics",
+    "primary_skill": "athletics"
   },
   {
     "id": "sawyer",
@@ -27,25 +31,33 @@
     "id": "builder",
     "name": "Строитель",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "construction",
+    "primary_skill": "construction"
   },
   {
     "id": "stonemason",
     "name": "Каменотёс",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "construction",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "rancher",
     "name": "Скотовод",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling"
   },
   {
     "id": "shepherd",
     "name": "Овцевод",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling"
   },
   {
     "id": "butcher",
@@ -57,25 +69,33 @@
     "id": "hunter",
     "name": "Охотник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "hunting",
+    "primary_skill": "survival"
   },
   {
     "id": "beekeeper",
     "name": "Пасечник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "agriculture",
+    "primary_skill": "animal_handling"
   },
   {
     "id": "gardener",
     "name": "Садовод",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture"
   },
   {
     "id": "fisher",
     "name": "Рыбак",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "fishing",
+    "primary_skill": "survival"
   },
   {
     "id": "miller",
@@ -87,43 +107,57 @@
     "id": "baker",
     "name": "Пекарь",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "tanner",
     "name": "Кожевник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "weaver",
     "name": "Ткач",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "jeweler",
     "name": "Ювелир",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "armorer",
     "name": "Бронник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "weaponsmith",
     "name": "Оружейник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "alchemist",
     "name": "Алхимик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "alchemy",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "herbalist",
@@ -147,7 +181,9 @@
     "id": "merchant",
     "name": "Торговец",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "trade",
+    "primary_skill": "trade"
   },
   {
     "id": "innkeeper",
@@ -159,19 +195,25 @@
     "id": "healer",
     "name": "Лекарь",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "medicine",
+    "primary_skill": "medicine"
   },
   {
     "id": "sailor",
     "name": "Моряк",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "maritime",
+    "primary_skill": "navigation"
   },
   {
     "id": "shipwright",
     "name": "Корабел",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "maritime",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "potter",
@@ -207,43 +249,57 @@
     "id": "stablehand",
     "name": "Конюх",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling"
   },
   {
     "id": "administrator",
     "name": "Управляющий",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "administration",
+    "primary_skill": "administration"
   },
   {
     "id": "scribe",
     "name": "Писарь",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "scholarship",
+    "primary_skill": "knowledge"
   },
   {
     "id": "forester",
     "name": "Лесничий",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "forestry",
+    "primary_skill": "survival"
   },
   {
     "id": "trainer",
     "name": "Военный инструктор",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "military_training",
+    "primary_skill": "combat"
   },
   {
     "id": "miner",
     "name": "Шахтёр",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "mining",
+    "primary_skill": "engineering"
   },
   {
     "id": "cook",
     "name": "Повар",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship"
   },
   {
     "id": "salt_worker",
@@ -261,6 +317,896 @@
     "id": "camel_handler",
     "name": "Погонщик верблюдов",
     "category": "specialist",
+    "required_skills": {},
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling"
+  },
+  {
+    "id": "forestry",
+    "name": "Лесничий-арборист",
+    "category": "specialist",
+    "work_domain": "forestry",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "logger",
+    "name": "Вальщик леса",
+    "category": "specialist",
+    "work_domain": "forestry",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "charcoal_burner",
+    "name": "Углежог",
+    "category": "specialist",
+    "work_domain": "forestry",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "woodcutter",
+    "name": "Дровосек",
+    "category": "specialist",
+    "work_domain": "forestry",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "farmer_fieldhand",
+    "name": "Полевод",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "plowman",
+    "name": "Пахарь",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "seeder",
+    "name": "Сеятель",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "irrigator",
+    "name": "Ирригатор",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "harvester",
+    "name": "Жнец",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "orchardist",
+    "name": "Садовник-плодовод",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "vintner",
+    "name": "Виноградарь",
+    "category": "specialist",
+    "work_domain": "agriculture",
+    "primary_skill": "agriculture",
+    "required_skills": {}
+  },
+  {
+    "id": "herdsman",
+    "name": "Пастух",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling",
+    "required_skills": {}
+  },
+  {
+    "id": "poultry_keeper",
+    "name": "Птицевод",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling",
+    "required_skills": {}
+  },
+  {
+    "id": "swineherd",
+    "name": "Свиновод",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling",
+    "required_skills": {}
+  },
+  {
+    "id": "horse_breeder",
+    "name": "Коневод",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling",
+    "required_skills": {}
+  },
+  {
+    "id": "veterinarian",
+    "name": "Ветеринар",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "prospector",
+    "name": "Рудознатец",
+    "category": "specialist",
+    "work_domain": "mining",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "quarryman",
+    "name": "Карьерщик",
+    "category": "specialist",
+    "work_domain": "mining",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "gem_cutter",
+    "name": "Гранильщик",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "smelter",
+    "name": "Плавильщик",
+    "category": "specialist",
+    "work_domain": "metallurgy",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "blacksmith_apprentice",
+    "name": "Подмастерье кузнеца",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "toolsmith",
+    "name": "Инструментальщик",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "locksmith",
+    "name": "Слесарь",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "carpenter",
+    "name": "Плотник",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "joiner",
+    "name": "Столяр",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "mason",
+    "name": "Каменщик",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "brickmaker",
+    "name": "Кирпичник",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "roofer",
+    "name": "Кровельщик",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "plasterer",
+    "name": "Штукатур",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "glazier",
+    "name": "Стекольщик",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "papermaker",
+    "name": "Бумажник",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "bookbinder",
+    "name": "Переплётчик",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "dyer",
+    "name": "Красильщик",
+    "category": "specialist",
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "tailor",
+    "name": "Портной",
+    "category": "specialist",
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "shoemaker",
+    "name": "Сапожник",
+    "category": "specialist",
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "leatherworker",
+    "name": "Кожевенный мастер",
+    "category": "specialist",
+    "work_domain": "textiles",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "fletcher",
+    "name": "Лучник-мастер",
+    "category": "specialist",
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "bowyer",
+    "name": "Лукодел",
+    "category": "specialist",
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "crossbow_maker",
+    "name": "Арбалетчик-мастер",
+    "category": "specialist",
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "gunsmith",
+    "name": "Оружейный мастер",
+    "category": "specialist",
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "shieldmaker",
+    "name": "Щитовик",
+    "category": "specialist",
+    "work_domain": "arms",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "siege_builder",
+    "name": "Мастер осадных машин",
+    "category": "specialist",
+    "work_domain": "military_engineering",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "quartermaster",
+    "name": "Квартирмейстер",
+    "category": "specialist",
+    "work_domain": "military_logistics",
+    "primary_skill": "logistics",
+    "required_skills": {}
+  },
+  {
+    "id": "scout",
+    "name": "Разведчик",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "sentinel",
+    "name": "Дозорный",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "infantryman",
+    "name": "Пехотинец",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "cavalryman",
+    "name": "Кавалерист",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "riding",
+    "required_skills": {}
+  },
+  {
+    "id": "archer",
+    "name": "Лучник",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "ranged_combat",
+    "required_skills": {}
+  },
+  {
+    "id": "crossbowman",
+    "name": "Арбалетчик",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "ranged_combat",
+    "required_skills": {}
+  },
+  {
+    "id": "spearman",
+    "name": "Копейщик",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "shieldbearer",
+    "name": "Щитоносец",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "medic",
+    "name": "Полковой лекарь",
+    "category": "specialist",
+    "work_domain": "military_medicine",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "drill_sergeant",
+    "name": "Сержант-инструктор",
+    "category": "specialist",
+    "work_domain": "military_training",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "physician",
+    "name": "Врач",
+    "category": "specialist",
+    "work_domain": "medicine",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "surgeon",
+    "name": "Хирург",
+    "category": "specialist",
+    "work_domain": "medicine",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "midwife",
+    "name": "Повитуха",
+    "category": "specialist",
+    "work_domain": "medicine",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "apothecary",
+    "name": "Аптекарь",
+    "category": "specialist",
+    "work_domain": "medicine",
+    "primary_skill": "medicine",
+    "required_skills": {}
+  },
+  {
+    "id": "researcher",
+    "name": "Исследователь",
+    "category": "specialist",
+    "work_domain": "scholarship",
+    "primary_skill": "knowledge",
+    "required_skills": {}
+  },
+  {
+    "id": "teacher",
+    "name": "Учитель",
+    "category": "specialist",
+    "work_domain": "scholarship",
+    "primary_skill": "knowledge",
+    "required_skills": {}
+  },
+  {
+    "id": "librarian",
+    "name": "Библиотекарь",
+    "category": "specialist",
+    "work_domain": "scholarship",
+    "primary_skill": "knowledge",
+    "required_skills": {}
+  },
+  {
+    "id": "cartographer",
+    "name": "Картограф",
+    "category": "specialist",
+    "work_domain": "scholarship",
+    "primary_skill": "navigation",
+    "required_skills": {}
+  },
+  {
+    "id": "engineer",
+    "name": "Инженер",
+    "category": "specialist",
+    "work_domain": "engineering",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "architect",
+    "name": "Архитектор",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "accountant",
+    "name": "Счётный служащий",
+    "category": "specialist",
+    "work_domain": "administration",
+    "primary_skill": "administration",
+    "required_skills": {}
+  },
+  {
+    "id": "tax_collector",
+    "name": "Сборщик налогов",
+    "category": "specialist",
+    "work_domain": "administration",
+    "primary_skill": "administration",
+    "required_skills": {}
+  },
+  {
+    "id": "judge",
+    "name": "Судья",
+    "category": "specialist",
+    "work_domain": "law",
+    "primary_skill": "law",
+    "required_skills": {}
+  },
+  {
+    "id": "diplomat",
+    "name": "Дипломат",
+    "category": "specialist",
+    "work_domain": "diplomacy",
+    "primary_skill": "diplomacy",
+    "required_skills": {}
+  },
+  {
+    "id": "envoy",
+    "name": "Посол",
+    "category": "specialist",
+    "work_domain": "diplomacy",
+    "primary_skill": "diplomacy",
+    "required_skills": {}
+  },
+  {
+    "id": "courier",
+    "name": "Курьер",
+    "category": "specialist",
+    "work_domain": "logistics",
+    "primary_skill": "navigation",
+    "required_skills": {}
+  },
+  {
+    "id": "caravan_guard",
+    "name": "Охранник каравана",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "caravan_master",
+    "name": "Караванщик",
+    "category": "specialist",
+    "work_domain": "trade",
+    "primary_skill": "trade",
+    "required_skills": {}
+  },
+  {
+    "id": "trader",
+    "name": "Меняла",
+    "category": "specialist",
+    "work_domain": "trade",
+    "primary_skill": "trade",
+    "required_skills": {}
+  },
+  {
+    "id": "banker",
+    "name": "Банкир",
+    "category": "specialist",
+    "work_domain": "finance",
+    "primary_skill": "administration",
+    "required_skills": {}
+  },
+  {
+    "id": "ship_captain",
+    "name": "Капитан корабля",
+    "category": "specialist",
+    "work_domain": "maritime",
+    "primary_skill": "navigation",
+    "required_skills": {}
+  },
+  {
+    "id": "navigator",
+    "name": "Навигатор",
+    "category": "specialist",
+    "work_domain": "maritime",
+    "primary_skill": "navigation",
+    "required_skills": {}
+  },
+  {
+    "id": "fisherman",
+    "name": "Промысловый рыбак",
+    "category": "specialist",
+    "work_domain": "fishing",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "diver",
+    "name": "Ныряльщик",
+    "category": "specialist",
+    "work_domain": "maritime",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "dockworker",
+    "name": "Портовый грузчик",
+    "category": "specialist",
+    "work_domain": "logistics",
+    "primary_skill": "athletics",
+    "required_skills": {}
+  },
+  {
+    "id": "brewer_master",
+    "name": "Мастер-пивовар",
+    "category": "specialist",
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "cheesemaker",
+    "name": "Сыровар",
+    "category": "specialist",
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "butcher_master",
+    "name": "Мастер-мясник",
+    "category": "specialist",
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "confectioner",
+    "name": "Кондитер",
+    "category": "specialist",
+    "work_domain": "food_craft",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "inn_server",
+    "name": "Служитель трактира",
+    "category": "specialist",
+    "work_domain": "hospitality",
+    "primary_skill": "social",
+    "required_skills": {}
+  },
+  {
+    "id": "entertainer",
+    "name": "Артист",
+    "category": "specialist",
+    "work_domain": "culture",
+    "primary_skill": "performance",
+    "required_skills": {}
+  },
+  {
+    "id": "musician",
+    "name": "Музыкант",
+    "category": "specialist",
+    "work_domain": "culture",
+    "primary_skill": "performance",
+    "required_skills": {}
+  },
+  {
+    "id": "actor",
+    "name": "Актёр",
+    "category": "specialist",
+    "work_domain": "culture",
+    "primary_skill": "performance",
+    "required_skills": {}
+  },
+  {
+    "id": "priest_scholar",
+    "name": "Богослов",
+    "category": "specialist",
+    "work_domain": "religion",
+    "primary_skill": "knowledge",
+    "required_skills": {}
+  },
+  {
+    "id": "monk",
+    "name": "Монах",
+    "category": "specialist",
+    "work_domain": "religion",
+    "primary_skill": "discipline",
+    "required_skills": {}
+  },
+  {
+    "id": "ritualist",
+    "name": "Ритуалист",
+    "category": "specialist",
+    "work_domain": "arcane",
+    "primary_skill": "magic",
+    "required_skills": {}
+  },
+  {
+    "id": "enchanter",
+    "name": "Чародей-ремесленник",
+    "category": "specialist",
+    "work_domain": "arcane",
+    "primary_skill": "magic",
+    "required_skills": {}
+  },
+  {
+    "id": "battle_mage",
+    "name": "Боевой маг",
+    "category": "specialist",
+    "work_domain": "arcane_military",
+    "primary_skill": "magic",
+    "required_skills": {}
+  },
+  {
+    "id": "summoner",
+    "name": "Призыватель",
+    "category": "specialist",
+    "work_domain": "arcane",
+    "primary_skill": "magic",
+    "required_skills": {}
+  },
+  {
+    "id": "alchemist_master",
+    "name": "Мастер-алхимик",
+    "category": "specialist",
+    "work_domain": "alchemy",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "herbalist_gatherer",
+    "name": "Сборщик трав",
+    "category": "specialist",
+    "work_domain": "medicine",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "monster_hunter",
+    "name": "Охотник на чудовищ",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "bounty_hunter",
+    "name": "Наёмный ловец",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "combat",
+    "required_skills": {}
+  },
+  {
+    "id": "spy",
+    "name": "Шпион",
+    "category": "specialist",
+    "work_domain": "intelligence",
+    "primary_skill": "stealth",
+    "required_skills": {}
+  },
+  {
+    "id": "assassin",
+    "name": "Наёмный убийца",
+    "category": "specialist",
+    "work_domain": "intelligence",
+    "primary_skill": "stealth",
+    "required_skills": {}
+  },
+  {
+    "id": "thief",
+    "name": "Вор",
+    "category": "specialist",
+    "work_domain": "underworld",
+    "primary_skill": "stealth",
+    "required_skills": {}
+  },
+  {
+    "id": "smuggler",
+    "name": "Контрабандист",
+    "category": "specialist",
+    "work_domain": "underworld",
+    "primary_skill": "trade",
+    "required_skills": {}
+  },
+  {
+    "id": "artisan",
+    "name": "Ремесленник",
+    "category": "specialist",
+    "work_domain": "crafts",
+    "primary_skill": "craftsmanship",
+    "required_skills": {}
+  },
+  {
+    "id": "workshop_foreman",
+    "name": "Мастер цеха",
+    "category": "specialist",
+    "work_domain": "industry",
+    "primary_skill": "administration",
+    "required_skills": {}
+  },
+  {
+    "id": "warehouse_keeper",
+    "name": "Кладовщик",
+    "category": "specialist",
+    "work_domain": "logistics",
+    "primary_skill": "administration",
+    "required_skills": {}
+  },
+  {
+    "id": "builder_foreman",
+    "name": "Прораб",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "road_builder",
+    "name": "Дорожник",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "well_digger",
+    "name": "Колодезник",
+    "category": "specialist",
+    "work_domain": "construction",
+    "primary_skill": "engineering",
+    "required_skills": {}
+  },
+  {
+    "id": "waste_collector",
+    "name": "Сборщик отходов",
+    "category": "specialist",
+    "work_domain": "sanitation",
+    "primary_skill": "survival",
+    "required_skills": {}
+  },
+  {
+    "id": "guard_captain",
+    "name": "Начальник стражи",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "leadership",
+    "required_skills": {}
+  },
+  {
+    "id": "commander",
+    "name": "Военачальник",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "leadership",
+    "required_skills": {}
+  },
+  {
+    "id": "banner_bearer",
+    "name": "Знаменосец",
+    "category": "specialist",
+    "work_domain": "military",
+    "primary_skill": "discipline",
+    "required_skills": {}
+  },
+  {
+    "id": "trainer_beast",
+    "name": "Дрессировщик",
+    "category": "specialist",
+    "work_domain": "animal_husbandry",
+    "primary_skill": "animal_handling",
     "required_skills": {}
   }
 ]
