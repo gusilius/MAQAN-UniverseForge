@@ -26,10 +26,11 @@ final class AttackPointPolicyTest {
     }
 
     @Test
-    void attackPointCanBeQueuedLikeOtherSquadOrders() {
-        Squads.Order first = Squads.Order.move(10.0D, 20.0D);
-        Squads.Order second = new Squads.Order(Squads.Kind.ATTACK_POINT, 30.0D, 40.0D, "");
-        assertNotEquals(first.kind(), second.kind());
-        assertEquals(Squads.Kind.ATTACK_POINT, second.kind());
+    void attackPointSupportsGroundAndExplicitAltitudeCoordinates() {
+        Squads.Order ground = new Squads.Order(Squads.Kind.ATTACK_POINT, 30.0D, 40.0D, "");
+        Squads.Order elevated = new Squads.Order(Squads.Kind.ATTACK_POINT, 30.0D, 72.0D, 40.0D, "");
+        assertFalse(ground.hasAltitude());
+        assertTrue(elevated.hasAltitude());
+        assertEquals(72.0D, elevated.y());
     }
 }
