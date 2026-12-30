@@ -273,15 +273,15 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(equipment);
         addRenderableWidget(Button.builder(Component.literal("+ Предмет"), b -> addCatalogEquipment())
                 .bounds(left + 266, top + 298, 78, 18).build());
-        combatStats = new EditBox(font, left + 12, top + 340, 250, 18);
+        combatStats = new EditBox(font, left + 12, top + 340, 250, 18, Component.literal("Боевые характеристики"));
         combatStats.setMaxLength(512);
         combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,attack_speed:1.2,mana_max:50"));
         addRenderableWidget(combatStats);
-        animationMapping = new EditBox(font, left + 12, top + 364, 332, 18);
+        animationMapping = new EditBox(font, left + 12, top + 364, 332, 18, Component.literal("Привязка анимаций"));
         animationMapping.setMaxLength(512);
         animationMapping.setHint(Component.literal("idle=Idle@0.85@loop,attack=Slash@1.2@once"));
         addRenderableWidget(animationMapping);
-        templateId = new EditBox(font, left + 12, top + 386, 150, 18);
+        templateId = new EditBox(font, left + 12, top + 386, 150, 18, Component.literal("ID шаблона"));
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
         addRenderableWidget(templateId);
@@ -566,7 +566,7 @@ public final class NpcCreationScreen extends Screen {
         String traitIds = traits.getValue().isBlank() ? "none" : traits.getValue().trim();
         if (ageYears < 1 || ageYears > 120 || !cultureId.matches("none|[a-zA-Z0-9_.-]{1,48}")
                 || (!traitIds.equalsIgnoreCase("none") && !java.util.Arrays.stream(traitIds.split(",", -1))
-                .allMatch(value -> value.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
+                .allMatch(traitValue -> traitValue.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
             message = "Проверьте возраст, ID культуры и черты (через запятую)."; return;
         }
         CharacterProfileNet.saveNpcProfile(editingEntityUuid, name.getValue().trim(), profession(),
