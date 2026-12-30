@@ -1758,7 +1758,7 @@ public final class ExternalMobController {
             double anchorZ;
             if (order.kind() == Squads.Kind.HOLD) {
                 if (!state.contains("defensive_order_anchor")) {
-                    ensureDefensiveAnchor(mob, active);
+                    ensureDefensiveAnchor(mob, order);
                     state = mob.getPersistentData().getCompound(ROOT);
                 }
                 CompoundTag anchor = state.getCompound("defensive_order_anchor");

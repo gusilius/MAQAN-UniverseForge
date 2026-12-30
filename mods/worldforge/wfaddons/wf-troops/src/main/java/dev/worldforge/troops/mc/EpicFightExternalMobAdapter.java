@@ -1,6 +1,7 @@
 package dev.worldforge.troops.mc;
 
 import net.minecraft.world.entity.Mob;
+import dev.worldforge.troops.TroopDefs;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;

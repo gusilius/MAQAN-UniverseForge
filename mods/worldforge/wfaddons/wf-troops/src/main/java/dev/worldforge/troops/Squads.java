@@ -1539,8 +1539,8 @@ public final class Squads {
                     double x = finiteNumber(orderData.get("x"), 0);
                     double z = finiteNumber(orderData.get("z"), 0);
                     Object savedY = orderData.get("y");
-                    double y = savedY instanceof Number value && Double.isFinite(value.doubleValue())
-                            ? value.doubleValue() : Double.NaN;
+                    double y = savedY instanceof Number savedAltitude && Double.isFinite(savedAltitude.doubleValue())
+                            ? savedAltitude.doubleValue() : Double.NaN;
                     if (!Double.isNaN(y) && (y < -2048.0D || y > 4096.0D)) continue;
                     String target = orderData.get("target") instanceof String v ? v : "";
                     s.queue.addLast(new Order(kind, x, y, z, target));

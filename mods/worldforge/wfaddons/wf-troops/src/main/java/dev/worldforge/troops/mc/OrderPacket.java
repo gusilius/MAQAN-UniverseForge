@@ -17,6 +17,10 @@ public record OrderPacket(int action, List<String> ids, int kind, double x, doub
     public static final int ORDER=0,FORMATION=1,STANCE=2,WORK=3,RELEASE=4,GROUP=5,BUILD_LIST=6,BUILD=7,WORK_STOP=8,WORK_HOLD=9,APPOINT=10,WORK_FOLLOW=11,WORK_AREA=12,PLAYER_BODY=13,NPC_TASK=14,SPLIT=15,SQUAD_SELECT=16,SQUAD_LIST=17,SQUAD_ORDER=18,CAMPAIGN_BATTLE_LIST=19,CAMPAIGN_BATTLE_CHOOSE=20,CAMPAIGN_PRISONER_LIST=21,CAMPAIGN_PRISONER_RELEASE=22,CAMPAIGN_FORT_LIST=23,CAMPAIGN_FORT_GARRISON=24,CAMPAIGN_FORT_CREATE=25,CAMPAIGN_FORT_NEARBY_SUPPORT=26,MOB_PROFILE=27,HIERARCHY_ORDER=28,CONSTRUCTION_SITE=29,HEAL_ASSIGN=30;
 
     /** Source-compatible constructors: legacy orders leave altitude unspecified. */
+    public OrderPacket(int action, List<String> ids, int kind, double x, double y, double z,
+                       String target, boolean queue, int arg) {
+        this(action, ids, kind, x, y, z, target, queue, arg, UUID.randomUUID().toString());
+    }
     public OrderPacket(int action, List<String> ids, int kind, double x, double z, String target, boolean queue, int arg) {
         this(action, ids, kind, x, Double.NaN, z, target, queue, arg, UUID.randomUUID().toString());
     }

@@ -3,6 +3,7 @@ package dev.worldforge.troops.mc.client;
 import dev.worldforge.mod.client.ClientViews;
 import dev.worldforge.troops.mc.MobCompatibilityPacket;
 import dev.worldforge.troops.mc.MobCompatibilityRequestPacket;
+import dev.worldforge.troops.mc.MobEditorRequestPacket;
 import dev.worldforge.troops.mc.TroopsMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;

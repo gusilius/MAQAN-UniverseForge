@@ -35,6 +35,7 @@ import dev.worldforge.mod.WorldForgeMod;
 import dev.worldforge.people.Character;
 import dev.worldforge.people.CharacterDevelopment;
 import dev.worldforge.people.CharacterRegistry;
+import dev.worldforge.people.CharacterStats;
 import dev.worldforge.people.PopulationSimulation;
 import dev.worldforge.people.PopulationSimulation.Duty;
 import dev.worldforge.people.mc.PeopleMod;
@@ -1793,7 +1794,7 @@ public class TroopsMod {
             if (saved == null) throw new IllegalStateException("Профиль записан, но не загрузился из world override");
             if (libraryOnly) {
                 src.sendSuccess(() -> Component.literal("Универсальный профиль " + saved.name()
-                        + " сохранён в библиотеке мира для " + saved.entityType()),false);
+                        + " сохранён в библиотеке мира для " + saved.entityTypeId()),false);
                 return 1;
             }
             if (!dev.worldforge.settle.mc.SettleMod.attachProductionProfile(
@@ -1987,7 +1988,7 @@ public class TroopsMod {
             var attribute=attributeId==null?null:ForgeRegistries.ATTRIBUTES.getValue(attributeId);
             var instance=attribute==null?null:mob.getAttribute(attribute);
             if(instance==null)continue;
-            instance.setBaseValue(Math.max(attribute.getMinValue(),Math.min(attribute.getMaxValue(),entry.getValue())));
+            instance.setBaseValue(attribute.sanitizeValue(entry.getValue()));
         }
         mob.setHealth(Math.min(mob.getHealth(),mob.getMaxHealth()));
     }
@@ -2022,7 +2023,7 @@ public class TroopsMod {
             var attribute=ForgeRegistries.ATTRIBUTES.getValue(id);
             var instance=attribute==null?null:mob.getAttribute(attribute);
             if(instance==null) continue;
-            instance.setBaseValue(Math.max(attribute.getMinValue(),Math.min(attribute.getMaxValue(),requested)));
+            instance.setBaseValue(attribute.sanitizeValue(requested));
         }
     }
 
@@ -4670,7 +4671,7 @@ public class TroopsMod {
             receiptIds = resolveLoadedSquadMembers(player, squad);
         }
         double x = order.x();
-        double y = order.hasAltitude() ? order.y() : player.getY();
+        double y = Double.isFinite(order.y()) ? order.y() : player.getY();
         double z = order.z();
         if (accepted && order.action() == OrderPacket.ORDER
                 && order.kind() == Squads.Kind.ATTACK.ordinal()) {
