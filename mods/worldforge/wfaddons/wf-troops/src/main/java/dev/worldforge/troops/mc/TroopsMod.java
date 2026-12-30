@@ -1799,6 +1799,108 @@ public class TroopsMod {
         return 1;
     }
 
+    private static int exportEntityTemplate(CommandSourceStack source, String id) {
+        if (server == null) return 0;
+        try {
+            Path file = dir(server).resolve("wf_troops_units.json");
+            Map<String,Object> profile = readEntityProductDocument(file,id);
+            if (profile == null) throw new IllegalArgumentException("Шаблон не найден: "+id);
+            Path exports = dir(server).resolve("entity_template_exports");
+            Files.createDirectories(exports);
+            Path output = exports.resolve(id+".json");
+            AtomicFileBatch.commit(exports,Map.of(output,dev.worldforge.mod.Json.write(profile).getBytes(StandardCharsets.UTF_8)));
+            source.sendSuccess(() -> Component.literal("Экспорт шаблона: "+output.toAbsolutePath()),false);
+            return 1;
+        } catch (Exception failure) {
+            source.sendFailure(Component.literal("Экспорт не выполнен: "+failure.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int importEntityTemplate(CommandSourceStack source, String id) {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return 0;
+        try {
+            Path root = dir(server), input = root.resolve("entity_template_exports").resolve(id+".json");
+            if (!Files.exists(input)) throw new IllegalArgumentException("Файл экспорта не найден: "+input);
+            Object parsed = dev.worldforge.mod.Json.parse(Files.readString(input));
+            if (!(parsed instanceof Map<?,?> raw)) throw new IllegalArgumentException("Файл шаблона должен содержать JSON object");
+            Map<String,Object> profile = new LinkedHashMap<>();
+            raw.forEach((key,value) -> { if (key instanceof String name) profile.put(name,value); });
+            if (!id.equals(String.valueOf(profile.get("id"))))
+                throw new IllegalArgumentException("ID внутри файла не совпадает с запрошенным");
+            TroopDefs staged = new TroopDefs();
+            staged.addEntityProduct(profile);
+            if (staged.validateEntityProducts().stream().anyMatch(error -> error.startsWith(id+":")))
+                throw new IllegalArgumentException("Импортированный шаблон не прошёл проверку");
+            Path file = root.resolve("wf_troops_units.json");
+            Map<String,Object> document = new LinkedHashMap<>();
+            if (Files.exists(file)) {
+                Object existing = dev.worldforge.mod.Json.parse(Files.readString(file));
+                if (existing instanceof Map<?,?> old)
+                    old.forEach((key,value) -> { if (key instanceof String name) document.put(name,value); });
+            }
+            List<Object> products = new ArrayList<>();
+            if (document.get("entity_products") instanceof List<?> oldProducts) products.addAll(oldProducts);
+            int index = -1;
+            for (int i=0;i<products.size();i++)
+                if (products.get(i) instanceof Map<?,?> entry && id.equals(String.valueOf(entry.get("id")))) { index=i; break; }
+            if (index >= 0) products.set(index,profile); else products.add(profile);
+            document.put("entity_products",products);
+            Files.createDirectories(root);
+            AtomicFileBatch.commit(root,Map.of(file,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
+            DEFS = load(file);
+            source.sendSuccess(() -> Component.literal("Импортирован шаблон "+id),false);
+            return 1;
+        } catch (Exception failure) {
+            source.sendFailure(Component.literal("Импорт не выполнен: "+failure.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int bulkTemplateCategory(CommandSourceStack source, String from, String to) {
+        if (server == null || actionPersistenceBlocked || militaryLoadFailed) return 0;
+        try {
+            Path root = dir(server), file = root.resolve("wf_troops_units.json");
+            if (!Files.exists(file)) throw new IllegalArgumentException("Библиотека мира ещё не создана");
+            Object parsed = dev.worldforge.mod.Json.parse(Files.readString(file));
+            if (!(parsed instanceof Map<?,?> raw) || !(raw.get("entity_products") instanceof List<?> entries))
+                throw new IllegalArgumentException("Каталог шаблонов повреждён");
+            Map<String,Object> document = new LinkedHashMap<>();
+            raw.forEach((key,value) -> { if (key instanceof String name) document.put(name,value); });
+            List<Object> updated = new ArrayList<>();
+            int changed = 0;
+            for (Object item : entries) {
+                if (!(item instanceof Map<?,?> values)) { updated.add(item); continue; }
+                Map<String,Object> profile = new LinkedHashMap<>();
+                values.forEach((key,value) -> { if (key instanceof String name) profile.put(name,value); });
+                Map<String,Object> metadata = new LinkedHashMap<>();
+                Object rawMetadata = profile.get("template_metadata");
+                if (rawMetadata instanceof Map<?,?> oldMetadata)
+                    oldMetadata.forEach((key,value) -> { if (key instanceof String name) metadata.put(name,value); });
+                Object categoryValue = metadata.get("category");
+                String category = categoryValue instanceof String text ? text : "general";
+                if (category.equals(from)) {
+                    metadata.put("category",to);
+                    int version = metadata.get("version") instanceof Number number ? number.intValue() : 1;
+                    metadata.put("version",Math.max(1,version)+1);
+                    profile.put("template_metadata",metadata);
+                    changed++;
+                }
+                updated.add(profile);
+            }
+            if (changed == 0) throw new IllegalArgumentException("Нет шаблонов категории "+from);
+            document.put("entity_products",updated);
+            AtomicFileBatch.commit(root,Map.of(file,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
+            DEFS = load(file);
+            final int total = changed;
+            source.sendSuccess(() -> Component.literal("Массово изменена категория у шаблонов: "+total),false);
+            return total;
+        } catch (Exception failure) {
+            source.sendFailure(Component.literal("Массовое изменение отклонено: "+failure.getMessage()));
+            return 0;
+        }
+    }
+
     private static int copyEntityTemplate(CommandSourceStack source, String sourceId, String newId) {
         ServerPlayer player;
         try { player = source.getPlayerOrException(); }
@@ -7170,6 +7272,19 @@ public class TroopsMod {
                                                         .executes(ctx -> copyEntityTemplate(ctx.getSource(),
                                                                 StringArgumentType.getString(ctx,"source"),
                                                                 StringArgumentType.getString(ctx,"new_id")))))))
+                                .then(Commands.literal("export")
+                                        .then(Commands.argument("id",StringArgumentType.word())
+                                                .suggests((ctx,builder) -> SharedSuggestionProvider.suggest(DEFS.entityProducts.keySet(),builder))
+                                                .executes(ctx -> exportEntityTemplate(ctx.getSource(),StringArgumentType.getString(ctx,"id")))))
+                                .then(Commands.literal("import")
+                                        .then(Commands.argument("id",StringArgumentType.word())
+                                                .executes(ctx -> importEntityTemplate(ctx.getSource(),StringArgumentType.getString(ctx,"id")))))
+                                .then(Commands.literal("bulk-category")
+                                        .then(Commands.argument("from",StringArgumentType.word())
+                                                .then(Commands.argument("to",StringArgumentType.word())
+                                                        .executes(ctx -> bulkTemplateCategory(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx,"from"),
+                                                                StringArgumentType.getString(ctx,"to"))))))
                         .then(Commands.literal("profile")
                                 .then(Commands.argument("colony", StringArgumentType.word())
                                         .then(Commands.argument("building", IntegerArgumentType.integer(1))
