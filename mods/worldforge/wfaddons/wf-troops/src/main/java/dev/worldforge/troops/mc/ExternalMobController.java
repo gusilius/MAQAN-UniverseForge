@@ -1743,7 +1743,8 @@ public final class ExternalMobController {
         private void acquireAttackMoveTarget(Squads.Order active) {
             if ("passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))) return;
             LivingEntity current = mob.getTarget();
-            double radius = active.kind() == Squads.Kind.ATTACK_POINT ? 12.0D : 16.0D;
+            double radius = active.kind() == Squads.Kind.ATTACK_POINT
+                    ? dev.worldforge.troops.FormationCombatBounds.engagementRadius(role) : 16.0D;
             if (current != null && current.isAlive() && hostileToCharacter(mob, current)
                     && mob.distanceToSqr(current) <= radius * radius
                     && (active.kind() != Squads.Kind.ATTACK_POINT
