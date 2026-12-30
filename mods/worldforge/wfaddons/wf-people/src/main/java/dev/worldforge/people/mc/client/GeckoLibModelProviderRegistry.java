@@ -39,6 +39,26 @@ public final class GeckoLibModelProviderRegistry {
                 .toList();
     }
 
+    /** Stable, de-duplicated list of selectable profiles from all registered model providers. */
+    public static List<GeckoLibModelProvider.VisualProfile> visualProfiles() {
+        Map<ResourceLocation, GeckoLibModelProvider.VisualProfile> profiles = new LinkedHashMap<>();
+        for (GeckoLibModelProvider provider : snapshot()) {
+            try {
+                for (GeckoLibModelProvider.VisualProfile profile : provider.profiles()) {
+                    if (profile == null || profile.id() == null) continue;
+                    GeckoLibModelProvider.VisualProfile previous = profiles.putIfAbsent(profile.id(), profile);
+                    if (previous != null && !previous.equals(profile))
+                        PeopleMod.LOGGER.warn("Duplicate GeckoLib visual profile {}; keeping first provider entry", profile.id());
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} profile enumeration failed: {}",
+                        provider.id(), failure.getClass().getSimpleName());
+            }
+        }
+        return profiles.values().stream()
+                .sorted(Comparator.comparing(profile -> profile.id().toString())).toList();
+    }
+
     public static boolean canRender(ResourceLocation visualId) {
         for (GeckoLibModelProvider provider : matching(visualId)) {
             try {
