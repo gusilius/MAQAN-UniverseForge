@@ -1,0 +1,124 @@
+package dev.worldforge.people.mc.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Browses data-driven GLB visual profiles from the active resource pack stack.
+ * EntityType selection remains available in its own catalog and is not conflated with GLB assets.
+ */
+final class NpcVisualCatalogScreen extends Screen {
+    private final NpcCreationScreen parent;
+    private final List<String> all = NpcModelCatalog.snapshot().keySet().stream().sorted().toList();
+    private final List<String> namespaces = all.stream().map(NpcVisualCatalogScreen::namespace)
+            .distinct().sorted().toList();
+    private final List<Button> rows = new ArrayList<>();
+    private EditBox search;
+    private String selectedNamespace = "all";
+    private int page;
+
+    NpcVisualCatalogScreen(NpcCreationScreen parent) {
+        super(Component.literal("Каталог внешности"));
+        this.parent = parent;
+    }
+
+    private static String namespace(String id) {
+        ResourceLocation parsed = ResourceLocation.tryParse(id);
+        return parsed == null ? "unknown" : parsed.getNamespace();
+    }
+
+    @Override
+    protected void init() {
+        int left = width / 2 - 190, top = height / 2 - 150;
+        search = new EditBox(font, left + 12, top + 28, 240, 20, Component.literal("Поиск"));
+        search.setMaxLength(96);
+        search.setHint(Component.literal("ID профиля или namespace"));
+        search.setResponder(value -> {
+            page = 0;
+            rebuildRows();
+        });
+        addRenderableWidget(search);
+        addRenderableWidget(Button.builder(Component.literal("Мод: " + selectedNamespace),
+                b -> {
+                    int current = namespaces.indexOf(selectedNamespace);
+                    selectedNamespace = selectedNamespace.equals("all")
+                            ? (namespaces.isEmpty() ? "all" : namespaces.get(0))
+                            : current >= namespaces.size() - 1 ? "all" : namespaces.get(current + 1);
+                    page = 0;
+                    b.setMessage(Component.literal("Мод: " + selectedNamespace));
+                    rebuildRows();
+                }).bounds(left + 258, top + 28, 108, 20).build());
+        rebuildRows();
+        addRenderableWidget(Button.builder(Component.literal("◀"),
+                b -> { page = Math.max(0, page - 1); rebuildRows(); })
+                .bounds(left + 12, top + 284, 42, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"),
+                b -> { page = Math.min(Math.max(0, (filtered().size() - 1) / 9), page + 1); rebuildRows(); })
+                .bounds(left + 324, top + 284, 42, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Назад"),
+                b -> Minecraft.getInstance().setScreen(parent))
+                .bounds(left + 258, top + 284, 60, 20).build());
+    }
+
+    private List<String> filtered() {
+        String query = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT);
+        return all.stream()
+                .filter(id -> selectedNamespace.equals("all") || namespace(id).equals(selectedNamespace))
+                .filter(id -> query.isBlank() || id.toLowerCase(Locale.ROOT).contains(query))
+                .toList();
+    }
+
+    private void rebuildRows() {
+        for (Button row : rows) removeWidget(row);
+        rows.clear();
+        List<String> filtered = filtered();
+        int pages = Math.max(1, (filtered.size() + 8) / 9);
+        page = Math.max(0, Math.min(page, pages - 1));
+        int left = width / 2 - 190, top = height / 2 - 150;
+        int from = page * 9;
+        for (int i = from; i < Math.min(filtered.size(), from + 9); i++) {
+            String id = filtered.get(i);
+            NpcModelCatalog.Definition definition = NpcModelCatalog.find(id).orElse(null);
+            String detail = definition == null ? id : id + " · " + definition.model();
+            Button row = Button.builder(Component.literal(detail),
+                    b -> {
+                        parent.selectVisualProfile(id);
+                        Minecraft.getInstance().setScreen(parent);
+                    }).bounds(left + 12, top + 58 + (i - from) * 23, 354, 21).build();
+            rows.add(row);
+            addRenderableWidget(row);
+        }
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderBackground(graphics);
+        int left = width / 2 - 190, top = height / 2 - 150;
+        graphics.fill(left, top, left + 378, top + 316, 0xEE101821);
+        graphics.fill(left, top, left + 378, top + 2, 0xFFD4AD68);
+        graphics.drawString(font, "ВНЕШНОСТЬ · GLB ПРОФИЛИ ИЗ РЕСУРСОВ МОДОВ",
+                left + 12, top + 10, 0xFFF1D9A4);
+        List<String> filtered = filtered();
+        int pages = Math.max(1, (filtered.size() + 8) / 9);
+        graphics.drawString(font, "Найдено: " + filtered.size() + " · Страница " + (page + 1) + "/" + pages,
+                left + 12, top + 270, 0xFFB9C7D8);
+        if (filtered.isEmpty()) graphics.drawCenteredString(font,
+                "Нет GLB-профилей. Выберите EntityType в соседнем каталоге.",
+                left + 189, top + 154, 0xFFFFC477);
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}
