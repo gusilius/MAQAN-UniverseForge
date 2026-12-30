@@ -1806,6 +1806,39 @@ public class TroopsMod {
         }
     }
 
+    /** Captures only shared combat attributes; unsupported attributes remain untouched. */
+    private static Map<String,Double> snapshotLiveMobCombatAttributes(Mob mob) {
+        Map<String,String> aliases=Map.ofEntries(
+                Map.entry("max_health","minecraft:generic.max_health"),
+                Map.entry("attack_damage","minecraft:generic.attack_damage"),
+                Map.entry("armor","minecraft:generic.armor"),
+                Map.entry("armor_toughness","minecraft:generic.armor_toughness"),
+                Map.entry("knockback_resistance","minecraft:generic.knockback_resistance"),
+                Map.entry("movement_speed","minecraft:generic.movement_speed"),
+                Map.entry("follow_range","minecraft:generic.follow_range"),
+                Map.entry("attack_speed","minecraft:generic.attack_speed"));
+        Map<String,Double> values=new LinkedHashMap<>();
+        for(var entry:aliases.entrySet()) {
+            ResourceLocation key=ResourceLocation.tryParse(entry.getValue());
+            var attribute=key==null?null:ForgeRegistries.ATTRIBUTES.getValue(key);
+            var instance=attribute==null?null:mob.getAttribute(attribute);
+            if(instance!=null) values.put(entry.getKey(),instance.getBaseValue());
+        }
+        return values;
+    }
+
+    /** Captures non-vanilla Forge attributes exposed by this exact entity instance. */
+    private static Map<String,Object> snapshotLiveMobModAttributes(Mob mob) {
+        Map<String,Object> values=new LinkedHashMap<>();
+        for(var attribute:ForgeRegistries.ATTRIBUTES.getValues()) {
+            ResourceLocation id=ForgeRegistries.ATTRIBUTES.getKey(attribute);
+            if(id==null || "minecraft".equals(id.getNamespace())) continue;
+            var instance=mob.getAttribute(attribute);
+            if(instance!=null) values.put(id.toString(),instance.getBaseValue());
+        }
+        return values;
+    }
+
     /** Opens the existing editor for the exact live Mob; the physical EntityType and UUID stay unchanged. */
     public static void openLiveMobEditor(ServerPlayer player,String rawUuid) {
         if(player==null || rawUuid==null || rawUuid.length()>36)return;
@@ -1833,12 +1866,24 @@ public class TroopsMod {
             profile.put("preferred_building","barracks");profile.put("compatible_buildings",List.of());
             profile.put("cost",Map.of());profile.put("required_ticks",2400);
             profile.put("adapter","external_mob");profile.put("behavior_profile","balanced");
-            profile.put("add_to_squad",false);profile.put("combat_attributes",Map.of());
+            profile.put("add_to_squad",false);
+            // Seed the editor from this live entity, never from production-template examples.
+            profile.put("combat_attributes",snapshotLiveMobCombatAttributes(mob));
             profile.put("abilities",List.of());profile.put("equipment",Map.of());
             profile.put("enchantments",Map.of());profile.put("effects",List.of());
             profile.put("loadout_variants",List.of());profile.put("character_profession","");
             profile.put("character_traits",List.of());profile.put("character_skills",Map.of());
             profile.put("character_temperament",Map.of());profile.put("character_drives",Map.of());
+            Set<String> detected=ExternalMobProfileAdapterRegistry.detectCapabilities(mob,Map.of());
+            List<String> capabilityFlags=new ArrayList<>();
+            capabilityFlags.add("auto");
+            for(String capability:detected)
+                if(Set.of("ground","flying","aquatic","rideable","humanoid","ranged","combat","special").contains(capability))
+                    capabilityFlags.add(capability);
+            profile.put("capabilities",capabilityFlags);
+            profile.put("mod_attributes",snapshotLiveMobModAttributes(mob));
+            profile.put("ai_profile",Map.of());profile.put("visual_profile",Map.of());
+            profile.put("adapter_config",Map.of());profile.put("capability_config",Map.of());
         }
         profile.put("id",id);profile.put("entity_type",typeKey.toString());
         profile.put("name",typeKey+" · "+uuid.toString().substring(0,8));
@@ -1955,7 +2000,25 @@ public class TroopsMod {
     private static void applyExternalMobProfileExtensions(Mob mob,TroopDefs.EntityProduct product) {
         if(mob==null || product==null || mob.level().isClientSide)return;
         Map<String,Object> extension=DEFS.entityProductExtensions(product.id());
+        // Apply generic registered attributes without linking MAQAN to the owning mod's classes.
+        applyRegisteredModAttributes(mob,extension.get("mod_attributes"));
         ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
+    }
+
+    /** Applies namespaced Forge attributes when the selected entity exposes that attribute. */
+    private static void applyRegisteredModAttributes(Mob mob,Object rawAttributes) {
+        if(!(rawAttributes instanceof Map<?,?> attributes)) return;
+        for(var entry:attributes.entrySet()) {
+            if(!(entry.getKey() instanceof String rawId) || !(entry.getValue() instanceof Number number)) continue;
+            ResourceLocation id=ResourceLocation.tryParse(rawId);
+            if(id==null) continue;
+            double requested=number.doubleValue();
+            if(!Double.isFinite(requested)) continue;
+            var attribute=ForgeRegistries.ATTRIBUTES.getValue(id);
+            var instance=attribute==null?null:mob.getAttribute(attribute);
+            if(instance==null) continue;
+            instance.setBaseValue(Math.max(attribute.getMinValue(),Math.min(attribute.getMaxValue(),requested)));
+        }
     }
 
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
