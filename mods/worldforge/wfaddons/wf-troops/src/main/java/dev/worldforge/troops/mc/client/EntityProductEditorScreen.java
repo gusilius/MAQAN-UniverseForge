@@ -289,7 +289,8 @@ public final class EntityProductEditorScreen extends Screen {
     private String initialValue(String key,String fallback) {
         Object value=existingProfile.get(key);
         if(value==null) return fallback;
-        if(value instanceof Map<?,?> map)
+        if(value instanceof Map<?,?> map && Set.of("cost","equipment","combat_attributes",
+                "character_skills","character_temperament","character_drives").contains(key))
             return map.entrySet().stream().map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
         if(value instanceof List<?> list && key.equals("loadout_variants")) {
             List<String> tokens=new ArrayList<>();
