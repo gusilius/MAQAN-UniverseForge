@@ -2003,8 +2003,9 @@ public class TroopsMod {
         Map<String,Object> extension=DEFS.entityProductExtensions(product.id());
         // Apply generic registered attributes and movement mode without linking to the owning mod's classes.
         applyRegisteredModAttributes(mob,extension.get("mod_attributes"));
-        CommandMovementCapabilities.applyProfile(mob,extension);
         ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
+        // Apply locomotion policy after the selected mod adapter has initialized its native controls.
+        CommandMovementCapabilities.applyProfile(mob,extension);
     }
 
     /** Applies namespaced Forge attributes when the selected entity exposes that attribute. */

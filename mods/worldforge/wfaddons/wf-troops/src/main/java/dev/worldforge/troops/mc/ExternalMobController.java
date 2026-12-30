@@ -72,6 +72,8 @@ public final class ExternalMobController {
         /** Explicit capability flags used by the server-authoritative mob catalogue. */
         default boolean supportsMelee(Mob mob) { return false; }
         default boolean supportsRanged(Mob mob) { return false; }
+        /** True when this adapter can leave its own native combat loop active during RTS orders. */
+        default boolean supportsNativeCombat(Mob mob) { return false; }
         default boolean supportsSpecial(Mob mob) { return true; }
         /** Optional mod-specific hostility classification for autonomous NPC defense. */
         default boolean isHostile(Mob observer, LivingEntity candidate) { return false; }
@@ -1603,14 +1605,36 @@ public final class ExternalMobController {
 
         // MAQAN owns strategic movement. In native combat reach its command goal releases
         // MOVE/LOOK/JUMP so the mob's own combat goals can execute their authored attacks.
+        /**
+         * Yield the command movement flags only when the mob can genuinely execute its
+         * own combat. ATTACK uses the exact commanded target; HOLD/GUARD/FOLLOW may defend
+         * against a native target, but only while it is already inside weapon reach.
+         * This prevents a native melee goal from turning a hold/guard order into pursuit.
+         */
         private boolean nativeCombatInReach() {
-            if (order == null || order.kind() != Squads.Kind.ATTACK || !hasNativeCombatGoal(mob)) return false;
-            Entity entity = findInMobLevel(mob, parseUuid(order.target()));
-            if (!(entity instanceof LivingEntity target) || !target.isAlive() || target == mob) return false;
-            double reach = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
-                    ? Math.min(18.0D, Math.max(8.0D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) * 0.65D))
-                    : mob.getBbWidth() + target.getBbWidth() + 1.0D;
+            if (order == null || "passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))
+                    || !hasNativeCombatGoal(mob)) return false;
+            LivingEntity target = null;
+            if (order.kind() == Squads.Kind.ATTACK) {
+                Entity entity = findInMobLevel(mob, parseUuid(order.target()));
+                if (entity instanceof LivingEntity living) target = living;
+            } else if (order.kind() == Squads.Kind.HOLD || order.kind() == Squads.Kind.GUARD
+                    || order.kind() == Squads.Kind.FOLLOW) {
+                target = mob.getTarget();
+            } else {
+                return false;
+            }
+            if (target == null || !target.isAlive() || target == mob || target.level() != mob.level()) return false;
+            double reach = nativeCombatReach(target);
             return mob.distanceToSqr(target) <= reach * reach;
+        }
+
+        private double nativeCombatReach(LivingEntity target) {
+            double followRange = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+            if (!Double.isFinite(followRange) || followRange < 4.0D) followRange = 16.0D;
+            if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob)
+                return Math.min(16.0D, Math.max(6.0D, followRange * 0.65D));
+            return Math.max(1.5D, mob.getBbWidth() + target.getBbWidth() + 1.0D);
         }
 
         private void refreshGoalFlags() {
@@ -1896,17 +1920,27 @@ public final class ExternalMobController {
                 case FOLLOW, GUARD -> {
                     UUID followId = parseUuid(active.target().isBlank() ? owner : active.target());
                     Entity followed = findInMobLevel(mob, followId);
-                    if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0
-                            ) {
-                        if (repathDelay > 0) repathDelay--;
-                        if (repathDelay == 0) {
-                            repathDelay = 10;
-                            requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
-                        }
-                    } else if (followed == null || followed == mob) stopCommandNavigation();
-                    if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
+                    // When the native AI has a valid close combat target, it temporarily
+                    // owns navigation. Do not overwrite its attack path with the follow path.
+                    if (!nativeCombatInReach()) {
+                        if (followed != null && followed != mob && mob.distanceToSqr(followed) > 16.0D) {
+                            if (repathDelay > 0) repathDelay--;
+                            if (repathDelay == 0) {
+                                repathDelay = 10;
+                                requestNavigation(followed.getX(), followed.getY(), followed.getZ(), movementSpeed(), followed);
+                            }
+                        } else if (followed == null || followed == mob) stopCommandNavigation();
+                        if (followed != null) mob.getLookControl().setLookAt(followed, 30.0F, 30.0F);
+                    } else {
+                        LivingEntity enemy = mob.getTarget();
+                        if (enemy != null) mob.getLookControl().setLookAt(enemy, 30.0F, 30.0F);
+                    }
                 }
-                case HOLD, STOP -> stopCommandNavigation();
+                case HOLD, STOP -> {
+                    // A nearby native combat goal may use the same PathNavigation instance.
+                    // Keep it untouched while it attacks; otherwise enforce the stationary order.
+                    if (!nativeCombatInReach()) stopCommandNavigation();
+                }
                 default -> { }
             }
             boolean reached = switch (active.kind()) {
@@ -2023,10 +2057,24 @@ public final class ExternalMobController {
 
     private static boolean hasNativeCombatGoal(Mob mob) {
         if (mob == null) return false;
+        if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
+                || ExternalMobProfileAdapterRegistry.supportsNativeCombat(mob)) return true;
         for (var wrapped : mob.goalSelector.getAvailableGoals()) {
-            String name = wrapped.getGoal().getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
-            if (name.contains("attack") || name.contains("melee") || name.contains("ranged")
-                    || name.contains("bite") || name.contains("strike") || name.contains("breath")) return true;
+            for (Class<?> type = wrapped.getGoal().getClass(); type != null; type = type.getSuperclass()) {
+                String name = type.getSimpleName().toLowerCase(java.util.Locale.ROOT);
+                if (name.contains("attack") || name.contains("melee") || name.contains("ranged")
+                        || name.contains("bite") || name.contains("strike") || name.contains("breath")
+                        || name.contains("combat") || name.contains("shoot") || name.contains("spell")) return true;
+            }
+        }
+        for (CombatAdapter adapter : COMBAT_ADAPTERS) {
+            try {
+                if (adapter.supports(mob) && (adapter.supportsMelee(mob) || adapter.supportsRanged(mob)
+                        || adapter.supportsNativeCombat(mob)))
+                    return true;
+            } catch (RuntimeException failure) {
+                TroopsMod.LOGGER.warn("wf_troops: combat capability check failed for {}", mob.getType(), failure);
+            }
         }
         return false;
     }

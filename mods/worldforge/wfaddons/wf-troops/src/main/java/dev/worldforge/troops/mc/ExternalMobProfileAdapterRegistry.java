@@ -33,6 +33,10 @@ public final class ExternalMobProfileAdapterRegistry {
         default boolean supportsControl(Mob mob) { return false; }
         /** Explicit support for a commanded locomotion mode requiring mod-native navigation. */
         default boolean supportsMovementMode(Mob mob, String mode) { return false; }
+        /** Apply a supported mode to the mod's own movement/MoveControl implementation. */
+        default boolean applyMovementMode(Mob mob, String mode, Map<String, Object> config) { return false; }
+        /** True when this adapter exposes the mob's native combat loop to command arbitration. */
+        default boolean supportsNativeCombat(Mob mob) { return false; }
         /** Capture and suspend only the native state this adapter owns; true creates a lease. */
         default boolean beginControl(Mob mob) { return false; }
         /** Restore the exact state captured by beginControl. */
@@ -157,6 +161,37 @@ public final class ExternalMobProfileAdapterRegistry {
         else CONTROL_LEASES.replace(mob.getUUID(), lease, new ControlLease(mob, List.copyOf(failed)));
     }
 
+    /** Whether any installed adapter exposes a native combat loop for this mob. */
+    public static boolean supportsNativeCombat(Mob mob) {
+        if (mob == null) return false;
+        for (Adapter adapter : ADAPTERS.values()) {
+            try {
+                if (adapter.supports(mob) && adapter.supportsNativeCombat(mob)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Adapter native-combat check failed for {0}: {1}", adapter.id(), failure.toString());
+            }
+        }
+        return false;
+    }
+
+    /** Apply a locomotion mode through the compatible mod API; never fake a different navigator. */
+    public static boolean applyMovementMode(Mob mob, String mode, Map<String, Object> config) {
+        if (mob == null || mode == null) return false;
+        List<Adapter> candidates = new ArrayList<>(ADAPTERS.values());
+        candidates.sort(Comparator.comparing(Adapter::id));
+        boolean applied = false;
+        for (Adapter adapter : candidates) {
+            try {
+                if (!adapter.supports(mob)) continue;
+                if (!"AUTO".equals(mode) && !adapter.supportsMovementMode(mob, mode)) continue;
+                applied |= adapter.applyMovementMode(mob, mode, config == null ? Map.of() : config);
+            } catch (RuntimeException | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.ERROR, "Adapter movement-mode apply failed for {0}: {1}", adapter.id(), failure.toString());
+            }
+        }
+        return applied;
+    }
+
     /** True when a compatible adapter can execute the requested locomotion mode. */
     public static boolean supportsMovementMode(Mob mob, String mode) {
         if (mob == null || mode == null) return false;
@@ -226,6 +261,8 @@ public final class ExternalMobProfileAdapterRegistry {
                 result.add("humanoid");
             if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
                     || hierarchyNames(mob.getClass()).contains("RangedAttackMob")) result.add("ranged");
+            if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
+                    || supportsNativeCombat(mob)) result.add("combat");
             result.add("native_ai");
         } else {
             result.add("native_ai");
@@ -253,11 +290,17 @@ public final class ExternalMobProfileAdapterRegistry {
 
     private static String hierarchyNames(Class<?> type) {
         StringBuilder names = new StringBuilder();
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            names.append(current.getName()).append(' ');
-            for (Class<?> iface : current.getInterfaces()) names.append(iface.getName()).append(' ');
-        }
+        Set<Class<?>> visited = new LinkedHashSet<>();
+        appendTypeNames(type, names, visited);
         return names.toString();
+    }
+
+    /** Include inherited interfaces and their parent interfaces, not only direct declarations. */
+    private static void appendTypeNames(Class<?> type, StringBuilder names, Set<Class<?>> visited) {
+        if (type == null || !visited.add(type)) return;
+        names.append(type.getName()).append(' ');
+        for (Class<?> iface : type.getInterfaces()) appendTypeNames(iface, names, visited);
+        appendTypeNames(type.getSuperclass(), names, visited);
     }
 
     public static String capabilitySummary(Mob mob, Map<String, Object> extensionData) {
