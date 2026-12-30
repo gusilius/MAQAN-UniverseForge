@@ -115,6 +115,24 @@ public final class GeckoLibModelProviderRegistry {
         return false;
     }
 
+    public static boolean render(WFNpc npc, ResourceLocation visualId,
+                                 com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                 net.minecraft.client.renderer.MultiBufferSource buffer,
+                                 float netHeadYaw, int packedLight,
+                                 NpcAnimationMapping.Playback playback, float animationSeconds) {
+        if (npc == null || visualId == null || playback == null) return false;
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (provider.isReady() && provider.render(npc, visualId, poseStack, buffer,
+                        netHeadYaw, packedLight, playback, animationSeconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} failed rendering {}: {}",
+                        provider.id(), visualId, failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
     public static List<GeckoLibModelProvider> snapshot() {
         synchronized (GeckoLibModelProviderRegistry.class) {
             return List.copyOf(PROVIDERS.values());
