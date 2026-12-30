@@ -47,7 +47,7 @@ public final class MixedOrders {
 
     private static WorkerAction workerAction(Squads.Kind order) {
         return switch (order) {
-            case MOVE, ATTACK_MOVE, PATROL -> WorkerAction.MOVE;
+            case MOVE, ATTACK_MOVE, ATTACK_POINT, PATROL -> WorkerAction.MOVE;
             case FOLLOW -> WorkerAction.FOLLOW;
             case HOLD, GUARD -> WorkerAction.HOLD;
             case STOP, RETREAT -> WorkerAction.STOP;
