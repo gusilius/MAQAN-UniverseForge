@@ -18,9 +18,8 @@ import java.util.Locale;
  */
 final class NpcVisualCatalogScreen extends Screen {
     private final NpcCreationScreen parent;
-    private final List<String> all = NpcModelCatalog.snapshot().keySet().stream().sorted().toList();
-    private final List<String> namespaces = all.stream().map(NpcVisualCatalogScreen::namespace)
-            .distinct().sorted().toList();
+    private final List<String> all;
+    private final List<String> namespaces;
     private final List<Button> rows = new ArrayList<>();
     private EditBox search;
     private String selectedNamespace = "all";
@@ -29,6 +28,10 @@ final class NpcVisualCatalogScreen extends Screen {
     NpcVisualCatalogScreen(NpcCreationScreen parent) {
         super(Component.literal("Каталог внешности"));
         this.parent = parent;
+        java.util.Set<String> ids = new java.util.TreeSet<>(NpcModelCatalog.snapshot().keySet());
+        GeckoLibModelProviderRegistry.visualProfiles().forEach(profile -> ids.add(profile.id().toString()));
+        this.all = List.copyOf(ids);
+        this.namespaces = all.stream().map(NpcVisualCatalogScreen::namespace).distinct().sorted().toList();
     }
 
     private static String namespace(String id) {
@@ -95,13 +98,16 @@ final class NpcVisualCatalogScreen extends Screen {
         for (int i = from; i < Math.min(filtered.size(), from + 8); i++) {
             String id = filtered.get(i);
             NpcModelCatalog.Definition definition = NpcModelCatalog.find(id).orElse(null);
+            GeckoLibModelProvider.VisualProfile providerProfile = GeckoLibModelProviderRegistry.visualProfiles()
+                    .stream().filter(profile -> profile.id().toString().equals(id)).findFirst().orElse(null);
             ResourceLocation resourceId = ResourceLocation.tryParse(id);
             NpcVisualAdapter adapter = resourceId == null ? null
                     : NpcVisualAdapterRegistry.findAnyFor(resourceId).orElse(null);
             String renderer = adapter == null ? "нет адаптера"
                     : adapter.isAvailable() ? adapter.displayName() : adapter.displayName() + " · недоступен";
-            String detail = (definition == null ? id : id + " · " + definition.model())
-                    + " · " + renderer;
+            String detail = providerProfile != null
+                    ? id + " · " + providerProfile.displayName() + " · " + renderer
+                    : (definition == null ? id : id + " · " + definition.model()) + " · " + renderer;
             Button row = Button.builder(Component.literal(detail),
                     b -> {
                         parent.selectVisualProfile(id);
@@ -132,7 +138,7 @@ final class NpcVisualCatalogScreen extends Screen {
         graphics.drawString(font, "Найдено: " + filtered.size() + " · Страница " + (page + 1) + "/" + pages,
                 left + 12, top + 270, 0xFFB9C7D8);
         if (filtered.isEmpty()) graphics.drawCenteredString(font,
-                "Нет GLB-профилей. Для других форматов нужен provider адаптера.",
+                "Нет профилей. Мод может предоставить их через visual provider.",
                 left + 189, top + 180, 0xFFFFC477);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
