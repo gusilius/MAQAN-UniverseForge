@@ -25,4 +25,19 @@ public interface NpcVisualAdapter {
     default String unavailableReason() {
         return isAvailable() ? "" : "Требуемый визуальный мод или ресурс недоступен";
     }
+
+    /** Describes the current integration state without claiming a renderer is active. */
+    default String integrationStatus() {
+        return isAvailable() ? "API доступен" : unavailableReason();
+    }
+
+    /** User-facing list of capabilities and current limitations. */
+    default String capabilitySummary() {
+        return "Не указаны";
+    }
+
+    /** True only when this adapter can actually render this profile in the world. */
+    default boolean canRenderInWorld(ResourceLocation visualId) {
+        return false;
+    }
 }
