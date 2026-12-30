@@ -70,6 +70,11 @@ public final class ProfessionDef {
         return action != null && canPerform(character, action);
     }
 
+    /** Skill credited for a completed settlement work order; eligibility is checked first. */
+    public String skillForWorkMode(Character character, String mode) {
+        return canPerformWorkMode(character, mode) ? primarySkill : "";
+    }
+
     public boolean canPerform(Character character, String action) {
         if (character == null || action == null || !workActions.contains(action.toLowerCase(java.util.Locale.ROOT)))
             return false;
