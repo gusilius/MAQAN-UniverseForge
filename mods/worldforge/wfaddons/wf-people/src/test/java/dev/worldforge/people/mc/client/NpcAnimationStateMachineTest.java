@@ -87,6 +87,20 @@ class NpcAnimationStateMachineTest {
                 machine.updateEvents(9, false, false, 1, 1, false, 0, 20, 0).state());
     }
 
+
+    @Test void configuredHitClipDurationIsRespectedAndRepeatedHitsRestartIt() {
+        var machine = new NpcAnimationStateMachine();
+        machine.updateEvents(1, false, false, 1, 1, false, 0, 20, 7, 0);
+        assertEquals(NpcAnimationStateMachine.State.ATTACK_HIT,
+                machine.updateEvents(5, false, false, 1, 1, false, 0, 20, 7, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.ATTACK_HIT,
+                machine.updateEvents(6, false, false, 1, 2, false, 0, 20, 7, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.ATTACK_HIT,
+                machine.updateEvents(12, false, false, 1, 2, false, 0, 20, 7, 0).state());
+        assertEquals(NpcAnimationStateMachine.State.IDLE,
+                machine.updateEvents(13, false, false, 1, 2, false, 0, 20, 7, 0).state());
+    }
+
     @Test void hurtAndDeathStillOverrideSynchronizedCombatEvents() {
         var machine = new NpcAnimationStateMachine();
         assertEquals(NpcAnimationStateMachine.State.HURT,
