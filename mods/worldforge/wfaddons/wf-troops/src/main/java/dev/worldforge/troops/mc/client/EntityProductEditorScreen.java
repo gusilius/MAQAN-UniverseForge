@@ -21,6 +21,7 @@ public final class EntityProductEditorScreen extends Screen {
     private String error = "";
     private final Map<String,Object> existingProfile;
     private final boolean worldLibraryMode;
+    private final String liveEntityUuid;
     private int activeTab = 0;
 
     private static final String[][] TABS = {
@@ -65,13 +66,20 @@ public final class EntityProductEditorScreen extends Screen {
     }
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson) {
-        this(parent,colonyId,buildingUid,profileJson,false);
+        this(parent,colonyId,buildingUid,profileJson,false,"");
     }
 
     private EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson,boolean worldLibraryMode) {
-        super(Component.literal(worldLibraryMode ? "MAQAN · Универсальный профиль моба" : "MAQAN · Профиль производства моба"));
+        this(parent,colonyId,buildingUid,profileJson,worldLibraryMode,"");
+    }
+
+    private EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid,String profileJson,
+                                      boolean worldLibraryMode,String liveEntityUuid) {
+        super(Component.literal(!liveEntityUuid.isBlank() ? "MAQAN · Редактирование существа"
+                : worldLibraryMode ? "MAQAN · Универсальный профиль моба" : "MAQAN · Профиль производства моба"));
         this.parent=parent; this.colonyId=colonyId; this.buildingUid=buildingUid;
         this.worldLibraryMode=worldLibraryMode;
+        this.liveEntityUuid=liveEntityUuid == null ? "" : liveEntityUuid;
         Map<String,Object> parsedProfile = new LinkedHashMap<>();
         if(profileJson!=null && !profileJson.isBlank()) {
             Object parsed=Json.parse(profileJson);
@@ -91,6 +99,10 @@ public final class EntityProductEditorScreen extends Screen {
         defaults.put("add_to_squad", "false");
         Minecraft.getInstance().setScreen(new EntityProductEditorScreen(parent,"_library",0,
                 Json.write(defaults),true));
+    }
+
+    public static void openForLiveMob(Screen parent,String entityUuid,String profileJson) {
+        Minecraft.getInstance().setScreen(new EntityProductEditorScreen(parent,"_live",0,profileJson,false,entityUuid));
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -137,7 +149,10 @@ public final class EntityProductEditorScreen extends Screen {
                     if(abilityField!=null) abilityField.setValue(selected);
                 }))).bounds(left+194,top+245,186,20).build());
 
-        addRenderableWidget(Button.builder(Component.literal(existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить"),b -> save())
+        String saveLabel=!liveEntityUuid.isBlank()?"Применить к выбранному мобу"
+                :worldLibraryMode?"Сохранить профиль мира"
+                :existingProfile.isEmpty()?"Сохранить профиль и подключить":"Сохранить изменения и подключить";
+        addRenderableWidget(Button.builder(Component.literal(saveLabel),b -> save())
                 .bounds(left,top+273,270,20).build());
         addRenderableWidget(Button.builder(Component.literal("Назад"),b -> minecraft.setScreen(parent))
                 .bounds(left+278,top+273,102,20).build());
@@ -151,6 +166,7 @@ public final class EntityProductEditorScreen extends Screen {
             profile.put("eligible_professions",tokens(value("eligible_professions")));
             Map<String,Integer> cost=new LinkedHashMap<>();
             for(String token:value("cost").split("[,;]")) {
+                if(token.isBlank())continue;
                 String[] pair=token.trim().split(":",2);
                 if(pair.length!=2) throw new IllegalArgumentException("Цена должна иметь вид food:5,wood:2");
                 int amount=Integer.parseInt(pair[1].trim());
@@ -261,7 +277,8 @@ public final class EntityProductEditorScreen extends Screen {
                 throw new IllegalArgumentException("Укажите EntityType и допустимые профессии специалиста");
             String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(
                     Json.write(profile).getBytes(StandardCharsets.UTF_8));
-            if (worldLibraryMode) ClientViews.command("wftroops entityprofile "+encoded);
+            if(!liveEntityUuid.isBlank())ClientViews.command("wftroops editmob "+liveEntityUuid+" "+encoded);
+            else if(worldLibraryMode)ClientViews.command("wftroops entityprofile "+encoded);
             else ClientViews.command("wftroops production profile "+colonyId+" "+buildingUid+" "+encoded);
             minecraft.setScreen(parent);
         } catch(RuntimeException failure) {
@@ -272,7 +289,7 @@ public final class EntityProductEditorScreen extends Screen {
     private String initialValue(String key,String fallback) {
         Object value=existingProfile.get(key);
         if(value==null) return fallback;
-        if(value instanceof Map<?,?> map && (key.equals("cost") || key.equals("equipment")))
+        if(value instanceof Map<?,?> map)
             return map.entrySet().stream().map(e->e.getKey()+":"+e.getValue()).collect(java.util.stream.Collectors.joining(","));
         if(value instanceof List<?> list && key.equals("loadout_variants")) {
             List<String> tokens=new ArrayList<>();
@@ -337,7 +354,8 @@ public final class EntityProductEditorScreen extends Screen {
             int col=(i-1)%2,row=(i-1)/2;
             g.drawString(font,data[1],left+col*194,top+row*43,0xD8D8D8);
         }
-        g.drawString(font,"Профиль сохраняется в существующий каталог wf_troops_units.json",
+        g.drawString(font,liveEntityUuid.isBlank()?"Профиль сохраняется в существующий каталог wf_troops_units.json"
+                :"UUID: "+liveEntityUuid+" · исходная модель и AI не заменяются",
                 left,top+225,0xAFC7D8);
         if(!error.isBlank()) g.drawString(font,font.plainSubstrByWidth(error,370),left,top+245,0xFF7777);
         super.render(g,mouseX,mouseY,partialTick);

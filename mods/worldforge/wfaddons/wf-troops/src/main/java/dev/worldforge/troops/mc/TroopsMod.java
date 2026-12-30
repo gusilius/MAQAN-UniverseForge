@@ -284,6 +284,12 @@ public class TroopsMod {
             NET.registerMessage(3, MobCompatibilityPacket.class,
                     MobCompatibilityPacket::encode, MobCompatibilityPacket::decode,
                     MobCompatibilityPacket::handle);
+            NET.registerMessage(4, MobEditorRequestPacket.class,
+                    MobEditorRequestPacket::encode, MobEditorRequestPacket::decode,
+                    MobEditorRequestPacket::handle);
+            NET.registerMessage(5, MobEditorOpenPacket.class,
+                    MobEditorOpenPacket::encode, MobEditorOpenPacket::decode,
+                    MobEditorOpenPacket::handle);
         });
         MinecraftForge.EVENT_BUS.register(this);
         WorldForgeModSnapshotBridge.register();
@@ -709,6 +715,9 @@ public class TroopsMod {
                                     externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
                     }
                 }
+                // Authored values are applied after canonical character projection so
+                // the explicit mob profile remains the final source for these attributes.
+                applyLiveMobAttributes(externalMob, productionProfile);
                 applyEntityProductLoadout(externalMob, productionProfile);
             }
         }
@@ -1794,6 +1803,149 @@ public class TroopsMod {
             LOGGER.warn("wf_troops: custom entity production profile rejected: {}",failure.toString());
             return 0;
         }
+    }
+
+    /** Opens the existing editor for the exact live Mob; the physical EntityType and UUID stay unchanged. */
+    public static void openLiveMobEditor(ServerPlayer player,String rawUuid) {
+        if(player==null || rawUuid==null || rawUuid.length()>36)return;
+        final UUID uuid;
+        try{uuid=UUID.fromString(rawUuid);}catch(RuntimeException invalid){
+            player.displayClientMessage(Component.literal("Некорректный UUID существа."),true);return;
+        }
+        Entity found=player.serverLevel().getEntity(uuid);
+        if(!(found instanceof Mob mob) || !mob.isAlive() || player.distanceToSqr(mob)>144.0D){
+            player.displayClientMessage(Component.literal("Наведитесь на живого моба в пределах 12 блоков."),true);return;
+        }
+        String owner=mob.getPersistentData().getCompound("wf_army_member").getString("owner");
+        if(!owner.isBlank() && !owner.equals(player.getUUID().toString()) && !player.hasPermissions(2)){
+            player.displayClientMessage(Component.literal("Этот моб уже принадлежит другому командиру."),true);return;
+        }
+        ResourceLocation typeKey=ForgeRegistries.ENTITY_TYPES.getKey(mob.getType());
+        if(typeKey==null)return;
+        String id="live_"+uuid.toString().replace("-","");
+        String profileId=mob.getPersistentData().getString("wf_production_profile");
+        Map<String,Object> profile=readWorldEntityProductProfile(profileId);
+        if(profile==null){
+            profile=new LinkedHashMap<>();
+            profile.put("unit_class","infantry");profile.put("role","melee");
+            profile.put("staff_profession","guard");profile.put("eligible_professions",List.of("guard","laborer"));
+            profile.put("preferred_building","barracks");profile.put("compatible_buildings",List.of());
+            profile.put("cost",Map.of());profile.put("required_ticks",2400);
+            profile.put("adapter","external_mob");profile.put("behavior_profile","balanced");
+            profile.put("add_to_squad",false);profile.put("combat_attributes",Map.of());
+            profile.put("abilities",List.of());profile.put("equipment",Map.of());
+            profile.put("enchantments",Map.of());profile.put("effects",List.of());
+            profile.put("loadout_variants",List.of());profile.put("character_profession","");
+            profile.put("character_traits",List.of());profile.put("character_skills",Map.of());
+            profile.put("character_temperament",Map.of());profile.put("character_drives",Map.of());
+        }
+        profile.put("id",id);profile.put("entity_type",typeKey.toString());
+        profile.put("name",typeKey+" · "+uuid.toString().substring(0,8));
+        NET.send(PacketDistributor.PLAYER.with(()->player),
+                new MobEditorOpenPacket(uuid.toString(),dev.worldforge.mod.Json.write(profile)));
+    }
+
+    private static Map<String,Object> readWorldEntityProductProfile(String profileId) {
+        if(server==null || profileId==null || profileId.isBlank())return null;
+        try{
+            Path file=dir(server).resolve("wf_troops_units.json");
+            if(!Files.exists(file))return null;
+            Object parsed=dev.worldforge.mod.Json.parse(Files.readString(file));
+            if(!(parsed instanceof Map<?,?> root) || !(root.get("entity_products") instanceof List<?> products))return null;
+            for(Object raw:products)if(raw instanceof Map<?,?> map && profileId.equals(String.valueOf(map.get("id")))){
+                Map<String,Object> copy=new LinkedHashMap<>();
+                map.forEach((key,value)->{if(key instanceof String name)copy.put(name,value);});
+                return copy;
+            }
+        }catch(Exception failure){LOGGER.warn("wf_troops: could not read live mob profile {}: {}",profileId,failure.toString());}
+        return null;
+    }
+
+    private static int applyLiveMobProfileCommand(CommandSourceStack src,String rawUuid,String encodedProfile) {
+        ServerPlayer player;
+        try{player=src.getPlayerOrException();}catch(Exception failure){
+            src.sendFailure(Component.literal("Только игрок может редактировать моба."));return 0;
+        }
+        if(server==null || actionPersistenceBlocked || militaryLoadFailed || encodedProfile==null || encodedProfile.length()>16384){
+            src.sendFailure(Component.literal("Редактор моба сейчас недоступен; сохранение заблокировано."));return 0;
+        }
+        try{
+            UUID uuid=UUID.fromString(rawUuid);
+            Entity found=player.serverLevel().getEntity(uuid);
+            if(!(found instanceof Mob mob) || !mob.isAlive() || player.distanceToSqr(mob)>144.0D)
+                throw new IllegalArgumentException("Моб выгружен, погиб или находится дальше 12 блоков.");
+            String owner=mob.getPersistentData().getCompound("wf_army_member").getString("owner");
+            if(!owner.isBlank() && !owner.equals(player.getUUID().toString()) && !player.hasPermissions(2))
+                throw new IllegalArgumentException("Нельзя редактировать моба другого владельца.");
+            String json=new String(Base64.getUrlDecoder().decode(encodedProfile),StandardCharsets.UTF_8);
+            Object parsed=dev.worldforge.mod.Json.parse(json);
+            if(!(parsed instanceof Map<?,?> raw))throw new IllegalArgumentException("Ожидался JSON-профиль.");
+            Map<String,Object> profile=new LinkedHashMap<>();
+            raw.forEach((key,value)->{if(key instanceof String name)profile.put(name,value);});
+            String id="live_"+uuid.toString().replace("-","");
+            ResourceLocation typeId=ResourceLocation.tryParse(String.valueOf(profile.getOrDefault("entity_type","")));
+            if(!id.equals(String.valueOf(profile.get("id"))) || typeId==null
+                    || !mob.getType().equals(ForgeRegistries.ENTITY_TYPES.getValue(typeId)))
+                throw new IllegalArgumentException("Профиль не соответствует выбранному мобу.");
+            TroopDefs staged=new TroopDefs();staged.addEntityProduct(profile);
+            TroopDefs.EntityProduct product=staged.entityProducts.get(id);
+            if(product==null || staged.validateEntityProducts().stream()
+                    .anyMatch(error->error.startsWith(id+":") && !error.equals(id+": не указана стоимость entity product")))
+                throw new IllegalArgumentException("Профиль не прошёл проверку полей, профессий или характеристик.");
+            Path root=dir(server),file=root.resolve("wf_troops_units.json");
+            Map<String,Object> document=new LinkedHashMap<>();
+            if(Files.exists(file)){
+                Object old=dev.worldforge.mod.Json.parse(Files.readString(file));
+                if(!(old instanceof Map<?,?> oldMap))throw new IllegalArgumentException("Файл профилей мира повреждён; исходник не изменён.");
+                oldMap.forEach((key,value)->{if(key instanceof String name)document.put(name,value);});
+            }
+            List<Object> products=new ArrayList<>();
+            if(document.get("entity_products") instanceof List<?> oldProducts)products.addAll(oldProducts);
+            int index=-1;
+            for(int i=0;i<products.size();i++)if(products.get(i) instanceof Map<?,?> map && id.equals(String.valueOf(map.get("id")))){index=i;break;}
+            if(index>=0)products.set(index,profile);else products.add(profile);
+            document.put("entity_products",products);Files.createDirectories(root);
+            AtomicFileBatch.commit(root,Map.of(file,dev.worldforge.mod.Json.write(document).getBytes(StandardCharsets.UTF_8)));
+            DEFS=load(file);
+            TroopDefs.EntityProduct saved=DEFS.entityProducts.get(id);
+            if(saved==null)throw new IllegalStateException("Профиль записан, но не загрузился.");
+            mob.getPersistentData().putString("wf_production_profile",id);mob.setPersistenceRequired();
+            if(ModList.get().isLoaded("wf_people") && ensureProductionCharacter(mob,saved)
+                    && applyProductionCharacterAttributes(mob))
+                dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(mob,saved.combatAttributes(),saved.abilities());
+            applyLiveMobProfile(mob,saved);
+            src.sendSuccess(()->Component.literal("Изменения применены к "+saved.name()
+                    +" · UUID сохранён · профиль восстановится после перезагрузки чанка."),true);
+            return 1;
+        }catch(Exception failure){
+            src.sendFailure(Component.literal("Изменения не применены: "+failure.getMessage()));
+            LOGGER.warn("wf_troops: live mob editor rejected update: {}",failure.toString());return 0;
+        }
+    }
+
+    private static void applyLiveMobAttributes(Mob mob,TroopDefs.EntityProduct product) {
+        if(mob==null || product==null || mob.level().isClientSide)return;
+        Map<String,String> aliases=Map.ofEntries(
+                Map.entry("max_health","minecraft:generic.max_health"),Map.entry("attack_damage","minecraft:generic.attack_damage"),
+                Map.entry("armor","minecraft:generic.armor"),Map.entry("armor_toughness","minecraft:generic.armor_toughness"),
+                Map.entry("movement_speed","minecraft:generic.movement_speed"),Map.entry("attack_speed","minecraft:generic.attack_speed"),
+                Map.entry("knockback_resistance","minecraft:generic.knockback_resistance"),Map.entry("follow_range","minecraft:generic.follow_range"),
+                Map.entry("flying_speed","minecraft:generic.flying_speed"),Map.entry("luck","minecraft:generic.luck"));
+        for(var entry:product.combatAttributes().entrySet()){
+            ResourceLocation attributeId=ResourceLocation.tryParse(aliases.getOrDefault(entry.getKey(),entry.getKey()));
+            var attribute=attributeId==null?null:ForgeRegistries.ATTRIBUTES.getValue(attributeId);
+            var instance=attribute==null?null:mob.getAttribute(attribute);
+            if(instance==null)continue;
+            instance.setBaseValue(Math.max(attribute.getMinValue(),Math.min(attribute.getMaxValue(),entry.getValue())));
+        }
+        mob.setHealth(Math.min(mob.getHealth(),mob.getMaxHealth()));
+    }
+
+    private static void applyLiveMobProfile(Mob mob,TroopDefs.EntityProduct product) {
+        if(mob==null || product==null || mob.level().isClientSide)return;
+        applyLiveMobAttributes(mob,product);
+        mob.getPersistentData().remove("wf_production_loadout_applied");
+        applyEntityProductLoadout(mob,product);
     }
 
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
@@ -6638,6 +6790,12 @@ public class TroopsMod {
                                                                 StringArgumentType.getString(ctx,"colony"),
                                                                 IntegerArgumentType.getInteger(ctx,"building"),
                                                                 StringArgumentType.getString(ctx,"product")))))))
+                        .then(Commands.literal("editmob")
+                                .then(Commands.argument("uuid",StringArgumentType.word())
+                                        .then(Commands.argument("payload",StringArgumentType.word())
+                                                .executes(ctx->applyLiveMobProfileCommand(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx,"uuid"),
+                                                        StringArgumentType.getString(ctx,"payload"))))))
                         .then(Commands.literal("entityprofile")
                                 .then(Commands.argument("payload", StringArgumentType.word())
                                         .executes(ctx -> createEntityProductionProfileCommand(ctx.getSource(),

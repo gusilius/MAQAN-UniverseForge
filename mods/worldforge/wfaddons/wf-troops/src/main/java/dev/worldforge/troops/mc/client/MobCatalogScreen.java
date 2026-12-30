@@ -15,6 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -239,12 +240,14 @@ public final class MobCatalogScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Роль: " + ROLES[roleIndex]), b -> {
             roleIndex = (roleIndex + 1) % ROLES.length; b.setMessage(Component.literal("Роль: " + ROLES[roleIndex]));
         }).bounds(x + 236, y + 148, 118, 20).build());
-        if (productionTypeConsumer == null) {
-            addRenderableWidget(Button.builder(Component.literal("РЕДАКТОР ПРОФИЛЯ"),
-                    b -> openSelectedInEditor()).bounds(x + 10, y + 244, 216, 24).build());
-            addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ И ВКЛЮЧИТЬ"),
-                    b -> create()).bounds(x + 236, y + 244, 118, 24).build());
-        } else {
+        if(productionTypeConsumer==null){
+            addRenderableWidget(Button.builder(Component.literal("ПРОФИЛЬ ТИПА"),
+                    b->openSelectedInEditor()).bounds(x+10,y+244,138,24).build());
+            addRenderableWidget(Button.builder(Component.literal("МОБ ПОД ПРИЦЕЛОМ"),
+                    b->editLookedAtMob()).bounds(x+154,y+244,138,24).build());
+            addRenderableWidget(Button.builder(Component.literal("СОЗДАТЬ"),
+                    b->create()).bounds(x+298,y+244,132,24).build());
+        }else{
             addRenderableWidget(Button.builder(Component.literal("ВЫБРАТЬ ЭТОТ MOB"),
                     b -> selectForProduction()).bounds(x + 236, y + 244, 118, 24).build());
         }
@@ -261,6 +264,20 @@ public final class MobCatalogScreen extends Screen {
         if (preview != null) preview.discard();
         preview = null;
         EntityProductEditorScreen.openForMobType(this, entityType);
+    }
+
+    private void editLookedAtMob(){
+        Minecraft minecraft=Minecraft.getInstance();
+        if(!(minecraft.hitResult instanceof EntityHitResult hit) || !(hit.getEntity() instanceof Mob mob)){
+            message="Наведитесь на живого моба в мире, затем нажмите ещё раз.";return;
+        }
+        if(minecraft.player==null || minecraft.player.distanceToSqr(mob)>144.0D){
+            message="Моб должен находиться в пределах 12 блоков.";return;
+        }
+        if(preview!=null)preview.discard();
+        preview=null;
+        TroopsMod.NET.sendToServer(new MobEditorRequestPacket(mob.getUUID().toString()));
+        message="Запрошена серверная карточка моба "+mob.getUUID().toString().substring(0,8);
     }
 
     private void selectForProduction() {
