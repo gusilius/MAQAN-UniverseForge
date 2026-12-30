@@ -704,8 +704,9 @@ public class TroopsMod {
                                 + "keeping its persisted identity and retrying on a later production pass",
                                 externalMob.getUUID());
                     } else {
-                        dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
-                                externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
+                        if (applyProductionCharacterAttributes(externalMob))
+                            dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
+                                    externalMob, productionProfile.combatAttributes(), productionProfile.abilities());
                     }
                 }
                 applyEntityProductLoadout(externalMob, productionProfile);
@@ -1050,6 +1051,22 @@ public class TroopsMod {
         data.putString("wf_character_global_id", created.globalId);
         return applyProductionCharacterProfile(created.globalId, product);
 
+    }
+
+    /** Projects the canonical personal sheet onto the same physical Mob without replacing its native AI. */
+    private static boolean applyProductionCharacterAttributes(Mob mob) {
+        if (mob == null || mob.level().isClientSide || !ModList.get().isLoaded("wf_people")) return false;
+        var authority = PeopleMod.authority();
+        String globalId = mob.getPersistentData().getString("wf_character_global_id");
+        var lease = authority == null || globalId.isBlank() ? null : authority.acquireGlobal(globalId);
+        if (lease == null) return false;
+        try {
+            if (!lease.get().alive || !globalId.equals(lease.get().globalId)) return false;
+            dev.worldforge.people.mc.MobCharacterAttributes.applyCanonicalCharacter(mob, lease.get());
+            return true;
+        } finally {
+            lease.close();
+        }
     }
 
     private static boolean applyProductionCharacterProfile(String globalId, TroopDefs.EntityProduct product) {
@@ -2629,6 +2646,12 @@ public class TroopsMod {
                         order.id(), mob.getUUID());
                 return false;
             }
+            if (!applyProductionCharacterAttributes(mob)) {
+                LOGGER.error("wf_troops: canonical Character attributes could not be projected for production {} / {}",
+                        order.id(), mob.getUUID());
+                return false;
+            }
+            // Explicit product values intentionally override only matching canonical base attributes.
             dev.worldforge.people.mc.MobCharacterAttributes.applyProductionCombatProfile(
                     mob, product.combatAttributes(), product.abilities());
         }
