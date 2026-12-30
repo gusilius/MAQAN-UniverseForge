@@ -1748,10 +1748,28 @@ public final class ExternalMobController {
             mob.getPersistentData().remove("wf_troops_movement_mode_status");
             BlockPos destination = BlockPos.containing(x, y, z);
             UUID targetId = target == null ? null : target.getUUID();
+            PathNavigation navigation = mob.getNavigation();
+            if (navigation == null) {
+                // Some third-party Mob implementations intentionally omit vanilla
+                // navigation. Give an installed capability adapter the first chance;
+                // otherwise fail closed instead of crashing the server tick.
+                if (ExternalMobProfileAdapterRegistry.navigate(mob, x, y, z, speed, target)) {
+                    lastNavigationTarget = destination.immutable();
+                    lastNavigationEntity = targetId;
+                    lastNavigationSpeed = speed;
+                    mob.getPersistentData().putString("wf_troops_movement_mode_status",
+                            "ADAPTER_NAVIGATION");
+                } else {
+                    stopCommandNavigation();
+                    mob.getPersistentData().putString("wf_troops_movement_mode_status",
+                            "UNSUPPORTED_NO_NATIVE_NAVIGATION");
+                }
+                return;
+            }
             if (destination.equals(lastNavigationTarget)
                     && java.util.Objects.equals(targetId, lastNavigationEntity)
                     && Math.abs(speed - lastNavigationSpeed) < 0.001
-                    && !mob.getNavigation().isDone()) return;
+                    && !navigation.isDone()) return;
 
             if (ExternalMobProfileAdapterRegistry.navigate(mob, x, y, z, speed, target)) {
                 lastNavigationTarget = destination.immutable();
@@ -1791,7 +1809,8 @@ public final class ExternalMobController {
         }
 
         private void stopCommandNavigation() {
-            if (!mob.getNavigation().isDone()) mob.getNavigation().stop();
+            PathNavigation navigation = mob.getNavigation();
+            if (navigation != null && !navigation.isDone()) navigation.stop();
             lastNavigationTarget = null;
             lastNavigationEntity = null;
             lastNavigationSpeed = Double.NaN;
@@ -1833,7 +1852,7 @@ public final class ExternalMobController {
                     CompoundTag feedback = mob.getPersistentData().getCompound(ROOT);
                     feedback.remove(MOVEMENT_FEEDBACK);
                     mob.getPersistentData().put(ROOT, feedback);
-                } else if (!navigation.isDone()) {
+                } else if (navigation != null && !navigation.isDone()) {
                     noProgressTicks++;
                 }
                 if (noProgressTicks >= 30 && recoveryCooldown == 0) {
