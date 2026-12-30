@@ -24,7 +24,7 @@ final class ModEntityNpcFactory {
     /** Applies an edited profile to an existing bound Mob; it never creates or replaces an Entity. */
     static int update(ServerPlayer player, String rawUuid, String rawName, String profession,
                       String role, String behavior, String rawAttributes, String rawAbilities,
-                      String rawSkills, String rawEquipment, String rawCombatStats) {
+                      String rawSkills, String rawEquipment, String rawCombatStats, String rawVisualProfile) {
         if (player == null || player.getServer() == null) return 0;
         dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         final java.util.UUID uuid;
@@ -95,6 +95,13 @@ final class ModEntityNpcFactory {
         }
         final java.util.Map<String, Double> combatStats = parseCombatStats(rawCombatStats, player);
         if (combatStats == null) return 0;
+        String visualProfile = rawVisualProfile == null ? "" : rawVisualProfile.trim();
+        if (visualProfile.length() > 96
+                || (!visualProfile.isBlank()
+                && net.minecraft.resources.ResourceLocation.tryParse(visualProfile) == null)) {
+            player.sendSystemMessage(Component.literal("Некорректный ID визуального профиля."));
+            return 0;
+        }
         java.util.Map<String, Integer> skills = new java.util.TreeMap<>();
         if (rawSkills != null && !rawSkills.isBlank() && !rawSkills.equalsIgnoreCase("none")) {
             for (String token : rawSkills.split(",", -1)) {
@@ -261,6 +268,8 @@ final class ModEntityNpcFactory {
             character.props.put("npc.role", cleanRole);
             character.props.put("npc.behavior_profile", cleanBehavior);
             character.props.put("npc.combat_stats", new java.util.TreeMap<>(combatStats));
+            if (visualProfile.isBlank()) character.props.remove("visual.model_profile");
+            else character.props.put("visual.model_profile", visualProfile);
             CharacterRegistry.recordCharacterMutation(character);
             MobCharacterAttributes.apply(mob, character);
             String abilityProjection = String.join(",", abilities);
