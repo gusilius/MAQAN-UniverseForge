@@ -117,9 +117,9 @@ final class ModEntityNpcFactory {
             player.sendSystemMessage(Component.literal("Некорректный ID визуального профиля."));
             return 0;
         }
-        final java.util.Map<String, String> animationMappings;
+        final java.util.Map<String, dev.worldforge.people.mc.client.NpcAnimationMapping.Playback> animationMappings;
         try {
-            animationMappings = dev.worldforge.people.mc.client.NpcAnimationMapping.parse(rawAnimationMapping);
+            animationMappings = dev.worldforge.people.mc.client.NpcAnimationMapping.parsePlayback(rawAnimationMapping);
         } catch (IllegalArgumentException invalid) {
             player.sendSystemMessage(Component.literal("Некорректная привязка анимаций: " + invalid.getMessage()));
             return 0;
@@ -305,7 +305,7 @@ final class ModEntityNpcFactory {
             character.props.put("npc.combat_stats", new java.util.TreeMap<>(combatStats));
             if (visualProfile.isBlank()) character.props.remove("visual.model_profile");
             else character.props.put("visual.model_profile", visualProfile);
-            String serializedAnimationMappings = dev.worldforge.people.mc.client.NpcAnimationMapping.serialize(animationMappings);
+            String serializedAnimationMappings = dev.worldforge.people.mc.client.NpcAnimationMapping.serializePlayback(animationMappings);
             if (serializedAnimationMappings.isBlank()) character.props.remove("visual.animation_mapping");
             else character.props.put("visual.animation_mapping", serializedAnimationMappings);
             CharacterRegistry.recordCharacterMutation(character);
