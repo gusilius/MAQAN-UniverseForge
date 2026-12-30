@@ -54,7 +54,7 @@ public final class NpcCreationScreen extends Screen {
     public NpcCreationScreen() { this(null); }
 
     private NpcCreationScreen(java.util.UUID editingEntityUuid) {
-        super(Component.literal(editingEntityUuid == null ? "Создание персонажа" : "Редактирование NPC"));
+        super(Component.literal(editingEntityUuid == null ? "Конструктор NPC" : "Настройка профиля NPC"));
         this.editingEntityUuid = editingEntityUuid;
         profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
         professions.add("none");
@@ -517,7 +517,7 @@ public final class NpcCreationScreen extends Screen {
         int left = width / 2 - 178, top = Math.max(8, height / 2 - 205);
         g.fill(left, top, left + 356, top + 404, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
-        g.drawString(font, editingEntityUuid == null ? "СОЗДАНИЕ NPC · ПОЛНОРАЗМЕРНЫЙ ПРОСМОТР"
+        g.drawString(font, editingEntityUuid == null ? "КОНСТРУКТОР NPC · ПРОСМОТР МОДЕЛИ"
                 : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
         g.drawString(font, "ИМЯ", left + 12, top + 24, 0xFFB9C7D8);
         g.drawString(font, "МОДЕЛЬ", left + 12, top + 57, 0xFFB9C7D8);
