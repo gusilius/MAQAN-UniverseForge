@@ -320,6 +320,37 @@ public final class PopulationSimulation {
         return value instanceof Number n ? Math.max(0, n.longValue()) : 0;
     }
 
+    private static final String PROFESSION_PRACTICE = "population.profession_practice";
+
+    /** Counts completed, profession-owned physical actions; duplicate calls should be avoided by the work-order owner. */
+    public static int professionPracticeCount(Character character, String professionId, String actionId) {
+        String profession = normalizeId(professionId, "profession");
+        String action = normalizeId(actionId, "action");
+        Object value = readMapProp(character, PROFESSION_PRACTICE).get(profession + ":" + action);
+        return value instanceof Number number ? Math.max(0, number.intValue()) : 0;
+    }
+
+    /** Records one completed practical action on the canonical character profile and WAL mutation stream. */
+    public static int recordProfessionPractice(Character character, String professionId, String actionId) {
+        requireAlive(character);
+        String profession = normalizeId(professionId, "profession");
+        String action = normalizeId(actionId, "action");
+        if (!profession.equals(profession(character)))
+            throw new IllegalStateException("Practical work must match the character's current profession");
+        try (CharacterRegistry.MutationBatch ignored = CharacterRegistry.beginMutationBatch()) {
+            Map<String, Object> practice = mapProp(character, PROFESSION_PRACTICE);
+            String key = profession + ":" + action;
+            Object raw = practice.get(key);
+            int previous = raw instanceof Number number ? Math.max(0, number.intValue()) : 0;
+            int next = previous == Integer.MAX_VALUE ? previous : previous + 1;
+            if (next != previous) {
+                practice.put(key, next);
+                CharacterRegistry.recordCharacterMutation(character);
+            }
+            return next;
+        }
+    }
+
     public static void setTrainingXp(Character character, String skillId, long xp) {
         try (CharacterRegistry.MutationBatch ignored = CharacterRegistry.beginMutationBatch()) {
             setTrainingXpBatched(character, skillId, xp);
