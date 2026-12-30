@@ -223,13 +223,35 @@ public class WFWorker extends PathfinderMob {
                 if (!mentor.alive || !professionId().equals(dev.worldforge.people.PopulationSimulation.profession(mentor))
                         || !definition.canPerform(mentor, action)) continue;
                 int rank = CharacterStats.skillRank(mentor, definition.primarySkill);
-                if (rank < definition.expertRank || rank <= bestRank) continue;
+                if (rank < definition.expertRank || rank <= CharacterStats.skillRank(apprentice, definition.primarySkill)
+                        || rank <= bestRank) continue;
+                int capacity = definition.mentorshipCapacity(mentor);
+                if (capacity <= 0) continue;
+                int activeStudents = 0;
+                for (WFWorker studentWorker : server.getEntitiesOfClass(WFWorker.class,
+                        candidate.getBoundingBox().inflate(8.0D),
+                        student -> student != candidate && colonyId.equals(student.colonyId)
+                                && professionId().equals(student.professionId()) && student.isAlive())) {
+                    if (!studentWorker.retainCanonicalCharacter()) continue;
+                    CharacterAccessService.Lease studentLease = studentWorker.canonicalCharacterLease;
+                    if (studentLease == null || studentLease.isClosed()) continue;
+                    Character student = studentLease.get();
+                    Object assignedMentor = student.props.get("profession.mentorship.mentor_id");
+                    Object studentCooldown = student.props.get("profession.mentorship.next_game_time");
+                    long cooldown = studentCooldown instanceof Number number ? Math.max(0L, number.longValue()) : 0L;
+                    if (mentor.id.equals(assignedMentor) && cooldown > now
+                            && student.alive && definition.mentorshipStage(student).equals("apprentice"))
+                        activeStudents++;
+                }
+                if (activeStudents >= capacity) continue;
                 bestRank = rank;
                 bestMentor = candidate;
             }
             if (bestMentor == null) return;
             Character mentor = bestMentor.canonicalCharacterLease.get();
             definition.mentorApprentice(mentor, apprentice, action, 5L);
+            apprentice.props.put("profession.mentorship.mentor_id", mentor.id);
+            apprentice.props.put("profession.mentorship.stage", definition.mentorshipStage(apprentice));
             apprentice.props.put("profession.mentorship.next_game_time", now + 2400L);
             apprenticeLease.markDirty();
         } catch (RuntimeException ignored) {
