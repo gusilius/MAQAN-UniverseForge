@@ -51,6 +51,33 @@ public final class NpcAnimationController {
         return null;
     }
 
+
+    /**
+     * Resolve a semantic state's configured GLB clip length in game ticks, including playback speed.
+     * Unknown/non-GLB providers use the state machine's conservative fallback duration.
+     */
+    public static int durationTicks(String modelId, String semanticState, String rawMappings) {
+        if (modelId == null || modelId.isBlank()) return 0;
+        NpcModelCatalog.Definition definition = NpcModelCatalog.find(modelId).orElse(null);
+        GlbModelLoader.Model model = NpcModelCatalog.decoded(modelId).orElse(null);
+        if (model == null) return 0;
+        NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
+                semanticState, rawMappings).orElseGet(() -> new NpcAnimationMapping.Playback(
+                semanticState == null || semanticState.isBlank() ? "idle" : semanticState,
+                1.0F, NpcAnimationMapping.defaultLoop(semanticState),
+                NpcAnimationMapping.priority(semanticState)));
+        String clipName = resolveClip(definition, model, playback.clip());
+        if (clipName == null) clipName = playback.clip();
+        for (GlbModelLoader.Animation animation : model.animations()) {
+            if (!animation.name().equals(clipName)) continue;
+            float duration = GlbAnimationSampler.duration(animation);
+            if (!Float.isFinite(duration) || duration <= 0.0F) return 0;
+            return Math.max(1, Math.min(1200,
+                    (int) Math.ceil(duration / playback.speed() * 20.0F)));
+        }
+        return 0;
+    }
+
     private static boolean hasClip(GlbModelLoader.Model model, String clip) {
         return clip != null && model.animations().stream().anyMatch(a -> a.name().equals(clip));
     }
