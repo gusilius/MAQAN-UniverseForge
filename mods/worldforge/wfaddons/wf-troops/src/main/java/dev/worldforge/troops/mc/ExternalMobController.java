@@ -1671,6 +1671,23 @@ public final class ExternalMobController {
          * against a native target, but only while it is already inside weapon reach.
          * This prevents a native melee goal from turning a hold/guard order into pursuit.
          */
+        private void sanitizeNativeDefensiveTarget(Squads.Order active) {
+            if (active == null || !isDefensiveOrder(active.kind())) return;
+            LivingEntity current = mob.getTarget();
+            if (current == null) return;
+            boolean allied = current.isAlliedTo(mob);
+            boolean hostile = hostileToCharacter(mob, current);
+            if (shouldClearNativeDefensiveTarget(allied, hostile)) mob.setTarget(null);
+        }
+
+        static boolean isDefensiveOrder(Squads.Kind kind) {
+            return kind == Squads.Kind.HOLD || kind == Squads.Kind.GUARD || kind == Squads.Kind.FOLLOW;
+        }
+
+        static boolean shouldClearNativeDefensiveTarget(boolean allied, boolean hostile) {
+            return allied || !hostile;
+        }
+
         private boolean nativeCombatInReach() {
             if (order == null || "passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))
                     || !hasNativeCombatGoal(mob)) return false;
@@ -1844,6 +1861,7 @@ public final class ExternalMobController {
 
         @Override public void tick() {
             Squads.Order active = order;
+            sanitizeNativeDefensiveTarget(active);
             PathNavigation navigation = mob.getNavigation();
             if (isParryStunned(mob)) {
                 stopCommandNavigation();

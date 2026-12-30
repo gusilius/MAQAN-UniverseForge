@@ -78,4 +78,16 @@ final class ExternalMobAdapterSpiTest {
                 0.0D, 0.0D, 8.0D, 9.0D, 0.0D, 2.0D, 1.0D));
     }
 
+    @Test
+    void defensiveOrdersOnlyKeepHostileNonAlliedNativeTargets() {
+        assertTrue(ExternalMobController.CommandGoal.isDefensiveOrder(Squads.Kind.HOLD));
+        assertTrue(ExternalMobController.CommandGoal.isDefensiveOrder(Squads.Kind.GUARD));
+        assertTrue(ExternalMobController.CommandGoal.isDefensiveOrder(Squads.Kind.FOLLOW));
+        assertFalse(ExternalMobController.CommandGoal.isDefensiveOrder(Squads.Kind.ATTACK));
+        assertFalse(ExternalMobController.CommandGoal.isDefensiveOrder(Squads.Kind.MOVE));
+        assertTrue(ExternalMobController.CommandGoal.shouldClearNativeDefensiveTarget(true, true));
+        assertTrue(ExternalMobController.CommandGoal.shouldClearNativeDefensiveTarget(false, false));
+        assertFalse(ExternalMobController.CommandGoal.shouldClearNativeDefensiveTarget(false, true));
+    }
+
 }
