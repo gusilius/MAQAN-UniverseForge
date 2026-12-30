@@ -1,0 +1,75 @@
+package dev.worldforge.people.mc.client;
+
+import dev.worldforge.people.mc.PeopleMod;
+import net.minecraft.resources.ResourceLocation;
+
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Client-side registry of mod-owned GeckoLib model providers. */
+public final class GeckoLibModelProviderRegistry {
+    private static final Map<ResourceLocation, GeckoLibModelProvider> PROVIDERS = new LinkedHashMap<>();
+
+    private GeckoLibModelProviderRegistry() {}
+
+    public static synchronized boolean register(GeckoLibModelProvider provider) {
+        if (provider == null || provider.id() == null) return false;
+        GeckoLibModelProvider existing = PROVIDERS.get(provider.id());
+        if (existing == provider) return true;
+        if (existing != null) {
+            PeopleMod.LOGGER.warn("Duplicate GeckoLib model provider id {}; keeping existing provider",
+                    provider.id());
+            return false;
+        }
+        PROVIDERS.put(provider.id(), provider);
+        return true;
+    }
+
+    public static synchronized List<GeckoLibModelProvider> matching(ResourceLocation visualId) {
+        if (visualId == null) return List.of();
+        return PROVIDERS.values().stream()
+                .filter(provider -> {
+                    try { return provider.supports(visualId); }
+                    catch (RuntimeException | LinkageError failure) { return false; }
+                })
+                .sorted(Comparator.comparing(provider -> provider.id().toString()))
+                .toList();
+    }
+
+    public static boolean canRender(ResourceLocation visualId) {
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (provider.isReady()) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} readiness check failed: {}",
+                        provider.id(), failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
+    public static boolean render(WFNpc npc, ResourceLocation visualId,
+                                 com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                 net.minecraft.client.renderer.MultiBufferSource buffer,
+                                 float netHeadYaw, int packedLight,
+                                 String animationState, float animationSeconds) {
+        for (GeckoLibModelProvider provider : matching(visualId)) {
+            try {
+                if (provider.isReady() && provider.render(npc, visualId, poseStack, buffer,
+                        netHeadYaw, packedLight, animationState, animationSeconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                PeopleMod.LOGGER.warn("GeckoLib provider {} failed rendering {}: {}",
+                        provider.id(), visualId, failure.getClass().getSimpleName());
+            }
+        }
+        return false;
+    }
+
+    public static List<GeckoLibModelProvider> snapshot() {
+        synchronized (GeckoLibModelProviderRegistry.class) {
+            return List.copyOf(PROVIDERS.values());
+        }
+    }
+}
