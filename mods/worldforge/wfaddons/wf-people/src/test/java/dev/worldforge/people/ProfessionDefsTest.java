@@ -125,18 +125,42 @@ final class ProfessionDefsTest {
         CharacterStats.trainSkill(mentor, "craftsmanship", 1000L);
         assertEquals(1.12D, smith.masteryWorkRate(mentor), 0.0001D);
 
-        assertEquals(0, smith.mentorApprentice(mentor, apprentice, "forge_metal", 25L));
+        assertEquals(0, smith.mentorApprentice(mentor, apprentice, "forge_metal", "craftsmanship", 25L));
         assertEquals(25L, PopulationSimulation.trainingXp(apprentice, "craftsmanship"));
         for (int i = 0; i < 3; i++)
             smith.mentorApprentice(mentor, apprentice, "forge_metal", 25L);
         assertEquals(1, CharacterStats.skillRank(apprentice, "craftsmanship"));
         assertThrows(IllegalArgumentException.class,
-                () -> smith.mentorApprentice(mentor, apprentice, "forge_metal", 26L));
+                () -> smith.mentorApprentice(mentor, apprentice, "forge_metal", "craftsmanship", 26L));
         assertThrows(IllegalStateException.class,
-                () -> smith.mentorApprentice(apprentice, mentor, "forge_metal", 10L));
+                () -> smith.mentorApprentice(apprentice, mentor, "forge_metal", "craftsmanship", 10L));
     }
 
 
+
+    @Test
+    void buildsOrderedProfessionCurriculumAndRejectsUnknownSkills() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"field_medic","name":"Field Medic","primary_skill":"medicine",
+                 "required_skills":{"medicine":2,"survival":1},
+                 "training_skills":["medicine","survival"],
+                 "work_actions":["treat_wounded"],"expert_rank":10}
+                """);
+        ProfessionDef medic = definitions.get("field_medic");
+        assertEquals(java.util.List.of("medicine", "survival"), medic.trainingSkills);
+        Character mentor = new Character("medic-mentor", "Mentor");
+        Character apprentice = new Character("medic-apprentice", "Apprentice");
+        CharacterStats.trainSkill(mentor, "medicine", 2000L);
+        CharacterStats.trainSkill(mentor, "survival", 2000L);
+        assertEquals("medicine", medic.mentorshipSkill(mentor, apprentice));
+        CharacterStats.trainSkill(apprentice, "medicine", 2000L);
+        assertEquals("survival", medic.mentorshipSkill(mentor, apprentice));
+        assertThrows(IllegalArgumentException.class, () -> definitions.add("""
+                {"id":"bad_curriculum","name":"Bad","primary_skill":"medicine",
+                 "training_skills":["not_a_real_skill"],"work_actions":["treat_wounded"]}
+                """));
+    }
 
     @Test
     void workplaceMentorshipCapacityUsesExistingBuildingStaffSlots() {
