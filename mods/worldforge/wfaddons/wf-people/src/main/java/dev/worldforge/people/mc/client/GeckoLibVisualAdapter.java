@@ -4,9 +4,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.fml.ModList;
 
 /**
- * Optional GeckoLib capability descriptor and extension point.
- * GeckoLib is not linked from common signatures; an addon may register a concrete renderer
- * provider through NpcVisualAdapterRegistry when its API is present.
+ * GeckoLib capability descriptor. Model IDs remain in their owning mod namespaces;
+ * actual rendering is supplied by registered GeckoLibModelProvider implementations.
  */
 public final class GeckoLibVisualAdapter implements NpcVisualAdapter {
     private static final ResourceLocation ID =
@@ -14,9 +13,11 @@ public final class GeckoLibVisualAdapter implements NpcVisualAdapter {
 
     @Override public ResourceLocation id() { return ID; }
     @Override public String displayName() { return "GeckoLib · optional provider"; }
+
     @Override public boolean supports(ResourceLocation visualId) {
-        return visualId != null && visualId.getNamespace().equals("geckolib");
+        return visualId != null && GeckoLibModelProviderRegistry.matching(visualId).size() > 0;
     }
+
     @Override public boolean isAvailable() {
         if (!ModList.get().isLoaded("geckolib")) return false;
         try {
@@ -27,12 +28,30 @@ public final class GeckoLibVisualAdapter implements NpcVisualAdapter {
             return false;
         }
     }
-    @Override public String integrationStatus() {
-        return isAvailable()
-                ? "API обнаружен: для конкретной модели требуется зарегистрированный GeckoLib provider"
-                : "GeckoLib отсутствует или его renderer API недоступен; зависимость не обязательна";
+
+    @Override public boolean canRenderInWorld(ResourceLocation visualId) {
+        return isAvailable() && GeckoLibModelProviderRegistry.canRender(visualId);
     }
+
+    @Override public boolean renderEntity(dev.worldforge.people.mc.WFNpc npc,
+                                          ResourceLocation visualId,
+                                          com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                          net.minecraft.client.renderer.MultiBufferSource buffer,
+                                          float netHeadYaw, int packedLight,
+                                          String animationState, float animationSeconds) {
+        return isAvailable() && GeckoLibModelProviderRegistry.render(npc, visualId, poseStack,
+                buffer, netHeadYaw, packedLight, animationState, animationSeconds);
+    }
+
+    @Override public String integrationStatus() {
+        if (!ModList.get().isLoaded("geckolib"))
+            return "GeckoLib отсутствует; обычные модели и renderer остаются доступны";
+        return "GeckoLib API " + (GeckoLibModelProviderRegistry.snapshot().isEmpty()
+                ? "обнаружен, но модовые providers ещё не зарегистрированы"
+                : "обнаружен; providers: " + GeckoLibModelProviderRegistry.snapshot().size());
+    }
+
     @Override public String capabilitySummary() {
-        return "Точка расширения для GeoModel, GeoRenderer и animation controllers. Универсальный GeoEntity не навязывается WFNpc.";
+        return "Модовые GeoModel/GeoRenderer подключаются через GeckoLibModelProvider; идентификаторы сохраняют namespace исходного мода.";
     }
 }
