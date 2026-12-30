@@ -8,7 +8,7 @@ import java.util.*;
  */
 public record CharacterProfileSnapshot(String entityUuid, String globalId, String name,
                                        String profession, String culture, List<String> traits, int age, String entityType,
-                                       String visualProfile, String role, String behaviorProfile, int level,
+                                       String visualProfile, String animationMapping, String role, String behaviorProfile, int level,
                                        Map<String, Integer> attributes, Map<String, Integer> skills,
                                        List<Ability> abilities, Map<String, Equipment> equipment, Map<String, Double> combatStats) {
     public record Ability(String id, String name, String category, String effect) { }
@@ -25,6 +25,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         age = Math.max(1, Math.min(120, age));
         entityType = clean(entityType, 128);
         visualProfile = clean(visualProfile, 96);
+        animationMapping = clean(animationMapping, 512);
         role = clean(role, 32);
         behaviorProfile = clean(behaviorProfile, 32);
         level = Math.max(1, Math.min(1000, level));
@@ -64,6 +65,8 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         Object visual = character.props.get("visual.model_profile");
         // Keep a stable string even when the resource pack/mod that supplied it is absent.
         String visualProfile = visual instanceof String value ? value : "";
+        Object animationValue = character.props.get("visual.animation_mapping");
+        String animationMapping = animationValue instanceof String value ? value : "";
         Map<String, Double> combatStats = new TreeMap<>(dev.worldforge.people.mc.MobCharacterAttributes.combatProfile(character));
         if (mob != null) {
             var attributesView = mob.getAttributes();
@@ -97,7 +100,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         int age = Math.max(1, Math.min(120, dev.worldforge.people.mc.PeopleMod.YEAR - character.birthYear));
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
                 PopulationSimulation.profession(character), character.culture, new ArrayList<>(character.traits),
-                age, entityType, visualProfile,
+                age, entityType, visualProfile, animationMapping,
                 String.valueOf(character.props.getOrDefault("npc.role", "general")),
                 String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
                 CharacterDevelopment.level(character), attributes, skills, abilities, equipment, combatStats);
@@ -116,6 +119,7 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         root.put("age", age);
         root.put("entityType", entityType);
         root.put("visualProfile", visualProfile);
+        root.put("animationMapping", animationMapping);
         root.put("role", role);
         root.put("behaviorProfile", behaviorProfile);
         root.put("level", level);
