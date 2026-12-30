@@ -26,9 +26,16 @@ public final class NpcAnimationStateMachine {
     private long enteredAtTick;
     private boolean previousAttackSignal;
     private boolean terminal;
+    private int activeOneShotDuration = ATTACK_MIN_TICKS;
 
     public Frame update(long gameTick, boolean dead, boolean hurt, boolean attack,
                         boolean working, double horizontalSpeedSqr) {
+        return update(gameTick, dead, hurt, attack, working, horizontalSpeedSqr, 0, 0);
+    }
+
+    public Frame update(long gameTick, boolean dead, boolean hurt, boolean attack,
+                        boolean working, double horizontalSpeedSqr,
+                        int attackDurationTicks, int hurtDurationTicks) {
         boolean attackStarted = attack && !previousAttackSignal;
         previousAttackSignal = attack;
 
@@ -41,16 +48,18 @@ public final class NpcAnimationStateMachine {
 
         if (hurt) {
             transition(State.HURT, gameTick);
+            activeOneShotDuration = Math.max(HURT_MIN_TICKS, Math.min(1200, hurtDurationTicks));
             return frame(gameTick);
         }
-        if (state == State.HURT && elapsed(gameTick) < HURT_MIN_TICKS)
+        if (state == State.HURT && elapsed(gameTick) < activeOneShotDuration)
             return frame(gameTick);
 
         if (attackStarted) {
             transition(State.ATTACK, gameTick);
+            activeOneShotDuration = Math.max(ATTACK_MIN_TICKS, Math.min(1200, attackDurationTicks));
             return frame(gameTick);
         }
-        if (state == State.ATTACK && elapsed(gameTick) < ATTACK_MIN_TICKS)
+        if (state == State.ATTACK && elapsed(gameTick) < activeOneShotDuration)
             return frame(gameTick);
 
         State locomotion = working ? State.WORK
