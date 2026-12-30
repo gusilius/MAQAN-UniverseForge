@@ -2138,12 +2138,14 @@ public final class ExternalMobController {
         if (mob == null) return false;
         if (mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
                 || ExternalMobProfileAdapterRegistry.supportsNativeCombat(mob)) return true;
+        // Avoid treating target-scanning, avoidance and animation goals as combat
+        // execution merely because their class name contains "attack".
         for (var wrapped : mob.goalSelector.getAvailableGoals()) {
-            for (Class<?> type = wrapped.getGoal().getClass(); type != null; type = type.getSuperclass()) {
-                String name = type.getSimpleName().toLowerCase(java.util.Locale.ROOT);
-                if (name.contains("attack") || name.contains("melee") || name.contains("ranged")
-                        || name.contains("bite") || name.contains("strike") || name.contains("breath")
-                        || name.contains("combat") || name.contains("shoot") || name.contains("spell")) return true;
+            Goal goal = wrapped.getGoal();
+            if (goal == null || goal.getFlags().isEmpty()) continue;
+            if (!goal.getFlags().contains(Goal.Flag.MOVE) && !goal.getFlags().contains(Goal.Flag.LOOK)) continue;
+            for (Class<?> type = goal.getClass(); type != null; type = type.getSuperclass()) {
+                if (isRecognizedNativeCombatGoalName(type.getSimpleName())) return true;
             }
         }
         for (CombatAdapter adapter : COMBAT_ADAPTERS) {
@@ -2156,6 +2158,17 @@ public final class ExternalMobController {
             }
         }
         return false;
+    }
+
+    /** Narrow fallback for vanilla and common mod combat execution goal names. */
+    static boolean isRecognizedNativeCombatGoalName(String simpleName) {
+        if (simpleName == null || simpleName.isBlank()) return false;
+        return switch (simpleName.toLowerCase(java.util.Locale.ROOT)) {
+            case "meleeattackgoal", "rangedbowattackgoal", "crossbowattackgoal", "rangedattackgoal",
+                    "spellattackgoal", "spellcastinggoal", "magicattackgoal", "breathattackgoal",
+                    "dragonattackgoal", "biteattackgoal", "strikeattackgoal", "shootgoal" -> true;
+            default -> false;
+        };
     }
 
     private static boolean isControlled(Mob mob) {

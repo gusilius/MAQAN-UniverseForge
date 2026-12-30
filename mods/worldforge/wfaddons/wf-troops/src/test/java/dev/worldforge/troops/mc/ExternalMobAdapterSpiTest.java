@@ -57,4 +57,15 @@ final class ExternalMobAdapterSpiTest {
         assertTrue(ExternalMobProfileAdapterRegistry.availableAdapters(null).isEmpty());
         assertTrue(ExternalMobProfileAdapterRegistry.detectCapabilities(null, Map.of()).isEmpty());
     }
+    @Test
+    void nativeCombatDetectionDoesNotTreatUnrelatedAttackNamedGoalsAsCombat() {
+        assertTrue(ExternalMobController.isRecognizedNativeCombatGoalName("MeleeAttackGoal"));
+        assertTrue(ExternalMobController.isRecognizedNativeCombatGoalName("RangedBowAttackGoal"));
+        assertTrue(ExternalMobController.isRecognizedNativeCombatGoalName("SpellAttackGoal"));
+        assertFalse(ExternalMobController.isRecognizedNativeCombatGoalName("AvoidAttackGoal"));
+        assertFalse(ExternalMobController.isRecognizedNativeCombatGoalName("NearestAttackableTargetGoal"));
+        assertFalse(ExternalMobController.isRecognizedNativeCombatGoalName("AttackAnimationGoal"));
+        assertFalse(ExternalMobController.isRecognizedNativeCombatGoalName(null));
+    }
+
 }
