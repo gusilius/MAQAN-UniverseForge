@@ -7,7 +7,8 @@ import java.util.*;
  * and can be refreshed without constructing, replacing or registering a Minecraft entity.
  */
 public record CharacterProfileSnapshot(String entityUuid, String globalId, String name,
-                                       String profession, String visualProfile, String role, String behaviorProfile, int level,
+                                       String profession, String culture, List<String> traits, int age, String entityType,
+                                       String visualProfile, String role, String behaviorProfile, int level,
                                        Map<String, Integer> attributes, Map<String, Integer> skills,
                                        List<Ability> abilities, Map<String, Equipment> equipment, Map<String, Double> combatStats) {
     public record Ability(String id, String name, String category, String effect) { }
@@ -18,6 +19,11 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         globalId = clean(globalId, 192);
         name = clean(name, 96);
         profession = clean(profession, 96);
+        culture = clean(culture, 48);
+        traits = traits == null ? List.of() : traits.stream().filter(Objects::nonNull)
+                .map(value -> clean(value, 64)).filter(value -> !value.isBlank()).distinct().limit(64).toList();
+        age = Math.max(1, Math.min(120, age));
+        entityType = clean(entityType, 128);
         visualProfile = clean(visualProfile, 96);
         role = clean(role, 32);
         behaviorProfile = clean(behaviorProfile, 32);
@@ -85,8 +91,13 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
             combatStats.put("mana_regen_live", nbt.getDouble("wf_people_mana_regen"));
             combatStats.put("stamina_regen_live", nbt.getDouble("wf_people_stamina_regen"));
         }
+        String entityType = mob == null ? String.valueOf(character.props.getOrDefault("npc.entity_type", ""))
+                : String.valueOf(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(mob.getType()));
+        if ("null".equals(entityType)) entityType = "";
+        int age = Math.max(1, Math.min(120, dev.worldforge.people.mc.PeopleMod.YEAR - character.birthYear));
         return new CharacterProfileSnapshot(entityUuid, character.globalId, character.name,
-                PopulationSimulation.profession(character), visualProfile,
+                PopulationSimulation.profession(character), character.culture, new ArrayList<>(character.traits),
+                age, entityType, visualProfile,
                 String.valueOf(character.props.getOrDefault("npc.role", "general")),
                 String.valueOf(character.props.getOrDefault("npc.behavior_profile", "balanced")),
                 CharacterDevelopment.level(character), attributes, skills, abilities, equipment, combatStats);
@@ -100,6 +111,10 @@ public record CharacterProfileSnapshot(String entityUuid, String globalId, Strin
         root.put("globalId", globalId);
         root.put("name", name);
         root.put("profession", profession);
+        root.put("culture", culture);
+        root.put("traits", traits);
+        root.put("age", age);
+        root.put("entityType", entityType);
         root.put("visualProfile", visualProfile);
         root.put("role", role);
         root.put("behaviorProfile", behaviorProfile);

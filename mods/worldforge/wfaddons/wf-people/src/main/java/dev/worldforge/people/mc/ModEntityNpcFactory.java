@@ -23,8 +23,9 @@ final class ModEntityNpcFactory {
 
     /** Applies an edited profile to an existing bound Mob; it never creates or replaces an Entity. */
     static int update(ServerPlayer player, String rawUuid, String rawName, String profession,
-                      String role, String behavior, String rawAttributes, String rawAbilities,
-                      String rawSkills, String rawEquipment, String rawCombatStats, String rawVisualProfile) {
+                      String role, String behavior, String rawCulture, String rawTraits, int requestedAge,
+                      String rawAttributes, String rawAbilities, String rawSkills,
+                      String rawEquipment, String rawCombatStats, String rawVisualProfile) {
         if (player == null || player.getServer() == null) return 0;
         dev.worldforge.people.mc.ExternalAbilityBridge.discover();
         final java.util.UUID uuid;
@@ -58,7 +59,21 @@ final class ModEntityNpcFactory {
         String cleanProfession = profession == null ? "none" : profession.trim().toLowerCase(java.util.Locale.ROOT);
         String cleanRole = role == null ? "" : role.trim().toLowerCase(java.util.Locale.ROOT);
         String cleanBehavior = behavior == null ? "" : behavior.trim().toLowerCase(java.util.Locale.ROOT);
-        if (cleanName.isBlank() || cleanName.length() > 64
+        String cleanCulture = rawCulture == null || rawCulture.isBlank() ? "none" : rawCulture.trim();
+        String cleanTraits = rawTraits == null || rawTraits.isBlank() ? "none" : rawTraits.trim();
+        java.util.Set<String> parsedTraits = new java.util.TreeSet<>();
+        if (!cleanTraits.equalsIgnoreCase("none")) {
+            for (String token : cleanTraits.split(",", -1)) {
+                String trait = token.trim();
+                if (!trait.matches("[a-zA-Z0-9_.:-]{1,64}") || !parsedTraits.add(trait) || parsedTraits.size() > 64) {
+                    player.sendSystemMessage(Component.literal("Некорректная, повторяющаяся или слишком длинная черта: " + trait));
+                    return 0;
+                }
+            }
+        }
+        if (requestedAge < 1 || requestedAge > 120
+                || !cleanCulture.matches("none|[a-zA-Z0-9_.-]{1,48}")
+                || cleanName.isBlank() || cleanName.length() > 64
                 || (!cleanProfession.equals("none") && PeopleMod.PROFESSIONS.get(cleanProfession) == null)
                 || !cleanRole.matches("[a-z0-9_.-]{1,32}")
                 || !java.util.Set.of("balanced", "aggressive", "defensive", "passive").contains(cleanBehavior)) {
@@ -221,6 +236,9 @@ final class ModEntityNpcFactory {
         java.util.Map<String, Object> rollbackProps = null;
         String rollbackAbilityProjection = null;
         String rollbackExternalAbilityProjection = null;
+        String rollbackCulture = null;
+        java.util.Set<String> rollbackTraits = null;
+        int rollbackBirthYear = 0;
         boolean durableProfileCommitted = false;
         try (var lease = authority.acquireGlobal(globalId)) {
             if (lease == null || !lease.get().alive) {
@@ -239,15 +257,25 @@ final class ModEntityNpcFactory {
             // Keep an in-memory rollback image until the forced WAL receipt is confirmed.
             // Character props are replaced, not mutated in-place, by the profile setters below.
             String previousName = character.name;
+            String previousCulture = character.culture;
+            java.util.Set<String> previousTraits = new java.util.TreeSet<>(character.traits);
+            int previousBirthYear = character.birthYear;
             java.util.Map<String, Object> previousProps = deepCopyProperties(character.props);
             String previousAbilityProjection = mob.getPersistentData().getString("wf_people_character_abilities");
             String previousExternalAbilityProjection = mob.getPersistentData().getString("wf_people_external_abilities");
             rollbackCharacter = character;
             rollbackName = previousName;
+            rollbackCulture = previousCulture;
+            rollbackTraits = previousTraits;
+            rollbackBirthYear = previousBirthYear;
             rollbackProps = previousProps;
             rollbackAbilityProjection = previousAbilityProjection;
             rollbackExternalAbilityProjection = previousExternalAbilityProjection;
             character.name = cleanName;
+            character.culture = cleanCulture.equalsIgnoreCase("none") ? "" : cleanCulture;
+            character.traits.clear();
+            character.traits.addAll(parsedTraits);
+            character.birthYear = PeopleMod.YEAR - requestedAge;
             for (int i = 0; i < stats.length; i++)
                 character.props.put("stat." + dev.worldforge.people.CharacterStats.ATTRS[i], stats[i]);
             for (var skill : dev.worldforge.people.CharacterStats.allSkills())
@@ -277,6 +305,10 @@ final class ModEntityNpcFactory {
             mob.getPersistentData().putString("wf_people_external_abilities", abilityProjection);
             if (!PeopleMod.persistCharacter(character, player.getServer())) {
                 character.name = previousName;
+                character.culture = previousCulture;
+                character.traits.clear();
+                character.traits.addAll(previousTraits);
+                character.birthYear = previousBirthYear;
                 character.props.clear();
                 character.props.putAll(deepCopyProperties(previousProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", previousAbilityProjection);
@@ -306,6 +338,10 @@ final class ModEntityNpcFactory {
             // and its live Mob projection. Once WAL is durable, never roll memory back behind it.
             if (!durableProfileCommitted && rollbackCharacter != null && rollbackProps != null) {
                 rollbackCharacter.name = rollbackName;
+                rollbackCharacter.culture = rollbackCulture;
+                rollbackCharacter.traits.clear();
+                if (rollbackTraits != null) rollbackCharacter.traits.addAll(rollbackTraits);
+                rollbackCharacter.birthYear = rollbackBirthYear;
                 rollbackCharacter.props.clear();
                 rollbackCharacter.props.putAll(deepCopyProperties(rollbackProps));
                 mob.getPersistentData().putString("wf_people_character_abilities", rollbackAbilityProjection);

@@ -38,6 +38,9 @@ public final class NpcCreationScreen extends Screen {
     private EditBox skills;
     private EditBox equipment;
     private EditBox combatStats;
+    private EditBox culture;
+    private EditBox traits;
+    private EditBox age;
     private EditBox templateId;
     private EditBox entitySearch;
     private String entityNamespace = "all";
@@ -190,48 +193,54 @@ public final class NpcCreationScreen extends Screen {
             mobPreview = null;
             b.setMessage(Component.literal("Мод: " + entityNamespace));
         }).bounds(left + 208, top + 194, 136, 18).build());
-        attributes = new EditBox(font, left + 12, top + 226, 190, 18, Component.literal("Характеристики"));
+        culture = new EditBox(font, left + 12, top + 216, 88, 18, Component.literal("Культура"));
+        culture.setMaxLength(48); culture.setValue("none"); culture.setHint(Component.literal("culture_id")); addRenderableWidget(culture);
+        traits = new EditBox(font, left + 106, top + 216, 142, 18, Component.literal("Черты"));
+        traits.setMaxLength(2048); traits.setValue("none"); traits.setHint(Component.literal("trait1,trait2")); addRenderableWidget(traits);
+        age = new EditBox(font, left + 254, top + 216, 50, 18, Component.literal("Возраст"));
+        age.setMaxLength(3); age.setValue("25"); age.setHint(Component.literal("лет")); addRenderableWidget(age);
+        attributes = new EditBox(font, left + 12, top + 250, 190, 18, Component.literal("Характеристики"));
         attributes.setMaxLength(32);
         attributes.setValue("5,5,5,5,5");
         attributes.setHint(Component.literal("Дипл., воен., интр., упр., знания"));
         addRenderableWidget(attributes);
-        abilities = new EditBox(font, left + 12, top + 250, 190, 18, Component.literal("Способности"));
+        abilities = new EditBox(font, left + 12, top + 274, 190, 18, Component.literal("Способности"));
         abilities.setMaxLength(256);
         abilities.setHint(Component.literal("ID способностей через запятую"));
         addRenderableWidget(abilities);
         addRenderableWidget(Button.builder(Component.literal("Каталог способностей…"), b ->
                 Minecraft.getInstance().setScreen(new NpcAbilityCatalogScreen(this, this::addCatalogAbility)))
-                .bounds(left + 208, top + 250, 136, 18).build());
-        skills = new EditBox(font, left + 12, top + 274, 250, 18, Component.literal("Навыки"));
+                .bounds(left + 208, top + 274, 136, 18).build());
+        skills = new EditBox(font, left + 12, top + 298, 250, 18, Component.literal("Навыки"));
         skills.setMaxLength(1024);
         skills.setHint(Component.literal("swordsmanship:10,archery:5"));
         addRenderableWidget(skills);
         addRenderableWidget(Button.builder(Component.literal("+ Навык"), b -> addCatalogSkill())
-                .bounds(left + 266, top + 274, 78, 18).build());
-        equipment = new EditBox(font, left + 12, top + 298, 250, 18, Component.literal("Экипировка"));
+                .bounds(left + 266, top + 322, 78, 18).build());
+        equipment = new EditBox(font, left + 12, top + 322, 250, 18, Component.literal("Экипировка"));
         equipment.setMaxLength(1024);
         equipment.setHint(Component.literal("head=minecraft:iron_helmet,mainhand=minecraft:iron_sword"));
         addRenderableWidget(equipment);
         addRenderableWidget(Button.builder(Component.literal("+ Предмет"), b -> addCatalogEquipment())
                 .bounds(left + 266, top + 298, 78, 18).build());
-        combatStats = new EditBox(font, left + 12, top + 316, 250, 18, Component.literal("Боевые параметры"));
+        combatStats = new EditBox(font, left + 12, top + 340, 250, 18);
         combatStats.setMaxLength(512);
         combatStats.setHint(Component.literal("max_health:40,attack_damage:8,armor:6,attack_speed:1.2,mana_max:50"));
         addRenderableWidget(combatStats);
-        templateId = new EditBox(font, left + 12, top + 340, 150, 18, Component.literal("ID шаблона"));
+        templateId = new EditBox(font, left + 12, top + 364, 150, 18);
         templateId.setMaxLength(64);
         templateId.setHint(Component.literal("my_guard"));
         addRenderableWidget(templateId);
         addRenderableWidget(Button.builder(Component.literal(editingEntityUuid == null ? "СОЗДАТЬ NPC" : "СОХРАНИТЬ ИЗМЕНЕНИЯ"),
                         b -> { if (editingEntityUuid == null) create(); else saveExistingNpc(); })
-                .bounds(left + 224, top + 226, 120, 22).build());
+                .bounds(left + 224, top + 250, 120, 22).build());
         addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
                 b -> cycleSavedTemplate())
-                .bounds(left + 170, top + 340, 174, 18).build());
+                .bounds(left + 170, top + 364, 174, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
-                .bounds(left + 12, top + 362, 150, 18).build());
+                .bounds(left + 12, top + 386, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
-                .bounds(left + 224, top + 362, 120, 18).build());
+                .bounds(left + 224, top + 386, 120, 18).build());
     }
 
 
@@ -452,6 +461,10 @@ public final class NpcCreationScreen extends Screen {
             nativeModelSelected = mobPreview != null;
             if (nativeModelSelected) message = "Сохранена исходная модель сущности; настройки применяются без замены EntityType.";
         }
+        culture.setValue(String.valueOf(data.getOrDefault("culture", "none")));
+        Object savedTraits = data.get("traits");
+        traits.setValue(savedTraits instanceof List<?> values ? values.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")) : "none");
+        age.setValue(String.valueOf(data.getOrDefault("age", 25)));
         String professionId = String.valueOf(data.getOrDefault("profession", "none"));
         int professionChoice = professions.indexOf(professionId);
         if (professionChoice >= 0) professionIndex = professionChoice;
@@ -508,8 +521,18 @@ public final class NpcCreationScreen extends Screen {
             message = "Профиль ещё загружается; сохранение недоступно.";
             return;
         }
+        int ageYears;
+        try { ageYears = Integer.parseInt(age.getValue().trim()); }
+        catch (NumberFormatException invalid) { message = "Возраст должен быть числом от 1 до 120."; return; }
+        String cultureId = culture.getValue().isBlank() ? "none" : culture.getValue().trim();
+        String traitIds = traits.getValue().isBlank() ? "none" : traits.getValue().trim();
+        if (ageYears < 1 || ageYears > 120 || !cultureId.matches("none|[a-zA-Z0-9_.-]{1,48}")
+                || (!traitIds.equalsIgnoreCase("none") && !java.util.Arrays.stream(traitIds.split(",", -1))
+                .allMatch(value -> value.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
+            message = "Проверьте возраст, ID культуры и черты (через запятую)."; return;
+        }
         CharacterProfileNet.saveNpcProfile(editingEntityUuid, name.getValue().trim(), profession(),
-                NPC_ROLES[roleIndex], BEHAVIOR_PROFILES[behaviorProfileIndex],
+                NPC_ROLES[roleIndex], BEHAVIOR_PROFILES[behaviorProfileIndex], cultureId, traitIds, ageYears,
                 attributes.getValue().trim(),
                 abilities.getValue().isBlank() ? "none" : abilities.getValue().trim(),
                 skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
@@ -525,6 +548,16 @@ public final class NpcCreationScreen extends Screen {
         if (value.isBlank()) { message = "Введите имя персонажа."; return; }
         String escaped = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         String gender = message.startsWith("Пол: женский") ? "f" : "m";
+        int ageYears;
+        try { ageYears = Integer.parseInt(age.getValue().trim()); }
+        catch (NumberFormatException invalid) { message = "Возраст должен быть числом от 1 до 120."; return; }
+        String cultureId = culture.getValue().isBlank() ? "none" : culture.getValue().trim();
+        String traitIds = traits.getValue().isBlank() ? "none" : traits.getValue().trim();
+        if (ageYears < 1 || ageYears > 120 || !cultureId.matches("none|[a-zA-Z0-9_.-]{1,48}")
+                || (!traitIds.equalsIgnoreCase("none") && !java.util.Arrays.stream(traitIds.split(",", -1))
+                .allMatch(value -> value.trim().matches("[a-zA-Z0-9_.:-]{1,64}")))) {
+            message = "Проверьте возраст, ID культуры и черты (через запятую)."; return;
+        }
         if (mobTypeIndex >= 0 && mobTypeIndex < installedMobTypes.size()) {
             ResourceLocation entityType = installedMobTypes.get(mobTypeIndex);
             String squad = squadId == null ? "" : squadId.getValue().trim();
@@ -536,13 +569,14 @@ public final class NpcCreationScreen extends Screen {
             String equipmentSlots = equipment == null || equipment.getValue().isBlank() ? "none" : equipment.getValue().trim();
             String combatValues = combatStats == null || combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim();
             ClientViews.command("wfpeople createentity " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + entityType + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + "|wfcombat|" + combatValues);
+                    + " " + cultureId + " " + traitIds + " " + ageYears + " creative_spawn " + entityType
+                    + assignment + " " + statValues + " " + abilityIds + " " + skillRanks + " " + equipmentSlots + "|wfcombat|" + combatValues);
         } else if (profile.isBlank())
             ClientViews.command("wfpeople create " + escaped + " " + profession() + " 1 " + gender
-                    + " none none 25 creative_spawn");
+                    + " " + cultureId + " " + traitIds + " " + ageYears + " creative_spawn");
         else
             ClientViews.command("wfpeople createvisual " + escaped + " " + profession() + " " + gender
-                    + " none none 25 creative_spawn " + profile());
+                    + " " + cultureId + " " + traitIds + " " + ageYears + " creative_spawn " + profile());
         onClose();
     }
 
@@ -584,8 +618,8 @@ public final class NpcCreationScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mx, int my, float partialTick) {
         renderBackground(g);
-        int left = width / 2 - 178, top = Math.max(8, height / 2 - 205);
-        g.fill(left, top, left + 356, top + 404, 0xEE101821);
+        int left = width / 2 - 178, top = Math.max(8, height / 2 - 220);
+        g.fill(left, top, left + 356, top + 430, 0xEE101821);
         g.fill(left, top, left + 356, top + 2, 0xFFD4AD68);
         g.drawString(font, editingEntityUuid == null ? "КОНСТРУКТОР NPC · ПРОСМОТР МОДЕЛИ"
                 : "РЕДАКТИРОВАНИЕ NPC · UUID " + editingEntityUuid.toString().substring(0, 8), left + 12, top + 9, 0xFFF1D9A4);
@@ -603,14 +637,15 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "Найдено: " + visibleMobTypes().size() + " / " + installedMobTypes.size(),
                 left + 12, top + 210, 0xFF8998A8);
         g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
-        g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
-        g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
-        g.drawString(font, "СПОСОБНОСТИ: MAQAN + установленные моды", left + 12, top + 246, 0xFFB9C7D8);
-        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 266, 0xFFB9C7D8);
-        g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
-        g.drawString(font, "БОЕВЫЕ: HP, урон, броня, скорость, мана, выносливость", left + 12, top + 310, 0xFFB9C7D8);
-        g.drawString(font, "ключ:значение через запятую; пусто = исходные параметры", left + 12, top + 334, 0xFF8998A8);
-        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 358, 0xFFB9C7D8);
+        g.drawString(font, "КУЛЬТУРА · ЧЕРТЫ · ВОЗРАСТ", left + 12, top + 204, 0xFFB9C7D8);
+        g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 238, 0xFFB9C7D8);
+        g.drawString(font, "интрига, управление, знания", left + 12, top + 246, 0xFF8998A8);
+        g.drawString(font, "СПОСОБНОСТИ: MAQAN + установленные моды", left + 12, top + 270, 0xFFB9C7D8);
+        g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 290, 0xFFB9C7D8);
+        g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 314, 0xFFB9C7D8);
+        g.drawString(font, "БОЕВЫЕ: HP, урон, броня, скорость, мана, выносливость", left + 12, top + 334, 0xFFB9C7D8);
+        g.drawString(font, "ключ:значение через запятую; пусто = исходные параметры", left + 12, top + 358, 0xFF8998A8);
+        g.drawString(font, "ШАБЛОН: ID сохраняется в мире", left + 12, top + 382, 0xFFB9C7D8);
         g.fill(left + 224, top + 28, left + 344, top + 190, 0xFF080D14);
         g.renderOutline(left + 224, top + 28, 120, 162, 0xFF5A6B7C);
         if (mobPreview != null) {
@@ -638,7 +673,7 @@ public final class NpcCreationScreen extends Screen {
             } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
         }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
-        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 360, 0xFFE4D6B8);
+        g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 408, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
 
