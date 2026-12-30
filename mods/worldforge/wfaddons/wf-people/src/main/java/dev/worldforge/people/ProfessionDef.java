@@ -49,6 +49,37 @@ public final class ProfessionDef {
         return "apprentice";
     }
 
+    /** Bounded productivity bonus unlocked by demonstrated professional mastery. */
+    public double masteryWorkRate(Character character) {
+        if (character == null || primarySkill.isEmpty()) return 1.0D;
+        int rank = CharacterStats.skillRank(character, primarySkill);
+        if (rank >= masterRank) return 1.20D;
+        if (rank >= expertRank) return 1.12D;
+        if (rank >= journeymanRank) return 1.06D;
+        return 1.0D;
+    }
+
+    /**
+     * Transfers a small amount of canonical skill XP from a qualified expert to a same-profession
+     * apprentice. The caller owns mentor assignment and scheduling; this method owns eligibility.
+     */
+    public int mentorApprentice(Character mentor, Character apprentice, String action, long xp) {
+        if (mentor == null || apprentice == null || mentor == apprentice
+                || mentor.id.equals(apprentice.id) || primarySkill.isEmpty())
+            throw new IllegalArgumentException("Distinct mentor and apprentice are required");
+        if (xp <= 0 || xp > 25L) throw new IllegalArgumentException("Mentorship session XP must be in 1..25");
+        if (!mentor.alive || !apprentice.alive)
+            throw new IllegalStateException("Mentor and apprentice must be alive");
+        if (!id.equals(PopulationSimulation.profession(mentor))
+                || !id.equals(PopulationSimulation.profession(apprentice)))
+            throw new IllegalStateException("Mentor and apprentice must share this profession");
+        if (!canPerform(mentor, action) || CharacterStats.skillRank(mentor, primarySkill) < expertRank)
+            throw new IllegalStateException("Mentor is not qualified to teach this action");
+        if (CharacterStats.skillRank(apprentice, primarySkill) >= expertRank)
+            throw new IllegalStateException("Apprentice has already reached expert rank");
+        return CharacterStats.trainSkill(apprentice, primarySkill, xp);
+    }
+
     /**
      * Maps an existing settlement work-order mode to the canonical profession action.
      * Unknown modes are denied for catalogued professions instead of silently granting work.
