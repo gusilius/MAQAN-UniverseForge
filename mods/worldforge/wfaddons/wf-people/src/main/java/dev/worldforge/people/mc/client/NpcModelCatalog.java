@@ -74,6 +74,38 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
         return definitions;
     }
 
+    /**
+     * Reports semantic animation profile problems without rejecting an otherwise valid model.
+     * Missing clips are optional: callers may show diagnostics while retaining static rendering.
+     */
+    public static java.util.List<String> animationDiagnostics(String id) {
+        Definition definition = find(id).orElse(null);
+        if (definition == null) return java.util.List.of("profile_not_found");
+        GlbModelLoader.Model model = decoded(id).orElse(null);
+        if (model == null) return java.util.List.of("model_not_decoded");
+
+        java.util.Map<String, String> clips = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : definition.animations().entrySet())
+            clips.put(entry.getKey().toLowerCase(java.util.Locale.ROOT), entry.getValue());
+
+        java.util.Set<String> available = model.animations().stream()
+                .map(GlbModelLoader.Animation::name)
+                .filter(java.util.Objects::nonNull)
+                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+
+        java.util.List<String> diagnostics = new java.util.ArrayList<>();
+        for (String state : java.util.List.of("idle", "walk", "work", "attack", "hurt", "death")) {
+            String clip = clips.get(state);
+            if (clip == null || clip.isBlank()) {
+                diagnostics.add("animation_mapping_missing:" + state);
+            } else if (!available.contains(clip.toLowerCase(java.util.Locale.ROOT))) {
+                diagnostics.add("animation_clip_missing:" + state + "=" + clip);
+            }
+        }
+        return java.util.List.copyOf(diagnostics);
+    }
+
     /** Resolve a visual profile by a data-driven UI role, e.g. profession=farmer or unit=archer. */
     public static Optional<String> findByTag(String key, String value) {
         if (key == null || value == null || key.isBlank() || value.isBlank()) return Optional.empty();

@@ -18,6 +18,9 @@ public final class EpicFightVisualAdapter implements NpcVisualAdapter {
         return visualId != null && visualId.getNamespace().equals("epicfight");
     }
     @Override public boolean isAvailable() { return ModList.get().isLoaded("epicfight"); }
+    @Override public boolean canRenderInWorld(ResourceLocation visualId) {
+        return isAvailable() && supports(visualId);
+    }
     @Override public String integrationStatus() {
         return isAvailable()
                 ? "Установлен: используется существующий WFNpcEpicFightPatch и patched renderer"

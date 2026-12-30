@@ -32,6 +32,15 @@ public final class NpcVisualAdapterRegistry {
                 return NpcModelCatalog.find(visualId.toString()).isPresent();
             }
             @Override public boolean isAvailable() { return true; }
+            @Override public boolean canRenderInWorld(ResourceLocation visualId) {
+                return supports(visualId) && NpcModelCatalog.decoded(visualId.toString()).isPresent()
+                        && !net.minecraftforge.fml.ModList.get().isLoaded("epicfight");
+            }
+            @Override public String integrationStatus() {
+                if (net.minecraftforge.fml.ModList.get().isLoaded("epicfight"))
+                    return "GLB загружен, но WFNpc renderer принадлежит Epic Fight; совместный world-render bridge ещё не подключён";
+                return "GLB декодирован; доступен обычный WFNpc renderer";
+            }
         });
     }
 
@@ -61,6 +70,16 @@ public final class NpcVisualAdapterRegistry {
     }
 
     /** Includes unavailable providers so the editor can explain why a saved profile cannot render. */
+    /** Selects only an adapter that can actually draw this profile in the current client runtime. */
+    public static synchronized Optional<NpcVisualAdapter> findRenderableFor(ResourceLocation visualId) {
+        if (visualId == null) return Optional.empty();
+        return ADAPTERS.values().stream()
+                .filter(adapter -> adapter.isAvailable() && adapter.supports(visualId)
+                        && adapter.canRenderInWorld(visualId))
+                .sorted(Comparator.comparing(adapter -> adapter.id().toString()))
+                .findFirst();
+    }
+
     public static synchronized Optional<NpcVisualAdapter> findAnyFor(ResourceLocation visualId) {
         if (visualId == null) return Optional.empty();
         return ADAPTERS.values().stream()
