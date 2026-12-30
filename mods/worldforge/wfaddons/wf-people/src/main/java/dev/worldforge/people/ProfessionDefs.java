@@ -52,9 +52,9 @@ public final class ProfessionDefs {
                     throw new IllegalArgumentException("Invalid or duplicate work action for profession " + id);
             }
         }
-        int journeyman = rank(map, "journeyman_rank", 10, id);
-        int expert = rank(map, "expert_rank", 25, id);
-        int master = rank(map, "master_rank", 50, id);
+        int journeyman = rank(map, "journeyman_rank", 5, id);
+        int expert = rank(map, "expert_rank", 10, id);
+        int master = rank(map, "master_rank", PopulationSimulation.MAX_SKILL_RANK, id);
         if (journeyman > expert || expert > master)
             throw new IllegalArgumentException("Invalid career rank progression for profession " + id);
         if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill,
@@ -64,6 +64,26 @@ public final class ProfessionDefs {
 
     public ProfessionDef get(String id) { return id == null ? null : definitions.get(id.toLowerCase(Locale.ROOT)); }
     public Collection<ProfessionDef> all() { return Collections.unmodifiableCollection(definitions.values()); }
+
+    /** Returns professions that expose an action and whose skill requirements this character meets. */
+    public List<ProfessionDef> availableFor(Character character, String action) {
+        if (character == null || action == null || action.isBlank()) return List.of();
+        String normalized = action.toLowerCase(Locale.ROOT);
+        List<ProfessionDef> result = new ArrayList<>();
+        for (ProfessionDef definition : definitions.values())
+            if (definition.canPerform(character, normalized)) result.add(definition);
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Returns every profession advertising an action, regardless of the current character's rank. */
+    public List<ProfessionDef> definingAction(String action) {
+        if (action == null || action.isBlank()) return List.of();
+        String normalized = action.toLowerCase(Locale.ROOT);
+        List<ProfessionDef> result = new ArrayList<>();
+        for (ProfessionDef definition : definitions.values())
+            if (definition.workActions.contains(normalized)) result.add(definition);
+        return Collections.unmodifiableList(result);
+    }
 
     private static int rank(Map<?, ?> map, String key, int fallback, String profession) {
         Object value = map.get(key);
