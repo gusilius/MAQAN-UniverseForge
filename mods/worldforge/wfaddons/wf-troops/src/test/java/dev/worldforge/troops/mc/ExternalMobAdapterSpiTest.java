@@ -101,4 +101,14 @@ final class ExternalMobAdapterSpiTest {
                 0.0D, 0.0D, radius, 13.0D, 0.0D, 2.0D, 1.0D));
     }
 
+    @Test
+    void defensiveLeashDetectsNativeMovementOutsideProtectedRadius() {
+        assertFalse(ExternalMobController.CommandGoal.outsideDefensiveLeash(
+                0.0D, 0.0D, 3.0D, 4.0D, 6.0D));
+        assertTrue(ExternalMobController.CommandGoal.outsideDefensiveLeash(
+                0.0D, 0.0D, 7.0D, 0.0D, 6.0D));
+        assertTrue(ExternalMobController.CommandGoal.outsideDefensiveLeash(
+                4.0D, -2.0D, 4.0D, 5.0D, 6.0D));
+    }
+
 }

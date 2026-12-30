@@ -1759,6 +1759,59 @@ public final class ExternalMobController {
                     dev.worldforge.troops.FormationCombatBounds.engagementRadius(role)));
         }
 
+        static boolean outsideDefensiveLeash(double anchorX, double anchorZ,
+                                             double memberX, double memberZ, double radius) {
+            double dx = memberX - anchorX;
+            double dz = memberZ - anchorZ;
+            return dx * dx + dz * dz > radius * radius;
+        }
+
+        /**
+         * If a native goal has already moved a defensive unit outside its protected
+         * radius, reclaim movement and return it to the command anchor. Combat yielding
+         * remains available once the unit is back inside the engagement area.
+         */
+        private boolean enforceDefensiveLeash(Squads.Order active) {
+            if (active == null || !isDefensiveOrder(active.kind())) return false;
+            CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            double anchorX;
+            double anchorZ;
+            Entity protectedEntity = null;
+            if (active.kind() == Squads.Kind.HOLD) {
+                if (!state.contains("defensive_order_anchor")) return false;
+                CompoundTag anchor = state.getCompound("defensive_order_anchor");
+                anchorX = anchor.getDouble("x");
+                anchorZ = anchor.getDouble("z");
+            } else {
+                UUID protectedId = parseUuid(active.target().isBlank() ? owner : active.target());
+                protectedEntity = findInMobLevel(mob, protectedId);
+                if (protectedEntity == null || protectedEntity == mob || !protectedEntity.isAlive()) return false;
+                anchorX = protectedEntity.getX();
+                anchorZ = protectedEntity.getZ();
+            }
+            double radius = defensiveEngagementRadius(role);
+            if (!outsideDefensiveLeash(anchorX, anchorZ, mob.getX(), mob.getZ(), radius)) return false;
+
+            // Cancel the out-of-bounds native path before issuing the return path.
+            stopCommandNavigation();
+            if (protectedEntity == null) {
+                if (repathDelay > 0) repathDelay--;
+                if (repathDelay == 0) {
+                    repathDelay = 8;
+                    requestNavigation(anchorX, mob.getY(), anchorZ, movementSpeed(), null);
+                }
+                mob.getLookControl().setLookAt(anchorX, mob.getY(), anchorZ);
+            } else {
+                if (repathDelay > 0) repathDelay--;
+                if (repathDelay == 0) {
+                    repathDelay = 8;
+                    requestNavigation(anchorX, protectedEntity.getY(), anchorZ, movementSpeed(), protectedEntity);
+                }
+                mob.getLookControl().setLookAt(protectedEntity, 30.0F, 30.0F);
+            }
+            return true;
+        }
+
         static boolean isCombatEngagementWithinAnchor(double anchorX, double anchorZ, double radius,
                                                        double memberX, double memberZ,
                                                        double targetX, double targetZ) {
@@ -1903,6 +1956,7 @@ public final class ExternalMobController {
                 stopCommandNavigation();
                 return;
             }
+            if (enforceDefensiveLeash(active)) return;
             String profile = mob.getPersistentData().getCompound(ROOT).getString(PROFILE);
             if (profile.isBlank()) profile = "balanced";
             if (active == null) {
