@@ -139,6 +139,32 @@ public class WFWorker extends PathfinderMob {
         }
     }
 
+    /** Credit extraction only after a block was actually removed and its resource entered settlement storage. */
+    private void recordExtractionWork(String resource, BlockState state) {
+        Worker resident = worker();
+        if (resident == null || resident.generalist()) return;
+        String profession = resident.permanentProfession();
+        String skill;
+        if ("stonemason".equals(profession) && "stone".equals(resource)) {
+            skill = "craftsmanship";
+        } else if ("miner".equals(profession) && (state.is(BlockTags.COAL_ORES)
+                || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)
+                || state.is(BlockTags.GOLD_ORES) || state.is(BlockTags.REDSTONE_ORES)
+                || state.is(BlockTags.LAPIS_ORES) || state.is(BlockTags.DIAMOND_ORES)
+                || state.is(BlockTags.EMERALD_ORES) || state.is(BlockTags. baseStoneOverworld()))) {
+            skill = "engineering";
+        } else {
+            return;
+        }
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return;
+        try {
+            CharacterStats.trainSkill(lease.get(), skill, 1);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            // Keep extraction functional for legacy/custom characters without the optional skill.
+        }
+    }
+
     /** Credit only a permanent builder; general workers can build but never gain specialist ranks. */
     public void recordConstructionBlocks(int blocks) {
         if (blocks <= 0) return;
@@ -959,6 +985,7 @@ public class WFWorker extends PathfinderMob {
             }
             if (!level.destroyBlock(pos, false, worker)) return false;
             colony.s.receiveResource(resource, 1);
+            worker.recordExtractionWork(resource, state);
             return true;
         }
 
