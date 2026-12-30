@@ -44,12 +44,34 @@ public final class ProfessionDefs {
                 skills.put(skill, n.intValue());
             }
         }
-        if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill, skills, duty)) != null)
+        Set<String> actions = new LinkedHashSet<>();
+        if (map.get("work_actions") instanceof List<?> rawActions) {
+            for (Object rawAction : rawActions) {
+                String action = String.valueOf(rawAction).toLowerCase(Locale.ROOT);
+                if (!action.matches("[a-z0-9_.:-]{1,64}") || !actions.add(action))
+                    throw new IllegalArgumentException("Invalid or duplicate work action for profession " + id);
+            }
+        }
+        int journeyman = rank(map, "journeyman_rank", 10, id);
+        int expert = rank(map, "expert_rank", 25, id);
+        int master = rank(map, "master_rank", 50, id);
+        if (journeyman > expert || expert > master)
+            throw new IllegalArgumentException("Invalid career rank progression for profession " + id);
+        if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill,
+                skills, actions, journeyman, expert, master, duty)) != null)
             throw new IllegalArgumentException("Duplicate profession id: " + id);
     }
 
     public ProfessionDef get(String id) { return id == null ? null : definitions.get(id.toLowerCase(Locale.ROOT)); }
     public Collection<ProfessionDef> all() { return Collections.unmodifiableCollection(definitions.values()); }
+
+    private static int rank(Map<?, ?> map, String key, int fallback, String profession) {
+        Object value = map.get(key);
+        int rank = value instanceof Number number ? number.intValue() : fallback;
+        if (rank < 0 || rank > PopulationSimulation.MAX_SKILL_RANK)
+            throw new IllegalArgumentException("Invalid " + key + " for profession " + profession);
+        return rank;
+    }
 
     private static String required(Map<?, ?> map, String key) {
         Object value = map.get(key);
