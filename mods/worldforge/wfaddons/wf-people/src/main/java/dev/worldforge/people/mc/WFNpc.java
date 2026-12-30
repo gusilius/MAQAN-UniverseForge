@@ -438,6 +438,11 @@ public class WFNpc extends PathfinderMob {
         }
     }
 
+    /** True only while the persistent GUARD order is active (HOLD is not GUARD). */
+    public boolean isGuarding() {
+        return guardOrder;
+    }
+
     /** Hold ground and actively engage hostile mobs entering the local guard radius. */
     public void commandGuard() {
         commandHold();

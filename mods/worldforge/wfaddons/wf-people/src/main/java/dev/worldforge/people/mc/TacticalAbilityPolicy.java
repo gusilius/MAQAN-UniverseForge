@@ -90,9 +90,16 @@ final class TacticalAbilityPolicy {
         return Float.isFinite(incomingDamage) && incomingDamage > 0.0F;
     }
 
-    /** Directional shield gate shared by the server damage adapter and its unit tests. */
+    /** Directional shield gate; GUARD is an explicit requirement, not a passive shield aura. */
+    static boolean shouldBlockIncomingHit(double facingDot, boolean shieldAvailable,
+                                          boolean guardActive, boolean bypassesShield) {
+        return guardActive && shieldAvailable && !bypassesShield
+                && Double.isFinite(facingDot) && facingDot >= 0.5D;
+    }
+
+    /** Compatibility overload for policy callers that explicitly model an active guard. */
     static boolean shouldBlockIncomingHit(double facingDot, boolean shieldAvailable, boolean bypassesShield) {
-        return shieldAvailable && !bypassesShield && Double.isFinite(facingDot) && facingDot >= 0.5D;
+        return shouldBlockIncomingHit(facingDot, shieldAvailable, true, bypassesShield);
     }
 
     static boolean mayStartOffensiveCast(String order) { return mayUse(Kind.OFFENSIVE, order); }

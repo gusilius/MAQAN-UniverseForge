@@ -28,6 +28,17 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void shieldBlocksOnlyDuringGuardAndOnlyAgainstFrontThreats() {
+        assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, true, false));
+        assertTrue(TacticalAbilityPolicy.shouldBlockIncomingHit(0.5D, true, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, false, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, false, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(0.49D, true, true, false));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(1.0D, true, true, true));
+        assertFalse(TacticalAbilityPolicy.shouldBlockIncomingHit(Double.NaN, true, true, false));
+    }
+
+    @Test
     void autonomousNpcMayUseOffensiveAbilitiesWithoutAnRtsOrder() {
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(""));
         assertTrue(TacticalAbilityPolicy.mayStartOffensiveCast(null));

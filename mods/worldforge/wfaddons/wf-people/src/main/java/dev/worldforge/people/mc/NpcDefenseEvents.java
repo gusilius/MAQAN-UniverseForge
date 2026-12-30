@@ -6,6 +6,8 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.phys.Vec3;
@@ -24,11 +26,16 @@ public final class NpcDefenseEvents {
     @SubscribeEvent
     public void onLivingHurt(LivingHurtEvent event) {
         if (!(event.getEntity() instanceof WFNpc npc) || npc.level().isClientSide
-                || event.getAmount() <= 0.0F) return;
+                || event.getAmount() <= 0.0F || !npc.isGuarding()) return;
 
         DamageSource source = event.getSource();
         if (source.is(DamageTypeTags.BYPASSES_SHIELD)) return;
-        if (!(source.getEntity() instanceof LivingEntity attacker)
+        Entity responsible = source.getEntity();
+        if (!(responsible instanceof LivingEntity)) {
+            Entity direct = source.getDirectEntity();
+            if (direct instanceof Projectile projectile) responsible = projectile.getOwner();
+        }
+        if (!(responsible instanceof LivingEntity attacker)
                 || attacker == npc || !attacker.isAlive() || attacker.level() != npc.level()) return;
 
         EquipmentSlot shieldSlot;
@@ -49,7 +56,7 @@ public final class NpcDefenseEvents {
         Vec3 horizontalThreat = new Vec3(towardAttacker.x, 0.0D, towardAttacker.z);
         if (horizontalLook.lengthSqr() < 1.0E-6D || horizontalThreat.lengthSqr() < 1.0E-6D) return;
         double facingDot = horizontalLook.normalize().dot(horizontalThreat.normalize());
-        if (!TacticalAbilityPolicy.shouldBlockIncomingHit(facingDot, true, false)) return;
+        if (!TacticalAbilityPolicy.shouldBlockIncomingHit(facingDot, true, npc.isGuarding(), false)) return;
 
         long now = npc.level().getGameTime();
         var data = npc.getPersistentData();
