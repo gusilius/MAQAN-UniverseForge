@@ -90,6 +90,19 @@ public final class ClientSetup {
                     visualProfile, "attack", configuredMapping);
             int hurtDuration = dev.worldforge.people.mc.client.NpcAnimationController.durationTicks(
                     visualProfile, "hurt", configuredMapping);
+            ResourceLocation animationVisualId = ResourceLocation.tryParse(visualProfile);
+            if (animationVisualId != null) {
+                var attackPlayback = NpcAnimationMapping.resolvePlayback("attack", configuredMapping)
+                        .orElse(new NpcAnimationMapping.Playback("attack", 1.0F, false, 80));
+                var hurtPlayback = NpcAnimationMapping.resolvePlayback("hurt", configuredMapping)
+                        .orElse(new NpcAnimationMapping.Playback("hurt", 1.0F, false, 90));
+                int geckoAttack = dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry
+                        .animationDurationTicks(animationVisualId, attackPlayback.clip());
+                int geckoHurt = dev.worldforge.people.mc.client.GeckoLibModelProviderRegistry
+                        .animationDurationTicks(animationVisualId, hurtPlayback.clip());
+                if (geckoAttack > 0) attackDuration = geckoAttack;
+                if (geckoHurt > 0) hurtDuration = geckoHurt;
+            }
             dev.worldforge.people.mc.client.NpcAnimationStateMachine.Frame frame = machine.update(
                     npc.tickCount, npc.deathTime > 0 || !npc.isAlive(), npc.hurtTime > 0,
                     npc.swinging, npc.visualWorking(),
