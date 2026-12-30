@@ -65,6 +65,10 @@ public final class NpcCreationScreen extends Screen {
         super(Component.literal(editingEntityUuid == null ? "Конструктор NPC" : "Настройка профиля NPC"));
         this.editingEntityUuid = editingEntityUuid;
         profiles.addAll(NpcModelCatalog.decodedSnapshot().keySet().stream().sorted().toList());
+        GeckoLibModelProviderRegistry.visualProfiles().stream()
+                .map(profile -> profile.id().toString())
+                .filter(id -> !profiles.contains(id))
+                .forEach(profiles::add);
         professions.add("none");
         PeopleMod.PROFESSIONS.all().stream().map(p -> p.id).sorted().forEach(professions::add);
         ForgeRegistries.ENTITY_TYPES.getValues().stream()
@@ -91,7 +95,7 @@ public final class NpcCreationScreen extends Screen {
         if (id == null) return;
         int index = profiles.indexOf(id);
         if (index < 0) {
-            message = "GLB-модель больше не доступна: " + id;
+            message = "Визуальная модель больше не зарегистрирована: " + id;
             return;
         }
         profileIndex = index;
