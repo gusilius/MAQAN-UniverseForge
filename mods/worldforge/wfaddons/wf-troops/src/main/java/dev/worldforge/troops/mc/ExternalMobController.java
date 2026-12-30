@@ -930,14 +930,34 @@ public final class ExternalMobController {
                 }
                 return;
             }
-            if (!owner.isBlank()) attachStandalone(mob, direct, owner);
+            if (!owner.isBlank()) {
+                ensureDefensiveAnchor(mob, direct);
+                attachStandalone(mob, direct, owner);
+            }
             return;
         }
         if (squad == null || owner.isBlank() || !owner.equals(squad.owner)
                 || !TroopsMod.SQUADS.rosterOf(squadId).contains(
                         new Squads.MemberRef(Squads.MemberKind.EXTERNAL_MOB, mob.getUUID().toString())))
             return;
-        attach(mob, squad, squad.current());
+        Squads.Order restoredOrder = squad.current();
+        ensureDefensiveAnchor(mob, restoredOrder);
+        attach(mob, squad, restoredOrder);
+    }
+
+    private static void ensureDefensiveAnchor(Mob mob, Squads.Order order) {
+        if (mob == null || order == null || order.kind() != Squads.Kind.HOLD) return;
+        CompoundTag data = mob.getPersistentData().getCompound(ROOT);
+        CompoundTag anchor = data.getCompound("defensive_order_anchor");
+        double x = anchor.getDouble("x");
+        double z = anchor.getDouble("z");
+        if (data.contains("defensive_order_anchor")
+                && Double.isFinite(x) && Double.isFinite(z)) return;
+        CompoundTag restored = new CompoundTag();
+        restored.putDouble("x", mob.getX());
+        restored.putDouble("z", mob.getZ());
+        data.put("defensive_order_anchor", restored);
+        mob.getPersistentData().put(ROOT, data);
     }
 
 
@@ -1737,10 +1757,14 @@ public final class ExternalMobController {
             double anchorX;
             double anchorZ;
             if (order.kind() == Squads.Kind.HOLD) {
-                if (!state.contains("defensive_order_anchor")) return false;
+                if (!state.contains("defensive_order_anchor")) {
+                    ensureDefensiveAnchor(mob, active);
+                    state = mob.getPersistentData().getCompound(ROOT);
+                }
                 CompoundTag anchor = state.getCompound("defensive_order_anchor");
                 anchorX = anchor.getDouble("x");
                 anchorZ = anchor.getDouble("z");
+                if (!Double.isFinite(anchorX) || !Double.isFinite(anchorZ)) return false;
             } else {
                 UUID protectedId = parseUuid(order.target().isBlank() ? owner : order.target());
                 Entity protectedEntity = findInMobLevel(mob, protectedId);
@@ -1785,7 +1809,13 @@ public final class ExternalMobController {
             } else {
                 UUID protectedId = parseUuid(active.target().isBlank() ? owner : active.target());
                 protectedEntity = findInMobLevel(mob, protectedId);
-                if (protectedEntity == null || protectedEntity == mob || !protectedEntity.isAlive()) return false;
+                if (protectedEntity == null || protectedEntity == mob || !protectedEntity.isAlive()) {
+                    stopCommandNavigation();
+                    mob.getPersistentData().putString("wf_troops_defensive_status",
+                            "WAITING_FOR_PROTECTED_ENTITY_IN_CURRENT_DIMENSION");
+                    return true;
+                }
+                mob.getPersistentData().remove("wf_troops_defensive_status");
                 anchorX = protectedEntity.getX();
                 anchorZ = protectedEntity.getZ();
             }
