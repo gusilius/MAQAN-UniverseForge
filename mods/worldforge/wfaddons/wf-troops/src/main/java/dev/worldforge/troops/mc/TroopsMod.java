@@ -1055,26 +1055,43 @@ public class TroopsMod {
             var character = lease.get();
             var data = character.props;
             if (signature.equals(data.get("production.character_profile"))) return true;
+            Set<String> combinedTraits = new java.util.LinkedHashSet<>(CharacterStats.traits(character));
+            combinedTraits.addAll(product.characterTraits());
+            if (!CharacterStats.compatibleTraits(combinedTraits))
+                throw new IllegalArgumentException("Unknown or conflicting Character traits in " + product.id());
+            Map<String, CharacterDevelopment.Temperament> temperament = new LinkedHashMap<>();
+            for (var facet : product.characterTemperament().entrySet())
+                temperament.put(facet.getKey(), CharacterDevelopment.Temperament.valueOf(
+                        facet.getKey().toUpperCase(java.util.Locale.ROOT)));
+            Map<String, CharacterDevelopment.Drive> drives = new LinkedHashMap<>();
+            for (var drive : product.characterDrives().entrySet())
+                drives.put(drive.getKey(), CharacterDevelopment.Drive.valueOf(
+                        drive.getKey().toUpperCase(java.util.Locale.ROOT)));
+            if (!product.characterProfession().isBlank()) {
+                var definition = PeopleMod.PROFESSIONS == null ? null
+                        : PeopleMod.PROFESSIONS.get(product.characterProfession());
+                if (definition == null)
+                    throw new IllegalArgumentException("Unknown Character profession: " + product.characterProfession());
+                for (var requirement : definition.requiredSkills.entrySet()) {
+                    int rank = product.characterSkills().getOrDefault(requirement.getKey(),
+                            PopulationSimulation.skillRank(character, requirement.getKey()));
+                    if (rank < requirement.getValue())
+                        throw new IllegalArgumentException("Character profession " + definition.id
+                                + " requires " + requirement.getKey() + " rank " + requirement.getValue());
+                }
+            }
             try (var ignored = CharacterRegistry.beginMutationBatch()) {
-                for (String trait : product.characterTraits())
-                    if (!CharacterStats.traits(character).contains(trait) && !CharacterStats.addTrait(character, trait))
-                        throw new IllegalArgumentException("Incompatible Character trait: " + trait);
                 for (var skill : product.characterSkills().entrySet())
                     PopulationSimulation.setSkillRank(character, skill.getKey(), skill.getValue());
-                for (var facet : product.characterTemperament().entrySet())
-                    CharacterDevelopment.setTemperament(character,
-                            CharacterDevelopment.Temperament.valueOf(facet.getKey().toUpperCase(java.util.Locale.ROOT)),
-                            facet.getValue());
-                for (var drive : product.characterDrives().entrySet())
-                    CharacterDevelopment.setDrive(character,
-                            CharacterDevelopment.Drive.valueOf(drive.getKey().toUpperCase(java.util.Locale.ROOT)),
-                            drive.getValue());
-                if (!product.characterProfession().isBlank()) {
-                    if (PeopleMod.PROFESSIONS == null || PeopleMod.PROFESSIONS.get(product.characterProfession()) == null)
-                        throw new IllegalArgumentException("Unknown Character profession: " + product.characterProfession());
+                if (!product.characterProfession().isBlank())
                     PopulationSimulation.assignProfession(character, PeopleMod.PROFESSIONS,
                             product.characterProfession(), PeopleMod.YEAR);
-                }
+                for (String trait : product.characterTraits())
+                    if (!CharacterStats.traits(character).contains(trait)) CharacterStats.addTrait(character, trait);
+                temperament.forEach((key, facet) ->
+                        CharacterDevelopment.setTemperament(character, facet, product.characterTemperament().get(key)));
+                drives.forEach((key, drive) ->
+                        CharacterDevelopment.setDrive(character, drive, product.characterDrives().get(key)));
                 data.put("production.character_profile", signature);
                 CharacterRegistry.recordCharacterMutation(character);
             }
