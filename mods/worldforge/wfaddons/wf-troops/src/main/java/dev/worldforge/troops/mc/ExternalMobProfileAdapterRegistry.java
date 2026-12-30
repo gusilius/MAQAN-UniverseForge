@@ -31,6 +31,8 @@ public final class ExternalMobProfileAdapterRegistry {
         default Set<String> capabilities(Mob mob) { return Set.of(); }
         /** Explicit opt-in before this adapter may suspend any part of native AI. */
         default boolean supportsControl(Mob mob) { return false; }
+        /** Explicit support for a commanded locomotion mode requiring mod-native navigation. */
+        default boolean supportsMovementMode(Mob mob, String mode) { return false; }
         /** Capture and suspend only the native state this adapter owns; true creates a lease. */
         default boolean beginControl(Mob mob) { return false; }
         /** Restore the exact state captured by beginControl. */
@@ -155,12 +157,25 @@ public final class ExternalMobProfileAdapterRegistry {
         else CONTROL_LEASES.replace(mob.getUUID(), lease, new ControlLease(mob, List.copyOf(failed)));
     }
 
-    /** Mod-native navigation gets first refusal; otherwise ExternalMobController uses vanilla navigation. */
+    /** True when a compatible adapter can execute the requested locomotion mode. */
+    public static boolean supportsMovementMode(Mob mob, String mode) {
+        if (mob == null || mode == null) return false;
+        for (Adapter adapter : ADAPTERS.values()) {
+            try { if (adapter.supports(mob) && adapter.supportsMovementMode(mob, mode)) return true; }
+            catch (RuntimeException | LinkageError failure) {
+                LOGGER.log(System.Logger.Level.WARNING, "Adapter movement mode check failed for {0}: {1}", adapter.id(), failure.toString());
+            }
+        }
+        return false;
+    }
+
+    /** Mod-native navigation gets first refusal without requiring a native-AI suspension lease. */
     public static boolean navigate(Mob mob, double x, double y, double z, double speed,
                                    net.minecraft.world.entity.Entity target) {
-        ControlLease lease = mob == null ? null : CONTROL_LEASES.get(mob.getUUID());
-        if (lease == null) return false;
-        for (Adapter adapter : lease.adapters()) {
+        if (mob == null) return false;
+        List<Adapter> candidates = new ArrayList<>(ADAPTERS.values());
+        candidates.sort(Comparator.comparing(Adapter::id));
+        for (Adapter adapter : candidates) {
             try {
                 if (adapter.navigate(mob, x, y, z, speed, target)) return true;
             } catch (RuntimeException | LinkageError failure) {
@@ -174,9 +189,10 @@ public final class ExternalMobProfileAdapterRegistry {
     /** Gives optional mods a chance to execute a real ability before MAQAN's normal combat fallback. */
     public static boolean activateAbility(Mob mob, String abilityId, LivingEntity target,
                                           Map<String, Object> context) {
-        ControlLease lease = mob == null ? null : CONTROL_LEASES.get(mob.getUUID());
-        if (lease == null) return false;
-        for (Adapter adapter : lease.adapters()) {
+        if (mob == null) return false;
+        List<Adapter> candidates = new ArrayList<>(ADAPTERS.values());
+        candidates.sort(Comparator.comparing(Adapter::id));
+        for (Adapter adapter : candidates) {
             try {
                 if (adapter.activateAbility(mob, abilityId, target, context == null ? Map.of() : context))
                     return true;

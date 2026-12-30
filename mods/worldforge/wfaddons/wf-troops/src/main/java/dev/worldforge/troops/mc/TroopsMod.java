@@ -1881,6 +1881,7 @@ public class TroopsMod {
                 if(Set.of("ground","flying","aquatic","rideable","humanoid","ranged","combat","special").contains(capability))
                     capabilityFlags.add(capability);
             profile.put("capabilities",capabilityFlags);
+            profile.put("movement_mode","AUTO");
             profile.put("mod_attributes",snapshotLiveMobModAttributes(mob));
             profile.put("ai_profile",Map.of());profile.put("visual_profile",Map.of());
             profile.put("adapter_config",Map.of());profile.put("capability_config",Map.of());
@@ -2000,8 +2001,9 @@ public class TroopsMod {
     private static void applyExternalMobProfileExtensions(Mob mob,TroopDefs.EntityProduct product) {
         if(mob==null || product==null || mob.level().isClientSide)return;
         Map<String,Object> extension=DEFS.entityProductExtensions(product.id());
-        // Apply generic registered attributes without linking MAQAN to the owning mod's classes.
+        // Apply generic registered attributes and movement mode without linking to the owning mod's classes.
         applyRegisteredModAttributes(mob,extension.get("mod_attributes"));
+        CommandMovementCapabilities.applyProfile(mob,extension);
         ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
     }
 

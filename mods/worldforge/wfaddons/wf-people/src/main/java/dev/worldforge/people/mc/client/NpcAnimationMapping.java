@@ -18,10 +18,17 @@ public final class NpcAnimationMapping {
             "idle", "walk", "run", "work", "attack", "attack_hit", "stun", "hurt", "death", "talk");
     private NpcAnimationMapping() {}
 
+    private static boolean safeClip(String clip) {
+        if (clip == null || clip.isBlank() || clip.length() > 96
+                || !clip.matches("[a-zA-Z0-9_.:/-]{1,96}") || clip.indexOf('\\') >= 0) return false;
+        for (String segment : clip.split("/", -1))
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
+        return true;
+    }
+
     public record Playback(String clip, float speed, boolean loop, int priority) {
         public Playback {
-            if (clip == null || !clip.matches("[a-zA-Z0-9_.:/-]{1,96}"))
-                throw new IllegalArgumentException("invalid clip identifier");
+            if (!safeClip(clip)) throw new IllegalArgumentException("invalid clip identifier");
             if (!Float.isFinite(speed) || speed < 0.1F || speed > 4.0F)
                 throw new IllegalArgumentException("speed must be between 0.1 and 4.0");
             priority = Math.max(0, Math.min(100, priority));

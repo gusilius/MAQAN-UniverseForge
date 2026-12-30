@@ -13,7 +13,7 @@ import net.minecraftforge.common.ToolActions;
  */
 public record WeaponCombatProfile(Family family, String mainhandId, String offhandId,
                                   boolean shieldEquipped, boolean twoHanded) {
-    public enum Family { UNARMED, SWORD, AXE, POLEARM, BOW, CROSSBOW, TRIDENT, MACE, DAGGER, GENERIC }
+    public enum Family { UNARMED, SWORD, GREAT_WEAPON, AXE, POLEARM, BOW, CROSSBOW, TRIDENT, MACE, DAGGER, GENERIC }
 
     public WeaponCombatProfile {
         family = family == null ? Family.GENERIC : family;
@@ -58,6 +58,7 @@ public record WeaponCombatProfile(Family family, String mainhandId, String offha
             return Family.POLEARM;
         if (path.contains("mace") || path.contains("hammer")) return Family.MACE;
         if (path.contains("dagger") || path.contains("knife")) return Family.DAGGER;
+        if (path.contains("greatsword") || path.contains("greataxe") || path.contains("warhammer")) return Family.GREAT_WEAPON;
         if (path.contains("sword") || path.contains("blade") || path.contains("katana")) return Family.SWORD;
         if (path.contains("axe") || path.contains("hatchet")) return Family.AXE;
         return Family.GENERIC;

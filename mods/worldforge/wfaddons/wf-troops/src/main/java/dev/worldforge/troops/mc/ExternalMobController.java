@@ -1053,7 +1053,6 @@ public final class ExternalMobController {
     private static void attachStandalone(Mob mob, Squads.Order order, String owner) {
         CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
-            acquireCustomAi(mob);
             CommandGoal movement = new CommandGoal(mob);
             CommandTargetGoal targeting = new CommandTargetGoal(mob);
             mob.goalSelector.addGoal(0, movement);
@@ -1081,7 +1080,6 @@ public final class ExternalMobController {
         }
         CommandMovementCapabilities.prepare(mob);
         CommandLease lease = COMMAND_GOALS.computeIfAbsent(mob.getUUID(), ignored -> {
-            acquireCustomAi(mob);
             CommandGoal movement = new CommandGoal(mob);
             CommandTargetGoal targeting = new CommandTargetGoal(mob);
             mob.goalSelector.addGoal(0, movement);
@@ -1603,12 +1601,32 @@ public final class ExternalMobController {
             mob.getPersistentData().put(ROOT, data);
         }
 
-        // Strict command authority: this goal keeps MOVE/LOOK/JUMP while enlisted,
-        // including ATTACK. Native wandering/follow/attack movement goals cannot
-        // override a WorldForge order; attacks are issued by the controlled branch below.
-        @Override public boolean canUse() { return isControlled(mob) && order != null; }
+        // MAQAN owns strategic movement. In native combat reach its command goal releases
+        // MOVE/LOOK/JUMP so the mob's own combat goals can execute their authored attacks.
+        private boolean nativeCombatInReach() {
+            if (order == null || order.kind() != Squads.Kind.ATTACK || !hasNativeCombatGoal(mob)) return false;
+            Entity entity = findInMobLevel(mob, parseUuid(order.target()));
+            if (!(entity instanceof LivingEntity target) || !target.isAlive() || target == mob) return false;
+            double reach = mob instanceof net.minecraft.world.entity.monster.RangedAttackMob
+                    ? Math.min(18.0D, Math.max(8.0D, mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) * 0.65D))
+                    : mob.getBbWidth() + target.getBbWidth() + 1.0D;
+            return mob.distanceToSqr(target) <= reach * reach;
+        }
 
-        @Override public boolean canContinueToUse() { return isControlled(mob) && order != null; }
+        private void refreshGoalFlags() {
+            setFlags(nativeCombatInReach() ? EnumSet.noneOf(Flag.class)
+                    : EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP));
+        }
+
+        @Override public boolean canUse() {
+            refreshGoalFlags();
+            return isControlled(mob) && order != null;
+        }
+
+        @Override public boolean canContinueToUse() {
+            refreshGoalFlags();
+            return isControlled(mob) && order != null;
+        }
 
         @Override public void start() {
             repathDelay = 0;
@@ -1637,6 +1655,13 @@ public final class ExternalMobController {
         }
 
         private void requestNavigation(double x, double y, double z, double speed, Entity target) {
+            if (!CommandMovementCapabilities.allowsCommandNavigation(mob)) {
+                stopCommandNavigation();
+                mob.getPersistentData().putString("wf_troops_movement_mode_status",
+                        "UNSUPPORTED_" + CommandMovementCapabilities.movementMode(mob));
+                return;
+            }
+            mob.getPersistentData().remove("wf_troops_movement_mode_status");
             BlockPos destination = BlockPos.containing(x, y, z);
             UUID targetId = target == null ? null : target.getUUID();
             if (destination.equals(lastNavigationTarget)
@@ -1757,7 +1782,8 @@ public final class ExternalMobController {
                     if (repathDelay == 0) {
                         double x = active.x(), z = active.z();
                         repathDelay = 10;
-                        requestNavigation(x, active.hasAltitude() ? active.y() : mob.getY(), z, movementSpeed(), null);
+                        requestNavigation(x, active.hasAltitude() ? active.y()
+                                : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), z, movementSpeed(), null);
                     }
                     mob.getLookControl().setLookAt(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z());
                 }
@@ -1770,6 +1796,12 @@ public final class ExternalMobController {
                     if (!(target instanceof LivingEntity living) || !living.isAlive() || living == mob) {
                         stopCommandNavigation();
                         return;
+                    }
+                    mob.setTarget(living);
+                    if (nativeCombatInReach()) {
+                        stopCommandNavigation();
+                        mob.getLookControl().setLookAt(living, 30.0F, 30.0F);
+                        break;
                     }
 
                     if (tickWoundedFrontlineRetreat()) break;
@@ -1792,7 +1824,8 @@ public final class ExternalMobController {
                                 if (repathDelay > 0) repathDelay--;
                                 if (repathDelay == 0) {
                                     repathDelay = 8;
-                                    requestNavigation(anchorX, active.hasAltitude() ? active.y() : mob.getY(), anchorZ, movementSpeed(), null);
+                                    requestNavigation(anchorX, active.hasAltitude() ? active.y()
+                                        : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), anchorZ, movementSpeed(), null);
                                 }
                                 mob.getLookControl().setLookAt(anchorX, mob.getY(), anchorZ);
                             } else {
@@ -1984,6 +2017,16 @@ public final class ExternalMobController {
             if (dev.worldforge.troops.FormationFrontlinePolicy.allyBlocksAdvance(
                     member.getX(), member.getZ(), target.getX(), target.getZ(),
                     ally.getX(), ally.getZ(), halfWidth, 0.65D)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasNativeCombatGoal(Mob mob) {
+        if (mob == null) return false;
+        for (var wrapped : mob.goalSelector.getAvailableGoals()) {
+            String name = wrapped.getGoal().getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("attack") || name.contains("melee") || name.contains("ranged")
+                    || name.contains("bite") || name.contains("strike") || name.contains("breath")) return true;
         }
         return false;
     }

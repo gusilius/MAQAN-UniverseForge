@@ -108,6 +108,7 @@ final class TacticalAbilityPolicy {
         int base = switch (attackerWeapon.family()) {
             case DAGGER, BOW, CROSSBOW, UNARMED -> 8;
             case SWORD -> 12;
+            case GREAT_WEAPON -> 18;
             case POLEARM, TRIDENT -> 14;
             case AXE -> 16;
             case MACE -> 18;

@@ -387,6 +387,13 @@ public final class TroopDefs {
         return Collections.unmodifiableMap(flags);
     }
 
+    private static String movementMode(Object raw, String profileId) {
+        String mode = str(raw, "AUTO").trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("AUTO", "FLIGHT_ONLY", "GROUND_ONLY").contains(mode))
+            throw new IllegalArgumentException(profileId + ": invalid movement_mode " + mode);
+        return mode;
+    }
+
     private static boolean validAdapterId(String id) {
         if (id == null || id.length() > 128 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) return false;
         for (String segment : id.substring(id.indexOf(':') + 1).split("/", -1))
@@ -451,6 +458,7 @@ public final class TroopDefs {
         extensions.put("adapter_config", extensionObject(raw.get("adapter_config"), id, "adapter_config"));
         extensions.put("capabilities", capabilityFlags(raw.get("capabilities"), id));
         extensions.put("capability_config", extensionObject(raw.get("capability_config"), id, "capability_config"));
+        extensions.put("movement_mode", movementMode(raw.get("movement_mode"), id));
         entityProductExtensions.put(id, Collections.unmodifiableMap(extensions));
     }
 

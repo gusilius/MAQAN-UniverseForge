@@ -31,7 +31,7 @@ public final class EntityProductEditorScreen extends Screen {
             {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
             {"Способности", "abilities", "effects"},
             {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"},
-            {"Возможности", "capabilities", "capability_config"},
+            {"Возможности", "capabilities", "movement_mode", "capability_config"},
             {"Модовые API", "mod_attributes", "ai_profile", "visual_profile", "adapter_config"}
     };
 
@@ -66,7 +66,8 @@ public final class EntityProductEditorScreen extends Screen {
             {"visual_profile","Модель/анимация · JSON object; renderer моба не заменяется","{}"},
             {"adapter_config","Конфигурация выбранного адаптера · JSON object","{}"},
             {"capabilities","Возможности: auto,ground,flying,aquatic,rideable,humanoid,ranged,combat,special","auto"},
-            {"capability_config","Параметры возможностей (скорость полёта, высота, плавание и т.п.) · JSON object","{}"}
+            {"movement_mode","Режим движения (AUTO/FLIGHT_ONLY/GROUND_ONLY)","AUTO"},
+            {"capability_config","Параметры возможностей (flight_altitude и настройки адаптера) · JSON object","{}"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -151,6 +152,14 @@ public final class EntityProductEditorScreen extends Screen {
                     EditBox entityField=fields.get("entity_type");
                     if(entityField!=null) entityField.setValue(id);
                 })).bounds(left,top+245,185,20).build());
+        if(activeTab==6) addRenderableWidget(Button.builder(Component.literal("Переключить режим движения"),b -> {
+            EditBox mode=fields.get("movement_mode");
+            if(mode!=null) mode.setValue(switch(mode.getValue().trim().toUpperCase(Locale.ROOT)) {
+                case "AUTO" -> "FLIGHT_ONLY";
+                case "FLIGHT_ONLY" -> "GROUND_ONLY";
+                default -> "AUTO";
+            });
+        }).bounds(left+194,top+245,186,20).build());
         if(activeTab==4) addRenderableWidget(Button.builder(Component.literal("Каталог способностей"),b ->
                 minecraft.setScreen(new AbilityCatalogScreen(this,value("abilities"),selected -> {
                     EditBox abilityField=fields.get("abilities");
@@ -212,6 +221,10 @@ public final class EntityProductEditorScreen extends Screen {
             profile.put("visual_profile",jsonObjectField("visual_profile"));
             profile.put("adapter_config",jsonObjectField("adapter_config"));
             profile.put("capabilities",tokens(value("capabilities")));
+            String movementMode=value("movement_mode").toUpperCase(Locale.ROOT);
+            if(!Set.of("AUTO","FLIGHT_ONLY","GROUND_ONLY").contains(movementMode))
+                throw new IllegalArgumentException("Режим движения: AUTO, FLIGHT_ONLY или GROUND_ONLY");
+            profile.put("movement_mode",movementMode);
             profile.put("capability_config",jsonObjectField("capability_config"));
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();

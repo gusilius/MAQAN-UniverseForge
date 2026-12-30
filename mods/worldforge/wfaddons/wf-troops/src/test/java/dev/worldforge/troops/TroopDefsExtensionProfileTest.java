@@ -19,7 +19,8 @@ class TroopDefsExtensionProfileTest {
         profile.put("eligible_professions", List.of("guard"));
         profile.put("adapter", "example:dragon");
         profile.put("capabilities", List.of("flying", "rideable"));
-        profile.put("capability_config", Map.of("example:flight_altitude", 64));
+        profile.put("capability_config", Map.of("flight_altitude", 64));
+        profile.put("movement_mode", "FLIGHT_ONLY");
         profile.put("mod_attributes", Map.of("example:flight_speed", 1.75D));
         profile.put("ai_profile", Map.of("example:flight", Map.of("hover", true, "altitude", 48)));
         profile.put("visual_profile", Map.of("example:animation", "fly"));
@@ -41,7 +42,8 @@ class TroopDefsExtensionProfileTest {
         assertEquals("native", ((Map<?, ?>) extensions.get("adapter_config")).get("example:mode"));
         assertEquals(Boolean.TRUE, ((Map<?, ?>) extensions.get("capabilities")).get("flying"));
         assertEquals(Boolean.TRUE, ((Map<?, ?>) extensions.get("capabilities")).get("rideable"));
-        assertEquals(64, ((Map<?, ?>) extensions.get("capability_config")).get("example:flight_altitude"));
+        assertEquals(64, ((Map<?, ?>) extensions.get("capability_config")).get("flight_altitude"));
+        assertEquals("FLIGHT_ONLY", extensions.get("movement_mode"));
     }
 
     @Test
@@ -52,6 +54,22 @@ class TroopDefsExtensionProfileTest {
         defs.addEntityProduct(profile);
         assertEquals(1.75D, ((Number) ((Map<?, ?>) defs.entityProductExtensions("test_dragon")
                 .get("mod_attributes")).get("example:dragon/flight-speed")).doubleValue(), 0.0001D);
+    }
+
+    @Test
+    void defaultsLegacyProfilesToAutomaticMovement() {
+        Map<String, Object> profile = profile();
+        profile.remove("movement_mode");
+        TroopDefs defs = new TroopDefs();
+        defs.addEntityProduct(profile);
+        assertEquals("AUTO", defs.entityProductExtensions("test_dragon").get("movement_mode"));
+    }
+
+    @Test
+    void rejectsUnknownMovementModes() {
+        Map<String, Object> profile = profile();
+        profile.put("movement_mode", "HOVER_WHENEVER");
+        assertThrows(IllegalArgumentException.class, () -> new TroopDefs().addEntityProduct(profile));
     }
 
     @Test
@@ -95,7 +113,8 @@ class TroopDefsExtensionProfileTest {
         defs.addEntityProduct(profile);
         assertEquals(Map.of("mod_attributes", Map.of(), "ai_profile", Map.of(),
                 "visual_profile", Map.of(), "adapter_config", Map.of(),
-                "capabilities", Map.of("auto", true), "capability_config", Map.of()),
+                "capabilities", Map.of("auto", true), "capability_config", Map.of(),
+                "movement_mode", "AUTO"),
                 defs.entityProductExtensions("test_dragon"));
     }
 }
