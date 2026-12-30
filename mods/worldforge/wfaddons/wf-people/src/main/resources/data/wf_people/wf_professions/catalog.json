@@ -21,7 +21,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "logistics",
-    "primary_skill": "athletics",
+    "primary_skill": "survival",
     "work_actions": [
       "move_cargo",
       "manage_storage",
@@ -177,7 +177,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "work_actions": [
       "prepare_soil",
       "plant_crops",
@@ -414,7 +414,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -539,7 +539,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "scholarship",
-    "primary_skill": "knowledge",
+    "primary_skill": "scholarship",
     "work_actions": [
       "research_topic",
       "teach_skill",
@@ -571,7 +571,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "military_training",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "work_actions": [
       "perform_general_work"
     ],
@@ -722,7 +722,7 @@
     "name": "Полевод",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -739,7 +739,7 @@
     "name": "Пахарь",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -756,7 +756,7 @@
     "name": "Сеятель",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -790,7 +790,7 @@
     "name": "Жнец",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -807,7 +807,7 @@
     "name": "Садовник-плодовод",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -824,7 +824,7 @@
     "name": "Виноградарь",
     "category": "specialist",
     "work_domain": "agriculture",
-    "primary_skill": "agriculture",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "prepare_soil",
@@ -1378,7 +1378,7 @@
     "name": "Дозорный",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1395,7 +1395,7 @@
     "name": "Пехотинец",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1429,7 +1429,7 @@
     "name": "Лучник",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "ranged_combat",
+    "primary_skill": "archery",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1446,7 +1446,7 @@
     "name": "Арбалетчик",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "ranged_combat",
+    "primary_skill": "archery",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1463,7 +1463,7 @@
     "name": "Копейщик",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1480,7 +1480,7 @@
     "name": "Щитоносец",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1512,7 +1512,7 @@
     "name": "Сержант-инструктор",
     "category": "specialist",
     "work_domain": "military_training",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "perform_general_work"
@@ -1592,7 +1592,7 @@
     "name": "Исследователь",
     "category": "specialist",
     "work_domain": "scholarship",
-    "primary_skill": "knowledge",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "research_topic",
@@ -1608,7 +1608,7 @@
     "name": "Учитель",
     "category": "specialist",
     "work_domain": "scholarship",
-    "primary_skill": "knowledge",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "research_topic",
@@ -1624,7 +1624,7 @@
     "name": "Библиотекарь",
     "category": "specialist",
     "work_domain": "scholarship",
-    "primary_skill": "knowledge",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "research_topic",
@@ -1640,7 +1640,7 @@
     "name": "Картограф",
     "category": "specialist",
     "work_domain": "scholarship",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "research_topic",
@@ -1736,7 +1736,7 @@
     "name": "Дипломат",
     "category": "specialist",
     "work_domain": "diplomacy",
-    "primary_skill": "diplomacy",
+    "primary_skill": "diplomatic_etiquette",
     "required_skills": {},
     "work_actions": [
       "negotiate_treaty",
@@ -1752,7 +1752,7 @@
     "name": "Посол",
     "category": "specialist",
     "work_domain": "diplomacy",
-    "primary_skill": "diplomacy",
+    "primary_skill": "diplomatic_etiquette",
     "required_skills": {},
     "work_actions": [
       "negotiate_treaty",
@@ -1768,7 +1768,7 @@
     "name": "Курьер",
     "category": "specialist",
     "work_domain": "logistics",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "move_cargo",
@@ -1784,7 +1784,7 @@
     "name": "Охранник каравана",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -1849,7 +1849,7 @@
     "name": "Капитан корабля",
     "category": "specialist",
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "navigate_vessel",
@@ -1865,7 +1865,7 @@
     "name": "Навигатор",
     "category": "specialist",
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "navigate_vessel",
@@ -1912,7 +1912,7 @@
     "name": "Портовый грузчик",
     "category": "specialist",
     "work_domain": "logistics",
-    "primary_skill": "athletics",
+    "primary_skill": "survival",
     "required_skills": {},
     "work_actions": [
       "move_cargo",
@@ -1992,7 +1992,7 @@
     "name": "Служитель трактира",
     "category": "specialist",
     "work_domain": "hospitality",
-    "primary_skill": "social",
+    "primary_skill": "persuasion",
     "required_skills": {},
     "work_actions": [
       "serve_guests",
@@ -2007,7 +2007,7 @@
     "name": "Артист",
     "category": "specialist",
     "work_domain": "culture",
-    "primary_skill": "performance",
+    "primary_skill": "music",
     "required_skills": {},
     "work_actions": [
       "perform_art",
@@ -2022,7 +2022,7 @@
     "name": "Музыкант",
     "category": "specialist",
     "work_domain": "culture",
-    "primary_skill": "performance",
+    "primary_skill": "music",
     "required_skills": {},
     "work_actions": [
       "perform_art",
@@ -2037,7 +2037,7 @@
     "name": "Актёр",
     "category": "specialist",
     "work_domain": "culture",
-    "primary_skill": "performance",
+    "primary_skill": "music",
     "required_skills": {},
     "work_actions": [
       "perform_art",
@@ -2052,7 +2052,7 @@
     "name": "Богослов",
     "category": "specialist",
     "work_domain": "religion",
-    "primary_skill": "knowledge",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "conduct_rite",
@@ -2067,7 +2067,7 @@
     "name": "Монах",
     "category": "specialist",
     "work_domain": "religion",
-    "primary_skill": "discipline",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "conduct_rite",
@@ -2082,7 +2082,7 @@
     "name": "Ритуалист",
     "category": "specialist",
     "work_domain": "arcane",
-    "primary_skill": "magic",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "study_magic",
@@ -2098,7 +2098,7 @@
     "name": "Чародей-ремесленник",
     "category": "specialist",
     "work_domain": "arcane",
-    "primary_skill": "magic",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "study_magic",
@@ -2114,7 +2114,7 @@
     "name": "Боевой маг",
     "category": "specialist",
     "work_domain": "arcane_military",
-    "primary_skill": "magic",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "cast_combat_spell",
@@ -2129,7 +2129,7 @@
     "name": "Призыватель",
     "category": "specialist",
     "work_domain": "arcane",
-    "primary_skill": "magic",
+    "primary_skill": "scholarship",
     "required_skills": {},
     "work_actions": [
       "study_magic",
@@ -2178,7 +2178,7 @@
     "name": "Охотник на чудовищ",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -2195,7 +2195,7 @@
     "name": "Наёмный ловец",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "combat",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -2212,7 +2212,7 @@
     "name": "Шпион",
     "category": "specialist",
     "work_domain": "intelligence",
-    "primary_skill": "stealth",
+    "primary_skill": "espionage",
     "required_skills": {},
     "work_actions": [
       "gather_information",
@@ -2228,7 +2228,7 @@
     "name": "Наёмный убийца",
     "category": "specialist",
     "work_domain": "intelligence",
-    "primary_skill": "stealth",
+    "primary_skill": "espionage",
     "required_skills": {},
     "work_actions": [
       "gather_information",
@@ -2244,7 +2244,7 @@
     "name": "Вор",
     "category": "specialist",
     "work_domain": "underworld",
-    "primary_skill": "stealth",
+    "primary_skill": "espionage",
     "required_skills": {},
     "work_actions": [
       "fence_goods",
@@ -2423,7 +2423,7 @@
     "name": "Знаменосец",
     "category": "specialist",
     "work_domain": "military",
-    "primary_skill": "discipline",
+    "primary_skill": "tactics",
     "required_skills": {},
     "work_actions": [
       "patrol",
@@ -8612,7 +8612,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8628,7 +8628,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8644,7 +8644,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8660,7 +8660,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8676,7 +8676,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8692,7 +8692,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8708,7 +8708,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8724,7 +8724,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8740,7 +8740,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8756,7 +8756,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8772,7 +8772,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8788,7 +8788,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8804,7 +8804,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8820,7 +8820,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8836,7 +8836,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8852,7 +8852,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8868,7 +8868,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8884,7 +8884,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8900,7 +8900,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
@@ -8916,7 +8916,7 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation",
+    "primary_skill": "survival",
     "work_actions": [
       "navigate_vessel",
       "maintain_vessel",
