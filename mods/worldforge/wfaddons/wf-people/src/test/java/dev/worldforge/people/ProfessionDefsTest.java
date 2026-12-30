@@ -89,6 +89,24 @@ final class ProfessionDefsTest {
     }
 
     @Test
+    void returnsProfessionSkillOnlyForAuthorizedCompletedWorkMode() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                [
+                  {"id":"beekeeper","name":"Beekeeper","primary_skill":"animal_handling",
+                   "work_actions":["harvest_honey"]},
+                  {"id":"miner","name":"Miner","primary_skill":"engineering",
+                   "work_actions":["extract_ore"]}
+                ]
+                """);
+        Character character = new Character("profession-xp-test", "Profession XP Test");
+        assertEquals("animal_handling", definitions.get("beekeeper").skillForWorkMode(character, "honey"));
+        assertEquals("", definitions.get("beekeeper").skillForWorkMode(character, "ore"));
+        assertEquals("engineering", definitions.get("miner").skillForWorkMode(character, "ore"));
+        assertEquals("", definitions.get("miner").skillForWorkMode(character, "unknown"));
+    }
+
+    @Test
     void rejectsInvalidCareerThresholdOrdering() {
         ProfessionDefs definitions = new ProfessionDefs();
         assertThrows(IllegalArgumentException.class, () -> definitions.add("""
