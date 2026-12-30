@@ -100,6 +100,41 @@ public class WFWorker extends PathfinderMob {
         return true;
     }
 
+    /**
+     * Resolves a real work-order mode through the canonical profession catalog.
+     * Legacy professions without action metadata retain their previous behavior.
+     */
+    private boolean canPerformCatalogAction(String action) {
+        if (action == null || action.isBlank()) return true;
+        var definitions = PeopleMod.PROFESSIONS;
+        var definition = definitions == null ? null : definitions.get(professionId());
+        if (definition == null || definition.workActions.isEmpty()) return true;
+        if (!retainCanonicalCharacter()) return false;
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return false;
+        try {
+            return definition.canPerform(lease.get(), action);
+        } catch (RuntimeException unavailableProfile) {
+            return false;
+        }
+    }
+
+    private static String catalogActionForMode(String mode, String profession) {
+        if (mode == null) return null;
+        return switch (mode) {
+            case "wood" -> "fell_trees";
+            case "stone" -> "extract_stone";
+            case "ore" -> "extract_ore";
+            case "harvest" -> "harvest_crops";
+            case "honey" -> "harvest_honey";
+            case "herbs" -> "gather_herbs";
+            case "level" -> "survey_site";
+            case "clear" -> "clear_site";
+            case "demolish" -> "demolish_structure";
+            default -> null;
+        };
+    }
+
     /** Construction speed is derived from the canonical Character, not a second worker-side skill store. */
     public double constructionWorkRate() {
         Worker resident = worker();
@@ -938,6 +973,8 @@ public class WFWorker extends PathfinderMob {
             if (!(worker.level() instanceof net.minecraft.server.level.ServerLevel level) || !isChunkLoaded(level, pos)) return false;
             BlockState state = level.getBlockState(pos);
             if (!isWorkTarget(state, order.mode)) return false;
+            String catalogAction = catalogActionForMode(order.mode, worker.professionId());
+            if (!worker.canPerformCatalogAction(catalogAction)) return false;
             if (!ResidentEquipment.readyForWork(worker, order.mode)) return false;
             if (worker.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > 9.0) return false;
             if ("clear".equals(order.mode) || "demolish".equals(order.mode)) {
