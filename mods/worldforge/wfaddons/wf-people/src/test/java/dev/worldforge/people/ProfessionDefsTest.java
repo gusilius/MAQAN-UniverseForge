@@ -34,6 +34,35 @@ final class ProfessionDefsTest {
     }
 
     @Test
+    void preservesRegionalSpecializationLineageAndRejectsUnknownParents() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                [
+                  {"id":"base_smith","name":"Smith","category":"specialist",
+                   "work_domain":"crafts","primary_skill":"craftsmanship",
+                   "work_actions":["forge_metal"]},
+                  {"id":"steppe_smith","name":"Steppe Smith","category":"specialist",
+                   "work_domain":"crafts","primary_skill":"craftsmanship",
+                   "work_actions":["forge_metal"],"specialization_parent":"base_smith",
+                   "culture_scope":"steppe","era_scope":"medieval",
+                   "specialization_axis":"regional_institutional"}
+                ]
+                """);
+
+        ProfessionDef variant = definitions.get("steppe_smith");
+        assertNotNull(variant);
+        assertEquals("base_smith", variant.specializationParent);
+        assertEquals("steppe", variant.cultureScope);
+        assertEquals("medieval", variant.eraScope);
+        assertEquals("regional_institutional", variant.specializationAxis);
+        assertThrows(IllegalArgumentException.class, () -> definitions.add("""
+                {"id":"orphan_variant","name":"Orphan","category":"specialist",
+                 "primary_skill":"craftsmanship","work_actions":["forge_metal"],
+                 "specialization_parent":"missing_parent"}
+                """));
+    }
+
+    @Test
     void rejectsInvalidCareerThresholdOrdering() {
         ProfessionDefs definitions = new ProfessionDefs();
         assertThrows(IllegalArgumentException.class, () -> definitions.add("""
