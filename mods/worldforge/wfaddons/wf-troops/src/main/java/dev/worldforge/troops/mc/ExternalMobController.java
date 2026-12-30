@@ -47,6 +47,11 @@ public final class ExternalMobController {
     private static final String MOVEMENT_FEEDBACK = "movement_feedback";
     private static final String FAILED_WAYPOINTS = "failed_waypoints";
     private static final String LAST_WAYPOINT = "last_waypoint";
+    private static final String PATROL_ORIGIN_X = "patrol_origin_x";
+    private static final String PATROL_ORIGIN_Z = "patrol_origin_z";
+    private static final String PATROL_DESTINATION_X = "patrol_destination_x";
+    private static final String PATROL_DESTINATION_Z = "patrol_destination_z";
+    private static final String PATROL_RETURNING = "patrol_returning";
     private static final String PARRY_STUN_UNTIL = "parry_stunned_until";
     private record CommandLease(CommandGoal movement, CommandTargetGoal targeting) {}
     private static final Map<UUID, CommandLease> COMMAND_GOALS = new ConcurrentHashMap<>();
@@ -629,7 +634,19 @@ public final class ExternalMobController {
                 mob.getPersistentData().getLong("wf_troops_tactical_order_generation") + 1L);
         CompoundTag data = mob.getPersistentData().getCompound(ROOT);
         CompoundTag encoded = encodeOrder(order);
+        if (order.kind() == Squads.Kind.PATROL && !queued) {
+            data.putDouble(PATROL_ORIGIN_X, mob.getX());
+            data.putDouble(PATROL_ORIGIN_Z, mob.getZ());
+            data.putDouble(PATROL_DESTINATION_X, order.x());
+            data.putDouble(PATROL_DESTINATION_Z, order.z());
+            data.putBoolean(PATROL_RETURNING, false);
+        }
         if (order.kind() == Squads.Kind.STOP) {
+            data.remove(PATROL_ORIGIN_X);
+            data.remove(PATROL_ORIGIN_Z);
+            data.remove(PATROL_DESTINATION_X);
+            data.remove(PATROL_DESTINATION_Z);
+            data.remove(PATROL_RETURNING);
             mob.getPersistentData().putString("wf_troops_tactical_order", "STOP");
             data.remove(DIRECT_ORDER);
             data.remove(QUEUED_ORDERS);
@@ -2187,7 +2204,7 @@ public final class ExternalMobController {
                 default -> { }
             }
             boolean reached = switch (active.kind()) {
-                case MOVE, ATTACK_MOVE, RETREAT, REFORM -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
+                case MOVE, ATTACK_MOVE, RETREAT, REFORM, PATROL -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
                 case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
                 default -> false;
             };
@@ -2198,7 +2215,32 @@ public final class ExternalMobController {
                 mob.getPersistentData().put(ROOT, state);
                 if (!state.getString(SQUAD).isBlank()) { detachCommandGoals(mob); restoreCustomAi(mob); }
             }
-            if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) advanceDirectQueue(mob);
+            if (reached && mob.getPersistentData().getCompound(ROOT).getString(SQUAD).isBlank()) {
+                CompoundTag directState = mob.getPersistentData().getCompound(ROOT);
+                if (active.kind() == Squads.Kind.PATROL) {
+                    ListTag pending = directState.getList(QUEUED_ORDERS, net.minecraft.nbt.Tag.TAG_COMPOUND);
+                    if (!pending.isEmpty()) {
+                        advanceDirectQueue(mob);
+                    } else {
+                        // A direct patrol is persistent: travel to the selected point,
+                        // return to the adoption/issue position, and repeat after reload.
+                        boolean returning = !directState.getBoolean(PATROL_RETURNING);
+                        double nextX = returning ? directState.getDouble(PATROL_ORIGIN_X)
+                                : directState.getDouble(PATROL_DESTINATION_X);
+                        double nextZ = returning ? directState.getDouble(PATROL_ORIGIN_Z)
+                                : directState.getDouble(PATROL_DESTINATION_Z);
+                        directState.putBoolean(PATROL_RETURNING, returning);
+                        Squads.Order nextPatrol = new Squads.Order(Squads.Kind.PATROL, nextX, nextZ, "");
+                        directState.put(DIRECT_ORDER, encodeOrder(nextPatrol));
+                        mob.getPersistentData().put(ROOT, directState);
+                        order = nextPatrol;
+                        repathDelay = 0;
+                        stopCommandNavigation();
+                    }
+                } else {
+                    advanceDirectQueue(mob);
+                }
+            }
         }
 
         private double movementSpeed() {
