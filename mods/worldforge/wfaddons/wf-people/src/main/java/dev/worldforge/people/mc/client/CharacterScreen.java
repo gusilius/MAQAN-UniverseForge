@@ -221,6 +221,16 @@ public class CharacterScreen extends Screen {
         boolean hi=WFUi.over(mx,my,invX,y+4,68,12);
         WFUi.button(g,font,invX,y+4,68,12,inventoryOpen?"ДАННЫЕ":"ИНВЕНТАРЬ",true,false,hi);
         hits.add(new Hit(invX,y+4,68,12,"inventory-toggle",null,null));
+        // The dossier remains read-only/informational; configuration is a separate workflow.
+        boolean canOpenEditor = c != null && c.globalId != null && !c.globalId.isBlank()
+                && Minecraft.getInstance().player != null
+                && Minecraft.getInstance().player.hasPermissions(2);
+        if (canOpenEditor) {
+            int editorX = bx - 200;
+            boolean editorHover = WFUi.over(mx, my, editorX, y + 4, 68, 12);
+            WFUi.button(g, font, editorX, y + 4, 68, 12, "РЕДАКТОР", true, false, editorHover);
+            hits.add(new Hit(editorX, y + 4, 68, 12, "open-profile-editor", null, null));
+        }
         if (c == null) {
             g.drawString(font, "Нет такого персонажа: " + focus, x + 12, y + 30, WFUi.BAD);
             WFUi.renderEditor(g,font,"wf_people",W0,H0);
@@ -896,6 +906,16 @@ public class CharacterScreen extends Screen {
             Character c = ch(focus), actor = ch(actorId);
             switch (h.kind) {
                 case "close" -> onClose();
+                case "open-profile-editor" -> {
+                    if (c == null || c.globalId == null || Minecraft.getInstance().player == null
+                            || !Minecraft.getInstance().player.hasPermissions(2)) return true;
+                    try {
+                        dev.worldforge.people.mc.client.NpcCreationScreen.openEditor(
+                                java.util.UUID.fromString(c.globalId));
+                    } catch (IllegalArgumentException invalidUuid) {
+                        cmd.accept("say Не удалось открыть редактор: у персонажа некорректный UUID профиля.");
+                    }
+                }
                 case "inventory-toggle" -> { inventoryOpen=!inventoryOpen; inventoryScroll=0; compactTab=2; }
                 case "compact-tab" -> compactTab=Integer.parseInt(h.a);
                 case "roster-filter" -> rosterFilter=(rosterFilter+1)%3;
