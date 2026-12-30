@@ -151,6 +151,9 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("Сброс модели"), b -> {
             cycleMob(0);
         }).bounds(left + 138, top + 66, 94, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("ВНЕШНОСТЬ · КАТАЛОГ"), b ->
+                Minecraft.getInstance().setScreen(new NpcVisualCatalogScreen(this)))
+                .bounds(left + 208, top + 66, 136, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Пол: мужской"), b -> {
             message = message.startsWith("Пол: мужской") ? "Пол: женский" : "Пол: мужской";
             rebuildWidgets();
