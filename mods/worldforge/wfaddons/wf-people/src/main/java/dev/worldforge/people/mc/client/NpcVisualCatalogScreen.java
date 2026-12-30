@@ -73,7 +73,14 @@ final class NpcVisualCatalogScreen extends Screen {
         String query = search == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT);
         return all.stream()
                 .filter(id -> selectedNamespace.equals("all") || namespace(id).equals(selectedNamespace))
-                .filter(id -> query.isBlank() || id.toLowerCase(Locale.ROOT).contains(query))
+                .filter(id -> {
+                    if (query.isBlank() || id.toLowerCase(Locale.ROOT).contains(query)) return true;
+                    ResourceLocation resourceId = ResourceLocation.tryParse(id);
+                    if (resourceId == null) return false;
+                    NpcVisualAdapter adapter = NpcVisualAdapterRegistry.findFor(resourceId).orElse(null);
+                    return adapter != null && (adapter.id().toString().contains(query)
+                            || adapter.displayName().toLowerCase(Locale.ROOT).contains(query));
+                })
                 .toList();
     }
 
@@ -88,7 +95,12 @@ final class NpcVisualCatalogScreen extends Screen {
         for (int i = from; i < Math.min(filtered.size(), from + 9); i++) {
             String id = filtered.get(i);
             NpcModelCatalog.Definition definition = NpcModelCatalog.find(id).orElse(null);
-            String detail = definition == null ? id : id + " · " + definition.model();
+            ResourceLocation resourceId = ResourceLocation.tryParse(id);
+            NpcVisualAdapter adapter = resourceId == null ? null
+                    : NpcVisualAdapterRegistry.findFor(resourceId).orElse(null);
+            String renderer = adapter == null ? "нет адаптера" : adapter.displayName();
+            String detail = (definition == null ? id : id + " · " + definition.model())
+                    + " · " + renderer;
             Button row = Button.builder(Component.literal(detail),
                     b -> {
                         parent.selectVisualProfile(id);
@@ -105,8 +117,11 @@ final class NpcVisualCatalogScreen extends Screen {
         int left = width / 2 - 190, top = height / 2 - 150;
         graphics.fill(left, top, left + 378, top + 316, 0xEE101821);
         graphics.fill(left, top, left + 378, top + 2, 0xFFD4AD68);
-        graphics.drawString(font, "ВНЕШНОСТЬ · GLB ПРОФИЛИ ИЗ РЕСУРСОВ МОДОВ",
+        graphics.drawString(font, "ВНЕШНОСТЬ · ДОСТУПНЫЕ ВИЗУАЛЬНЫЕ АДАПТЕРЫ",
                 left + 12, top + 10, 0xFFF1D9A4);
+        graphics.drawString(font, "Адаптеры: " + NpcVisualAdapterRegistry.snapshot().stream()
+                        .map(NpcVisualAdapter::displayName).collect(java.util.stream.Collectors.joining(", ")),
+                left + 12, top + 42, 0xFF9FC7E8);
         List<String> filtered = filtered();
         int pages = Math.max(1, (filtered.size() + 8) / 9);
         graphics.drawString(font, "Найдено: " + filtered.size() + " · Страница " + (page + 1) + "/" + pages,
