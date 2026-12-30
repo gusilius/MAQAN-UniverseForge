@@ -54,4 +54,13 @@ public interface NpcVisualAdapter {
                                  String animationState, float animationSeconds) {
         return false;
     }
+
+    /** Playback-aware path; legacy adapters receive the selected clip and speed-adjusted time. */
+    default boolean renderEntity(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                                 MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                                 NpcAnimationMapping.Playback playback, float animationSeconds) {
+        if (playback == null) return false;
+        return renderEntity(npc, visualId, poseStack, buffer, netHeadYaw, packedLight,
+                playback.clip(), animationSeconds * playback.speed());
+    }
 }
