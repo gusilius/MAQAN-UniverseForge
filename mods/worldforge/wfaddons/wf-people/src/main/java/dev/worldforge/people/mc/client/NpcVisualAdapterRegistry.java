@@ -60,6 +60,15 @@ public final class NpcVisualAdapterRegistry {
                 .findFirst();
     }
 
+    /** Includes unavailable providers so the editor can explain why a saved profile cannot render. */
+    public static synchronized Optional<NpcVisualAdapter> findAnyFor(ResourceLocation visualId) {
+        if (visualId == null) return Optional.empty();
+        return ADAPTERS.values().stream()
+                .filter(adapter -> adapter.supports(visualId))
+                .sorted(Comparator.comparing(adapter -> adapter.id().toString()))
+                .findFirst();
+    }
+
     public static synchronized List<NpcVisualAdapter> snapshot() {
         return List.copyOf(ADAPTERS.values());
     }
