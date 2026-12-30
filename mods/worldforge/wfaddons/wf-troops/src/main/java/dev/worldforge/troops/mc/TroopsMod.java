@@ -3403,6 +3403,32 @@ public class TroopsMod {
         if (!(raw instanceof Map<?, ?> audio)) return;
         Object event = audio.get(eventName);
         if (event == null) return;
+        // An event may be a single sound or a weighted sound set. Old string/object
+        // profiles remain valid and need no migration.
+        if (event instanceof List<?> variants) {
+            List<Map<?, ?>> valid = new ArrayList<>();
+            int totalWeight = 0;
+            for (Object variant : variants) {
+                if (variant instanceof String soundText && !soundText.isBlank()) {
+                    valid.add(Map.of("sound", soundText, "weight", 1));
+                    totalWeight++;
+                } else if (variant instanceof Map<?, ?> config
+                        && config.get("sound") instanceof String soundText && !soundText.isBlank()) {
+                    int weight = (int) Math.max(1, Math.min(10000, profileNumber(config.get("weight"), 1)));
+                    valid.add(config);
+                    totalWeight = Math.min(1_000_000, totalWeight + weight);
+                }
+            }
+            if (valid.isEmpty() || totalWeight <= 0) return;
+            int roll = mob.getRandom().nextInt(totalWeight);
+            Map<?, ?> selected = valid.get(valid.size() - 1);
+            for (Map<?, ?> variant : valid) {
+                int weight = (int) Math.max(1, Math.min(10000, profileNumber(variant.get("weight"), 1)));
+                if (roll < weight) { selected = variant; break; }
+                roll -= weight;
+            }
+            event = selected;
+        }
         String soundId;
         double chance = 1.0, volume = 1.0, pitch = 1.0;
         int delayTicks = 0;
