@@ -452,6 +452,13 @@ public class WFNpc extends PathfinderMob {
         return elapsed >= 0L && elapsed <= 6L;
     }
 
+    /** Consumes a successful parry so one GUARD input cannot parry several hits. */
+    public boolean consumeParryWindow() {
+        if (!isParryWindowActive()) return false;
+        guardParryWindowStart = Long.MIN_VALUE;
+        return true;
+    }
+
     /** Hold ground and actively engage hostile mobs entering the local guard radius. */
     public void commandGuard() {
         commandHold();

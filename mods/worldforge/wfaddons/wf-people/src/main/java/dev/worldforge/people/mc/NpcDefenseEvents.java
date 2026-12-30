@@ -72,8 +72,9 @@ public final class NpcDefenseEvents {
         npc.level().playSound(null, npc.blockPosition(), SoundEvents.SHIELD_BLOCK,
                 SoundSource.PLAYERS, parry ? 1.0F : 0.8F,
                 parry ? 1.35F : 0.9F + npc.getRandom().nextFloat() * 0.2F);
-        if (parry) {
-            // A successful parry creates space; it does not apply reflected damage or alter ownership.
+        if (parry && npc.consumeParryWindow()) {
+            // One successful direct strike consumes this input window. No reflected damage:
+            // MAQAN remains the sole owner of combat damage and attacker attribution.
             attacker.knockback(0.65D, npc.getX() - attacker.getX(), npc.getZ() - attacker.getZ());
             attacker.hurtMarked = true;
         }
