@@ -121,6 +121,32 @@ public final class NpcVisualAdapterRegistry {
         return false;
     }
 
+    /** Concise diagnostics for the editor; unavailable providers remain visible instead of disappearing. */
+    public static String describeVisual(ResourceLocation visualId) {
+        if (visualId == null) return "Выберите модель для проверки renderer.";
+        List<NpcVisualAdapter> matching;
+        synchronized (NpcVisualAdapterRegistry.class) {
+            matching = ADAPTERS.values().stream().filter(adapter -> {
+                try { return adapter.supports(visualId); }
+                catch (RuntimeException | LinkageError failure) { return false; }
+            }).sorted(Comparator.comparing(adapter -> adapter.id().toString())).toList();
+        }
+        if (matching.isEmpty()) return "Нет адаптера для " + visualId + "; будет штатный fallback.";
+        List<String> states = new ArrayList<>();
+        for (NpcVisualAdapter adapter : matching) {
+            try {
+                boolean available = adapter.isAvailable();
+                boolean renderable = available && adapter.canRenderInWorld(visualId);
+                states.add(adapter.displayName() + (renderable ? " · renderer активен"
+                        : available ? " · API есть, renderer не подключён"
+                        : " · недоступен"));
+            } catch (RuntimeException | LinkageError failure) {
+                states.add(adapter.displayName() + " · ошибка проверки");
+            }
+        }
+        return String.join(" | ", states);
+    }
+
     public static synchronized Collection<ResourceLocation> adapterIds() {
         return List.copyOf(ADAPTERS.keySet());
     }

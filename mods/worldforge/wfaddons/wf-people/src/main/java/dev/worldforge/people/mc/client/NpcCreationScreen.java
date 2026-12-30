@@ -690,6 +690,13 @@ public final class NpcCreationScreen extends Screen {
             } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
         }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
+        ResourceLocation selectedVisual = ResourceLocation.tryParse(profile());
+        String rendererStatus = selectedVisual == null
+                ? (!selectedEntityTypeId.isBlank() ? "Исходный renderer: " + selectedEntityTypeId
+                : "Renderer: штатный fallback")
+                : NpcVisualAdapterRegistry.describeVisual(selectedVisual);
+        g.drawString(font, font.plainSubstrByWidth(rendererStatus, 204),
+                left + 12, top + 394, 0xFF8FC7D8);
         g.drawString(font, font.plainSubstrByWidth(message, 204), left + 12, top + 408, 0xFFE4D6B8);
         super.render(g, mx, my, partialTick);
     }
