@@ -1735,6 +1735,27 @@ public final class ExternalMobController {
             return allied || !hostile;
         }
 
+        private void acquireAttackMoveTarget() {
+            if ("passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))) return;
+            LivingEntity current = mob.getTarget();
+            if (current != null && current.isAlive() && hostileToCharacter(mob, current)
+                    && mob.distanceToSqr(current) <= 16.0D * 16.0D) return;
+            if (current != null && !hostileToCharacter(mob, current)) mob.setTarget(null);
+            CompoundTag state = mob.getPersistentData().getCompound(ROOT);
+            long now = mob.level().getGameTime();
+            if (now < state.getLong("attack_move_next_scan")) return;
+            state.putLong("attack_move_next_scan", now + 8L);
+            mob.getPersistentData().put(ROOT, state);
+            double range = mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE);
+            if (!Double.isFinite(range) || range < 4.0D) range = 16.0D;
+            range = Math.min(16.0D, range);
+            var box = mob.getBoundingBox().inflate(range, 6.0D, range);
+            LivingEntity target = mob.level().getEntitiesOfClass(LivingEntity.class, box,
+                            candidate -> hostileToCharacter(mob, candidate))
+                    .stream().min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+            if (target != null) mob.setTarget(target);
+        }
+
         private boolean nativeCombatInReach() {
             if (order == null || "passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))
                     || !hasNativeCombatGoal(mob)) return false;
@@ -1743,7 +1764,7 @@ public final class ExternalMobController {
                 Entity entity = findInMobLevel(mob, parseUuid(order.target()));
                 if (entity instanceof LivingEntity living) target = living;
             } else if (order.kind() == Squads.Kind.HOLD || order.kind() == Squads.Kind.GUARD
-                    || order.kind() == Squads.Kind.FOLLOW) {
+                    || order.kind() == Squads.Kind.FOLLOW || order.kind() == Squads.Kind.ATTACK_MOVE) {
                 target = mob.getTarget();
             } else {
                 return false;
@@ -2061,7 +2082,7 @@ public final class ExternalMobController {
                 progressX = mob.getX(); progressY = mob.getY(); progressZ = mob.getZ();
             }
             switch (active.kind()) {
-                case MOVE, REFORM, RETREAT, PATROL, ATTACK_MOVE -> {
+                case MOVE, REFORM, RETREAT, PATROL -> {
                     if (repathDelay > 0) repathDelay--;
                     if (repathDelay == 0) {
                         double x = active.x(), z = active.z();
@@ -2070,6 +2091,24 @@ public final class ExternalMobController {
                                 : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), z, movementSpeed(), null);
                     }
                     mob.getLookControl().setLookAt(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z());
+                }
+                case ATTACK_MOVE -> {
+                    acquireAttackMoveTarget();
+                    if (nativeCombatInReach()) {
+                        stopCommandNavigation();
+                        LivingEntity target = mob.getTarget();
+                        if (target != null) mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+                    } else {
+                        if (repathDelay > 0) repathDelay--;
+                        if (repathDelay == 0) {
+                            repathDelay = 10;
+                            requestNavigation(active.x(), active.hasAltitude() ? active.y()
+                                    : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), active.z(),
+                                    movementSpeed(), null);
+                        }
+                        mob.getLookControl().setLookAt(active.x(),
+                                active.hasAltitude() ? active.y() : mob.getY(), active.z());
+                    }
                 }
                 case ATTACK -> {
                     if ("passive".equals(profile)) {
