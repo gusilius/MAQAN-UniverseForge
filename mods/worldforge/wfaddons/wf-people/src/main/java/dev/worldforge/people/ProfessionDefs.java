@@ -52,6 +52,23 @@ public final class ProfessionDefs {
                     throw new IllegalArgumentException("Invalid or duplicate work action for profession " + id);
             }
         }
+        List<String> trainingSkills = new ArrayList<>();
+        if (map.get("training_skills") instanceof List<?> rawTrainingSkills) {
+            for (Object rawSkill : rawTrainingSkills) {
+                String skill = String.valueOf(rawSkill).trim().toLowerCase(Locale.ROOT);
+                if (!skill.matches("[a-z0-9_.:-]{1,64}") || CharacterStats.skill(skill) == null
+                        || trainingSkills.contains(skill))
+                    throw new IllegalArgumentException("Invalid or duplicate training skill for profession " + id + ": " + skill);
+                trainingSkills.add(skill);
+            }
+        } else {
+            if (!primarySkill.isEmpty()) trainingSkills.add(primarySkill);
+            for (String skill : skills.keySet()) if (!trainingSkills.contains(skill)) trainingSkills.add(skill);
+        }
+        for (String skill : trainingSkills)
+            if (CharacterStats.skill(skill) == null)
+                throw new IllegalArgumentException("Unknown training skill for profession " + id + ": " + skill);
+        if (trainingSkills.isEmpty() && !primarySkill.isEmpty()) trainingSkills.add(primarySkill);
         String specializationParent = optionalId(map, "specialization_parent", id);
         String cultureScope = optionalId(map, "culture_scope", id);
         String eraScope = optionalId(map, "era_scope", id);
@@ -64,7 +81,7 @@ public final class ProfessionDefs {
         if (journeyman > expert || expert > master)
             throw new IllegalArgumentException("Invalid career rank progression for profession " + id);
         if (definitions.putIfAbsent(id, new ProfessionDef(id, name, category, workDomain, primarySkill,
-                skills, actions, journeyman, expert, master, duty,
+                skills, actions, trainingSkills, journeyman, expert, master, duty,
                 specializationParent, cultureScope, eraScope, specializationAxis)) != null)
             throw new IllegalArgumentException("Duplicate profession id: " + id);
     }
