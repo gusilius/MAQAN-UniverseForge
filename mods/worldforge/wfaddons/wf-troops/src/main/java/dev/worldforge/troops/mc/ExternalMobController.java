@@ -1771,6 +1771,17 @@ public final class ExternalMobController {
             if (target != null) mob.setTarget(target);
         }
 
+        private boolean hasAttackPointTargetInArea(Squads.Order active) {
+            if (active == null || active.kind() != Squads.Kind.ATTACK_POINT) return false;
+            double radius = dev.worldforge.troops.FormationCombatBounds.engagementRadius(role);
+            var area = new net.minecraft.world.phys.AABB(active.x() - radius, mob.getY() - 8.0D,
+                    active.z() - radius, active.x() + radius, mob.getY() + 8.0D, active.z() + radius);
+            return !mob.level().getEntitiesOfClass(LivingEntity.class, area,
+                    candidate -> hostileToCharacter(mob, candidate)
+                            && candidate.distanceToSqr(active.x(), candidate.getY(), active.z()) <= radius * radius)
+                    .isEmpty();
+        }
+
         private boolean nativeCombatInReach() {
             if (order == null || "passive".equals(mob.getPersistentData().getCompound(ROOT).getString(PROFILE))
                     || !hasNativeCombatGoal(mob)) return false;
@@ -2115,19 +2126,29 @@ public final class ExternalMobController {
                 }
                 case ATTACK_MOVE, ATTACK_POINT -> {
                     acquireAttackMoveTarget(active);
+                    LivingEntity engagementTarget = mob.getTarget();
                     if (nativeCombatInReach()) {
                         stopCommandNavigation();
-                        LivingEntity target = mob.getTarget();
-                        if (target != null) mob.getLookControl().setLookAt(target, 30.0F, 30.0F);
+                        if (engagementTarget != null) mob.getLookControl().setLookAt(engagementTarget, 30.0F, 30.0F);
                     } else {
                         if (repathDelay > 0) repathDelay--;
                         if (repathDelay == 0) {
-                            repathDelay = 10;
-                            requestNavigation(active.x(), active.hasAltitude() ? active.y()
-                                    : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), active.z(),
-                                    movementSpeed(), null);
+                            repathDelay = 8;
+                            // Attack-point units may close distance to a valid target,
+                            // but the native combat bounds keep that chase inside the
+                            // assigned engagement area. With no target they move to the anchor.
+                            if (active.kind() == Squads.Kind.ATTACK_POINT && engagementTarget != null
+                                    && nativeTargetWithinCommandBounds(engagementTarget)) {
+                                requestNavigation(engagementTarget.getX(), engagementTarget.getY(),
+                                        engagementTarget.getZ(), movementSpeed(), engagementTarget);
+                            } else {
+                                requestNavigation(active.x(), active.hasAltitude() ? active.y()
+                                        : CommandMovementCapabilities.commandAltitude(mob, mob.getY()), active.z(),
+                                        movementSpeed(), null);
+                            }
                         }
-                        mob.getLookControl().setLookAt(active.x(),
+                        if (engagementTarget != null) mob.getLookControl().setLookAt(engagementTarget, 30.0F, 30.0F);
+                        else mob.getLookControl().setLookAt(active.x(),
                                 active.hasAltitude() ? active.y() : mob.getY(), active.z());
                     }
                 }
@@ -2265,7 +2286,10 @@ public final class ExternalMobController {
             }
             boolean reached = switch (active.kind()) {
                 case MOVE, RETREAT, REFORM, PATROL -> mob.distanceToSqr(active.x(), active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D;
-                case ATTACK_MOVE, ATTACK_POINT -> false;
+                case ATTACK_MOVE -> false;
+                case ATTACK_POINT -> mob.distanceToSqr(active.x(),
+                        active.hasAltitude() ? active.y() : mob.getY(), active.z()) <= 2.25D
+                        && !hasAttackPointTargetInArea(active);
                 case ATTACK -> { Entity target = findInMobLevel(mob, parseUuid(active.target())); yield !(target instanceof LivingEntity living) || !living.isAlive(); }
                 default -> false;
             };
