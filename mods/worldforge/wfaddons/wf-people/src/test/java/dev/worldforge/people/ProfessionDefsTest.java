@@ -139,6 +139,26 @@ final class ProfessionDefsTest {
 
 
     @Test
+    void workplaceMentorshipCapacityUsesExistingBuildingStaffSlots() {
+        ProfessionDef profession = new ProfessionDefs().get("smith");
+        if (profession == null) {
+            ProfessionDefs definitions = new ProfessionDefs();
+            definitions.add("""
+                    {"id":"smith","name":"Smith","primary_skill":"craftsmanship",
+                     "work_actions":["forge_metal"],"journeyman_rank":5,
+                     "expert_rank":10,"master_rank":20}
+                    """);
+            profession = definitions.get("smith");
+        }
+        assertEquals(0, profession.mentorshipWorkplaceCapacity(0));
+        assertEquals(1, profession.mentorshipWorkplaceCapacity(1));
+        assertEquals(1, profession.mentorshipWorkplaceCapacity(2));
+        assertEquals(2, profession.mentorshipWorkplaceCapacity(3));
+        assertEquals(4, profession.mentorshipWorkplaceCapacity(8));
+        assertEquals(8, profession.mentorshipWorkplaceCapacity(100));
+    }
+
+    @Test
     void mentorshipCapacityAndCurriculumFollowCanonicalSkillRanks() {
         ProfessionDefs definitions = new ProfessionDefs();
         definitions.add("""
