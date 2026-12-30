@@ -279,7 +279,7 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(combatStats);
         animationMapping = new EditBox(font, left + 12, top + 364, 332, 18);
         animationMapping.setMaxLength(512);
-        animationMapping.setHint(Component.literal("idle=Idle,walk=Walk,run=Run,work=Work,attack=Attack,hurt=Hurt,death=Death"));
+        animationMapping.setHint(Component.literal("idle=Idle@0.85@loop,attack=Slash@1.2@once"));
         addRenderableWidget(animationMapping);
         templateId = new EditBox(font, left + 12, top + 386, 150, 18);
         templateId.setMaxLength(64);
@@ -703,15 +703,22 @@ public final class NpcCreationScreen extends Screen {
             boolean providerPreview = previewId != null && GeckoLibModelProviderRegistry.renderPreview(
                     g, previewId, left + 228, top + 31, 112, 154, yaw, zoom, "idle", previewSeconds);
             GlbModelLoader.Model model = NpcModelCatalog.decoded(profile()).orElse(null);
-            String idleClip = model == null ? null : NpcAnimationController.resolveClip(
-                    NpcModelCatalog.find(profile()).orElse(null), model, "idle");
-            boolean drawn = providerPreview || (model != null && (idleClip == null
+            NpcAnimationMapping.Playback previewPlayback = NpcAnimationMapping.resolvePlayback(
+                    "idle", animationMapping == null ? "" : animationMapping.getValue())
+                    .orElseGet(() -> {
+                        String legacyClip = model == null ? null : NpcAnimationController.resolveClip(
+                                NpcModelCatalog.find(profile()).orElse(null), model, "idle");
+                        return legacyClip == null ? null
+                                : new NpcAnimationMapping.Playback(legacyClip, 1.0F, true, 10);
+                    });
+            boolean drawn = providerPreview || (model != null && (previewPlayback == null
                     ? GlbPreviewRenderer.renderProfile(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, partialTick)
                     : GlbPreviewRenderer.renderAnimated(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
-                    yaw, zoom, idleClip, previewSeconds, true, partialTick)));
+                    yaw, zoom, previewPlayback.clip(), previewSeconds * previewPlayback.speed(),
+                    previewPlayback.loop(), partialTick)));
             if (!drawn) {
                 boolean providerKnown = previewId != null && !GeckoLibModelProviderRegistry.matching(previewId).isEmpty();
                 g.drawCenteredString(font, providerKnown ? "Provider preview недоступен" : "Модель не декодирована",
@@ -734,7 +741,7 @@ public final class NpcCreationScreen extends Screen {
                 ? (!selectedEntityTypeId.isBlank() ? "Исходный renderer: " + selectedEntityTypeId
                 : "Renderer: штатный fallback")
                 : NpcVisualAdapterRegistry.describeVisual(selectedVisual);
-        g.drawString(font, "ПРИВЯЗКА КЛИПОВ (state=clip)", left + 12, top + 352, 0xFFB9C7D8);
+        g.drawString(font, "Клип · скорость · loop/once", left + 12, top + 352, 0xFFB9C7D8);
         g.drawString(font, font.plainSubstrByWidth(rendererStatus, 204),
                 left + 12, top + 434, 0xFF8FC7D8);
         if (selectedVisual != null) {
