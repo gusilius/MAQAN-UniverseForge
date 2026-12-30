@@ -160,6 +160,29 @@ public class WFWorker extends PathfinderMob {
         }
     }
 
+
+    /**
+     * Credits one unit of canonical profession XP only after a physical settlement task succeeds.
+     * Forestry and extraction keep their existing resource-specific progression paths to avoid double credit.
+     */
+    private void recordProfessionWork(String mode) {
+        if (mode == null || mode.isBlank() || "wood".equals(mode) || "stone".equals(mode) || "ore".equals(mode)) return;
+        Worker resident = worker();
+        if (resident == null || resident.generalist()) return;
+        var definitions = PeopleMod.PROFESSIONS;
+        var definition = definitions == null ? null : definitions.get(professionId());
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (definition == null || lease == null || lease.isClosed()) return;
+        try {
+            Character person = lease.get();
+            String skill = definition.skillForWorkMode(person, mode);
+            if (skill.isEmpty()) return;
+            CharacterStats.trainSkill(person, skill, 1L);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            // An optional/legacy skill must not roll back a completed physical task.
+        }
+    }
+
     /** Forestry progression is credited only after a real log was removed and stored. */
     private void recordForestryWork(int logs) {
         if (logs <= 0) return;
@@ -950,7 +973,10 @@ public class WFWorker extends PathfinderMob {
 
         private static boolean performWork(WFWorker worker, Colony colony, Colony.WorkOrder order, BlockPos pos) {
             boolean completed = performWorkInternal(worker, colony, order, pos);
-            if (completed) ResidentEquipment.onWork(worker, colony, order.mode);
+            if (completed) {
+                worker.recordProfessionWork(order.mode);
+                ResidentEquipment.onWork(worker, colony, order.mode);
+            }
             return completed;
         }
 
