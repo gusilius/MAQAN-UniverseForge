@@ -3391,6 +3391,11 @@ public class TroopsMod {
                 ? number.doubleValue() : fallback;
     }
 
+    private static final String PENDING_PRODUCT_SOUND = "wf_product_pending_sound";
+    private static final String PENDING_PRODUCT_SOUND_DUE = "wf_product_pending_sound_due";
+    private static final String PENDING_PRODUCT_SOUND_VOLUME = "wf_product_pending_sound_volume";
+    private static final String PENDING_PRODUCT_SOUND_PITCH = "wf_product_pending_sound_pitch";
+
     private static void playEntityProductSound(Mob mob, String eventName) {
         TroopDefs.EntityProduct product = productionProduct(mob);
         if (product == null) return;
@@ -3400,6 +3405,7 @@ public class TroopsMod {
         if (event == null) return;
         String soundId;
         double chance = 1.0, volume = 1.0, pitch = 1.0;
+        int delayTicks = 0;
         if (event instanceof String text) soundId = text;
         else if (event instanceof Map<?, ?> config) {
             Object soundValue = config.get("sound");
@@ -3407,14 +3413,41 @@ public class TroopsMod {
             chance = profileNumber(config.get("chance"), 1.0);
             volume = profileNumber(config.get("volume"), 1.0);
             pitch = profileNumber(config.get("pitch"), 1.0);
+            delayTicks = (int) Math.max(0, Math.min(12000, profileNumber(config.get("delay_ticks"), 0)));
         } else return;
         if (soundId.isBlank() || mob.getRandom().nextDouble() >= Math.max(0.0, Math.min(1.0, chance))) return;
         ResourceLocation key = ResourceLocation.tryParse(soundId);
         net.minecraft.sounds.SoundEvent sound = key == null ? null : ForgeRegistries.SOUND_EVENTS.getValue(key);
         if (sound == null) return;
+        // Death sounds must remain immediate because the dying entity may not receive another tick.
+        if (delayTicks > 0 && !"death".equals(eventName)) {
+            var data = mob.getPersistentData();
+            data.putString(PENDING_PRODUCT_SOUND, soundId);
+            data.putLong(PENDING_PRODUCT_SOUND_DUE, mob.level().getGameTime() + delayTicks);
+            data.putFloat(PENDING_PRODUCT_SOUND_VOLUME, (float) Math.max(0.0, Math.min(4.0, volume)));
+            data.putFloat(PENDING_PRODUCT_SOUND_PITCH, (float) Math.max(0.5, Math.min(2.0, pitch)));
+            return;
+        }
         mob.level().playSound(null, mob.blockPosition(), sound, net.minecraft.sounds.SoundSource.HOSTILE,
                 (float) Math.max(0.0, Math.min(4.0, volume)),
                 (float) Math.max(0.5, Math.min(2.0, pitch)));
+    }
+
+    @SubscribeEvent
+    public void externalMobProductSoundTick(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide) return;
+        var data = mob.getPersistentData();
+        String soundId = data.getString(PENDING_PRODUCT_SOUND);
+        if (soundId.isBlank() || mob.level().getGameTime() < data.getLong(PENDING_PRODUCT_SOUND_DUE)) return;
+        data.remove(PENDING_PRODUCT_SOUND);
+        data.remove(PENDING_PRODUCT_SOUND_DUE);
+        ResourceLocation key = ResourceLocation.tryParse(soundId);
+        net.minecraft.sounds.SoundEvent sound = key == null ? null : ForgeRegistries.SOUND_EVENTS.getValue(key);
+        if (sound != null) mob.level().playSound(null, mob.blockPosition(), sound,
+                net.minecraft.sounds.SoundSource.HOSTILE,
+                data.getFloat(PENDING_PRODUCT_SOUND_VOLUME), data.getFloat(PENDING_PRODUCT_SOUND_PITCH));
+        data.remove(PENDING_PRODUCT_SOUND_VOLUME);
+        data.remove(PENDING_PRODUCT_SOUND_PITCH);
     }
 
     private static void awardEntityProductKillExperience(Entity killerEntity, Mob victim) {
