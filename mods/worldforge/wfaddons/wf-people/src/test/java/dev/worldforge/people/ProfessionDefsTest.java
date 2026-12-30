@@ -287,4 +287,31 @@ final class ProfessionDefsTest {
                  "expert_rank":5,"master_rank":20}
                 """));
     }
+
+    @Test
+    void issuesDurableCareerCertificateOnlyAfterQualificationAndPractice() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                {"id":"smith","name":"Smith","primary_skill":"craftsmanship",
+                 "work_actions":["forge_metal"],"practical_requirements":{"forge_metal":2},
+                 "journeyman_rank":5,"expert_rank":10,"master_rank":20}
+                """);
+        Character smith = new Character("certified-smith", "Certified Smith");
+        PopulationSimulation.assignProfession(smith, definitions, "smith", 100);
+        CharacterStats.trainSkill(smith, "craftsmanship", 500L);
+
+        assertThrows(IllegalStateException.class,
+                () -> PopulationSimulation.issueProfessionCertificate(smith, definitions, "smith", "blacksmith_guild", 101));
+        PopulationSimulation.recordProfessionPractice(smith, "smith", "forge_metal");
+        PopulationSimulation.recordProfessionPractice(smith, "smith", "forge_metal");
+        assertTrue(PopulationSimulation.issueProfessionCertificate(smith, definitions, "smith", "blacksmith_guild", 101));
+        assertFalse(PopulationSimulation.issueProfessionCertificate(smith, definitions, "smith", "blacksmith_guild", 101));
+        assertTrue(PopulationSimulation.hasProfessionCertificate(smith, "smith"));
+        assertEquals(1, PopulationSimulation.professionCertificates(smith).size());
+        assertEquals("journeyman", PopulationSimulation.professionCertificates(smith).get(0).qualification());
+        assertEquals("blacksmith_guild", PopulationSimulation.professionCertificates(smith).get(0).issuerId());
+
+        PopulationSimulation.assignProfession(smith, "carpenter", 102);
+        assertTrue(PopulationSimulation.hasProfessionCertificate(smith, "smith"));
+    }
 }
