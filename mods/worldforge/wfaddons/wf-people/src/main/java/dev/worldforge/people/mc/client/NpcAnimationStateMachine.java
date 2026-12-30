@@ -85,7 +85,7 @@ public final class NpcAnimationStateMachine {
             return frame(gameTick);
 
         if (hitConfirmed) {
-            transition(State.ATTACK_HIT, gameTick);
+            restartOneShot(State.ATTACK_HIT, gameTick);
             activeOneShotDuration = hitDurationTicks > 0
                     ? Math.max(1, Math.min(1200, hitDurationTicks)) : 4;
             return frame(gameTick);
@@ -94,7 +94,7 @@ public final class NpcAnimationStateMachine {
             return frame(gameTick);
 
         if (attackStarted) {
-            transition(State.ATTACK, gameTick);
+            restartOneShot(State.ATTACK, gameTick);
             activeOneShotDuration = Math.max(ATTACK_MIN_TICKS, Math.min(1200, attackDurationTicks));
             return frame(gameTick);
         }
@@ -107,6 +107,11 @@ public final class NpcAnimationStateMachine {
                 : State.IDLE;
         transition(locomotion, gameTick);
         return frame(gameTick);
+    }
+
+    private void restartOneShot(State next, long gameTick) {
+        state = next;
+        enteredAtTick = gameTick;
     }
 
     private void transition(State next, long gameTick) {
