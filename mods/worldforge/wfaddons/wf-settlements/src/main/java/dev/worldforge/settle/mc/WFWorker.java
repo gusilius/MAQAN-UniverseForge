@@ -231,7 +231,7 @@ public class WFWorker extends PathfinderMob {
             Character mentor = bestMentor.canonicalCharacterLease.get();
             definition.mentorApprentice(mentor, apprentice, action, 5L);
             apprentice.props.put("profession.mentorship.next_game_time", now + 2400L);
-            apprentice.markDirty();
+            apprenticeLease.markDirty();
         } catch (RuntimeException ignored) {
             // Mentorship is optional progression and must never interrupt completed physical work.
         }
