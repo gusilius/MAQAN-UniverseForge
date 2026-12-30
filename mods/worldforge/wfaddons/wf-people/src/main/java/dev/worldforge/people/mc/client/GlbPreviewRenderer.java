@@ -338,8 +338,14 @@ public final class GlbPreviewRenderer {
         GlbAnimationSampler.Pose animationPose = null;
         if (playback != null && playback.clip() != null && !playback.clip().isBlank()) {
             float playbackSeconds = animationSeconds * playback.speed();
-            try {
-                animationPose = GlbAnimationSampler.sample(model, playback.clip(),
+            // An explicit profile clip wins; otherwise resolve semantic names against common
+            // Blockbench/glTF aliases (for example attack -> attack_1, work -> stand_work_1).
+            String clip = NpcAnimationController.resolveClip(definition, model, playback.clip());
+            if (clip == null && model.animations().stream()
+                    .anyMatch(animation -> animation.name().equals(playback.clip())))
+                clip = playback.clip();
+            if (clip != null) try {
+                animationPose = GlbAnimationSampler.sample(model, clip,
                         playbackSeconds, playback.loop());
             } catch (RuntimeException invalidClip) {
                 // A bad or stale optional clip must never make the NPC invisible.
