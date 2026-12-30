@@ -1,5 +1,8 @@
 package dev.worldforge.people.mc.client;
 
+import dev.worldforge.people.mc.WFNpc;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -38,6 +41,17 @@ public interface NpcVisualAdapter {
 
     /** True only when this adapter can actually render this profile in the world. */
     default boolean canRenderInWorld(ResourceLocation visualId) {
+        return false;
+    }
+
+    /**
+     * Draws this profile for the existing MAQAN WFNpc entity. Return true only after a
+     * complete draw; false leaves the next compatible provider or vanilla/GLB fallback free
+     * to render. Implementations must not spawn entities or change AI/combat state.
+     */
+    default boolean renderEntity(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                                 MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                                 String animationState, float animationSeconds) {
         return false;
     }
 }

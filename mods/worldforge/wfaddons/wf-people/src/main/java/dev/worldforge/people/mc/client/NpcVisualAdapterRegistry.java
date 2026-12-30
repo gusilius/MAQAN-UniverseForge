@@ -1,5 +1,8 @@
 package dev.worldforge.people.mc.client;
 
+import dev.worldforge.people.mc.WFNpc;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -90,6 +93,32 @@ public final class NpcVisualAdapterRegistry {
 
     public static synchronized List<NpcVisualAdapter> snapshot() {
         return List.copyOf(ADAPTERS.values());
+    }
+
+    /** Dispatches to optional providers in stable ID order; broken providers never crash NPC rendering. */
+    public static boolean renderEntity(WFNpc npc, ResourceLocation visualId, PoseStack poseStack,
+                                       MultiBufferSource buffer, float netHeadYaw, int packedLight,
+                                       String animationState, float animationSeconds) {
+        if (npc == null || visualId == null) return false;
+        List<NpcVisualAdapter> providers;
+        synchronized (NpcVisualAdapterRegistry.class) {
+            providers = ADAPTERS.values().stream()
+                    .filter(adapter -> adapter.isAvailable() && adapter.supports(visualId)
+                            && adapter.canRenderInWorld(visualId))
+                    .sorted(Comparator.comparing(adapter -> adapter.id().toString()))
+                    .toList();
+        }
+        for (NpcVisualAdapter provider : providers) {
+            try {
+                if (provider.renderEntity(npc, visualId, poseStack, buffer, netHeadYaw, packedLight,
+                        animationState, animationSeconds)) return true;
+            } catch (RuntimeException | LinkageError failure) {
+                dev.worldforge.people.mc.PeopleMod.LOGGER.warn(
+                        "NPC visual provider {} failed for {}: {}", provider.id(), visualId,
+                        failure.getClass().getSimpleName());
+            }
+        }
+        return false;
     }
 
     public static synchronized Collection<ResourceLocation> adapterIds() {

@@ -3,6 +3,7 @@ package dev.worldforge.people.mc;
 import dev.worldforge.people.mc.client.NpcModelCatalog;
 import dev.worldforge.people.mc.client.GlbPreviewRenderer;
 import dev.worldforge.people.mc.client.NpcCreationScreen;
+import dev.worldforge.people.mc.client.NpcVisualAdapterRegistry;
 import dev.worldforge.mod.client.ClientViews;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -52,7 +53,11 @@ public final class ClientSetup {
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> ClientViews.register("wf_people:npc_create", NpcCreationScreen::open));
+        event.enqueueWork(() -> {
+            ClientViews.register("wf_people:npc_create", NpcCreationScreen::open);
+            // Optional render addons attach here without becoming hard dependencies of wf-people.
+            MinecraftForge.EVENT_BUS.post(new dev.worldforge.people.mc.client.NpcVisualAdapterRegisterEvent());
+        });
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent tick) -> {
             if (tick.phase != TickEvent.Phase.END) return;
             while (CREATE_NPC.consumeClick()) {
@@ -98,6 +103,9 @@ public final class ClientSetup {
 
             AnimationClock clock = ANIMATION_CLOCKS.computeIfAbsent(npc, ignored -> new AnimationClock());
             float animationSeconds = clock.advance(npc, animationState, partialTick);
+            ResourceLocation visualId = ResourceLocation.tryParse(visualProfile);
+            if (visualId != null && NpcVisualAdapterRegistry.renderEntity(npc, visualId, poseStack,
+                    buffer, netHeadYaw, packedLight, animationState, animationSeconds)) return;
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
                     poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight,
                     animationState, animationSeconds)) {
