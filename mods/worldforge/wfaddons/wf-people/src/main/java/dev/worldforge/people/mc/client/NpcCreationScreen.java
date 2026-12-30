@@ -176,7 +176,8 @@ public final class NpcCreationScreen extends Screen {
         abilities.setMaxLength(256);
         abilities.setHint(Component.literal("ID способностей через запятую"));
         addRenderableWidget(abilities);
-        addRenderableWidget(Button.builder(Component.literal("+ Способность"), b -> addCatalogAbility())
+        addRenderableWidget(Button.builder(Component.literal("Каталог способностей…"), b ->
+                Minecraft.getInstance().setScreen(new NpcAbilityCatalogScreen(this, this::addCatalogAbility)))
                 .bounds(left + 208, top + 250, 136, 18).build());
         skills = new EditBox(font, left + 12, top + 274, 250, 18, Component.literal("Навыки"));
         skills.setMaxLength(1024);
@@ -210,6 +211,30 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 224, top + 362, 120, 18).build());
     }
 
+
+    private void addCatalogAbility(String abilityId) {
+        if (abilityId == null || abilityId.isBlank() || abilities == null) return;
+        java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+        if (!abilities.getValue().isBlank() && !abilities.getValue().equalsIgnoreCase("none"))
+            selected.addAll(java.util.Arrays.stream(abilities.getValue().split(","))
+                    .map(String::trim).filter(value -> !value.isBlank()).toList());
+        if (selected.contains(abilityId)) {
+            message = "Способность уже добавлена: " + abilityId;
+            return;
+        }
+        if (selected.size() >= 64) {
+            message = "Достигнут лимит в 64 способности для одного профиля.";
+            return;
+        }
+        selected.add(abilityId);
+        abilities.setValue(String.join(",", selected));
+        message = "Добавлена способность " + abilityId + " · " + abilitySource(abilityId);
+    }
+
+    private static String abilitySource(String id) {
+        int separator = id.indexOf(':');
+        return separator > 0 ? "мод " + id.substring(0, separator) : "MAQAN";
+    }
 
     private void addCatalogAbility() {
         var catalog = dev.worldforge.people.CharacterAbilityCatalog.snapshot();
@@ -531,7 +556,7 @@ public final class NpcCreationScreen extends Screen {
         g.drawString(font, "ТИП: " + font.plainSubstrByWidth(selectedMob, 184), left + 12, top + 142, 0xFF9ED7B0);
         g.drawString(font, "ХАРАКТЕРИСТИКИ 0-20: дипломатия, военное дело,", left + 12, top + 214, 0xFFB9C7D8);
         g.drawString(font, "интрига, управление, знания", left + 12, top + 222, 0xFF8998A8);
-        g.drawString(font, "СПОСОБНОСТИ: ID через запятую (до 16)", left + 12, top + 246, 0xFFB9C7D8);
+        g.drawString(font, "СПОСОБНОСТИ: MAQAN + установленные моды", left + 12, top + 246, 0xFFB9C7D8);
         g.drawString(font, "НАВЫКИ: skill_id:уровень (0-20)", left + 12, top + 266, 0xFFB9C7D8);
         g.drawString(font, "ЭКИПИРОВКА: слот=namespace:item", left + 12, top + 290, 0xFFB9C7D8);
         g.drawString(font, "БОЕВЫЕ: HP, урон, броня, скорость, мана, выносливость", left + 12, top + 310, 0xFFB9C7D8);
