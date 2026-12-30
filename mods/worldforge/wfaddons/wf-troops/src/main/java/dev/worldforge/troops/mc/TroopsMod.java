@@ -2251,11 +2251,33 @@ public class TroopsMod {
         // Apply generic registered attributes and movement mode without linking to the owning mod's classes.
         applyRegisteredModAttributes(mob,extension.get("mod_attributes"));
         ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
+        applyEntityProductVisuals(mob, extension.get("visual_profile"));
         applyEntityProductFaction(mob, product);
         Object progression = extension.get("progression_profile");
         if (progression instanceof Map<?, ?> values) applyEntityProductProgression(mob, product, values);
         // Apply locomotion policy after the selected mod adapter has initialized its native controls.
         CommandMovementCapabilities.applyProfile(mob,extension);
+    }
+
+    /** Applies the vanilla visual/presentation subset without replacing a mod's renderer or model. */
+    private static void applyEntityProductVisuals(Mob mob, Object rawVisual) {
+        if (mob == null || !(rawVisual instanceof Map<?, ?> visual)) return;
+        Object customName = visual.get("custom_name");
+        if (customName instanceof String name) {
+            mob.setCustomName(name.isBlank() ? null : Component.literal(name));
+        }
+        Object nameVisible = visual.get("custom_name_visible");
+        if (nameVisible instanceof Boolean visible) mob.setCustomNameVisible(visible);
+        Object silent = visual.get("silent");
+        if (silent instanceof Boolean value) mob.setSilent(value);
+        Object glowing = visual.get("glowing");
+        if (glowing instanceof Boolean value) mob.setGlowingTag(value);
+        Object persistent = visual.get("persistence_required");
+        if (Boolean.TRUE.equals(persistent)) mob.setPersistenceRequired();
+        Object baby = visual.get("baby");
+        if (baby instanceof Boolean value && mob instanceof net.minecraft.world.entity.AgeableMob ageable) {
+            ageable.setBaby(value);
+        }
     }
 
     /** Applies namespaced Forge attributes when the selected entity exposes that attribute. */
