@@ -124,6 +124,21 @@ public class WFWorker extends PathfinderMob {
         return Math.max(0.65D, Math.min(2.5D, rate));
     }
 
+    /** Forestry progression is credited only after a real log was removed and stored. */
+    private void recordForestryWork(int logs) {
+        if (logs <= 0) return;
+        Worker resident = worker();
+        if (resident == null || resident.generalist()
+                || !"lumberjack".equals(resident.permanentProfession())) return;
+        CharacterAccessService.Lease lease = canonicalCharacterLease;
+        if (lease == null || lease.isClosed()) return;
+        try {
+            CharacterStats.trainSkill(lease.get(), "survival", logs);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            // Older/custom skill catalogs remain compatible; physical work must still complete.
+        }
+    }
+
     /** Credit only a permanent builder; general workers can build but never gain specialist ranks. */
     public void recordConstructionBlocks(int blocks) {
         if (blocks <= 0) return;
@@ -1120,6 +1135,7 @@ public class WFWorker extends PathfinderMob {
                 return false;
             }
             colony.s.receiveResource("wood", 1);
+            worker.recordForestryWork(1);
             worker.fellingLogs.removeFirst();
             worker.fellingProgress = 0;
             if (worker.fellingLogs.isEmpty()) {
