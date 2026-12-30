@@ -363,6 +363,30 @@ public final class TroopDefs {
         return Map.copyOf(result);
     }
 
+    private static Map<String,Object> capabilityFlags(Object raw, String profileId) {
+        if (raw == null) return Map.of("auto", true);
+        Set<String> allowed = Set.of("auto","ground","flying","aquatic","rideable","humanoid","ranged","combat","special");
+        Map<String,Object> flags = new LinkedHashMap<>();
+        if (raw instanceof List<?> values) {
+            for (Object value : values) {
+                if (!(value instanceof String key) || !allowed.contains(key))
+                    throw new IllegalArgumentException(profileId + ": неизвестная возможность " + value);
+                flags.put(key, true);
+            }
+            if (!flags.containsKey("auto")) flags.put("auto", false);
+        } else if (raw instanceof Map<?,?> values) {
+            if (values.size() > allowed.size()) throw new IllegalArgumentException(profileId + ": слишком много capability flags");
+            for (var entry : values.entrySet()) {
+                if (!(entry.getKey() instanceof String key) || !allowed.contains(key)
+                        || !(entry.getValue() instanceof Boolean))
+                    throw new IllegalArgumentException(profileId + ": некорректный capability flag " + entry.getKey());
+                flags.put(key, entry.getValue());
+            }
+            flags.putIfAbsent("auto", false);
+        } else throw new IllegalArgumentException(profileId + ": capabilities должен быть массивом или объектом");
+        return Collections.unmodifiableMap(flags);
+    }
+
     private static boolean validAdapterId(String id) {
         if (id == null || id.length() > 128 || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) return false;
         for (String segment : id.substring(id.indexOf(':') + 1).split("/", -1))
@@ -425,6 +449,8 @@ public final class TroopDefs {
         extensions.put("ai_profile", extensionObject(raw.get("ai_profile"), id, "ai_profile"));
         extensions.put("visual_profile", extensionObject(raw.get("visual_profile"), id, "visual_profile"));
         extensions.put("adapter_config", extensionObject(raw.get("adapter_config"), id, "adapter_config"));
+        extensions.put("capabilities", capabilityFlags(raw.get("capabilities"), id));
+        extensions.put("capability_config", extensionObject(raw.get("capability_config"), id, "capability_config"));
         entityProductExtensions.put(id, Collections.unmodifiableMap(extensions));
     }
 

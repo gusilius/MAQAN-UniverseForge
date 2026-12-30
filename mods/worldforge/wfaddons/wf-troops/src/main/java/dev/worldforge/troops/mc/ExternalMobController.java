@@ -748,6 +748,8 @@ public final class ExternalMobController {
     }
 
     private static boolean executeAdaptedAttack(Mob attacker, LivingEntity target, float distanceFactor) {
+        if (ExternalMobProfileAdapterRegistry.activateAbility(attacker, "primary_attack", target,
+                Map.of("distance_factor", distanceFactor, "target_uuid", target.getUUID().toString()))) return true;
         for (CombatAdapter adapter : COMBAT_ADAPTERS) {
             try {
                 if (adapter.supports(attacker) && adapter.attack(attacker, target, distanceFactor))
@@ -1094,6 +1096,7 @@ public final class ExternalMobController {
     }
 
     private static void acquireCustomAi(Mob mob) {
+        ExternalMobProfileAdapterRegistry.acquireControl(mob);
         java.util.List<CombatAdapter> acquired = new java.util.ArrayList<>();
         for (CombatAdapter adapter : COMBAT_ADAPTERS) {
             try {
@@ -1110,7 +1113,10 @@ public final class ExternalMobController {
         if (mob == null) return;
         UUID id = mob.getUUID();
         CustomAiLease lease = CUSTOM_AI_LEASES.get(id);
-        if (lease == null) return;
+        if (lease == null) {
+            ExternalMobProfileAdapterRegistry.releaseControl(mob);
+            return;
+        }
 
         java.util.List<CombatAdapter> failed = new java.util.ArrayList<>();
         for (CombatAdapter adapter : lease.adapters()) {
@@ -1129,6 +1135,7 @@ public final class ExternalMobController {
             CUSTOM_AI_LEASES.replace(id, lease,
                     new CustomAiLease(mob, java.util.List.copyOf(failed)));
         }
+        ExternalMobProfileAdapterRegistry.releaseControl(mob);
     }
 
     private static void detachCommandGoals(Mob mob) {
@@ -1636,6 +1643,13 @@ public final class ExternalMobController {
                     && java.util.Objects.equals(targetId, lastNavigationEntity)
                     && Math.abs(speed - lastNavigationSpeed) < 0.001
                     && !mob.getNavigation().isDone()) return;
+
+            if (ExternalMobProfileAdapterRegistry.navigate(mob, x, y, z, speed, target)) {
+                lastNavigationTarget = destination.immutable();
+                lastNavigationEntity = targetId;
+                lastNavigationSpeed = speed;
+                return;
+            }
 
             // Ground participants use the shared 3D planner to choose a safe next
             // waypoint, while their native PathNavigation/MoveControl still performs

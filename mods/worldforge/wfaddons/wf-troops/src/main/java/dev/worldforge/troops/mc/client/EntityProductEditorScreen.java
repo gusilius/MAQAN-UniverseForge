@@ -31,6 +31,7 @@ public final class EntityProductEditorScreen extends Screen {
             {"Снаряжение", "equipment", "enchantments", "loadout_variants"},
             {"Способности", "abilities", "effects"},
             {"Личность", "character_profession", "character_traits", "character_skills", "character_temperament", "character_drives"},
+            {"Возможности", "capabilities", "capability_config"},
             {"Модовые API", "mod_attributes", "ai_profile", "visual_profile", "adapter_config"}
     };
 
@@ -63,7 +64,9 @@ public final class EntityProductEditorScreen extends Screen {
             {"mod_attributes","Модовые атрибуты · JSON object","{}"},
             {"ai_profile","Настройки AI/поведения · JSON object","{}"},
             {"visual_profile","Модель/анимация · JSON object; renderer моба не заменяется","{}"},
-            {"adapter_config","Конфигурация выбранного адаптера · JSON object","{}"}
+            {"adapter_config","Конфигурация выбранного адаптера · JSON object","{}"},
+            {"capabilities","Возможности: auto,ground,flying,aquatic,rideable,humanoid,ranged,combat,special","auto"},
+            {"capability_config","Параметры возможностей (скорость полёта, высота, плавание и т.п.) · JSON object","{}"}
     };
 
     public EntityProductEditorScreen(Screen parent,String colonyId,int buildingUid) {
@@ -208,6 +211,8 @@ public final class EntityProductEditorScreen extends Screen {
             profile.put("ai_profile",jsonObjectField("ai_profile"));
             profile.put("visual_profile",jsonObjectField("visual_profile"));
             profile.put("adapter_config",jsonObjectField("adapter_config"));
+            profile.put("capabilities",tokens(value("capabilities")));
+            profile.put("capability_config",jsonObjectField("capability_config"));
             profile.put("abilities",tokens(value("abilities")));
             Map<String,String> equipment=new LinkedHashMap<>();
             for(String token:value("equipment").split("[,;]")) {
@@ -332,7 +337,7 @@ public final class EntityProductEditorScreen extends Screen {
                 tokens.add(effect.get("id")+":"+effect.get("duration")+":"+effect.get("amplifier"));
             return String.join(",",tokens);
         }
-        if(value instanceof Map<?,?> map && Set.of("mod_attributes","ai_profile","visual_profile","adapter_config").contains(key))
+        if(value instanceof Map<?,?> map && Set.of("mod_attributes","ai_profile","visual_profile","adapter_config","capability_config").contains(key))
             return Json.write(map);
         if(value instanceof List<?> list)
             return list.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));

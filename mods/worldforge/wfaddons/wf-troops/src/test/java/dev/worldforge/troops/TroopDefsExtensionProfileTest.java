@@ -18,6 +18,8 @@ class TroopDefsExtensionProfileTest {
         profile.put("staff_profession", "guard");
         profile.put("eligible_professions", List.of("guard"));
         profile.put("adapter", "example:dragon");
+        profile.put("capabilities", List.of("flying", "rideable"));
+        profile.put("capability_config", Map.of("example:flight_altitude", 64));
         profile.put("mod_attributes", Map.of("example:flight_speed", 1.75D));
         profile.put("ai_profile", Map.of("example:flight", Map.of("hover", true, "altitude", 48)));
         profile.put("visual_profile", Map.of("example:animation", "fly"));
@@ -37,6 +39,16 @@ class TroopDefsExtensionProfileTest {
         assertTrue(extensions.get("ai_profile") instanceof Map<?, ?>);
         assertEquals("fly", ((Map<?, ?>) extensions.get("visual_profile")).get("example:animation"));
         assertEquals("native", ((Map<?, ?>) extensions.get("adapter_config")).get("example:mode"));
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) extensions.get("capabilities")).get("flying"));
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) extensions.get("capabilities")).get("rideable"));
+        assertEquals(64, ((Map<?, ?>) extensions.get("capability_config")).get("example:flight_altitude"));
+    }
+
+    @Test
+    void rejectsUnknownCapabilityNames() {
+        Map<String, Object> profile = profile();
+        profile.put("capabilities", List.of("dragon_magic_unregistered"));
+        assertThrows(IllegalArgumentException.class, () -> new TroopDefs().addEntityProduct(profile));
     }
 
     @Test
@@ -67,10 +79,13 @@ class TroopDefsExtensionProfileTest {
         profile.remove("ai_profile");
         profile.remove("visual_profile");
         profile.remove("adapter_config");
+        profile.remove("capabilities");
+        profile.remove("capability_config");
         TroopDefs defs = new TroopDefs();
         defs.addEntityProduct(profile);
         assertEquals(Map.of("mod_attributes", Map.of(), "ai_profile", Map.of(),
-                "visual_profile", Map.of(), "adapter_config", Map.of()),
+                "visual_profile", Map.of(), "adapter_config", Map.of(),
+                "capabilities", Map.of("auto", true), "capability_config", Map.of()),
                 defs.entityProductExtensions("test_dragon"));
     }
 }

@@ -1917,7 +1917,8 @@ public class TroopsMod {
             applyLiveMobProfile(mob,saved);
             src.sendSuccess(()->Component.literal("Изменения применены к "+saved.name()
                     +" · UUID сохранён · профиль восстановится после перезагрузки чанка. "
-                    + ExternalMobProfileAdapterRegistry.status(mob,saved.adapter())),true);
+                    + ExternalMobProfileAdapterRegistry.status(mob,saved.adapter(),
+                    DEFS.entityProductExtensions(saved.id()))),true);
             return 1;
         }catch(Exception failure){
             src.sendFailure(Component.literal("Изменения не применены: "+failure.getMessage()));
@@ -1954,7 +1955,7 @@ public class TroopsMod {
     private static void applyExternalMobProfileExtensions(Mob mob,TroopDefs.EntityProduct product) {
         if(mob==null || product==null || mob.level().isClientSide)return;
         Map<String,Object> extension=DEFS.entityProductExtensions(product.id());
-        ExternalMobProfileAdapterRegistry.apply(mob,product.adapter(),extension);
+        ExternalMobProfileAdapterRegistry.apply(mob,product,extension);
     }
 
     private static int openRecruitmentProduction(CommandSourceStack src, String colonyId,
