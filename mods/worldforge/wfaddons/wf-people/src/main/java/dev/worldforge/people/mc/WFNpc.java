@@ -52,6 +52,7 @@ public class WFNpc extends PathfinderMob {
     private static final EntityDataAccessor<String> CONTROLLER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> CHARACTER = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> VISUAL_PROFILE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Boolean> VISUAL_WORKING = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<String> PROFESSION = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> RACE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> HOUSE = SynchedEntityData.defineId(WFNpc.class, EntityDataSerializers.STRING);
@@ -117,6 +118,7 @@ public class WFNpc extends PathfinderMob {
         this.entityData.define(CONTROLLER, "");
         this.entityData.define(CHARACTER, "");
         this.entityData.define(VISUAL_PROFILE, "");
+        this.entityData.define(VISUAL_WORKING, false);
         this.entityData.define(PROFESSION, "unassigned");
         this.entityData.define(RACE, "unassigned");
         this.entityData.define(HOUSE, "");
@@ -135,6 +137,8 @@ public class WFNpc extends PathfinderMob {
     public String globalCharacterId() { return this.entityData.get(CHARACTER); }
     /** Client-synchronized visual-only profile ID; never changes physical entity identity. */
     public String visualProfileId() { return this.entityData.get(VISUAL_PROFILE); }
+    /** Client-visible work intent used only to select the visual animation clip. */
+    public boolean visualWorking() { return this.entityData.get(VISUAL_WORKING); }
     /** Compatibility alias for integrations that consume synchronized Character identity. */
     public String syncedCharacterId() { return globalCharacterId(); }
     public String ownerId() { return this.entityData.get(OWNER); }
@@ -1013,6 +1017,8 @@ public class WFNpc extends PathfinderMob {
             if (nearest != null) setTarget(nearest);
         }
         tickCommandedBlock(sl);
+        // Replicate only the visual state; the authoritative work order remains server-owned.
+        this.entityData.set(VISUAL_WORKING, commandedBlock != null);
         if (this.tickCount % 100 != 7) return;
         if (!SimulationLod.shouldRetainPeople(sl.dimension().location().toString(), getX(), getZ())) {
             // Do not despawn a body while it is still executing a player order.

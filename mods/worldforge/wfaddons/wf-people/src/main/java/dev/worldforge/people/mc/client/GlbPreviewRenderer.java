@@ -329,8 +329,11 @@ public final class GlbPreviewRenderer {
                     .filter(entry -> entry.getKey().equalsIgnoreCase(animationState.trim()))
                     .map(Map.Entry::getValue).findFirst().orElse("");
             if (!clip.isBlank()) {
+                boolean loop = "idle".equalsIgnoreCase(animationState)
+                        || "walk".equalsIgnoreCase(animationState)
+                        || "work".equalsIgnoreCase(animationState);
                 try {
-                    animationPose = GlbAnimationSampler.sample(model, clip, animationSeconds, true);
+                    animationPose = GlbAnimationSampler.sample(model, clip, animationSeconds, loop);
                 } catch (RuntimeException invalidClip) {
                     // A bad or stale optional clip must never make the NPC invisible.
                 }

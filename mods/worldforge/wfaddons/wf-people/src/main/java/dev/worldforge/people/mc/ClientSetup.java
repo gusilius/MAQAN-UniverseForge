@@ -27,6 +27,23 @@ import net.minecraftforge.fml.common.Mod;
 public final class ClientSetup {
     private ClientSetup() {}
 
+    /** Client-only clock: restart one-shot clips on state transitions without persistent entity data. */
+    private static final java.util.Map<WFNpc, AnimationClock> ANIMATION_CLOCKS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private static final class AnimationClock {
+        private String state = "";
+        private int startedAtTick;
+
+        float advance(WFNpc npc, String nextState, float partialTick) {
+            if (!nextState.equals(state)) {
+                state = nextState;
+                startedAtTick = npc.tickCount;
+            }
+            return Math.max(0.0F, (npc.tickCount - startedAtTick + partialTick) / 20.0F);
+        }
+    }
+
     private static final KeyMapping CREATE_NPC = new KeyMapping(
             "key.wf_people.create_npc", GLFW.GLFW_KEY_F6, "key.categories.worldforge");
 
@@ -71,9 +88,16 @@ public final class ClientSetup {
                                    net.minecraft.client.renderer.MultiBufferSource buffer,
                                    int packedLight) {
             String visualProfile = npc.visualProfileId();
-            boolean moving = npc.getDeltaMovement().horizontalDistanceSqr() > 0.0004D;
-            String animationState = moving ? "walk" : "idle";
-            float animationSeconds = (npc.tickCount + partialTick) / 20.0F;
+            String animationState;
+            if (npc.deathTime > 0) animationState = "death";
+            else if (npc.hurtTime > 0) animationState = "hurt";
+            else if (npc.visualWorking()) animationState = "work";
+            else if (npc.swinging) animationState = "attack";
+            else if (npc.getDeltaMovement().horizontalDistanceSqr() > 0.0004D) animationState = "walk";
+            else animationState = "idle";
+
+            AnimationClock clock = ANIMATION_CLOCKS.computeIfAbsent(npc, ignored -> new AnimationClock());
+            float animationSeconds = clock.advance(npc, animationState, partialTick);
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
                     poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight,
                     animationState, animationSeconds)) {
