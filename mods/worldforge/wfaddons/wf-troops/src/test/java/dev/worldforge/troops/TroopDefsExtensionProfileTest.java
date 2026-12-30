@@ -109,6 +109,7 @@ class TroopDefsExtensionProfileTest {
         profile.remove("adapter_config");
         profile.remove("capabilities");
         profile.remove("capability_config");
+        profile.remove("movement_mode");
         TroopDefs defs = new TroopDefs();
         defs.addEntityProduct(profile);
         Map<String, Object> extensions = defs.entityProductExtensions("test_dragon");
