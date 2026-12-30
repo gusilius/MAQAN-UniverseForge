@@ -227,6 +227,8 @@ public class WFWorker extends PathfinderMob {
                         || rank <= bestRank) continue;
                 int capacity = definition.mentorshipCapacity(mentor);
                 if (capacity <= 0) continue;
+                Object currentMentor = apprentice.props.get("profession.mentorship.mentor_id");
+                boolean alreadyAssigned = mentor.id.equals(currentMentor);
                 int activeStudents = 0;
                 for (WFWorker studentWorker : server.getEntitiesOfClass(WFWorker.class,
                         candidate.getBoundingBox().inflate(8.0D),
@@ -237,13 +239,12 @@ public class WFWorker extends PathfinderMob {
                     if (studentLease == null || studentLease.isClosed()) continue;
                     Character student = studentLease.get();
                     Object assignedMentor = student.props.get("profession.mentorship.mentor_id");
-                    Object studentCooldown = student.props.get("profession.mentorship.next_game_time");
-                    long cooldown = studentCooldown instanceof Number number ? Math.max(0L, number.longValue()) : 0L;
-                    if (mentor.id.equals(assignedMentor) && cooldown > now
-                            && student.alive && definition.mentorshipStage(student).equals("apprentice"))
+                    if (mentor.id.equals(assignedMentor) && student.alive
+                            && CharacterStats.skillRank(student, definition.primarySkill) < definition.expertRank)
                         activeStudents++;
                 }
-                if (activeStudents >= capacity) continue;
+                // Keep existing pairs stable and allow their next lesson; capacity applies only to new pairs.
+                if (!alreadyAssigned && activeStudents >= capacity) continue;
                 bestRank = rank;
                 bestMentor = candidate;
             }
