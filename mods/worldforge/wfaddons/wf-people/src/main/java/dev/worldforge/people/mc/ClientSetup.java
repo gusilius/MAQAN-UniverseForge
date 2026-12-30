@@ -104,14 +104,17 @@ public final class ClientSetup {
 
             AnimationClock clock = ANIMATION_CLOCKS.computeIfAbsent(npc, ignored -> new AnimationClock());
             float animationSeconds = clock.advance(npc, animationState, partialTick);
-            String mappedClip = NpcAnimationMapping.resolve(animationState, npc.visualAnimationMapping());
-            String rendererAnimationState = mappedClip.isBlank() ? animationState : mappedClip;
+            NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
+                    animationState, npc.visualAnimationMapping()).orElseGet(() ->
+                    new NpcAnimationMapping.Playback(animationState, 1.0F,
+                            NpcAnimationMapping.defaultLoop(animationState),
+                            NpcAnimationMapping.priority(animationState)));
             ResourceLocation visualId = ResourceLocation.tryParse(visualProfile);
             if (visualId != null && NpcVisualAdapterRegistry.renderEntity(npc, visualId, poseStack,
-                    buffer, netHeadYaw, packedLight, rendererAnimationState, animationSeconds)) return;
+                    buffer, netHeadYaw, packedLight, playback, animationSeconds)) return;
             if (!visualProfile.isBlank() && GlbPreviewRenderer.renderEntity(
                     poseStack, buffer, visualProfile, netHeadYaw, npc.getBbHeight(), packedLight,
-                    rendererAnimationState, animationSeconds)) {
+                    playback, animationSeconds)) {
                 return;
             }
             // Missing/unsupported optional visual assets safely retain the vanilla humanoid renderer.
