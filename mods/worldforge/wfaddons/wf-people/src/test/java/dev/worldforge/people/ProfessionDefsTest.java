@@ -118,8 +118,8 @@ final class ProfessionDefsTest {
         ProfessionDef smith = definitions.get("smith");
         Character mentor = new Character("smith-mentor", "Smith Mentor");
         Character apprentice = new Character("smith-apprentice", "Smith Apprentice");
-        PopulationSimulation.assignProfession(mentor, "smith", 0);
-        PopulationSimulation.assignProfession(apprentice, "smith", 0);
+        PopulationSimulation.assignProfession(mentor, definitions, "smith", 100);
+        PopulationSimulation.assignProfession(apprentice, definitions, "smith", 100);
 
         assertEquals(1.0D, smith.masteryWorkRate(apprentice), 0.0001D);
         CharacterStats.trainSkill(mentor, "craftsmanship", 1000L);
