@@ -136,6 +136,24 @@ final class ProfessionDefsTest {
                 () -> smith.mentorApprentice(apprentice, mentor, "forge_metal", 10L));
     }
 
+
+    @Test
+    void resolvesWorkModeActionOnlyWhenProfessionOwnsTheAction() {
+        ProfessionDefs definitions = new ProfessionDefs();
+        definitions.add("""
+                [
+                  {"id":"lumberjack","name":"Lumberjack","primary_skill":"survival",
+                   "work_actions":["fell_trees","process_timber"]},
+                  {"id":"generic","name":"Generic","primary_skill":"craftsmanship",
+                   "work_actions":["perform_general_work"]}
+                ]
+                """);
+        assertEquals("fell_trees", definitions.get("lumberjack").actionForWorkMode("wood"));
+        assertEquals("", definitions.get("lumberjack").actionForWorkMode("ore"));
+        assertEquals("", definitions.get("generic").actionForWorkMode("wood"));
+        assertEquals("", definitions.get("lumberjack").actionForWorkMode("unknown"));
+    }
+
     @Test
     void rejectsInvalidCareerThresholdOrdering() {
         ProfessionDefs definitions = new ProfessionDefs();
