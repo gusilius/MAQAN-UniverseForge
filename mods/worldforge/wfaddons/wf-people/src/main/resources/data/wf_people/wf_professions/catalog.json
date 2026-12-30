@@ -65,7 +65,9 @@
     "work_actions": [
       "build_structure",
       "repair_structure",
-      "survey_site"
+      "survey_site",
+      "clear_site",
+      "demolish_structure"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -81,7 +83,9 @@
     "work_actions": [
       "build_structure",
       "repair_structure",
-      "survey_site"
+      "survey_site",
+      "extract_stone",
+      "clear_site"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -160,7 +164,8 @@
       "prepare_soil",
       "plant_crops",
       "tend_crops",
-      "harvest_crops"
+      "harvest_crops",
+      "harvest_honey"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -328,7 +333,8 @@
     "category": "specialist",
     "required_skills": {},
     "work_actions": [
-      "perform_general_work"
+      "perform_general_work",
+      "gather_herbs"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -583,7 +589,8 @@
     "work_actions": [
       "prospect_ore",
       "extract_ore",
-      "process_ore"
+      "process_ore",
+      "extract_stone"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -924,7 +931,8 @@
     "work_actions": [
       "prospect_ore",
       "extract_ore",
-      "process_ore"
+      "process_ore",
+      "extract_stone"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -940,7 +948,9 @@
     "work_actions": [
       "prospect_ore",
       "extract_ore",
-      "process_ore"
+      "process_ore",
+      "extract_stone",
+      "clear_site"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -1068,7 +1078,9 @@
     "work_actions": [
       "build_structure",
       "repair_structure",
-      "survey_site"
+      "survey_site",
+      "extract_stone",
+      "clear_site"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -1519,7 +1531,8 @@
     "work_actions": [
       "diagnose_patient",
       "treat_patient",
-      "prepare_medicine"
+      "prepare_medicine",
+      "gather_herbs"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -1567,7 +1580,8 @@
     "work_actions": [
       "diagnose_patient",
       "treat_patient",
-      "prepare_medicine"
+      "prepare_medicine",
+      "gather_herbs"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -2152,7 +2166,8 @@
     "work_actions": [
       "diagnose_patient",
       "treat_patient",
-      "prepare_medicine"
+      "prepare_medicine",
+      "gather_herbs"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -2312,7 +2327,9 @@
     "work_actions": [
       "build_structure",
       "repair_structure",
-      "survey_site"
+      "survey_site",
+      "clear_site",
+      "demolish_structure"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
@@ -2328,7 +2345,9 @@
     "work_actions": [
       "build_structure",
       "repair_structure",
-      "survey_site"
+      "survey_site",
+      "clear_site",
+      "demolish_structure"
     ],
     "journeyman_rank": 10,
     "expert_rank": 25,
