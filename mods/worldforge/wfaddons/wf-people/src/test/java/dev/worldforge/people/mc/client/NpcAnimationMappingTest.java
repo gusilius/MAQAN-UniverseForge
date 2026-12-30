@@ -42,6 +42,14 @@ class NpcAnimationMappingTest {
         assertThrows(IllegalArgumentException.class, () -> NpcAnimationMapping.parsePlayback("idle=../private"));
     }
 
+    @Test void supportsConfirmedHitAsOneShotBetweenAttackAndHurt() {
+        var hit = NpcAnimationMapping.parsePlayback("attack_hit=Impact@1.1@once").get("attack_hit");
+        assertEquals("Impact", hit.clip());
+        assertFalse(hit.loop());
+        assertTrue(NpcAnimationMapping.priority("hurt") > NpcAnimationMapping.priority("attack_hit"));
+        assertTrue(NpcAnimationMapping.priority("attack_hit") > NpcAnimationMapping.priority("attack"));
+    }
+
     @Test void assignsHigherPriorityToInterruptingStates() {
         assertTrue(NpcAnimationMapping.priority("death") > NpcAnimationMapping.priority("hurt"));
         assertTrue(NpcAnimationMapping.priority("hurt") > NpcAnimationMapping.priority("attack"));
