@@ -88,11 +88,11 @@ public final class ClientSetup {
         }
 
         @Override
-        protected void renderModel(WFNpc npc, float limbSwing, float limbSwingAmount,
-                                   float partialTick, float netHeadYaw, float headPitch,
-                                   com.mojang.blaze3d.vertex.PoseStack poseStack,
-                                   net.minecraft.client.renderer.MultiBufferSource buffer,
-                                   int packedLight) {
+        protected void renderModel(WFNpc npc, com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                   com.mojang.blaze3d.vertex.VertexConsumer vertexConsumer,
+                                   int packedLight, float limbSwing, float limbSwingAmount,
+                                   float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
+            net.minecraft.client.renderer.MultiBufferSource buffer = renderType -> vertexConsumer;
             String visualProfile = npc.visualProfileId();
             String animationState;
             if (npc.deathTime > 0) animationState = "death";
@@ -121,8 +121,8 @@ public final class ClientSetup {
                 return;
             }
             // Missing/unsupported optional visual assets safely retain the vanilla humanoid renderer.
-            super.renderModel(npc, limbSwing, limbSwingAmount, partialTick, netHeadYaw, headPitch,
-                    poseStack, buffer, packedLight);
+            super.renderModel(npc, poseStack, vertexConsumer, packedLight, limbSwing,
+                    limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch);
         }
 
         @Override
