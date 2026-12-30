@@ -199,6 +199,66 @@ public final class PopulationSimulation {
         return Collections.unmodifiableList(result);
     }
 
+    private static final String PROFESSION_CERTIFICATES = "population.profession_certificates";
+
+    /** Immutable proof of a qualification issued by a guild, school, academy or authorized examiner. */
+    public record ProfessionCertificate(String professionId, String qualification, String issuerId, int issuedYear) { }
+
+    /**
+     * Issues a durable career certificate only after the catalog qualification and all practical
+     * requirements have been met. The issuer is an institution/examiner ID, not a second identity.
+     */
+    public static boolean issueProfessionCertificate(Character character, ProfessionDefs definitions,
+                                                       String professionId, String issuerId, int year) {
+        Objects.requireNonNull(definitions, "definitions");
+        requireAlive(character);
+        String id = normalizeId(professionId, "profession");
+        String issuer = normalizeId(issuerId, "certificate issuer");
+        if (!id.equals(profession(character)))
+            throw new IllegalStateException("Certificate profession must match the current profession");
+        ProfessionDef definition = definitions.get(id);
+        if (definition == null) throw new IllegalArgumentException("Unknown profession: " + id);
+        String qualification = definition.qualification(character);
+        if (!"journeyman".equals(qualification) && !"expert".equals(qualification) && !"master".equals(qualification))
+            throw new IllegalStateException("Professional qualification and practical requirements are not satisfied");
+        try (CharacterRegistry.MutationBatch ignored = CharacterRegistry.beginMutationBatch()) {
+            List<Object> certificates = listProp(character, PROFESSION_CERTIFICATES);
+            for (Object raw : certificates) {
+                if (raw instanceof Map<?, ?> row && id.equals(row.get("profession_id"))) return false;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("profession_id", id);
+            row.put("qualification", qualification);
+            row.put("issuer_id", issuer);
+            row.put("issued_year", year);
+            certificates.add(row);
+            CharacterRegistry.recordCharacterMutation(character);
+            return true;
+        }
+    }
+
+    /** Returns a stable immutable view of certificates stored on the canonical Character. */
+    public static List<ProfessionCertificate> professionCertificates(Character character) {
+        List<ProfessionCertificate> result = new ArrayList<>();
+        Object raw = character.props.get(PROFESSION_CERTIFICATES);
+        if (raw instanceof List<?> rows) for (Object item : rows) {
+            if (!(item instanceof Map<?, ?> row)) continue;
+            Object profession = row.get("profession_id"), qualification = row.get("qualification");
+            Object issuer = row.get("issuer_id"), year = row.get("issued_year");
+            if (profession instanceof String p && qualification instanceof String q
+                    && issuer instanceof String i && year instanceof Number y)
+                result.add(new ProfessionCertificate(p, q, i, y.intValue()));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    public static boolean hasProfessionCertificate(Character character, String professionId) {
+        String id = normalizeId(professionId, "profession");
+        for (ProfessionCertificate certificate : professionCertificates(character))
+            if (id.equals(certificate.professionId())) return true;
+        return false;
+    }
+
     /** Duties are orthogonal tags: one person may be a specialist and a soldier in reserve. */
     public static void addDuty(Character character, Duty duty) {
         try (CharacterRegistry.MutationBatch ignored = CharacterRegistry.beginMutationBatch()) {
