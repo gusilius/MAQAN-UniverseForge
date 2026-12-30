@@ -1417,8 +1417,9 @@ public final class Squads {
                 if (!firstOrder) b.append(',');
                 firstOrder = false;
                 b.append("{\"kind\":").append(jsonString(order.kind().name()))
-                        .append(",\"x\":").append(Double.isFinite(order.x()) ? order.x() : 0)
-                        .append(",\"z\":").append(Double.isFinite(order.z()) ? order.z() : 0)
+                        .append(",\"x\":").append(Double.isFinite(order.x()) ? order.x() : 0);
+                if (order.hasAltitude()) b.append(",\"y\":").append(order.y());
+                b.append(",\"z\":").append(Double.isFinite(order.z()) ? order.z() : 0)
                         .append(",\"target\":").append(jsonString(order.target())).append('}');
             }
             b.append("],\"members\":[");
@@ -1537,8 +1538,12 @@ public final class Squads {
                     if (kind == Kind.STOP) continue;
                     double x = finiteNumber(orderData.get("x"), 0);
                     double z = finiteNumber(orderData.get("z"), 0);
+                    Object savedY = orderData.get("y");
+                    double y = savedY instanceof Number value && Double.isFinite(value.doubleValue())
+                            ? value.doubleValue() : Double.NaN;
+                    if (!Double.isNaN(y) && (y < -2048.0D || y > 4096.0D)) continue;
                     String target = orderData.get("target") instanceof String v ? v : "";
-                    s.queue.addLast(new Order(kind, x, z, target));
+                    s.queue.addLast(new Order(kind, x, y, z, target));
                 }
             }
             if (e.get("members") instanceof List<?> members) {
