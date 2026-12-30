@@ -3406,6 +3406,13 @@ public class TroopsMod {
         // An event may be a single sound or a weighted sound set. Old string/object
         // profiles remain valid and need no migration.
         if (event instanceof List<?> variants) {
+            // Bound authored lists while keeping the selection range equal to the
+            // exact sum of the weights used below (no skew from a capped total).
+            if (variants.size() > 128) {
+                LOGGER.warn("wf_troops: audio event {} for {} has more than 128 variants",
+                        eventName, product.id());
+                return;
+            }
             List<Map<?, ?>> valid = new ArrayList<>();
             int totalWeight = 0;
             for (Object variant : variants) {
@@ -3416,7 +3423,7 @@ public class TroopsMod {
                         && config.get("sound") instanceof String soundText && !soundText.isBlank()) {
                     int weight = (int) Math.max(1, Math.min(10000, profileNumber(config.get("weight"), 1)));
                     valid.add(config);
-                    totalWeight = Math.min(1_000_000, totalWeight + weight);
+                    totalWeight += weight;
                 }
             }
             if (valid.isEmpty() || totalWeight <= 0) return;
