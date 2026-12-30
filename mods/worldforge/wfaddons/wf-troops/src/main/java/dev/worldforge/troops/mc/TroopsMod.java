@@ -1176,8 +1176,9 @@ public class TroopsMod {
             List<Object> orders = new ArrayList<>();
             for (Squads.Order order : squad.queue) {
                 Map<String, Object> item = new LinkedHashMap<>();
-                item.put("kind", order.kind().name()); item.put("x", order.x()); item.put("z", order.z());
-                item.put("target", order.target()); orders.add(item);
+                item.put("kind", order.kind().name()); item.put("x", order.x());
+                if (order.hasAltitude()) item.put("y", order.y());
+                item.put("z", order.z()); item.put("target", order.target()); orders.add(item);
             }
             row.put("orders", orders); squads.add(row);
         }
