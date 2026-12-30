@@ -12,11 +12,12 @@ public final class ProfessionDef {
     public final String specializationParent, cultureScope, eraScope, specializationAxis;
     public final Map<String, Integer> requiredSkills;
     public final Set<String> workActions;
+    public final java.util.List<String> trainingSkills;
     public final int journeymanRank, expertRank, masterRank;
     public final PopulationSimulation.Duty duty;
 
     ProfessionDef(String id, String name, String category, String workDomain, String primarySkill,
-                  Map<String, Integer> requiredSkills, Set<String> workActions,
+                  Map<String, Integer> requiredSkills, Set<String> workActions, java.util.List<String> trainingSkills,
                   int journeymanRank, int expertRank, int masterRank, PopulationSimulation.Duty duty,
                   String specializationParent, String cultureScope, String eraScope, String specializationAxis) {
         this.id = id;
@@ -26,6 +27,7 @@ public final class ProfessionDef {
         this.primarySkill = primarySkill;
         this.requiredSkills = Collections.unmodifiableMap(new LinkedHashMap<>(requiredSkills));
         this.workActions = Collections.unmodifiableSet(new LinkedHashSet<>(workActions));
+        this.trainingSkills = Collections.unmodifiableList(new java.util.ArrayList<>(trainingSkills));
         this.journeymanRank = journeymanRank;
         this.expertRank = expertRank;
         this.masterRank = masterRank;
@@ -86,13 +88,25 @@ public final class ProfessionDef {
         return "apprentice";
     }
 
+    /** Selects the first curriculum skill for which this mentor can advance this apprentice. */
+    public String mentorshipSkill(Character mentor, Character apprentice) {
+        if (mentor == null || apprentice == null || trainingSkills.isEmpty()) return "";
+        for (String skill : trainingSkills) {
+            int mentorRank = CharacterStats.skillRank(mentor, skill);
+            int apprenticeRank = CharacterStats.skillRank(apprentice, skill);
+            if (mentorRank >= expertRank && mentorRank > apprenticeRank && apprenticeRank < expertRank)
+                return skill;
+        }
+        return "";
+    }
+
     /**
      * Transfers a small amount of canonical skill XP from a qualified expert to a same-profession
      * apprentice. The caller owns mentor assignment and scheduling; this method owns eligibility.
      */
-    public int mentorApprentice(Character mentor, Character apprentice, String action, long xp) {
+    public int mentorApprentice(Character mentor, Character apprentice, String action, String skill, long xp) {
         if (mentor == null || apprentice == null || mentor == apprentice
-                || mentor.id.equals(apprentice.id) || primarySkill.isEmpty())
+                || mentor.id.equals(apprentice.id) || !trainingSkills.contains(skill))
             throw new IllegalArgumentException("Distinct mentor and apprentice are required");
         if (xp <= 0 || xp > 25L) throw new IllegalArgumentException("Mentorship session XP must be in 1..25");
         if (!mentor.alive || !apprentice.alive)
@@ -100,15 +114,15 @@ public final class ProfessionDef {
         if (!id.equals(PopulationSimulation.profession(mentor))
                 || !id.equals(PopulationSimulation.profession(apprentice)))
             throw new IllegalStateException("Mentor and apprentice must share this profession");
-        if (!canPerform(mentor, action) || CharacterStats.skillRank(mentor, primarySkill) < expertRank)
-            throw new IllegalStateException("Mentor is not qualified to teach this action");
-        int mentorRank = CharacterStats.skillRank(mentor, primarySkill);
-        int apprenticeRank = CharacterStats.skillRank(apprentice, primarySkill);
+        if (!canPerform(mentor, action) || CharacterStats.skillRank(mentor, skill) < expertRank)
+            throw new IllegalStateException("Mentor is not qualified to teach this curriculum skill");
+        int mentorRank = CharacterStats.skillRank(mentor, skill);
+        int apprenticeRank = CharacterStats.skillRank(apprentice, skill);
         if (apprenticeRank >= expertRank)
             throw new IllegalStateException("Apprentice has already reached expert rank");
         if (mentorRank <= apprenticeRank)
             throw new IllegalStateException("Mentor must have a higher skill rank than the apprentice");
-        return CharacterStats.trainSkill(apprentice, primarySkill, xp);
+        return CharacterStats.trainSkill(apprentice, skill, xp);
     }
 
     /**
