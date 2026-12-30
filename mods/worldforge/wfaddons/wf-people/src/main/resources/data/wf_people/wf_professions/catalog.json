@@ -5,7 +5,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "forestry",
-    "primary_skill": "survival"
+    "primary_skill": "survival",
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "porter",
@@ -13,19 +21,39 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "logistics",
-    "primary_skill": "athletics"
+    "primary_skill": "athletics",
+    "work_actions": [
+      "move_cargo",
+      "manage_storage",
+      "plan_route"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "sawyer",
     "name": "Пильщик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "laborer",
     "name": "Разнорабочий",
     "category": "worker",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "builder",
@@ -33,7 +61,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "construction",
-    "primary_skill": "construction"
+    "primary_skill": "construction",
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "stonemason",
@@ -41,7 +77,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "construction",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "rancher",
@@ -49,7 +93,16 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "animal_husbandry",
-    "primary_skill": "animal_handling"
+    "primary_skill": "animal_handling",
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "shepherd",
@@ -57,13 +110,28 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "animal_husbandry",
-    "primary_skill": "animal_handling"
+    "primary_skill": "animal_handling",
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "butcher",
     "name": "Мясник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "hunter",
@@ -71,7 +139,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "hunting",
-    "primary_skill": "survival"
+    "primary_skill": "survival",
+    "work_actions": [
+      "track_target",
+      "hunt_game",
+      "process_game"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "beekeeper",
@@ -79,7 +155,16 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "agriculture",
-    "primary_skill": "animal_handling"
+    "primary_skill": "animal_handling",
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "gardener",
@@ -87,7 +172,16 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "agriculture",
-    "primary_skill": "agriculture"
+    "primary_skill": "agriculture",
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "fisher",
@@ -95,13 +189,26 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "fishing",
-    "primary_skill": "survival"
+    "primary_skill": "survival",
+    "work_actions": [
+      "catch_fish",
+      "maintain_nets"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "miller",
     "name": "Мельник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "baker",
@@ -109,7 +216,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "food_craft",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "tanner",
@@ -117,7 +232,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "textiles",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "weaver",
@@ -125,7 +248,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "textiles",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "jeweler",
@@ -133,7 +264,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "crafts",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "armorer",
@@ -141,7 +280,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "arms",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "weaponsmith",
@@ -149,7 +296,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "arms",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "alchemist",
@@ -157,25 +312,51 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "alchemy",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "brew_potion",
+      "identify_reagent",
+      "refine_ingredient"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "herbalist",
     "name": "Травник",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "mage",
     "name": "Чародей",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "priest",
     "name": "Священнослужитель",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "merchant",
@@ -183,13 +364,27 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "trade",
-    "primary_skill": "trade"
+    "primary_skill": "trade",
+    "work_actions": [
+      "buy_goods",
+      "sell_goods",
+      "negotiate_price"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "innkeeper",
     "name": "Трактирщик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "healer",
@@ -197,7 +392,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "medicine",
-    "primary_skill": "medicine"
+    "primary_skill": "medicine",
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "sailor",
@@ -205,7 +408,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "navigation"
+    "primary_skill": "navigation",
+    "work_actions": [
+      "navigate_vessel",
+      "maintain_vessel",
+      "handle_cargo"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "shipwright",
@@ -213,37 +424,75 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "maritime",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "navigate_vessel",
+      "maintain_vessel",
+      "handle_cargo"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "potter",
     "name": "Гончар",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "mint_worker",
     "name": "Чеканщик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "foundryman",
     "name": "Литейщик",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "metallurgist",
     "name": "Металлург",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "siege_engineer",
     "name": "Осадный инженер",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "stablehand",
@@ -251,7 +500,16 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "animal_husbandry",
-    "primary_skill": "animal_handling"
+    "primary_skill": "animal_handling",
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "administrator",
@@ -259,7 +517,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "administration",
-    "primary_skill": "administration"
+    "primary_skill": "administration",
+    "work_actions": [
+      "manage_records",
+      "allocate_resources",
+      "audit_accounts"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "scribe",
@@ -267,7 +533,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "scholarship",
-    "primary_skill": "knowledge"
+    "primary_skill": "knowledge",
+    "work_actions": [
+      "research_topic",
+      "teach_skill",
+      "record_knowledge"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "forester",
@@ -275,7 +549,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "forestry",
-    "primary_skill": "survival"
+    "primary_skill": "survival",
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "trainer",
@@ -283,7 +565,13 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "military_training",
-    "primary_skill": "combat"
+    "primary_skill": "combat",
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "miner",
@@ -291,7 +579,15 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "mining",
-    "primary_skill": "engineering"
+    "primary_skill": "engineering",
+    "work_actions": [
+      "prospect_ore",
+      "extract_ore",
+      "process_ore"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "cook",
@@ -299,19 +595,39 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "food_craft",
-    "primary_skill": "craftsmanship"
+    "primary_skill": "craftsmanship",
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "salt_worker",
     "name": "Солевар",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "brewer",
     "name": "Пивовар",
     "category": "specialist",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "camel_handler",
@@ -319,7 +635,16 @@
     "category": "specialist",
     "required_skills": {},
     "work_domain": "animal_husbandry",
-    "primary_skill": "animal_handling"
+    "primary_skill": "animal_handling",
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "forestry",
@@ -327,7 +652,15 @@
     "category": "specialist",
     "work_domain": "forestry",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "logger",
@@ -335,7 +668,15 @@
     "category": "specialist",
     "work_domain": "forestry",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "charcoal_burner",
@@ -343,7 +684,15 @@
     "category": "specialist",
     "work_domain": "forestry",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "woodcutter",
@@ -351,7 +700,15 @@
     "category": "specialist",
     "work_domain": "forestry",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fell_trees",
+      "plant_trees",
+      "process_timber"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "farmer_fieldhand",
@@ -359,7 +716,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "plowman",
@@ -367,7 +733,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "seeder",
@@ -375,7 +750,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "irrigator",
@@ -383,7 +767,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "harvester",
@@ -391,7 +784,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "orchardist",
@@ -399,7 +801,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "vintner",
@@ -407,7 +818,16 @@
     "category": "specialist",
     "work_domain": "agriculture",
     "primary_skill": "agriculture",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_soil",
+      "plant_crops",
+      "tend_crops",
+      "harvest_crops"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "herdsman",
@@ -415,7 +835,16 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "animal_handling",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "poultry_keeper",
@@ -423,7 +852,16 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "animal_handling",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "swineherd",
@@ -431,7 +869,16 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "animal_handling",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "horse_breeder",
@@ -439,7 +886,16 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "animal_handling",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "veterinarian",
@@ -447,7 +903,16 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "prospector",
@@ -455,7 +920,15 @@
     "category": "specialist",
     "work_domain": "mining",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prospect_ore",
+      "extract_ore",
+      "process_ore"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "quarryman",
@@ -463,7 +936,15 @@
     "category": "specialist",
     "work_domain": "mining",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prospect_ore",
+      "extract_ore",
+      "process_ore"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "gem_cutter",
@@ -471,7 +952,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "smelter",
@@ -479,7 +968,15 @@
     "category": "specialist",
     "work_domain": "metallurgy",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "smelt_ore",
+      "forge_components",
+      "temper_metal"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "blacksmith_apprentice",
@@ -487,7 +984,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "toolsmith",
@@ -495,7 +1000,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "locksmith",
@@ -503,7 +1016,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "carpenter",
@@ -511,7 +1032,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "joiner",
@@ -519,7 +1048,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "mason",
@@ -527,7 +1064,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "brickmaker",
@@ -535,7 +1080,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "roofer",
@@ -543,7 +1096,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "plasterer",
@@ -551,7 +1112,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "glazier",
@@ -559,7 +1128,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "papermaker",
@@ -567,7 +1144,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "bookbinder",
@@ -575,7 +1160,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "dyer",
@@ -583,7 +1176,15 @@
     "category": "specialist",
     "work_domain": "textiles",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "tailor",
@@ -591,7 +1192,15 @@
     "category": "specialist",
     "work_domain": "textiles",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "shoemaker",
@@ -599,7 +1208,15 @@
     "category": "specialist",
     "work_domain": "textiles",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "leatherworker",
@@ -607,7 +1224,15 @@
     "category": "specialist",
     "work_domain": "textiles",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "process_fiber",
+      "craft_textiles",
+      "repair_clothing"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "fletcher",
@@ -615,7 +1240,15 @@
     "category": "specialist",
     "work_domain": "arms",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "bowyer",
@@ -623,7 +1256,15 @@
     "category": "specialist",
     "work_domain": "arms",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "crossbow_maker",
@@ -631,7 +1272,15 @@
     "category": "specialist",
     "work_domain": "arms",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "gunsmith",
@@ -639,7 +1288,15 @@
     "category": "specialist",
     "work_domain": "arms",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "shieldmaker",
@@ -647,7 +1304,15 @@
     "category": "specialist",
     "work_domain": "arms",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_weapons",
+      "craft_armor",
+      "maintain_arms"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "siege_builder",
@@ -655,7 +1320,14 @@
     "category": "specialist",
     "work_domain": "military_engineering",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_siege_engine",
+      "maintain_siege_engine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "quartermaster",
@@ -663,7 +1335,14 @@
     "category": "specialist",
     "work_domain": "military_logistics",
     "primary_skill": "logistics",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "supply_units",
+      "manage_equipment"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "scout",
@@ -671,7 +1350,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "sentinel",
@@ -679,7 +1367,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "infantryman",
@@ -687,7 +1384,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "cavalryman",
@@ -695,7 +1401,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "riding",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "archer",
@@ -703,7 +1418,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "ranged_combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "crossbowman",
@@ -711,7 +1435,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "ranged_combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "spearman",
@@ -719,7 +1452,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "shieldbearer",
@@ -727,7 +1469,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "medic",
@@ -735,7 +1486,14 @@
     "category": "specialist",
     "work_domain": "military_medicine",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "treat_wounded",
+      "stabilize_patient"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "drill_sergeant",
@@ -743,7 +1501,13 @@
     "category": "specialist",
     "work_domain": "military_training",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "physician",
@@ -751,7 +1515,15 @@
     "category": "specialist",
     "work_domain": "medicine",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "surgeon",
@@ -759,7 +1531,15 @@
     "category": "specialist",
     "work_domain": "medicine",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "midwife",
@@ -767,7 +1547,15 @@
     "category": "specialist",
     "work_domain": "medicine",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "apothecary",
@@ -775,7 +1563,15 @@
     "category": "specialist",
     "work_domain": "medicine",
     "primary_skill": "medicine",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "researcher",
@@ -783,7 +1579,15 @@
     "category": "specialist",
     "work_domain": "scholarship",
     "primary_skill": "knowledge",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "research_topic",
+      "teach_skill",
+      "record_knowledge"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "teacher",
@@ -791,7 +1595,15 @@
     "category": "specialist",
     "work_domain": "scholarship",
     "primary_skill": "knowledge",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "research_topic",
+      "teach_skill",
+      "record_knowledge"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "librarian",
@@ -799,7 +1611,15 @@
     "category": "specialist",
     "work_domain": "scholarship",
     "primary_skill": "knowledge",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "research_topic",
+      "teach_skill",
+      "record_knowledge"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "cartographer",
@@ -807,7 +1627,15 @@
     "category": "specialist",
     "work_domain": "scholarship",
     "primary_skill": "navigation",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "research_topic",
+      "teach_skill",
+      "record_knowledge"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "engineer",
@@ -815,7 +1643,15 @@
     "category": "specialist",
     "work_domain": "engineering",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "design_mechanism",
+      "maintain_machine",
+      "survey_engineering"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "architect",
@@ -823,7 +1659,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "accountant",
@@ -831,7 +1675,15 @@
     "category": "specialist",
     "work_domain": "administration",
     "primary_skill": "administration",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "manage_records",
+      "allocate_resources",
+      "audit_accounts"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "tax_collector",
@@ -839,7 +1691,15 @@
     "category": "specialist",
     "work_domain": "administration",
     "primary_skill": "administration",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "manage_records",
+      "allocate_resources",
+      "audit_accounts"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "judge",
@@ -847,7 +1707,15 @@
     "category": "specialist",
     "work_domain": "law",
     "primary_skill": "law",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "hear_case",
+      "mediate_dispute",
+      "issue_ruling"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "diplomat",
@@ -855,7 +1723,15 @@
     "category": "specialist",
     "work_domain": "diplomacy",
     "primary_skill": "diplomacy",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "negotiate_treaty",
+      "deliver_message",
+      "manage_relations"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "envoy",
@@ -863,7 +1739,15 @@
     "category": "specialist",
     "work_domain": "diplomacy",
     "primary_skill": "diplomacy",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "negotiate_treaty",
+      "deliver_message",
+      "manage_relations"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "courier",
@@ -871,7 +1755,15 @@
     "category": "specialist",
     "work_domain": "logistics",
     "primary_skill": "navigation",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "move_cargo",
+      "manage_storage",
+      "plan_route"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "caravan_guard",
@@ -879,7 +1771,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "caravan_master",
@@ -887,7 +1788,15 @@
     "category": "specialist",
     "work_domain": "trade",
     "primary_skill": "trade",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "buy_goods",
+      "sell_goods",
+      "negotiate_price"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "trader",
@@ -895,7 +1804,15 @@
     "category": "specialist",
     "work_domain": "trade",
     "primary_skill": "trade",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "buy_goods",
+      "sell_goods",
+      "negotiate_price"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "banker",
@@ -903,7 +1820,15 @@
     "category": "specialist",
     "work_domain": "finance",
     "primary_skill": "administration",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "manage_funds",
+      "issue_credit",
+      "audit_accounts"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "ship_captain",
@@ -911,7 +1836,15 @@
     "category": "specialist",
     "work_domain": "maritime",
     "primary_skill": "navigation",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "navigate_vessel",
+      "maintain_vessel",
+      "handle_cargo"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "navigator",
@@ -919,7 +1852,15 @@
     "category": "specialist",
     "work_domain": "maritime",
     "primary_skill": "navigation",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "navigate_vessel",
+      "maintain_vessel",
+      "handle_cargo"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "fisherman",
@@ -927,7 +1868,14 @@
     "category": "specialist",
     "work_domain": "fishing",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "catch_fish",
+      "maintain_nets"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "diver",
@@ -935,7 +1883,15 @@
     "category": "specialist",
     "work_domain": "maritime",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "navigate_vessel",
+      "maintain_vessel",
+      "handle_cargo"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "dockworker",
@@ -943,7 +1899,15 @@
     "category": "specialist",
     "work_domain": "logistics",
     "primary_skill": "athletics",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "move_cargo",
+      "manage_storage",
+      "plan_route"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "brewer_master",
@@ -951,7 +1915,15 @@
     "category": "specialist",
     "work_domain": "food_craft",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "cheesemaker",
@@ -959,7 +1931,15 @@
     "category": "specialist",
     "work_domain": "food_craft",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "butcher_master",
@@ -967,7 +1947,15 @@
     "category": "specialist",
     "work_domain": "food_craft",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "confectioner",
@@ -975,7 +1963,15 @@
     "category": "specialist",
     "work_domain": "food_craft",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "prepare_food",
+      "process_food",
+      "preserve_food"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "inn_server",
@@ -983,7 +1979,14 @@
     "category": "specialist",
     "work_domain": "hospitality",
     "primary_skill": "social",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "serve_guests",
+      "manage_inn"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "entertainer",
@@ -991,7 +1994,14 @@
     "category": "specialist",
     "work_domain": "culture",
     "primary_skill": "performance",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_art",
+      "teach_performance"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "musician",
@@ -999,7 +2009,14 @@
     "category": "specialist",
     "work_domain": "culture",
     "primary_skill": "performance",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_art",
+      "teach_performance"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "actor",
@@ -1007,7 +2024,14 @@
     "category": "specialist",
     "work_domain": "culture",
     "primary_skill": "performance",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_art",
+      "teach_performance"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "priest_scholar",
@@ -1015,7 +2039,14 @@
     "category": "specialist",
     "work_domain": "religion",
     "primary_skill": "knowledge",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "conduct_rite",
+      "teach_doctrine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "monk",
@@ -1023,7 +2054,14 @@
     "category": "specialist",
     "work_domain": "religion",
     "primary_skill": "discipline",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "conduct_rite",
+      "teach_doctrine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "ritualist",
@@ -1031,7 +2069,15 @@
     "category": "specialist",
     "work_domain": "arcane",
     "primary_skill": "magic",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "study_magic",
+      "cast_ritual",
+      "prepare_spell"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "enchanter",
@@ -1039,7 +2085,15 @@
     "category": "specialist",
     "work_domain": "arcane",
     "primary_skill": "magic",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "study_magic",
+      "cast_ritual",
+      "prepare_spell"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "battle_mage",
@@ -1047,7 +2101,14 @@
     "category": "specialist",
     "work_domain": "arcane_military",
     "primary_skill": "magic",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "cast_combat_spell",
+      "support_allies"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "summoner",
@@ -1055,7 +2116,15 @@
     "category": "specialist",
     "work_domain": "arcane",
     "primary_skill": "magic",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "study_magic",
+      "cast_ritual",
+      "prepare_spell"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "alchemist_master",
@@ -1063,7 +2132,15 @@
     "category": "specialist",
     "work_domain": "alchemy",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "brew_potion",
+      "identify_reagent",
+      "refine_ingredient"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "herbalist_gatherer",
@@ -1071,7 +2148,15 @@
     "category": "specialist",
     "work_domain": "medicine",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "diagnose_patient",
+      "treat_patient",
+      "prepare_medicine"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "monster_hunter",
@@ -1079,7 +2164,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "bounty_hunter",
@@ -1087,7 +2181,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "combat",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "spy",
@@ -1095,7 +2198,15 @@
     "category": "specialist",
     "work_domain": "intelligence",
     "primary_skill": "stealth",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "gather_information",
+      "infiltrate_target",
+      "maintain_cover"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "assassin",
@@ -1103,7 +2214,15 @@
     "category": "specialist",
     "work_domain": "intelligence",
     "primary_skill": "stealth",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "gather_information",
+      "infiltrate_target",
+      "maintain_cover"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "thief",
@@ -1111,7 +2230,15 @@
     "category": "specialist",
     "work_domain": "underworld",
     "primary_skill": "stealth",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fence_goods",
+      "smuggle_cargo",
+      "acquire_information"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "smuggler",
@@ -1119,7 +2246,15 @@
     "category": "specialist",
     "work_domain": "underworld",
     "primary_skill": "trade",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "fence_goods",
+      "smuggle_cargo",
+      "acquire_information"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "artisan",
@@ -1127,7 +2262,15 @@
     "category": "specialist",
     "work_domain": "crafts",
     "primary_skill": "craftsmanship",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "craft_goods",
+      "repair_tools",
+      "inspect_quality"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "workshop_foreman",
@@ -1135,7 +2278,13 @@
     "category": "specialist",
     "work_domain": "industry",
     "primary_skill": "administration",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "perform_general_work"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "warehouse_keeper",
@@ -1143,7 +2292,15 @@
     "category": "specialist",
     "work_domain": "logistics",
     "primary_skill": "administration",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "move_cargo",
+      "manage_storage",
+      "plan_route"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "builder_foreman",
@@ -1151,7 +2308,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "road_builder",
@@ -1159,7 +2324,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "well_digger",
@@ -1167,7 +2340,15 @@
     "category": "specialist",
     "work_domain": "construction",
     "primary_skill": "engineering",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "build_structure",
+      "repair_structure",
+      "survey_site"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "waste_collector",
@@ -1175,7 +2356,14 @@
     "category": "specialist",
     "work_domain": "sanitation",
     "primary_skill": "survival",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "collect_waste",
+      "maintain_cleanliness"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "guard_captain",
@@ -1183,7 +2371,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "leadership",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "commander",
@@ -1191,7 +2388,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "leadership",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "banner_bearer",
@@ -1199,7 +2405,16 @@
     "category": "specialist",
     "work_domain": "military",
     "primary_skill": "discipline",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "patrol",
+      "guard_post",
+      "train_combat",
+      "scout_area"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   },
   {
     "id": "trainer_beast",
@@ -1207,6 +2422,15 @@
     "category": "specialist",
     "work_domain": "animal_husbandry",
     "primary_skill": "animal_handling",
-    "required_skills": {}
+    "required_skills": {},
+    "work_actions": [
+      "feed_animals",
+      "herd_animals",
+      "breed_animals",
+      "treat_animals"
+    ],
+    "journeyman_rank": 10,
+    "expert_rank": 25,
+    "master_rank": 50
   }
 ]
