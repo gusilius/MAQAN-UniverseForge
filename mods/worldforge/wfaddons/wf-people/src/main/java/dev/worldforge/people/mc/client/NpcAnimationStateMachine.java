@@ -49,10 +49,6 @@ public final class NpcAnimationStateMachine {
                               int attackSequence, int confirmedHitSequence,
                               boolean working, double horizontalSpeedSqr,
                               int attackDurationTicks, int hurtDurationTicks) {
-        boolean attackStarted = attackSequence != lastAttackSequence;
-        boolean hitConfirmed = confirmedHitSequence != lastHitSequence;
-        lastAttackSequence = attackSequence;
-        lastHitSequence = confirmedHitSequence;
         return updateEvents(gameTick, dead, hurt, attackSequence, confirmedHitSequence,
                 working, horizontalSpeedSqr, attackDurationTicks, 0, hurtDurationTicks);
     }
