@@ -316,7 +316,8 @@ public final class GlbPreviewRenderer {
         pose.pushPose();
         // glTF convention is +Y up; Minecraft entity origin is at the feet.
         pose.translate(0.0D, 0.0D, 0.0D);
-        pose.mulPose(Axis.YP.rotationDegrees(180.0F - entityYaw));
+        // LivingEntityRenderer has already applied the body's world rotation to this pose.
+        // Apply only the glTF-to-Minecraft forward-axis conversion here.
         pose.scale(scale, scale, scale);
         pose.translate(-(bounds[0] + bounds[3]) * 0.5F, -bounds[1], -(bounds[2] + bounds[5]) * 0.5F);
         int previousLight = ACTIVE_LIGHT.get();
