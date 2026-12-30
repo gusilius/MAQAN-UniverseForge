@@ -39,6 +39,14 @@ class TacticalAbilityPolicyTest {
     }
 
     @Test
+    void parryStunDurationIsBoundedAndNeverNegative() {
+        assertEquals(0, TacticalAbilityPolicy.parryStunTicks(-5));
+        assertEquals(0, TacticalAbilityPolicy.parryStunTicks(0));
+        assertEquals(12, TacticalAbilityPolicy.parryStunTicks(12));
+        assertEquals(40, TacticalAbilityPolicy.parryStunTicks(100));
+    }
+
+    @Test
     void parryRequiresFreshGuardWindowAndDirectMeleeHit() {
         assertTrue(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, true, true, false));
         assertFalse(TacticalAbilityPolicy.shouldParryIncomingHit(1.0D, true, false, true, false));

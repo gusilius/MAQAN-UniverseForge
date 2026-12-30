@@ -77,6 +77,10 @@ public final class NpcDefenseEvents {
             // MAQAN remains the sole owner of combat damage and attacker attribution.
             attacker.knockback(0.65D, npc.getX() - attacker.getX(), npc.getZ() - attacker.getZ());
             attacker.hurtMarked = true;
+            if (attacker instanceof WFNpc maqanAttacker) {
+                maqanAttacker.applyCombatStun(TacticalAbilityPolicy.parryStunTicks(12));
+                EpicFightIntegration.interruptMaqanCombat(maqanAttacker);
+            }
         }
 
         // Do not replace an attack/combo animation with a guard pose.

@@ -95,6 +95,8 @@ public class WFNpc extends PathfinderMob {
     private boolean guardOrder;
     /** Ephemeral start tick for the short manual-GUARD parry window; never persisted. */
     private long guardParryWindowStart = Long.MIN_VALUE;
+    /** Ephemeral combat reaction; does not overwrite or persist the NPC's active order. */
+    private long combatStunnedUntil = Long.MIN_VALUE;
     /** Persistent mixed-squad formation post and bounded local-combat anchor. */
     private boolean hasFormationHold;
     private double formationHoldX, formationHoldZ;
@@ -445,6 +447,20 @@ public class WFNpc extends PathfinderMob {
         return guardOrder;
     }
 
+    /** A short server-authoritative combat stun that preserves target, orders and formation. */
+    public boolean isCombatStunned() {
+        return !level().isClientSide && combatStunnedUntil != Long.MIN_VALUE
+                && level().getGameTime() < combatStunnedUntil;
+    }
+
+    public void applyCombatStun(int durationTicks) {
+        if (level().isClientSide || durationTicks <= 0) return;
+        int boundedDuration = Math.min(durationTicks, 40);
+        long until = level().getGameTime() + boundedDuration;
+        combatStunnedUntil = Math.max(combatStunnedUntil, until);
+        getNavigation().stop();
+    }
+
     /** Parry is available only briefly after an explicit GUARD command, never after reload. */
     public boolean isParryWindowActive() {
         if (!guardOrder || level().isClientSide || guardParryWindowStart == Long.MIN_VALUE) return false;
@@ -773,12 +789,12 @@ public class WFNpc extends PathfinderMob {
         }
 
         @Override public boolean canUse() {
-            return !npc.holdPosition && !npc.guardOrder
+            return !npc.isCombatStunned() && !npc.holdPosition && !npc.guardOrder
                     && (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canUse();
         }
 
         @Override public boolean canContinueToUse() {
-            return !npc.holdPosition && !npc.guardOrder
+            return !npc.isCombatStunned() && !npc.holdPosition && !npc.guardOrder
                     && (!npc.hasCommandedMove || npc.attackMoveOrder) && super.canContinueToUse();
         }
 
@@ -815,11 +831,11 @@ public class WFNpc extends PathfinderMob {
         }
 
         @Override public boolean canUse() {
-            return !npc.hasCommandedMove && super.canUse();
+            return !npc.isCombatStunned() && !npc.hasCommandedMove && super.canUse();
         }
 
         @Override public boolean canContinueToUse() {
-            return !npc.hasCommandedMove && super.canContinueToUse();
+            return !npc.isCombatStunned() && !npc.hasCommandedMove && super.canContinueToUse();
         }
     }
 
@@ -841,7 +857,7 @@ public class WFNpc extends PathfinderMob {
         }
 
         @Override public boolean canUse() {
-            return npc.hasCommandedMove && npc.getTarget() == null && npc.isAlive();
+            return !npc.isCombatStunned() && npc.hasCommandedMove && npc.getTarget() == null && npc.isAlive();
         }
 
         @Override public boolean canContinueToUse() { return canUse(); }

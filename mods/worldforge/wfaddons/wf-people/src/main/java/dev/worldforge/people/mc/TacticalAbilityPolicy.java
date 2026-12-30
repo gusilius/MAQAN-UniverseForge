@@ -97,6 +97,11 @@ final class TacticalAbilityPolicy {
                 && Double.isFinite(facingDot) && facingDot >= 0.5D;
     }
 
+    /** Bounded duration used by the parry reaction; zero/negative values never stun. */
+    static int parryStunTicks(int configuredTicks) {
+        return Math.max(0, Math.min(40, configuredTicks));
+    }
+
     /** Parry requires a fresh guard input, a held shield, a frontal melee strike and no bypass tag. */
     static boolean shouldParryIncomingHit(double facingDot, boolean shieldAvailable,
                                           boolean parryWindowActive, boolean directMeleeHit,
