@@ -892,7 +892,7 @@ public class TroopsMod {
     }
 
     private static void restoreLoadedTransientBattleGroups() {
-        if (server == null || server.isStopped()) return;
+        if (server == null) return;
         SQUADS.restorePendingTransientGroups(member -> {
             String physicalId;
             if (member.kind() == Squads.MemberKind.TROOP) {

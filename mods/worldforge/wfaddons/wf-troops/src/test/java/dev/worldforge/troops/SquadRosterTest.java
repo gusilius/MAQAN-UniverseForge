@@ -932,4 +932,88 @@ class SquadRosterTest {
         assertEquals(java.util.List.of("a", "b"), first.members);
         assertEquals(java.util.List.of("c", "d"), second.members);
     }
+
+    @Test
+    void savedMixedTemporaryGroupRestoresOnlyAfterEveryMemberResolves() {
+        String troopId = "00000000-0000-0000-0000-000000000101";
+        String characterId = "character-global-101";
+        String characterEntityId = "00000000-0000-0000-0000-000000000102";
+        Squads original = new Squads();
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, characterId);
+        Squads.Squad canonical = original.createMixed("owner", "Canonical",
+                java.util.List.of(troopId), java.util.List.of(character));
+        Squads.Squad temporary = original.commandBattleGroup("owner", java.util.List.of(troopId),
+                java.util.List.of(character), java.util.Map.of(character, characterEntityId),
+                new Squads.Order(Squads.Kind.REFORM, 12, 18, ""));
+        assertNotNull(temporary);
+        temporary.formation = Formations.Type.LINE;
+        temporary.formationSpacing = 1.55D;
+        temporary.formationRankSpacing = 2.4D;
+        temporary.formationDepthScale = 1.8D;
+        temporary.formationFrontSpan = 9.0D;
+        temporary.yaw = 37.0D;
+        temporary.formationSlots.put("TROOP:" + troopId, 3);
+        temporary.formationSlots.put("CHARACTER:" + characterId, 7);
+
+        Squads restored = new Squads();
+        restored.fromJson(original.toJson().replace("\"transientLayouts\":[]",
+                "\"transientLayouts\":" + original.toJson().substring(
+                        original.toJson().indexOf("\"transientLayouts\":[") + 18,
+                        original.toJson().lastIndexOf("]}"))));
+        // The source's durable snapshot is the authoritative fixture; it contains the
+        // canonical roster plus the temporary layout, but not a persistent overlay squad.
+        restored.fromJson(original.toJson());
+        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection).count());
+        assertEquals(0, restored.restorePendingTransientGroups(member ->
+                member.kind() == Squads.MemberKind.TROOP ? troopId : ""));
+        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection).count());
+    }
+
+    @Test
+    void savedTemporaryGroupRestoresAsOneOverlayWhenAllMembersAreLoaded() {
+        String troopId = "00000000-0000-0000-0000-000000000201";
+        String characterId = "character-global-201";
+        String characterEntityId = "00000000-0000-0000-0000-000000000202";
+        Squads original = new Squads();
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, characterId);
+        original.createMixed("owner", "Canonical", java.util.List.of(troopId), java.util.List.of(character));
+        Squads.Squad temporary = original.commandBattleGroup("owner", java.util.List.of(troopId),
+                java.util.List.of(character), java.util.Map.of(character, characterEntityId),
+                new Squads.Order(Squads.Kind.REFORM, 12, 18, ""));
+        assertNotNull(temporary);
+        temporary.formation = Formations.Type.LINE;
+        temporary.formationSpacing = 1.55D;
+        temporary.formationRankSpacing = 2.4D;
+        temporary.formationDepthScale = 1.8D;
+        temporary.formationFrontSpan = 9.0D;
+        temporary.yaw = 37.0D;
+        temporary.formationSlots.put("TROOP:" + troopId, 3);
+        temporary.formationSlots.put("CHARACTER:" + characterId, 7);
+
+        Squads restored = new Squads();
+        restored.fromJson(original.toJson());
+        java.util.Map<Squads.MemberRef, String> physical = java.util.Map.of(character, characterEntityId);
+        assertEquals(1, restored.restorePendingTransientGroups(member ->
+                member.kind() == Squads.MemberKind.TROOP ? troopId : physical.getOrDefault(member, "")));
+        java.util.List<Squads.Squad> groups = restored.all().stream()
+                .filter(group -> group.transientSelection).toList();
+        assertEquals(1, groups.size());
+        Squads.Squad group = groups.get(0);
+        assertEquals(2, group.roster.size());
+        assertEquals(Formations.Type.LINE, group.formation);
+        assertEquals(1.55D, group.formationSpacing, 1.0e-9D);
+        assertEquals(2.4D, group.formationRankSpacing, 1.0e-9D);
+        assertEquals(1.8D, group.formationDepthScale, 1.0e-9D);
+        assertEquals(9.0D, group.formationFrontSpan, 1.0e-9D);
+        assertEquals(37.0D, group.yaw, 1.0e-9D);
+        assertEquals(3, group.formationSlots.get("TROOP:" + troopId));
+        assertEquals(7, group.formationSlots.get("CHARACTER:" + characterId));
+        assertEquals(1, restored.all().stream().filter(groupEntry -> !groupEntry.transientSelection).count());
+        assertEquals(canonicalRosterSize(restored, "owner"), 2);
+    }
+
+    private static int canonicalRosterSize(Squads squads, String owner) {
+        return (int) squads.all().stream().filter(group -> !group.transientSelection
+                && owner.equals(group.owner)).mapToInt(group -> group.roster.size()).sum();
+    }
 }
