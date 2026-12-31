@@ -5130,8 +5130,61 @@ public final class CommandScreen extends Screen {
         return true;
     }
 
+    private static void loadCommandHotkeys() {
+        if (commandHotkeysLoaded) return;
+        commandHotkeysLoaded = true;
+        for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[i], COMMAND_HOTKEY_DEFAULTS[i]);
+        try {
+            java.nio.file.Path file = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("maqan").resolve("command_hotkeys.properties");
+            if (java.nio.file.Files.isRegularFile(file)) {
+                java.util.Properties p = new java.util.Properties();
+                try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) { p.load(in); }
+                for (String id : COMMAND_HOTKEY_IDS) {
+                    String raw = p.getProperty(id);
+                    if (raw == null) continue;
+                    int key = Integer.parseInt(raw);
+                    if (key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST) COMMAND_HOTKEYS.put(id, key);
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private static void saveCommandHotkeys() {
+        try {
+            java.nio.file.Path file = Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve("maqan").resolve("command_hotkeys.properties");
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.util.Properties p = new java.util.Properties();
+            COMMAND_HOTKEYS.forEach((id, key) -> p.setProperty(id, Integer.toString(key)));
+            try (java.io.OutputStream out = java.nio.file.Files.newOutputStream(file)) { p.store(out, "MAQAN command hotkeys"); }
+        } catch (Exception ignored) { }
+    }
+
+    private static boolean commandHotkey(String id, int key) { loadCommandHotkeys(); return COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN) == key; }
+    private static String commandHotkeyName(String id) {
+        loadCommandHotkeys();
+        int key = COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN);
+        String name = key == GLFW.GLFW_KEY_UNKNOWN ? "—" : GLFW.glfwGetKeyName(key, 0);
+        return name == null || name.isBlank() ? (key == GLFW.GLFW_KEY_UNKNOWN ? "—" : "KEY " + key) : name.toUpperCase(java.util.Locale.ROOT);
+    }
+    private void hotkeyCaptureMessage() {
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Настройка клавиш: " + COMMAND_HOTKEY_LABELS[hotkeyCaptureIndex] + " · ←/→ выбор · нажмите новую клавишу · Backspace — стандартная · Esc — выход"), true);
+    }
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
+        loadCommandHotkeys();
+        if (hotkeyCaptureOpen) {
+            if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_F10) { hotkeyCaptureOpen = false; return true; }
+            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureMessage(); return true; }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) { COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]); saveCommandHotkeys(); hotkeyCaptureMessage(); return true; }
+            if (key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && key != GLFW.GLFW_KEY_LEFT_SHIFT && key != GLFW.GLFW_KEY_RIGHT_SHIFT && key != GLFW.GLFW_KEY_LEFT_CONTROL && key != GLFW.GLFW_KEY_RIGHT_CONTROL && key != GLFW.GLFW_KEY_LEFT_ALT && key != GLFW.GLFW_KEY_RIGHT_ALT) {
+                boolean conflict = false;
+                for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) if (i != hotkeyCaptureIndex && COMMAND_HOTKEYS.getOrDefault(COMMAND_HOTKEY_IDS[i], COMMAND_HOTKEY_DEFAULTS[i]) == key) { conflict = true; break; }
+                if (conflict) { if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Эта клавиша уже назначена другой команде"), true); return true; }
+                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], key); saveCommandHotkeys(); hotkeyCaptureMessage(); return true;
+            }
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_F10) { hotkeyCaptureOpen = true; hotkeyCaptureIndex = 0; hotkeyCaptureMessage(); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_R) { ghostRotation = (ghostRotation + 1) & 3; requestBuilds(); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_Z) { ghostHeight = Math.max(-64, ghostHeight - 1); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_X) { ghostHeight = Math.min(64, ghostHeight + 1); return true; }
