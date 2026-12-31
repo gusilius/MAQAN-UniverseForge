@@ -2571,12 +2571,12 @@ public final class CommandScreen extends Screen {
         if (label.startsWith("Строй: ")) return "Q/E";
         return switch (label) {
             case "Все войска" -> "Ctrl+A";
-            case "СТОП" -> "Z";
-            case "Удерживать" -> "X";
-            case "Патруль" -> "P";
-            case "Атака", "Атаковать" -> "A";
-            case "Отступить" -> "T";
-            case "Стойка" -> "M";
+            case "СТОП" -> commandHotkeyName("stop");
+            case "Удерживать" -> commandHotkeyName("hold");
+            case "Патруль" -> commandHotkeyName("patrol");
+            case "Атака", "Атаковать" -> commandHotkeyName("attack_move");
+            case "Отступить" -> commandHotkeyName("retreat");
+            case "Стойка" -> commandHotkeyName("stance");
             case "Создать отряд", "Отделить в отряд" -> "F";
             case "Командир: приказ" -> "V";
             default -> "";
@@ -5419,7 +5419,7 @@ public final class CommandScreen extends Screen {
             retreatSelected(sel);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_X || key == GLFW.GLFW_KEY_J) {
+        if (commandHotkey("hold", key) || key == GLFW.GLFW_KEY_J) {
             CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(),
                     0, 0, "", false, 0));
             CommandMode.clearCommandRoutes(sel);
@@ -5432,6 +5432,31 @@ public final class CommandScreen extends Screen {
         List<String> troopSelection = selectedTroopIds();
         List<String> commandableFormationSelection = selectedFormationIds().stream()
                 .filter(id -> !minecraft.player.getUUID().toString().equals(id)).toList();
+        if (commandHotkey("stop", key)) {
+            CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
+            CommandMode.clearCommandRoutes(sel);
+            return true;
+        }
+        if (commandHotkey("stance", key)) {
+            List<String> recipients = !selectedPersistentSquadId.isBlank() ? commandableFormationSelection : troopSelection;
+            if (recipients.isEmpty()) {
+                minecraft.player.displayClientMessage(Component.literal("Стойка доступна для военных подразделений и выбранных постоянных отрядов"), true);
+                return true;
+            }
+            CommandMode.stance = (CommandMode.stance + 1) % Squads.Stance.values().length;
+            CommandMode.send(new OrderPacket(OrderPacket.STANCE, recipients, 0, 0, 0, "", false, CommandMode.stance));
+            return true;
+        }
+        if (commandHotkey("patrol", key) && !overPanel(mx, my)) {
+            Vec3 patrol = CommandMode.groundAt(minecraft, worldX(mx), worldY(my));
+            if (patrol != null) {
+                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.PATROL.ordinal(), patrol.x, patrol.z, "", hasShiftDown(), 0));
+                CommandMode.recordMoveOrders(sel, patrol, hasShiftDown());
+                CommandMode.marker = patrol;
+                CommandMode.markerUntil = System.currentTimeMillis() + 1500;
+            }
+            return true;
+        }
         switch (key) {
             case GLFW.GLFW_KEY_Z -> {
                 CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
