@@ -5458,7 +5458,11 @@ public final class CommandScreen extends Screen {
             return true;
         }
         int group = -1;
-        for (int i = 0; i < 9; i++) if (commandHotkey("group_" + (i + 1), key)) { group = i + 1; break; }
+        for (int i = 0; i < 9; i++) {
+            int binding = COMMAND_HOTKEYS.getOrDefault("group_" + (i + 1), COMMAND_HOTKEY_DEFAULTS[15 + i]);
+            int requiredModifiers = ((binding >>> 16) & 0x7) | (ctrl ? 2 : 0);
+            if ((binding & 0xFFFF) == key && requiredModifiers == commandModifierMask()) { group = i + 1; break; }
+        }
         if (group > 0) {
             int n = group;
             if (ctrl) {
