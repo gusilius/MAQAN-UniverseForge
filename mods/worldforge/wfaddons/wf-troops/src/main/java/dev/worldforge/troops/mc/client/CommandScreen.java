@@ -323,6 +323,8 @@ public final class CommandScreen extends Screen {
     private record HierarchyRow(String id, String label, int depth, String type,
                                 String order, int count) {}
     private static volatile List<SquadCard> persistentSquadCards = List.of();
+    /** Monotonic client revision of the latest server-authoritative squad-card payload. */
+    private static volatile long squadPayloadRevision;
     private static volatile List<HierarchyArmy> hierarchyArmies = List.of();
     private static final Set<String> expandedHierarchyNodes = new HashSet<>();
     private static volatile String selectedHierarchyTarget = "";
@@ -472,6 +474,7 @@ public final class CommandScreen extends Screen {
                                 }).toList() : List.of()));
             }
             persistentSquadCards = List.copyOf(next);
+            squadPayloadRevision++;
             hierarchyArmies = List.copyOf(nextArmies);
             expandedHierarchyNodes.retainAll(allHierarchyIds(hierarchyArmies));
         } catch (RuntimeException invalid) {
@@ -720,6 +723,7 @@ public final class CommandScreen extends Screen {
     private double lastDraggedRankSpacing = 1.7D;
     /** Last deployed front endpoints; handles edit this exact frontage without rotating it. */
     private Vec3 lastDraggedFrontLeft, lastDraggedFrontRight;
+    private long lastRestoredSquadPayloadRevision = -1L;
     private List<String> lastDraggedFrontIds = List.of();
     private double lastDraggedFrontYaw;
     private boolean formationEdgeDrag, formationEdgeDragMoved;
@@ -1782,14 +1786,15 @@ public final class CommandScreen extends Screen {
         restoreSelectedFormationFront();
         double yaw = currentFormationYaw(ids);
         rememberFormationYaw(ids, yaw);
-        double rankSpacing = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : CommandMode.formationSpacing;
+        double lateralSpacing = lastDraggedSpacing > 0.0D ? lastDraggedSpacing : CommandMode.formationSpacing;
+        double rankSpacing = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : lateralSpacing;
         double frontSpan = lastDraggedFrontLeft != null && lastDraggedFrontRight != null
                 && new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(ids))
                 ? Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
                         lastDraggedFrontRight.z - lastDraggedFrontLeft.z)
-                : Math.max(0, lastDraggedColumns - 1) * CommandMode.formationSpacing;
+                : Math.max(0, lastDraggedColumns - 1) * lateralSpacing;
         return new OrderPacket(OrderPacket.FORMATION, ids, 0, x / count, z / count,
-                yaw + "|" + CommandMode.formationSpacing + "|" + lastDraggedColumns + "|" + lastDraggedDepthScale
+                yaw + "|" + lateralSpacing + "|" + lastDraggedColumns + "|" + lastDraggedDepthScale
                         + "|" + rankSpacing + "|" + frontSpan,
                 true, CommandMode.formation);
     }
@@ -6357,10 +6362,12 @@ public final class CommandScreen extends Screen {
         List<String> selected = selectedFormationIds();
         if (selected.isEmpty()) return;
         if (lastDraggedFrontLeft != null && new LinkedHashSet<>(lastDraggedFrontIds)
-                .equals(new LinkedHashSet<>(selected))) return;
+                .equals(new LinkedHashSet<>(selected))
+                && lastRestoredSquadPayloadRevision == squadPayloadRevision) return;
         Set<String> selectedSet = new LinkedHashSet<>(selected);
         SquadCard match = persistentSquadCards.stream()
-                .filter(card -> !card.temporary() && new LinkedHashSet<>(card.members()).equals(selectedSet))
+                .filter(card -> new LinkedHashSet<>(card.members()).equals(selectedSet))
+                .sorted(Comparator.comparing(SquadCard::temporary))
                 .findFirst().orElse(null);
         if (match == null) return;
         double span = match.frontSpan() > 0.0D ? match.frontSpan()
@@ -6386,6 +6393,7 @@ public final class CommandScreen extends Screen {
         lastDraggedDepthScale = match.depthScale();
         lastDraggedColumns = match.columns();
         lastDraggedFrontIds = List.copyOf(selected);
+        lastRestoredSquadPayloadRevision = squadPayloadRevision;
     }
 
     /** Starts a frontage-handle drag only while the exact deployed group remains selected. */
