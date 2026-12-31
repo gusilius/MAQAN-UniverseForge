@@ -973,6 +973,12 @@ public final class Squads {
         }
         Map<Squad, Map<MemberRef, Integer>> sourceSlotMaps = new IdentityHashMap<>();
         boolean[] reservedSlots = new boolean[MAX_SIZE];
+        // Slots already assigned by the previous temporary group take precedence
+        // over source-roster slots when its selection is narrowed or reissued.
+        if (priorOverlay != null) for (MemberRef member : selected) {
+            Integer slot = priorOverlay.formationSlots.get(formationSlotKey(member));
+            if (slot != null && slot >= 0 && slot < MAX_SIZE) reservedSlots[slot] = true;
+        }
         for (MemberRef member : selected) {
             Squad canonical = member.kind() == MemberKind.TROOP
                     ? squadOf(member.id()) : memberSquadOf(member);
@@ -993,9 +999,13 @@ public final class Squads {
                         Squad sourceOwner = sourceMember.kind() == MemberKind.TROOP
                                 ? squadOf(sourceMember.id()) : memberSquadOf(sourceMember);
                         if (sourceOwner != canonical) continue;
-                        Integer sourceSlot = readFormationSlot(canonical, sourceMember);
+                        Integer sourceSlot = priorOverlay == null ? null
+                                : priorOverlay.formationSlots.get(formationSlotKey(sourceMember));
+                        if (sourceSlot == null) sourceSlot = readFormationSlot(canonical, sourceMember);
                         int targetSlot = sourceSlot != null && sourceSlot >= 0 && sourceSlot < MAX_SIZE
-                                && !reservedSlots[sourceSlot] ? sourceSlot : firstFreeFormationSlot(reservedSlots);
+                                && (!reservedSlots[sourceSlot] || (priorOverlay != null
+                                && sourceSlot.equals(priorOverlay.formationSlots.get(formationSlotKey(sourceMember)))))
+                                ? sourceSlot : firstFreeFormationSlot(reservedSlots);
                         if (targetSlot < 0) break;
                         remappedSlots.put(sourceMember, targetSlot);
                         overlay.formationSlots.put(formationSlotKey(sourceMember), targetSlot);
