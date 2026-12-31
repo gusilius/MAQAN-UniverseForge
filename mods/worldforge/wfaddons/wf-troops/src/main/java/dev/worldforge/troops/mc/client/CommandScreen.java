@@ -249,9 +249,9 @@ public final class CommandScreen extends Screen {
     private boolean hotkeyCaptureArmed;
     private int hotkeyCaptureIndex;
     private static boolean commandHotkeysLoaded;
-    private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance"};
-    private static final String[] COMMAND_HOTKEY_LABELS = {"Остановить", "Удерживать", "Патруль", "Атака с продвижением", "Отступить", "Боевая стойка"};
-    private static final int[] COMMAND_HOTKEY_DEFAULTS = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_M};
+    private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance", "formation", "create_squad", "appoint_leader", "release", "focus_selection"};
+    private static final String[] COMMAND_HOTKEY_LABELS = {"Остановить", "Удерживать", "Патруль", "Атака с продвижением", "Отступить", "Боевая стойка", "Следующий строй", "Создать / объединить отряд", "Назначить командира", "Освободить выбранных", "Камера на выделение"};
+    private static final int[] COMMAND_HOTKEY_DEFAULTS = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_M, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_K, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_SPACE};
     private static final Map<String, Integer> COMMAND_HOTKEYS = new HashMap<>();
     private String hoveredTooltipKey = "";
     private long hoveredTooltipSince;
@@ -2578,8 +2578,9 @@ public final class CommandScreen extends Screen {
             case "Атака", "Атаковать" -> commandHotkeyName("attack_move");
             case "Отступить" -> commandHotkeyName("retreat");
             case "Стойка" -> commandHotkeyName("stance");
-            case "Создать отряд", "Отделить в отряд" -> "F";
-            case "Командир: приказ" -> "V";
+            case "Строй", "Сменить строй", "Следующий строй" -> commandHotkeyName("formation");
+            case "Создать отряд", "Отделить в отряд" -> commandHotkeyName("create_squad");
+            case "Командир: приказ" -> commandHotkeyName("appoint_leader");
             default -> "";
         };
     }
@@ -2601,6 +2602,9 @@ public final class CommandScreen extends Screen {
             case "Атака", "Атаковать" -> " · " + commandHotkeyName("attack_move") + " — атака с продвижением к точке под курсором";
             case "Отступить" -> " · " + commandHotkeyName("retreat") + " — отступление выбранных подразделений";
             case "Стойка" -> " · " + commandHotkeyName("stance") + " — сменить боевую стойку";
+            case "Строй", "Сменить строй", "Следующий строй" -> " · " + commandHotkeyName("formation") + " — сменить построение";
+            case "Создать отряд", "Отделить в отряд" -> " · " + commandHotkeyName("create_squad") + " — создать постоянный отряд";
+            case "Командир: приказ" -> " · " + commandHotkeyName("appoint_leader") + " — назначить командира";
             case "Создать отряд", "Отделить в отряд" -> " · F — создать / объединить постоянный отряд";
             case "Командир: приказ" -> " · V — назначить командира выбранного отряда";
             case "Фокус", "Центрировать" -> " · Space — центрировать камеру на выделении";
@@ -4093,17 +4097,17 @@ public final class CommandScreen extends Screen {
             if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
         if (hotkeyCaptureOpen) {
-            int left = Math.max(18, width / 2 - 190), top = 150;
-            if (x >= left + 8 && x < left + 372 && y >= top + 34 && y < top + 34 + COMMAND_HOTKEY_IDS.length * 24) {
-                hotkeyCaptureIndex = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 1, ((int)y - top - 34) / 24));
+            int left = Math.max(18, width / 2 - 190), top = Math.max(136, height / 2 - 170);
+            if (x >= left + 8 && x < left + 372 && y >= top + 34 && y < top + 34 + COMMAND_HOTKEY_IDS.length * 22) {
+                hotkeyCaptureIndex = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 1, ((int)y - top - 34) / 22));
                 hotkeyCaptureArmed = true;
                 return true;
             }
-            if (x >= left + 12 && x < left + 190 && y >= top + 190 && y < top + 214) {
+            if (x >= left + 12 && x < left + 190 && y >= top + 300 && y < top + 324) {
                 COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]);
                 saveCommandHotkeys(); hotkeyCaptureArmed = false; return true;
             }
-            if (x >= left + 198 && x < left + 368 && y >= top + 190 && y < top + 214) {
+            if (x >= left + 198 && x < left + 368 && y >= top + 300 && y < top + 324) {
                 hotkeyCaptureOpen = false; hotkeyCaptureArmed = false; return true;
             }
             return true;
@@ -4216,22 +4220,22 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,660,96,58,"КОНТУР",false);
         drawEditorButton(g,722,96,90,"КЛАВИШИ",true);
         if (hotkeyCaptureOpen) {
-            int left = Math.max(18, width / 2 - 190), top = 150;
-            g.fill(left, top, left + 380, top + 222, 0xF00B111A);
+            int left = Math.max(18, width / 2 - 190), top = Math.max(136, height / 2 - 170);
+            g.fill(left, top, left + 380, top + 334, 0xF00B111A);
             g.fill(left, top, left + 380, top + 3, 0xFFE0B86F);
-            g.renderOutline(left, top, 380, 222, 0xFF8D7751);
+            g.renderOutline(left, top, 380, 334, 0xFF8D7751);
             g.drawString(font, "НАСТРОЙКА ГОРЯЧИХ КЛАВИШ", left + 12, top + 10, 0xFFFFD995);
             g.drawString(font, "Выберите действие, затем нажмите новую клавишу", left + 12, top + 22, 0xFFB6C3D0);
             for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) {
-                int y = top + 34 + i * 24;
+                int y = top + 34 + i * 22;
                 boolean selected = i == hotkeyCaptureIndex;
                 g.fill(left + 8, y, left + 372, y + 21, selected ? 0xAA70552C : 0x553B5265);
                 g.drawString(font, COMMAND_HOTKEY_LABELS[i], left + 16, y + 6, selected ? 0xFFFFD995 : 0xFFE5EAF0);
                 String keyName = commandHotkeyName(COMMAND_HOTKEY_IDS[i]);
                 g.drawString(font, selected && hotkeyCaptureArmed ? "НАЖМИТЕ КЛАВИШУ…" : keyName, left + 260, y + 6, selected ? 0xFFFFD995 : 0xFFB6C3D0);
             }
-            drawEditorButton(g, left + 12, top + 190, 178, "СБРОСИТЬ ВЫБРАННУЮ", false);
-            drawEditorButton(g, left + 198, top + 190, 170, "ЗАКРЫТЬ", true);
+            drawEditorButton(g, left + 12, top + 300, 178, "СБРОСИТЬ ВЫБРАННУЮ", false);
+            drawEditorButton(g, left + 198, top + 300, 170, "ЗАКРЫТЬ", true);
         }
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
@@ -5410,7 +5414,7 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (key == GLFW.GLFW_KEY_HOME) { CommandMode.RIG.focusOn(minecraft.player.getX(), minecraft.player.getZ()); return true; }
-        if (key == GLFW.GLFW_KEY_SPACE) { focusSelection(); return true; }
+        if (commandHotkey("focus_selection", key)) { focusSelection(); return true; }
         if (ctrl && key == GLFW.GLFW_KEY_A) {
             selectForce(hasShiftDown());
             return true;
@@ -5493,6 +5497,19 @@ public final class CommandScreen extends Screen {
             }
             return true;
         }
+        if (commandHotkey("formation", key)) {
+            if (commandableFormationSelection.isEmpty()) {
+                minecraft.player.displayClientMessage(Component.literal("Выберите подразделения для построения"), true);
+                return true;
+            }
+            CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
+            OrderPacket formation = formationOrder(commandableFormationSelection);
+            if (formation != null) CommandMode.send(formation);
+            return true;
+        }
+        if (commandHotkey("create_squad", key)) { createOrMergeSquad(); return true; }
+        if (commandHotkey("appoint_leader", key)) { appointSelectedLeader(ctrl); return true; }
+        if (commandHotkey("release", key)) { CommandMode.send(new OrderPacket(OrderPacket.RELEASE, sel, 0, 0, 0, "", false, 0)); return true; }
         switch (key) {
             case GLFW.GLFW_KEY_C -> {
                 if (commandableFormationSelection.isEmpty()) {
