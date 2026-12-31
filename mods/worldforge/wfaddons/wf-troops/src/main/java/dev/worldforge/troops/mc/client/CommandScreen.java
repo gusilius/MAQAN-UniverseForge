@@ -246,6 +246,7 @@ public final class CommandScreen extends Screen {
     private String heightInput = "";
     private boolean embeddedInMaqan;
     private boolean hotkeyCaptureOpen;
+    private boolean hotkeyCaptureArmed;
     private int hotkeyCaptureIndex;
     private static boolean commandHotkeysLoaded;
     private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance"};
@@ -4091,6 +4092,22 @@ public final class CommandScreen extends Screen {
             if(x>=354&&x<432){editorCreateDefaultPanel();return true;}
             if(x>=438&&x<528){editorAddDefaultButton();return true;}
         }
+        if (hotkeyCaptureOpen) {
+            int left = Math.max(18, width / 2 - 190), top = 150;
+            if (x >= left + 8 && x < left + 372 && y >= top + 34 && y < top + 34 + COMMAND_HOTKEY_IDS.length * 24) {
+                hotkeyCaptureIndex = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 1, ((int)y - top - 34) / 24));
+                hotkeyCaptureArmed = true;
+                return true;
+            }
+            if (x >= left + 12 && x < left + 190 && y >= top + 190 && y < top + 214) {
+                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]);
+                saveCommandHotkeys(); hotkeyCaptureArmed = false; return true;
+            }
+            if (x >= left + 198 && x < left + 368 && y >= top + 190 && y < top + 214) {
+                hotkeyCaptureOpen = false; hotkeyCaptureArmed = false; return true;
+            }
+            return true;
+        }
         if(y>=96&&y<118) {
             if(x>=18&&x<92){editorDuplicateSelected();return true;}
             if(x>=98&&x<172){editorDeleteSelected();return true;}
@@ -4101,6 +4118,7 @@ public final class CommandScreen extends Screen {
             if(x>=536&&x<594){editorAdjustSelectedButtonStyle("hit",1);return true;}
             if(x>=598&&x<656){editorAdjustSelectedButtonPalette("bg",1);return true;}
             if(x>=660&&x<718){editorAdjustSelectedButtonPalette("outline",1);return true;}
+            if(x>=722&&x<812){hotkeyCaptureOpen=true;hotkeyCaptureArmed=false;hotkeyCaptureIndex=0;return true;}
         }
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
@@ -4196,6 +4214,25 @@ public final class CommandScreen extends Screen {
         drawEditorButton(g,536,96,58,"HITBOX",false);
         drawEditorButton(g,598,96,58,"ФОН",false);
         drawEditorButton(g,660,96,58,"КОНТУР",false);
+        drawEditorButton(g,722,96,90,"КЛАВИШИ",true);
+        if (hotkeyCaptureOpen) {
+            int left = Math.max(18, width / 2 - 190), top = 150;
+            g.fill(left, top, left + 380, top + 222, 0xF00B111A);
+            g.fill(left, top, left + 380, top + 3, 0xFFE0B86F);
+            g.renderOutline(left, top, 380, 222, 0xFF8D7751);
+            g.drawString(font, "НАСТРОЙКА ГОРЯЧИХ КЛАВИШ", left + 12, top + 10, 0xFFFFD995);
+            g.drawString(font, "Выберите действие, затем нажмите новую клавишу", left + 12, top + 22, 0xFFB6C3D0);
+            for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) {
+                int y = top + 34 + i * 24;
+                boolean selected = i == hotkeyCaptureIndex;
+                g.fill(left + 8, y, left + 372, y + 21, selected ? 0xAA70552C : 0x553B5265);
+                g.drawString(font, COMMAND_HOTKEY_LABELS[i], left + 16, y + 6, selected ? 0xFFFFD995 : 0xFFE5EAF0);
+                String keyName = commandHotkeyName(COMMAND_HOTKEY_IDS[i]);
+                g.drawString(font, selected && hotkeyCaptureArmed ? "НАЖМИТЕ КЛАВИШУ…" : keyName, left + 260, y + 6, selected ? 0xFFFFD995 : 0xFFB6C3D0);
+            }
+            drawEditorButton(g, left + 12, top + 190, 178, "СБРОСИТЬ ВЫБРАННУЮ", false);
+            drawEditorButton(g, left + 198, top + 190, 170, "ЗАКРЫТЬ", true);
+        }
         if(layoutEditorIconPickerOpen) {
             int px=Math.max(8,width-264),py=34;
             g.fill(px,py,px+256,py+136,0xF00B111A);
@@ -5173,14 +5210,14 @@ public final class CommandScreen extends Screen {
     public boolean keyPressed(int key, int scan, int mods) {
         loadCommandHotkeys();
         if (hotkeyCaptureOpen) {
-            if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_F10) { hotkeyCaptureOpen = false; return true; }
-            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureMessage(); return true; }
-            if (key == GLFW.GLFW_KEY_BACKSPACE) { COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]); saveCommandHotkeys(); hotkeyCaptureMessage(); return true; }
-            if (key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && key != GLFW.GLFW_KEY_LEFT_SHIFT && key != GLFW.GLFW_KEY_RIGHT_SHIFT && key != GLFW.GLFW_KEY_LEFT_CONTROL && key != GLFW.GLFW_KEY_RIGHT_CONTROL && key != GLFW.GLFW_KEY_LEFT_ALT && key != GLFW.GLFW_KEY_RIGHT_ALT) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) { hotkeyCaptureOpen = false; hotkeyCaptureArmed = false; return true; }
+            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureArmed = false; return true; }
+            if (key == GLFW.GLFW_KEY_BACKSPACE) { COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true; }
+            if (hotkeyCaptureArmed && key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && key != GLFW.GLFW_KEY_LEFT_SHIFT && key != GLFW.GLFW_KEY_RIGHT_SHIFT && key != GLFW.GLFW_KEY_LEFT_CONTROL && key != GLFW.GLFW_KEY_RIGHT_CONTROL && key != GLFW.GLFW_KEY_LEFT_ALT && key != GLFW.GLFW_KEY_RIGHT_ALT) {
                 boolean conflict = false;
                 for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) if (i != hotkeyCaptureIndex && COMMAND_HOTKEYS.getOrDefault(COMMAND_HOTKEY_IDS[i], COMMAND_HOTKEY_DEFAULTS[i]) == key) { conflict = true; break; }
                 if (conflict) { if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Эта клавиша уже назначена другой команде"), true); return true; }
-                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], key); saveCommandHotkeys(); hotkeyCaptureMessage(); return true;
+                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], key); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true;
             }
             return true;
         }
