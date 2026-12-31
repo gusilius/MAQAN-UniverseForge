@@ -248,10 +248,11 @@ public final class CommandScreen extends Screen {
     private boolean hotkeyCaptureOpen;
     private boolean hotkeyCaptureArmed;
     private int hotkeyCaptureIndex;
+    private int hotkeyCaptureScroll;
     private static boolean commandHotkeysLoaded;
-    private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance", "formation", "create_squad", "appoint_leader", "release", "focus_selection"};
-    private static final String[] COMMAND_HOTKEY_LABELS = {"Остановить", "Удерживать", "Патруль", "Атака с продвижением", "Отступить", "Боевая стойка", "Следующий строй", "Создать / объединить отряд", "Назначить командира", "Освободить выбранных", "Камера на выделение"};
-    private static final int[] COMMAND_HOTKEY_DEFAULTS = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_M, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_K, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_SPACE};
+    private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance", "formation", "create_squad", "appoint_leader", "release", "focus_selection", "camera_player", "cycle_profile", "formation_left", "formation_right", "group_1", "group_2", "group_3", "group_4", "group_5", "group_6", "group_7", "group_8", "group_9"};
+    private static final String[] COMMAND_HOTKEY_LABELS = {"Остановить", "Удерживать", "Патруль", "Атака с продвижением", "Отступить", "Боевая стойка", "Следующий строй", "Создать / объединить отряд", "Назначить командира", "Освободить выбранных", "Камера на выделение", "Камера на игрока", "Следующий профиль управления", "Поворот строя влево", "Поворот строя вправо", "Группа 1 (Ctrl — сохранить)", "Группа 2 (Ctrl — сохранить)", "Группа 3 (Ctrl — сохранить)", "Группа 4 (Ctrl — сохранить)", "Группа 5 (Ctrl — сохранить)", "Группа 6 (Ctrl — сохранить)", "Группа 7 (Ctrl — сохранить)", "Группа 8 (Ctrl — сохранить)", "Группа 9 (Ctrl — сохранить)"};
+    private static final int[] COMMAND_HOTKEY_DEFAULTS = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_M, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_K, GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_HOME, GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_Q, GLFW.GLFW_KEY_E, GLFW.GLFW_KEY_1, GLFW.GLFW_KEY_2, GLFW.GLFW_KEY_3, GLFW.GLFW_KEY_4, GLFW.GLFW_KEY_5, GLFW.GLFW_KEY_6, GLFW.GLFW_KEY_7, GLFW.GLFW_KEY_8, GLFW.GLFW_KEY_9};
     private static final Map<String, Integer> COMMAND_HOTKEYS = new HashMap<>();
     private String hoveredTooltipKey = "";
     private long hoveredTooltipSince;
@@ -4096,8 +4097,8 @@ public final class CommandScreen extends Screen {
         }
         if (hotkeyCaptureOpen) {
             int left = Math.max(18, width / 2 - 190), top = Math.max(136, height / 2 - 170);
-            if (x >= left + 8 && x < left + 372 && y >= top + 34 && y < top + 34 + COMMAND_HOTKEY_IDS.length * 22) {
-                hotkeyCaptureIndex = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 1, ((int)y - top - 34) / 22));
+            if (x >= left + 8 && x < left + 372 && y >= top + 34 && y < top + 34 + 10 * 22) {
+                hotkeyCaptureIndex = Math.min(COMMAND_HOTKEY_IDS.length - 1, hotkeyCaptureScroll + ((int)y - top - 34) / 22);
                 hotkeyCaptureArmed = true;
                 return true;
             }
@@ -4224,14 +4225,17 @@ public final class CommandScreen extends Screen {
             g.renderOutline(left, top, 380, 334, 0xFF8D7751);
             g.drawString(font, "НАСТРОЙКА ГОРЯЧИХ КЛАВИШ", left + 12, top + 10, 0xFFFFD995);
             g.drawString(font, "Выберите действие, затем нажмите клавишу или сочетание Ctrl/Shift/Alt", left + 12, top + 22, 0xFFB6C3D0);
-            for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) {
-                int y = top + 34 + i * 22;
+            for (int row = 0; row < 10; row++) {
+                int i = hotkeyCaptureScroll + row;
+                if (i >= COMMAND_HOTKEY_IDS.length) break;
+                int y = top + 34 + row * 22;
                 boolean selected = i == hotkeyCaptureIndex;
                 g.fill(left + 8, y, left + 372, y + 21, selected ? 0xAA70552C : 0x553B5265);
                 g.drawString(font, COMMAND_HOTKEY_LABELS[i], left + 16, y + 6, selected ? 0xFFFFD995 : 0xFFE5EAF0);
                 String keyName = commandHotkeyName(COMMAND_HOTKEY_IDS[i]);
-                g.drawString(font, selected && hotkeyCaptureArmed ? "НАЖМИТЕ КЛАВИШУ…" : keyName, left + 260, y + 6, selected ? 0xFFFFD995 : 0xFFB6C3D0);
+                g.drawString(font, selected && hotkeyCaptureArmed ? "НАЖМИТЕ…" : keyName, left + 260, y + 6, selected ? 0xFFFFD995 : 0xFFB6C3D0);
             }
+            g.drawString(font, (hotkeyCaptureScroll + 1) + "–" + Math.min(COMMAND_HOTKEY_IDS.length, hotkeyCaptureScroll + 10) + " / " + COMMAND_HOTKEY_IDS.length + "  ·  ↑/↓ прокрутка", left + 12, top + 264, 0xFFB6C3D0);
             drawEditorButton(g, left + 12, top + 300, 178, "СБРОСИТЬ ВЫБРАННУЮ", false);
             drawEditorButton(g, left + 198, top + 300, 170, "ЗАКРЫТЬ", true);
         }
@@ -5231,7 +5235,12 @@ public final class CommandScreen extends Screen {
         loadCommandHotkeys();
         if (hotkeyCaptureOpen) {
             if (key == GLFW.GLFW_KEY_ESCAPE) { hotkeyCaptureOpen = false; hotkeyCaptureArmed = false; return true; }
-            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureArmed = false; return true; }
+            if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+                hotkeyCaptureIndex = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 1, hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1)));
+                hotkeyCaptureScroll = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 10, hotkeyCaptureIndex - 5));
+                hotkeyCaptureArmed = false; return true;
+            }
+            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureScroll = Math.max(0, Math.min(COMMAND_HOTKEY_IDS.length - 10, hotkeyCaptureIndex - 5)); hotkeyCaptureArmed = false; return true; }
             if (key == GLFW.GLFW_KEY_BACKSPACE) { COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true; }
             if (hotkeyCaptureArmed && key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && key != GLFW.GLFW_KEY_LEFT_SHIFT && key != GLFW.GLFW_KEY_RIGHT_SHIFT && key != GLFW.GLFW_KEY_LEFT_CONTROL && key != GLFW.GLFW_KEY_RIGHT_CONTROL && key != GLFW.GLFW_KEY_LEFT_ALT && key != GLFW.GLFW_KEY_RIGHT_ALT) {
                 int modifierMask = ((mods & GLFW.GLFW_MOD_SHIFT) != 0 ? 1 : 0)
@@ -5377,7 +5386,7 @@ public final class CommandScreen extends Screen {
         }
         if (CommandMode.TOGGLE.matches(key, scan)) { CommandMode.exit(minecraft); return true; }
         boolean ctrl = hasControlDown();
-        if (key == GLFW.GLFW_KEY_TAB) { CommandMode.cycleControlProfile(minecraft); return true; }
+        if (commandHotkey("cycle_profile", key)) { CommandMode.cycleControlProfile(minecraft); return true; }
         if (key == GLFW.GLFW_KEY_X && minecraft.player!=null
                 &&!CommandMode.SEL.selected().isEmpty()) {
             net.minecraft.core.BlockPos target=CommandMode.blockAt(minecraft,worldX(mx),worldY(my));
@@ -5436,7 +5445,7 @@ public final class CommandScreen extends Screen {
                     "Видимость рабочих зон: " + (workOverlay == 0 ? "выключена" : workOverlay == 1 ? "слабая" : "яркая")), true);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_HOME) { CommandMode.RIG.focusOn(minecraft.player.getX(), minecraft.player.getZ()); return true; }
+        if (commandHotkey("camera_player", key) && minecraft.player != null) { CommandMode.RIG.focusOn(minecraft.player.getX(), minecraft.player.getZ()); return true; }
         if (commandHotkey("focus_selection", key)) { focusSelection(); return true; }
         if (ctrl && key == GLFW.GLFW_KEY_A) {
             selectForce(hasShiftDown());
@@ -5448,8 +5457,10 @@ public final class CommandScreen extends Screen {
             createOrMergeSquad();
             return true;
         }
-        if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
-            int n = key - GLFW.GLFW_KEY_0;
+        int group = -1;
+        for (int i = 0; i < 9; i++) if (commandHotkey("group_" + (i + 1), key)) { group = i + 1; break; }
+        if (group > 0) {
+            int n = group;
             if (ctrl) {
                 CommandMode.SEL.saveGroup(n);
                 minecraft.player.displayClientMessage(Component.literal("Группа " + n + ": " + CommandMode.SEL.selected().size()), true);
@@ -5463,8 +5474,8 @@ public final class CommandScreen extends Screen {
         if (CommandMode.SEL.selected().isEmpty()) return true;
         // Q/E rotate the selected formation without changing its center or
         // canonical member slots. Right-drag remains available for free facing.
-        if (key == GLFW.GLFW_KEY_Q) { rotateSelectedFormation(-15.0D); return true; }
-        if (key == GLFW.GLFW_KEY_E) { rotateSelectedFormation(15.0D); return true; }
+        if (commandHotkey("formation_left", key)) { rotateSelectedFormation(-15.0D); return true; }
+        if (commandHotkey("formation_right", key)) { rotateSelectedFormation(15.0D); return true; }
         List<String> sel = CommandMode.selected();
         if (commandHotkey("attack_move", key)) {
             Vec3 destination = CommandMode.groundAt(minecraft, worldX(mx), worldY(my));
