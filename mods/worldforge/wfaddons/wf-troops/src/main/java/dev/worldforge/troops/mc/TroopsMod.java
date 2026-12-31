@@ -250,6 +250,7 @@ public class TroopsMod {
     private static int ticks;
     /** EMA of actual server tick intervals; values above 50 ms indicate tick pressure. */
     private static long lastServerTickNanos;
+    private static boolean transientRestoreInitialScanDone;
     private static double averageServerTickMillis = 50.0;
     /** One shared muster allowance for every command/recovery operation in the current server tick. */
     private static int musterBudgetTick = Integer.MIN_VALUE;
@@ -425,6 +426,7 @@ public class TroopsMod {
     public void started(ServerStartedEvent e) {
         actionPersistenceBlocked = false;
         militaryLoadFailed = false;
+        transientRestoreInitialScanDone = false;
         server = e.getServer();
         DEFS = load(dir(server).resolve("wf_troops_units.json"));
         try {
@@ -891,8 +893,39 @@ public class TroopsMod {
         restoreLoadedTransientBattleGroups();
     }
 
-    private static void restoreLoadedTransientBattleGroups() {
+    private static void reconcileLoadedRosterBindings() {
         if (server == null) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (!(entity instanceof Mob mob) || mob.isRemoved() || !mob.isAlive()) continue;
+                if (mob instanceof TroopEntity) continue;
+                if (ExternalMobController.isAdopted(mob)) {
+                    Squads.MemberRef external = ExternalMobController.memberRefForRoster(mob);
+                    if (external != null) {
+                        Squads.Squad canonical = SQUADS.memberSquadOf(external);
+                        if (canonical != null && canonical.owner.equals(mob.getPersistentData()
+                                .getCompound("wf_army_member").getString("owner")))
+                            SQUADS.bindRecipient(external, mob.getUUID().toString());
+                    }
+                }
+                if (ModList.get().isLoaded("wf_people")) {
+                    Squads.MemberRef character = NpcBodyOrders.memberRefForRoster(mob);
+                    if (character != null && SQUADS.memberSquadOf(character) != null
+                            && SQUADS.memberSquadOf(character).owner.equals(NpcBodyOrders.rosterOwner(mob)))
+                        SQUADS.bindRecipient(character, mob.getUUID().toString());
+                }
+                if (ModList.get().isLoaded("wf_settle") && mob instanceof dev.worldforge.settle.mc.WFWorker worker) {
+                    Squads.MemberRef resident = WorkerControl.memberRefForRoster(worker);
+                    if (resident != null && SQUADS.memberSquadOf(resident) != null
+                            && SQUADS.memberSquadOf(resident).owner.equals(WorkerControl.rosterOwner(worker)))
+                        SQUADS.bindRecipient(resident, worker.getUUID().toString());
+                }
+            }
+        }
+    }
+
+    private static void restoreLoadedTransientBattleGroups() {
+        if (server == null || !SQUADS.hasPendingTransientLayouts()) return;
         SQUADS.restorePendingTransientGroups(member -> {
             String physicalId;
             if (member.kind() == Squads.MemberKind.TROOP) {
@@ -4499,6 +4532,14 @@ public class TroopsMod {
         }
         lastServerTickNanos = nowNanos;
         ticks++;
+        if (!transientRestoreInitialScanDone && ticks % 20 == 0) {
+            // ServerStartedEvent may run after the initial chunk entity-join events.
+            // Rebind already-loaded canonical bodies once, then let future join events
+            // handle later chunk loads without rescanning the whole world every tick.
+            reconcileLoadedRosterBindings();
+            restoreLoadedTransientBattleGroups();
+            transientRestoreInitialScanDone = true;
+        }
         installCampaignBattleBridges();
         // On a regular maintenance boundary, the full pass already includes urgent
         // squads. Never execute the same squad twice in one server tick.

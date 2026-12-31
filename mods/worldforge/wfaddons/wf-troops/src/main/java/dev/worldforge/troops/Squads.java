@@ -1121,6 +1121,8 @@ public final class Squads {
      * owned by the same player, and resolves to a currently loaded physical entity.
      * The caller returns the physical UUID or an empty string for unavailable members.
      */
+    public boolean hasPendingTransientLayouts() { return !savedTransientLayouts.isEmpty(); }
+
     public int restorePendingTransientGroups(java.util.function.Function<MemberRef, String> physicalResolver) {
         if (physicalResolver == null || savedTransientLayouts.isEmpty()) return 0;
         int restored = 0;
