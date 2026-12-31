@@ -23,6 +23,75 @@ public final class Formations {
     /** Geometry of a Total-War-style front-line drag. Endpoints are the visible front edge. */
     public record Drag(double centerX, double centerZ, double yaw, int columns) {}
 
+    /** A persisted editable front edge. Left/right are relative to the formation's facing, not entity yaw. */
+    public record FrontEdit(double leftX, double leftZ, double rightX, double rightZ,
+                            double centerX, double centerZ, double yaw, int columns) {
+        public FrontEdit {
+            if (!Double.isFinite(leftX) || !Double.isFinite(leftZ)
+                    || !Double.isFinite(rightX) || !Double.isFinite(rightZ)
+                    || !Double.isFinite(centerX) || !Double.isFinite(centerZ)
+                    || !Double.isFinite(yaw) || columns < 1)
+                throw new IllegalArgumentException("invalid editable formation front");
+        }
+    }
+
+    /** Builds a front edge from the current Total-War drag without depending on entity facing. */
+    public static FrontEdit frontEdit(double leftX, double leftZ, double rightX, double rightZ,
+                                      int participants, double spacing, double yaw) {
+        if (participants <= 0 || !Double.isFinite(spacing) || spacing <= 0
+                || !Double.isFinite(yaw))
+            throw new IllegalArgumentException("invalid formation front parameters");
+        double dx = rightX - leftX, dz = rightZ - leftZ;
+        double length = Math.hypot(dx, dz);
+        if (!Double.isFinite(length)) throw new IllegalArgumentException("invalid formation front length");
+        int columns = Math.max(1, Math.min(participants,
+                (int) Math.floor(length / spacing) + 1));
+        return new FrontEdit(leftX, leftZ, rightX, rightZ,
+                (leftX + rightX) * 0.5D, (leftZ + rightZ) * 0.5D, yaw, columns);
+    }
+
+    /**
+     * Resizes one end while the opposite end remains fixed. The moved point is projected
+     * onto the current frontage axis; this prevents diagonal mouse noise from rotating
+     * the formation and keeps the original facing unchanged.
+     */
+    public static FrontEdit resizeFront(FrontEdit current, double movedX, double movedZ,
+                                        boolean moveLeft, int participants, double spacing) {
+        if (current == null || participants <= 0 || !Double.isFinite(movedX)
+                || !Double.isFinite(movedZ) || !Double.isFinite(spacing) || spacing <= 0)
+            throw new IllegalArgumentException("invalid formation edge resize");
+        double yawRad = Math.toRadians(current.yaw());
+        double axisX = -Math.cos(yawRad), axisZ = -Math.sin(yawRad);
+        double fixedX = moveLeft ? current.rightX() : current.leftX();
+        double fixedZ = moveLeft ? current.rightZ() : current.leftZ();
+        double projected = (movedX - fixedX) * axisX + (movedZ - fixedZ) * axisZ;
+        double minLength = Math.max(0.5D, spacing * 0.5D);
+        if (moveLeft) projected = Math.min(-minLength, projected);
+        else projected = Math.max(minLength, projected);
+        double changedX = fixedX + axisX * projected;
+        double changedZ = fixedZ + axisZ * projected;
+        double leftX = moveLeft ? changedX : fixedX;
+        double leftZ = moveLeft ? changedZ : fixedZ;
+        double rightX = moveLeft ? fixedX : changedX;
+        double rightZ = moveLeft ? fixedZ : changedZ;
+        return frontEdit(leftX, leftZ, rightX, rightZ, participants, spacing, current.yaw());
+    }
+
+    /** Generates the same topology with independently adjustable lateral and rank spacing. */
+    public static List<Slot> slotsWithSpacing(Type type, int participants,
+                                               double lateralSpacing, double rankSpacing,
+                                               int columns, double depthScale) {
+        if (!Double.isFinite(lateralSpacing) || lateralSpacing < 0.5D || lateralSpacing > 8.0D
+                || !Double.isFinite(rankSpacing) || rankSpacing < 0.5D || rankSpacing > 8.0D
+                || !Double.isFinite(depthScale) || depthScale < 0.5D || depthScale > 3.0D)
+            throw new IllegalArgumentException("invalid independent formation spacing");
+        List<Slot> normalized = slots(type, participants, 1.0D, columns, 1.0D);
+        List<Slot> scaled = new ArrayList<>(normalized.size());
+        for (Slot slot : normalized)
+            scaled.add(new Slot(slot.x() * lateralSpacing, slot.z() * rankSpacing * depthScale));
+        return List.copyOf(scaled);
+    }
+
     public static Drag drag(double startX, double startZ, double endX, double endZ,
                             int participants, double spacing, double fallbackYaw) {
         if (participants <= 0 || !Double.isFinite(startX) || !Double.isFinite(startZ)
