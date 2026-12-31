@@ -6574,6 +6574,8 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawFormationMetrics(GuiGraphics g, int w, int h) {
+        // Reconcile against the newest server payload before drawing cached client handles.
+        restoreSelectedFormationFront();
         if (selectedFormationIds().isEmpty() || lastDraggedFrontIds.isEmpty()
                 || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds())))
             return;
