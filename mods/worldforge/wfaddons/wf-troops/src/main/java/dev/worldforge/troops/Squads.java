@@ -978,6 +978,7 @@ public final class Squads {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
                 overlay.formationColumns = canonical.formationColumns;
+                overlay.formationDepthScale = canonical.formationDepthScale;
                 overlay.stance = canonical.stance;
                 overlay.realm = canonical.realm;
                 overlay.morale = canonical.morale;
