@@ -899,4 +899,37 @@ class SquadRosterTest {
         assertEquals(java.util.List.of("a", "b"), first.members);
         assertEquals(java.util.List.of("c", "d"), second.members);
     }
+
+    @Test
+    void narrowingMixedBattleGroupKeepsExistingMemberSlots() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("c", "d"));
+        Squads.Squad whole = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "b", "c", "d"),
+                new Squads.Order(Squads.Kind.MOVE, 10, 10, ""));
+        assertNotNull(whole);
+        whole.formationSlots.put("TROOP:a", 2);
+        whole.formationSlots.put("TROOP:b", 5);
+        whole.formationSlots.put("TROOP:c", 9);
+        whole.formationSlots.put("TROOP:d", 12);
+
+        Squads.Squad narrowed = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "c"),
+                new Squads.Order(Squads.Kind.GUARD, 12, 12, ""));
+        assertNotNull(narrowed);
+        assertEquals(2, narrowed.formationSlots.get("TROOP:a"));
+        assertEquals(9, narrowed.formationSlots.get("TROOP:c"));
+        assertFalse(narrowed.formationSlots.containsKey("TROOP:b"));
+        assertFalse(narrowed.formationSlots.containsKey("TROOP:d"));
+
+        Squads.Squad repeated = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "c"),
+                new Squads.Order(Squads.Kind.HOLD, 12, 12, ""));
+        assertNotNull(repeated);
+        assertEquals(2, repeated.formationSlots.get("TROOP:a"));
+        assertEquals(9, repeated.formationSlots.get("TROOP:c"));
+        assertEquals(java.util.List.of("a", "b"), first.members);
+        assertEquals(java.util.List.of("c", "d"), second.members);
+    }
 }
