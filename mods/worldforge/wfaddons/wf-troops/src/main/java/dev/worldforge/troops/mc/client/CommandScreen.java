@@ -4446,6 +4446,9 @@ public final class CommandScreen extends Screen {
                     formationDragMouseY = y;
                     formationDragStart = anchor;
                     formationDragEnd = anchor;
+                    // A new drag derives its width from its own front segment;
+                    // do not leak the previous deployment's manually adjusted width.
+                    lastDraggedColumns = 0;
                     return true;
                 }
             }
