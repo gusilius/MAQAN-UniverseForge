@@ -1128,9 +1128,25 @@ public final class Squads {
         int restored = 0;
         for (SavedTransientLayout layout : new ArrayList<>(savedTransientLayouts.values())) {
             if (layout.roster().isEmpty() || layout.roster().size() > MAX_SIZE) continue;
+            String layoutKey = transientLayoutKey(layout.owner(), layout.roster());
+            Set<MemberRef> expectedRoster = new LinkedHashSet<>(layout.roster());
+            if (expectedRoster.size() != layout.roster().size()) continue;
+            // A join event can retry the same checkpoint after the overlay was already
+            // rebuilt. Treat an exact live overlay as success instead of recreating it.
+            Squad alreadyRestored = squads.values().stream()
+                    .filter(candidate -> candidate.transientSelection && !candidate.finishedTransient
+                            && layout.owner().equals(candidate.owner)
+                            && candidate.roster.size() == expectedRoster.size()
+                            && new LinkedHashSet<>(candidate.roster).equals(expectedRoster))
+                    .findFirst().orElse(null);
+            if (alreadyRestored != null) {
+                savedTransientLayouts.remove(layoutKey);
+                continue;
+            }
             List<String> troops = new ArrayList<>();
             List<MemberRef> others = new ArrayList<>();
             Map<MemberRef, String> physical = new LinkedHashMap<>();
+            Set<String> physicalIds = new HashSet<>();
             boolean complete = true;
             for (MemberRef member : layout.roster()) {
                 Squad canonical = member.kind() == MemberKind.TROOP
@@ -1143,6 +1159,8 @@ public final class Squads {
                 if (entityId == null || entityId.isBlank()) { complete = false; break; }
                 try { java.util.UUID.fromString(entityId); }
                 catch (IllegalArgumentException invalid) { complete = false; break; }
+                // One physical entity may represent only one canonical roster member.
+                if (!physicalIds.add(entityId)) { complete = false; break; }
                 if (member.kind() == MemberKind.TROOP) {
                     if (!member.id().equals(entityId)) { complete = false; break; }
                     troops.add(member.id());
@@ -1155,7 +1173,11 @@ public final class Squads {
             Squad restoredGroup = commandUnits(layout.owner(), troops, others, physical,
                     new Order(Kind.REFORM, layout.cx(), layout.cz(), ""), false, true);
             if (restoredGroup != null && restoredGroup.transientSelection
-                    && restoredGroup.roster.size() == layout.roster().size()) restored++;
+                    && restoredGroup.roster.size() == layout.roster().size()
+                    && new LinkedHashSet<>(restoredGroup.roster).equals(expectedRoster)) {
+                savedTransientLayouts.remove(layoutKey);
+                restored++;
+            }
         }
         return restored;
     }

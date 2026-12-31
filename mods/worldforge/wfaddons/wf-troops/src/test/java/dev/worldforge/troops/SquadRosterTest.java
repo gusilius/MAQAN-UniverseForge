@@ -1016,4 +1016,45 @@ class SquadRosterTest {
         return (int) squads.all().stream().filter(group -> !group.transientSelection
                 && owner.equals(group.owner)).mapToInt(group -> group.roster.size()).sum();
     }
+
+    @Test
+    void restoringSameTransientCheckpointTwiceDoesNotDuplicateOverlay() {
+        String troopId = "00000000-0000-0000-0000-000000000301";
+        String characterId = "character-global-301";
+        String characterEntityId = "00000000-0000-0000-0000-000000000302";
+        Squads source = new Squads();
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, characterId);
+        source.createMixed("owner", "Canonical", java.util.List.of(troopId), java.util.List.of(character));
+        Squads.Squad overlay = source.commandBattleGroup("owner", java.util.List.of(troopId),
+                java.util.List.of(character), java.util.Map.of(character, characterEntityId),
+                new Squads.Order(Squads.Kind.REFORM, 2, 3, ""));
+        assertNotNull(overlay);
+        Squads restored = new Squads();
+        restored.fromJson(source.toJson());
+        java.util.function.Function<Squads.MemberRef, String> resolver = member ->
+                member.kind() == Squads.MemberKind.TROOP ? troopId : characterEntityId;
+        assertEquals(1, restored.restorePendingTransientGroups(resolver));
+        assertEquals(0, restored.restorePendingTransientGroups(resolver));
+        assertEquals(1, restored.all().stream().filter(group -> group.transientSelection
+                && !group.finishedTransient).count());
+    }
+
+    @Test
+    void duplicatePhysicalUuidRejectsWholeTransientRestore() {
+        String troopId = "00000000-0000-0000-0000-000000000401";
+        String characterId = "character-global-401";
+        Squads source = new Squads();
+        Squads.MemberRef character = new Squads.MemberRef(Squads.MemberKind.CHARACTER, characterId);
+        source.createMixed("owner", "Canonical", java.util.List.of(troopId), java.util.List.of(character));
+        Squads.Squad overlay = source.commandBattleGroup("owner", java.util.List.of(troopId),
+                java.util.List.of(character), java.util.Map.of(character, troopId),
+                new Squads.Order(Squads.Kind.REFORM, 2, 3, ""));
+        assertNotNull(overlay);
+        Squads restored = new Squads();
+        restored.fromJson(source.toJson());
+        assertEquals(0, restored.restorePendingTransientGroups(member -> troopId));
+        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection
+                && !group.finishedTransient).count());
+        assertEquals(1, restored.all().stream().filter(group -> !group.transientSelection).count());
+    }
 }
