@@ -981,6 +981,7 @@ public final class Squads {
             if (overlay.roster.isEmpty() && canonical != null) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
+                overlay.formationRankSpacing = canonical.formationRankSpacing;
                 overlay.formationColumns = canonical.formationColumns;
                 overlay.formationDepthScale = canonical.formationDepthScale;
                 overlay.stance = canonical.stance;
