@@ -2681,6 +2681,10 @@ public final class CommandScreen extends Screen {
             return " · " + number + " — выбрать группу; Ctrl+" + number + " — сохранить выделение";
         }
         if (label.startsWith("Строй: ")) return " · Q / E — поворот строя на 15°";
+        if (label.equals("Фронт − интервал")) return " · уменьшить боковой интервал; колесо — изменить, Shift — колонны";
+        if (label.equals("Ряды − интервал")) return " · уменьшить расстояние между рядами; Alt+колесо — изменить";
+        if (label.equals("Поворот −15°")) return " · повернуть построение против часовой стрелки на 15°";
+        if (label.equals("Поворот +15°")) return " · повернуть построение по часовой стрелке на 15°";
         return switch (label) {
             case "Все войска" -> " · Ctrl+A — выбрать все доступные подразделения";
             case "Все NPC", "Выбрать всех NPC" -> " · выберите NPC; отдельная горячая клавиша не назначена";
@@ -5283,6 +5287,10 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (formationCommandPage && !overPanel(x, y) && !selectedFormationIds().isEmpty()) {
+            if (mouseOverFormationDepthHandle(x, y)) {
+                adjustSelectedDepthScale(delta > 0 ? -0.10D : 0.10D);
+                return true;
+            }
             double step = delta > 0 ? -0.10D : 0.10D;
             if (hasShiftDown()) adjustSelectedFormationColumns(delta > 0 ? 1 : -1);
             else if (hasControlDown()) adjustSelectedDepthScale(step);
@@ -5888,8 +5896,10 @@ public final class CommandScreen extends Screen {
             drawWorkAreas(g, w, h);
             drawSelectedUnitMarkers(g, w, h);
             drawSelectedSquadMarker(g, w, h);
+            drawHoveredSquadContour(g, w, h, cursorHit);
             drawFormationDragPreview(g, w, h);
             drawFormationEdgeHandles(g, w, h);
+            drawFormationMetrics(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
                 // Hover is driven by one raycast result, just like a click. Never
                 // ask separate friendly/enemy/block pickers to reinterpret the pixel.
@@ -6393,7 +6403,85 @@ public final class CommandScreen extends Screen {
         g.fill(px - 2, py - 2, px + 3, py + 3, color);
     }
 
-    private static boolean isExactFormationSlot(double[] resolved, double[] desired) {
+    /** Compact live readout and rear depth handle for the currently selected formation. */
+    private Vec3 formationDepthHandleWorldPoint() {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty() || minecraft == null || minecraft.level == null) return null;
+        restoreSelectedFormationFront();
+        double cx = 0.0D, cz = 0.0D, y = 0.0D;
+        int count = 0;
+        Set<String> selected = new HashSet<>(ids);
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity living && living.isAlive()
+                    && selected.contains(entity.getUUID().toString())) {
+                cx += living.getX(); cz += living.getZ(); y += living.getY(); count++;
+            }
+        }
+        if (count == 0) return null;
+        cx /= count; cz /= count; y /= count;
+        double yaw = lastDraggedFrontYaw;
+        double fx = -Math.sin(Math.toRadians(yaw));
+        double fz = Math.cos(Math.toRadians(yaw));
+        int columns = Math.max(1, lastDraggedColumns > 0 ? lastDraggedColumns : count);
+        int rows = (int)Math.ceil(count / (double)columns);
+        double rank = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : CommandMode.formationSpacing;
+        double depth = Math.max(1.0D, (rows - 1) * rank * lastDraggedDepthScale);
+        return new Vec3(cx - fx * depth * 0.5D, y + 0.35D, cz - fz * depth * 0.5D);
+    }
+
+    private double[] formationDepthHandleScreenPoint() {
+        if (lastDraggedFrontIds.isEmpty()
+                || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds()))
+                || CommandMode.cam == null) return null;
+        Vec3 point = formationDepthHandleWorldPoint();
+        if (point == null) return null;
+        double[] projected = projectWorld(point.x - CommandMode.cam.x, point.y - CommandMode.cam.y,
+                point.z - CommandMode.cam.z, width, height);
+        return projected[2] > 0.0D ? projected : null;
+    }
+
+    private boolean mouseOverFormationDepthHandle(double x, double y) {
+        double[] point = formationDepthHandleScreenPoint();
+        return point != null && Math.hypot(x - point[0], y - point[1]) <= 15.0D;
+    }
+
+    private void drawFormationMetrics(GuiGraphics g, int w, int h) {
+        if (selectedFormationIds().isEmpty() || lastDraggedFrontIds.isEmpty()
+                || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds())))
+            return;
+        double lateral = lastDraggedSpacing > 0.0D ? lastDraggedSpacing : CommandMode.formationSpacing;
+        double rank = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : lateral;
+        String values = "Юнитов " + selectedFormationSize() + "  ·  фронт " + String.format(java.util.Locale.ROOT, "%.1f", lateral)
+                + "  ·  ряды " + String.format(java.util.Locale.ROOT, "%.1f", rank)
+                + "  ·  глубина ×" + String.format(java.util.Locale.ROOT, "%.2f", lastDraggedDepthScale)
+                + "  ·  колонн " + lastDraggedColumns;
+        double midX = (lastDraggedFrontLeft.x + lastDraggedFrontRight.x) * 0.5D;
+        double midZ = (lastDraggedFrontLeft.z + lastDraggedFrontRight.z) * 0.5D;
+        double midY = (lastDraggedFrontLeft.y + lastDraggedFrontRight.y) * 0.5D + 0.65D;
+        double[] front = projectWorld(midX - CommandMode.cam.x, midY - CommandMode.cam.y,
+                midZ - CommandMode.cam.z, w, h);
+        if (front[2] > 0.0D) {
+            int tw = font.width(values), tx = Math.max(4, Math.min(w - tw - 12, (int)front[0] - tw / 2));
+            int ty = Math.max(4, (int)front[1] - 23);
+            g.fill(tx - 5, ty - 3, tx + tw + 5, ty + 12, 0xE510141D);
+            g.renderOutline(tx - 5, ty - 3, tw + 10, 15, 0xFFD6B36F);
+            g.drawString(font, values, tx, ty, 0xFFFFE7A5, false);
+        }
+        double[] depth = formationDepthHandleScreenPoint();
+        if (depth != null) {
+            int x = (int)Math.round(depth[0]), y = (int)Math.round(depth[1]);
+            g.fill(x - 8, y - 8, x + 9, y + 9, 0xE510141D);
+            g.renderOutline(x - 8, y - 8, 17, 17, 0xFF78D9E8);
+            line(g, x - 4, y, x + 4, y, 0xFF78D9E8);
+            line(g, x, y - 4, x, y + 4, 0xFF78D9E8);
+            String hint = "ГЛУБИНА · Ctrl+колесо";
+            int tw = font.width(hint);
+            g.fill(x + 11, y - 7, x + 17 + tw, y + 8, 0xD910141D);
+            g.drawString(font, hint, x + 14, y - 4, 0xFFB7F0F4, false);
+        }
+    }
+
+    private static boolean isExactFormationSlot(double[] resolved, double[] desired) {}
         return resolved != null && desired != null
                 && Math.abs(resolved[0] - (Math.floor(desired[0]) + 0.5D)) < 1.0e-6D
                 && Math.abs(resolved[1] - (Math.floor(desired[1]) + 0.5D)) < 1.0e-6D;
@@ -6429,6 +6517,21 @@ public final class CommandScreen extends Screen {
         } else if (CommandMode.selected().size() > 1) {
             drawSquadContour(g, w, h, "__temporary_selection__", new HashSet<>(CommandMode.selected()));
         }
+    }
+
+    /** Hovering any member previews one shared squad contour and aggregate headcount. */
+    private void drawHoveredSquadContour(GuiGraphics g, int w, int h,
+                                         net.minecraft.world.phys.HitResult cursorHit) {
+        if (!(cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit)
+                || !(entityHit.getEntity() instanceof LivingEntity living) || !living.isAlive()) return;
+        String hoveredId = living.getUUID().toString();
+        SquadCard card = persistentSquadCards.stream()
+                .filter(value -> !value.temporary() && value.members().contains(hoveredId))
+                .findFirst().orElse(null);
+        if (card == null) return;
+        if (card.id().equals(selectedPersistentSquadId)
+                && new LinkedHashSet<>(card.members()).equals(new LinkedHashSet<>(selectedFormationIds()))) return;
+        drawSquadContour(g, w, h, card.id(), new HashSet<>(card.members()));
     }
 
     private record SquadGroundPoint(double x, double z) {}
