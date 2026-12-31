@@ -2538,11 +2538,25 @@ public final class CommandScreen extends Screen {
                              if (!card.leader().isBlank()) detail.append(" · командир ").append(card.leader());
                              return detail.toString();
                          }).orElse("")
-                     : cardSlot == null ? b.label : cardSlot.tooltip()), mouseX, mouseY);
+                     : (cardSlot == null ? b.label : cardSlot.tooltip()) + dockHotkeyHint(b.label)), mouseX, mouseY);
         } else if (hoveredTooltipKey.equals(b.label)) {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
         }
+    }
+
+    private String dockHotkeyHint(String label) {
+        if (label.startsWith("Группа ")) return " · клавиша " + label.substring("Группа ".length()).replace("0", "0");
+        if (label.startsWith("Строй: ")) return " · Q / E — поворот строя";
+        return switch (label) {
+            case "Все войска" -> " · Ctrl+A — выбрать все доступные подразделения";
+            case "Все NPC" -> " · выбор всех управляемых NPC";
+            case "Рабочие" -> " · выбор рабочих";
+            case "СТОП" -> " · остановить выбранные подразделения";
+            case "Удерживать" -> " · удерживать текущую позицию";
+            case "Сменить строй" -> " · F — создать / объединить отряд; Q / E — поворот";
+            default -> "";
+        };
     }
 
     /** Crisp code-drawn glyphs for actions that intentionally have no bitmap asset yet. */
