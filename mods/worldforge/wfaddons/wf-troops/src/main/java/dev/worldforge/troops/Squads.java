@@ -485,6 +485,8 @@ public final class Squads {
         return squad == null || squad.finishedTransient ? null : squad;
     }
     public Collection<Squad> all() { return squads.values().stream().filter(s -> !s.transientSelection).toList(); }
+    /** Read-only snapshot of canonical and ephemeral groups for diagnostics/rendering/tests. */
+    public Collection<Squad> allIncludingTransient() { return List.copyOf(squads.values()); }
     public List<Squad> of(String owner) { List<Squad> l = new ArrayList<>(); for (Squad s : squads.values()) if (!s.transientSelection && s.owner.equals(owner)) l.add(s); return l; }
 
     public Squad squadOf(String unit) { for (Squad s : squads.values()) if (!s.transientSelection && s.members.contains(unit)) return s; return null; }
