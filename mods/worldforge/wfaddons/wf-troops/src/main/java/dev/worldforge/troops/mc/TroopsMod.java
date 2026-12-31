@@ -750,7 +750,10 @@ public class TroopsMod {
                 }
             }
         }
-        if (!(joined instanceof TroopEntity troop)) return;
+        if (!(joined instanceof TroopEntity troop)) {
+            restoreLoadedTransientBattleGroups();
+            return;
+        }
         String entityId = troop.getUUID().toString();
 
         if (CAPTIVES.hasEntity(entityId)) {
@@ -885,6 +888,31 @@ public class TroopsMod {
         // advancing. Re-attach it to the army's current route immediately on load;
         // no chunk is force-loaded and no replacement entity is created.
         resumePhysicalArmyMarch(troop);
+        restoreLoadedTransientBattleGroups();
+    }
+
+    private static void restoreLoadedTransientBattleGroups() {
+        if (server == null || server.isStopped()) return;
+        SQUADS.restorePendingTransientGroups(member -> {
+            String physicalId;
+            if (member.kind() == Squads.MemberKind.TROOP) {
+                TroopEntity troop = LIVE.get(member.id());
+                return troop != null && troop.isAlive() && !troop.isRemoved() ? member.id() : "";
+            }
+            Squads.Squad canonical = SQUADS.memberSquadOf(member);
+            if (canonical == null) return "";
+            physicalId = SQUADS.recipientEntityId(canonical, member);
+            if (physicalId == null || physicalId.isBlank()) return "";
+            java.util.UUID uuid;
+            try { uuid = java.util.UUID.fromString(physicalId); }
+            catch (IllegalArgumentException invalid) { return ""; }
+            for (ServerLevel level : server.getAllLevels()) {
+                Entity entity = level.getEntity(uuid);
+                if (entity instanceof net.minecraft.world.entity.LivingEntity living
+                        && living.isAlive() && !living.isRemoved()) return physicalId;
+            }
+            return "";
+        });
     }
 
     private static void resumePhysicalArmyMarch(TroopEntity troop) {

@@ -1116,6 +1116,48 @@ public final class Squads {
         return overlay;
     }
 
+    /**
+     * Recreates saved temporary groups only when every canonical member is present,
+     * owned by the same player, and resolves to a currently loaded physical entity.
+     * The caller returns the physical UUID or an empty string for unavailable members.
+     */
+    public int restorePendingTransientGroups(java.util.function.Function<MemberRef, String> physicalResolver) {
+        if (physicalResolver == null || savedTransientLayouts.isEmpty()) return 0;
+        int restored = 0;
+        for (SavedTransientLayout layout : new ArrayList<>(savedTransientLayouts.values())) {
+            if (layout.roster().isEmpty() || layout.roster().size() > MAX_SIZE) continue;
+            List<String> troops = new ArrayList<>();
+            List<MemberRef> others = new ArrayList<>();
+            Map<MemberRef, String> physical = new LinkedHashMap<>();
+            boolean complete = true;
+            for (MemberRef member : layout.roster()) {
+                Squad canonical = member.kind() == MemberKind.TROOP
+                        ? squadOf(member.id()) : memberSquadOf(member);
+                if (canonical == null || !layout.owner().equals(canonical.owner)
+                        || !canonical.roster.contains(member)) { complete = false; break; }
+                String entityId;
+                try { entityId = physicalResolver.apply(member); }
+                catch (RuntimeException unresolved) { entityId = ""; }
+                if (entityId == null || entityId.isBlank()) { complete = false; break; }
+                try { java.util.UUID.fromString(entityId); }
+                catch (IllegalArgumentException invalid) { complete = false; break; }
+                if (member.kind() == MemberKind.TROOP) {
+                    if (!member.id().equals(entityId)) { complete = false; break; }
+                    troops.add(member.id());
+                } else {
+                    others.add(member);
+                    physical.put(member, entityId);
+                }
+            }
+            if (!complete || troops.size() + others.size() != layout.roster().size()) continue;
+            Squad restoredGroup = commandUnits(layout.owner(), troops, others, physical,
+                    new Order(Kind.REFORM, layout.cx(), layout.cz(), ""), false, true);
+            if (restoredGroup != null && restoredGroup.transientSelection
+                    && restoredGroup.roster.size() == layout.roster().size()) restored++;
+        }
+        return restored;
+    }
+
     public Squad split(Squad from, Collection<String> units) {
         if (from == null || units == null || !squads.containsKey(from.id)) return null;
         int oldCurrent = from.members.size(), oldInitial = Math.max(oldCurrent, from.initial);
