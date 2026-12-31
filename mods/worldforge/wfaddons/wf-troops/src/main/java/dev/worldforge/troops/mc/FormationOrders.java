@@ -148,7 +148,7 @@ final class FormationOrders {
         double spacing = 1.7D;
         int columns = 0;
         double depthScale = 1.0D;
-        double rankSpacing = 1.7D;
+        double rankSpacing = spacing;
         boolean explicit = packet.queue();
         if (explicit) {
             try {
