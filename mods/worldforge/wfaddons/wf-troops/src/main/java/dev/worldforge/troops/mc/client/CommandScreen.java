@@ -1477,6 +1477,20 @@ public final class CommandScreen extends Screen {
             out.add(hotspot("Закрыть правое окно", close[0], close[1], 34, 34, false,
                     () -> { conceptRightPanel = -1; buildOpen = false; recruitOpen = false; npcCreateOpen = false; }));
         }
+        // Camera presets are view-only. The same command dock remains active in every view.
+        CameraRig.View[] cameraViews = {CameraRig.View.FREE, CameraRig.View.HYBRID,
+                CameraRig.View.TACTICS, CameraRig.View.TOP_DOWN, CameraRig.View.SKY,
+                CameraRig.View.STRATEGIC};
+        String[] cameraShort = {"Св", "Гб", "Так", "Верх", "Неб", "Стр"};
+        String[] cameraNames = {"Камера: свободный обзор", "Камера: гибридный обзор",
+                "Камера: тактический наклон", "Камера: вид сверху",
+                "Камера: высокий обзор", "Камера: стратегический обзор"};
+        for (int i = 0; i < cameraViews.length; i++) {
+            final CameraRig.View view = cameraViews[i];
+            out.add(hotspot(cameraNames[i] + " [" + cameraShort[i] + "]",
+                    1350, 535 + i * 34, 42, 28, CommandMode.RIG.view == view,
+                    () -> CommandMode.RIG.transitionTo(view)));
+        }
         out.add(hotspot("Настройки", 1352, 21, 36, 36, false, this::toggleShellSettings));
         int[] speedX = {1217,1252,1283,1316};
         int[] speedValues = {0,1,2,4};
@@ -2472,7 +2486,7 @@ public final class CommandScreen extends Screen {
                 hoveredTooltipKey = b.label;
                 hoveredTooltipSince = System.currentTimeMillis();
             }
-            if (System.currentTimeMillis() - hoveredTooltipSince >= 450)
+            if (System.currentTimeMillis() - hoveredTooltipSince >= 140)
                 g.renderTooltip(font, Component.literal(persistentSquadPage
                      && (b.label.startsWith("Отряд ") || b.label.startsWith("Группа "))
                      ? b.label + " · " + persistentSquadCards.stream()
