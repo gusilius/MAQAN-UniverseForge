@@ -1871,10 +1871,29 @@ public final class CommandScreen extends Screen {
         if (count == 0) return;
         x /= count;
         z /= count;
+        restoreSelectedFormationFront();
         double yaw = net.minecraft.util.Mth.wrapDegrees(currentFormationYaw(ids) + degrees);
         rememberFormationYaw(ids, yaw);
+        double span = lastDraggedFrontLeft != null && lastDraggedFrontRight != null
+                && new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(ids))
+                ? Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
+                        lastDraggedFrontRight.z - lastDraggedFrontLeft.z)
+                : Math.max(0, lastDraggedColumns - 1) * CommandMode.formationSpacing;
+        double axisX = -Math.cos(Math.toRadians(yaw));
+        double axisZ = -Math.sin(Math.toRadians(yaw));
+        lastDraggedFrontLeft = new Vec3(x - axisX * span * 0.5D,
+                lastDraggedFrontLeft == null ? 0.0D : lastDraggedFrontLeft.y,
+                z - axisZ * span * 0.5D);
+        lastDraggedFrontRight = new Vec3(x + axisX * span * 0.5D,
+                lastDraggedFrontRight == null ? 0.0D : lastDraggedFrontRight.y,
+                z + axisZ * span * 0.5D);
+        lastDraggedFrontYaw = yaw;
+        lastDraggedFrontIds = List.copyOf(ids);
+        double rankSpacing = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : CommandMode.formationSpacing;
         CommandMode.send(new OrderPacket(OrderPacket.FORMATION, ids, 0, x, z,
-                yaw + "|" + CommandMode.formationSpacing, true, CommandMode.formation));
+                yaw + "|" + CommandMode.formationSpacing + "|" + lastDraggedColumns + "|"
+                        + lastDraggedDepthScale + "|" + rankSpacing + "|" + span,
+                true, CommandMode.formation));
         if (minecraft.player != null) minecraft.player.displayClientMessage(
                 Component.literal("Строй повёрнут на " + (degrees > 0 ? "+" : "") + Math.round(degrees)
                         + "° · позиции отрядов сохранены"), true);
