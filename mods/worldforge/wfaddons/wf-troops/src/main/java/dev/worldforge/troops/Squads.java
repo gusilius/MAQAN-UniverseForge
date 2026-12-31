@@ -902,6 +902,15 @@ public final class Squads {
         }
         if (selected.isEmpty()) return null;
 
+        // Preserve the temporary group's own layout when a later command recreates
+        // the same selection (or a subset of it). Never fall back to one source
+        // squad's preset merely because that member happens to be iterated first.
+        Squad priorOverlay = squads.values().stream()
+                .filter(candidate -> candidate.transientSelection && !candidate.finishedTransient
+                        && owner.equals(candidate.owner) && candidate.roster.containsAll(selected))
+                .min(Comparator.comparingInt(candidate -> candidate.roster.size()))
+                .orElse(null);
+
         for (MemberRef member : selected) {
             if (member.kind() == MemberKind.TROOP) {
                 String previousId = transientByMember.remove(member.id());
@@ -942,6 +951,26 @@ public final class Squads {
         String temporaryId = "rts" + counter++;
         Squad overlay = new Squad(temporaryId, "Боевая группа " + temporaryId.substring(3), owner);
         overlay.transientSelection = true;
+        if (priorOverlay != null) {
+            overlay.formation = priorOverlay.formation;
+            overlay.formationSpacing = priorOverlay.formationSpacing;
+            overlay.formationRankSpacing = priorOverlay.formationRankSpacing;
+            overlay.formationColumns = priorOverlay.formationColumns;
+            overlay.formationDepthScale = priorOverlay.formationDepthScale;
+            overlay.formationFrontSpan = priorOverlay.formationFrontSpan;
+            overlay.formationLocked = priorOverlay.formationLocked;
+            overlay.stance = priorOverlay.stance;
+            overlay.realm = priorOverlay.realm;
+            overlay.cx = priorOverlay.cx;
+            overlay.cz = priorOverlay.cz;
+            overlay.yaw = priorOverlay.yaw;
+            for (MemberRef member : selected) {
+                Integer slot = priorOverlay.formationSlots.get(formationSlotKey(member));
+                if (slot != null) overlay.formationSlots.put(formationSlotKey(member), slot);
+                double[] deployment = priorOverlay.deploymentSlots.get(formationSlotKey(member));
+                if (deployment != null) overlay.deploymentSlots.put(formationSlotKey(member), deployment.clone());
+            }
+        }
         Map<Squad, Map<MemberRef, Integer>> sourceSlotMaps = new IdentityHashMap<>();
         boolean[] reservedSlots = new boolean[MAX_SIZE];
         for (MemberRef member : selected) {
@@ -982,7 +1011,7 @@ public final class Squads {
                 overlay.formationSlots.put(formationSlotKey(member), targetSlot);
                 reservedSlots[targetSlot] = true;
             }
-            if (overlay.roster.isEmpty() && canonical != null) {
+            if (overlay.roster.isEmpty() && canonical != null && priorOverlay == null && bySquad.size() <= 1) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
                 overlay.formationRankSpacing = canonical.formationRankSpacing;
@@ -1015,6 +1044,30 @@ public final class Squads {
         }
         if (overlay.roster.isEmpty()) return null;
         overlay.initial = overlay.roster.size();
+        if (priorOverlay == null && bySquad.size() > 1) {
+            // A newly assembled mixed group starts from a neutral group-owned preset;
+            // source squad presets may differ and must not be selected by iteration order.
+            overlay.formation = Formations.Type.BLOCK;
+            overlay.formationSpacing = 1.7D;
+            overlay.formationRankSpacing = 1.7D;
+            overlay.formationColumns = 0;
+            overlay.formationDepthScale = 1.0D;
+            overlay.formationFrontSpan = 0.0D;
+            double sin = 0.0D, cos = 0.0D, centerX = 0.0D, centerZ = 0.0D;
+            int sourceCount = 0;
+            for (Squad source : bySquad.keySet()) {
+                double angle = Math.toRadians(source.yaw);
+                sin += Math.sin(angle); cos += Math.cos(angle);
+                centerX += source.cx; centerZ += source.cz; sourceCount++;
+            }
+            if (sourceCount > 0) {
+                overlay.yaw = Math.hypot(sin, cos) > 1.0e-8D ? Math.toDegrees(Math.atan2(sin, cos)) : 0.0D;
+                overlay.cx = centerX / sourceCount;
+                overlay.cz = centerZ / sourceCount;
+            } else {
+                overlay.cx = o.x(); overlay.cz = o.z();
+            }
+        }
         if (forceOverlay || bySquad.size() > 1) for (Squad source : bySquad.keySet())
             transientBySourceSquad.put(source.id, overlay.id);
         squads.put(overlay.id, overlay);
