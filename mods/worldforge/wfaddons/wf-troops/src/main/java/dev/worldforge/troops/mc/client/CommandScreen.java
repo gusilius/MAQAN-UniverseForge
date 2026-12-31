@@ -1553,18 +1553,18 @@ public final class CommandScreen extends Screen {
         }
 
         // Compact utility rail: these actions are available regardless of camera view.
-        out.add(dockHotspot("Выбрать все войска", "utility", 0, false,
-                this::selectAllTroops, 1302, 350, 54, 28));
-        out.add(dockHotspot("Выбрать всех NPC", "utility", 1, false,
-                this::selectAllNpcs, 1302, 382, 54, 28));
-        out.add(dockHotspot("Выбрать рабочих", "utility", 2, false,
-                this::selectAllWorkers, 1302, 414, 54, 28));
-        out.add(dockHotspot("Стоп: выбранные", "utility", 3, false,
-                () -> sendSelectedOrder(Squads.Kind.STOP), 1302, 446, 54, 28));
-        out.add(dockHotspot("Удерживать позицию", "utility", 4, false,
-                () -> sendSelectedOrder(Squads.Kind.HOLD), 1302, 478, 54, 28));
-        out.add(dockHotspot("Сменить строй", "utility", 5, false,
-                this::cycleSelectedFormation, 1302, 510, 54, 28));
+        int utilityX = Math.max(8, width - 58);
+        int utilityTop = Math.max(42, Math.min(height - 220, height / 2 - 96));
+        String[] utilityLabels = {"Все войска", "Все NPC", "Рабочие", "СТОП", "Удерживать", "Сменить строй"};
+        Runnable[] utilityActions = {
+                this::selectAllTroops, this::selectAllNpcs, this::selectAllWorkers,
+                () -> sendSelectedOrder(Squads.Kind.STOP),
+                () -> sendSelectedOrder(Squads.Kind.HOLD), this::cycleSelectedFormation
+        };
+        for (int i = 0; i < utilityLabels.length; i++) {
+            out.add(dockHotspot(utilityLabels[i], "utility", i, false, utilityActions[i],
+                    utilityX, utilityTop + i * 34, 52, 28));
+        }
 
         factionCardSlots.clear();
         if (!orkDock && !java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
@@ -3173,6 +3173,13 @@ public final class CommandScreen extends Screen {
 
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
         // The shared utility rail and bottom command card stay visible in every camera view.
+        if (embeddedInMaqan) {
+            int railX = Math.max(4, width - 62);
+            int railTop = Math.max(36, Math.min(height - 224, height / 2 - 102));
+            g.fill(railX - 4, railTop - 22, width - 4, railTop + 6 * 34 - 2, 0xB910141B);
+            g.renderOutline(railX - 4, railTop - 22, Math.max(1, width - railX), 6 * 34 + 24, 0x805C7185);
+            g.drawString(font, Component.literal("КОМАНДЫ"), railX - 1, railTop - 16, 0xFFE6EAF0, false);
+        }
         for (Btn button : dockButtons()) {
             drawSkinHotspot(g, button, mouseX, mouseY);
             boolean squadCard = (persistentSquadPage
