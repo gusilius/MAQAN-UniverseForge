@@ -5403,7 +5403,7 @@ public final class CommandScreen extends Screen {
         if (key == GLFW.GLFW_KEY_Q) { rotateSelectedFormation(-15.0D); return true; }
         if (key == GLFW.GLFW_KEY_E) { rotateSelectedFormation(15.0D); return true; }
         List<String> sel = CommandMode.selected();
-        if (key == GLFW.GLFW_KEY_A) {
+        if (commandHotkey("attack_move", key)) {
             Vec3 destination = CommandMode.groundAt(minecraft, worldX(mx), worldY(my));
             if (destination == null) {
                 minecraft.player.displayClientMessage(Component.literal("Атака с продвижением: наведите курсор на землю"), true);
@@ -5415,7 +5415,7 @@ public final class CommandScreen extends Screen {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_T) {
+        if (commandHotkey("retreat", key)) {
             retreatSelected(sel);
             return true;
         }
@@ -5458,14 +5458,6 @@ public final class CommandScreen extends Screen {
             return true;
         }
         switch (key) {
-            case GLFW.GLFW_KEY_Z -> {
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.STOP.ordinal(), 0, 0, "", false, 0));
-                CommandMode.clearCommandRoutes(sel);
-            }
-            case GLFW.GLFW_KEY_X -> {
-                CommandMode.send(new OrderPacket(OrderPacket.ORDER, sel, Squads.Kind.HOLD.ordinal(), 0, 0, "", false, 0));
-                CommandMode.clearCommandRoutes(sel);
-            }
             case GLFW.GLFW_KEY_C -> {
                 if (commandableFormationSelection.isEmpty()) {
                     minecraft.player.displayClientMessage(Component.literal("Выберите солдат, NPC или рабочих для построения"), true);
@@ -5475,31 +5467,8 @@ public final class CommandScreen extends Screen {
                 OrderPacket order = formationOrder(commandableFormationSelection);
                 if (order != null) CommandMode.send(order);
             }
-            case GLFW.GLFW_KEY_M -> {
-                List<String> stanceRecipients = !selectedPersistentSquadId.isBlank()
-                        ? commandableFormationSelection : troopSelection;
-                if (stanceRecipients.isEmpty()) {
-                    minecraft.player.displayClientMessage(Component.literal(
-                            "Стойка доступна для военных подразделений и выбранных постоянных отрядов"), true);
-                    return true;
-                }
-                CommandMode.stance = (CommandMode.stance + 1) % Squads.Stance.values().length;
-                CommandMode.send(new OrderPacket(OrderPacket.STANCE, stanceRecipients, 0, 0, 0, "", false, CommandMode.stance));
-            }
             case GLFW.GLFW_KEY_F -> createOrMergeSquad();
             case GLFW.GLFW_KEY_V -> appointSelectedLeader(ctrl);
-            case GLFW.GLFW_KEY_P -> {
-                if(!overPanel(mx,my)){
-                    Vec3 patrol=CommandMode.groundAt(minecraft,worldX(mx),worldY(my));
-                    if(patrol!=null){
-                        CommandMode.send(new OrderPacket(OrderPacket.ORDER,sel,Squads.Kind.PATROL.ordinal(),
-                                patrol.x,patrol.z,"",hasShiftDown(),0));
-                        CommandMode.recordMoveOrders(sel, patrol, hasShiftDown());
-                        CommandMode.marker=patrol;
-                        CommandMode.markerUntil=System.currentTimeMillis()+1500;
-                    }
-                }
-            }
             case GLFW.GLFW_KEY_DELETE -> CommandMode.send(new OrderPacket(OrderPacket.RELEASE, sel, 0, 0, 0, "", false, 0));
             default -> {}
         }
