@@ -1552,6 +1552,20 @@ public final class CommandScreen extends Screen {
                     () -> setFormationSlot(slot), formationX[col]+fx,formationY[row]+fy,44,40));
         }
 
+        // Compact utility rail: these actions are available regardless of camera view.
+        out.add(dockHotspot("Выбрать все войска", "utility", 0, false,
+                this::selectAllTroops, 1302, 350, 54, 28));
+        out.add(dockHotspot("Выбрать всех NPC", "utility", 1, false,
+                this::selectAllNpcs, 1302, 382, 54, 28));
+        out.add(dockHotspot("Выбрать рабочих", "utility", 2, false,
+                this::selectAllWorkers, 1302, 414, 54, 28));
+        out.add(dockHotspot("Стоп: выбранные", "utility", 3, false,
+                () -> sendSelectedOrder(Squads.Kind.STOP), 1302, 446, 54, 28));
+        out.add(dockHotspot("Удерживать позицию", "utility", 4, false,
+                () -> sendSelectedOrder(Squads.Kind.HOLD), 1302, 478, 54, 28));
+        out.add(dockHotspot("Сменить строй", "utility", 5, false,
+                this::cycleSelectedFormation, 1302, 510, 54, 28));
+
         factionCardSlots.clear();
         if (!orkDock && !java.util.Arrays.asList("royal", "iron", "grim", "elf").contains(skin)) {
             // Every optional faction skin supplies its own command-card geometry
@@ -3158,8 +3172,7 @@ public final class CommandScreen extends Screen {
     }
 
     private void drawCommandDock(GuiGraphics g, int mouseX, int mouseY) {
-        // Embedded MAQAN RTS intentionally exposes only the bottom command card.
-        // Camera/body controls remain available through their existing keyboard bindings.
+        // The shared utility rail and bottom command card stay visible in every camera view.
         for (Btn button : dockButtons()) {
             drawSkinHotspot(g, button, mouseX, mouseY);
             boolean squadCard = (persistentSquadPage
