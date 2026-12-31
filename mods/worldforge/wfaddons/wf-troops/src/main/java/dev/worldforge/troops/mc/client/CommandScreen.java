@@ -1639,8 +1639,8 @@ public final class CommandScreen extends Screen {
                 String[] pageFormationNames = {"Рассыпной","Крест","Линия","Квадрат","Клин","Колонна","Круг","Каре"};
                 String label = formationCommandPage
                         ? (slot < 8 ? "Строй: " + pageFormationNames[slot]
-                        : slot == 8 ? "Плотнее"
-                        : slot == 9 ? "Следующий строй" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
+                        : slot == 8 ? "Фронт − интервал"
+                        : slot == 9 ? "Ряды − интервал" : slot == 10 ? "Поворот −15°" : "Поворот +15°")
                         : npcCommandPage
                         ? (slot == 0 ? "Создать NPC" : slot == 1 ? "Выбрать NPC рядом"
                         : slot == 2 ? "Выбрать всех NPC" : slot == 3 ? "Создать смешанный отряд"
@@ -1675,11 +1675,8 @@ public final class CommandScreen extends Screen {
                     if (formationCommandPage) {
                         if (slot < 8) setFormationSlot(slot);
                         else if (slot == 8) adjustSelectedFormationSpacing(-0.10D);
-                        else if (slot == 9) {
-                            CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
-                            OrderPacket order = formationOrder(selectedFormationIds());
-                            if (order != null) CommandMode.send(order);
-                        } else if (slot == 10) rotateSelectedFormation(-15.0D);
+                        else if (slot == 9) adjustSelectedRankSpacing(-0.10D);
+                        else if (slot == 10) rotateSelectedFormation(-15.0D);
                         else if (slot == 11) rotateSelectedFormation(15.0D);
                         return;
                     }
@@ -1775,11 +1772,18 @@ public final class CommandScreen extends Screen {
             count++;
         }
         if (count == 0) return null;
+        restoreSelectedFormationFront();
         double yaw = currentFormationYaw(ids);
         rememberFormationYaw(ids, yaw);
         double rankSpacing = lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : CommandMode.formationSpacing;
+        double frontSpan = lastDraggedFrontLeft != null && lastDraggedFrontRight != null
+                && new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(ids))
+                ? Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
+                        lastDraggedFrontRight.z - lastDraggedFrontLeft.z)
+                : Math.max(0, lastDraggedColumns - 1) * CommandMode.formationSpacing;
         return new OrderPacket(OrderPacket.FORMATION, ids, 0, x / count, z / count,
-                yaw + "|" + CommandMode.formationSpacing + "|" + lastDraggedColumns + "|" + lastDraggedDepthScale + "|" + rankSpacing,
+                yaw + "|" + CommandMode.formationSpacing + "|" + lastDraggedColumns + "|" + lastDraggedDepthScale
+                        + "|" + rankSpacing + "|" + frontSpan,
                 true, CommandMode.formation);
     }
 
@@ -1801,6 +1805,51 @@ public final class CommandScreen extends Screen {
         if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
                 "Плотность строя: " + String.format(java.util.Locale.ROOT, "%.2f", CommandMode.formationSpacing)
                         + " блока между местами"), true);
+    }
+
+    private void adjustSelectedRankSpacing(double delta) {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty()) {
+            if (minecraft.player != null) minecraft.player.displayClientMessage(
+                    Component.literal("Выберите подразделение для изменения интервала между рядами"), true);
+            return;
+        }
+        restoreSelectedFormationFront();
+        lastDraggedRankSpacing = net.minecraft.util.Mth.clamp(
+                (lastDraggedRankSpacing > 0.0D ? lastDraggedRankSpacing : CommandMode.formationSpacing) + delta,
+                0.5D, 8.0D);
+        lastDraggedRankSpacing = Math.round(lastDraggedRankSpacing * 100.0D) / 100.0D;
+        OrderPacket order = formationOrder(ids);
+        if (order != null) CommandMode.send(order);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                "Интервал между рядами: " + String.format(java.util.Locale.ROOT, "%.2f", lastDraggedRankSpacing)
+                        + " блока"), true);
+    }
+
+    private void adjustSelectedDepthScale(double delta) {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty()) return;
+        restoreSelectedFormationFront();
+        lastDraggedDepthScale = net.minecraft.util.Mth.clamp(lastDraggedDepthScale + delta, 0.5D, 3.0D);
+        lastDraggedDepthScale = Math.round(lastDraggedDepthScale * 100.0D) / 100.0D;
+        OrderPacket order = formationOrder(ids);
+        if (order != null) CommandMode.send(order);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                "Глубина строя: " + String.format(java.util.Locale.ROOT, "%.2f", lastDraggedDepthScale)), true);
+    }
+
+    private void adjustSelectedFormationColumns(int delta) {
+        List<String> ids = selectedFormationIds();
+        if (ids.isEmpty()) return;
+        restoreSelectedFormationFront();
+        lastDraggedColumns = net.minecraft.util.Mth.clamp(
+                (lastDraggedColumns > 0 ? lastDraggedColumns
+                        : Math.max(1, (int)Math.ceil(Math.sqrt(selectedFormationSize() * 1.4D)))) + delta,
+                1, Math.max(1, selectedFormationSize()));
+        OrderPacket order = formationOrder(ids);
+        if (order != null) CommandMode.send(order);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(
+                "Колонн в строю: " + lastDraggedColumns), true);
     }
 
     private void rotateSelectedFormation(double degrees) {
@@ -5215,9 +5264,11 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if (formationCommandPage && !overPanel(x, y) && !selectedFormationIds().isEmpty()) {
-            CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
-            OrderPacket densityOrder = formationOrder(selectedFormationIds());
-            if (densityOrder != null) CommandMode.send(densityOrder);
+            double step = delta > 0 ? -0.10D : 0.10D;
+            if (hasShiftDown()) adjustSelectedFormationColumns(delta > 0 ? 1 : -1);
+            else if (hasControlDown()) adjustSelectedDepthScale(step);
+            else if (hasAltDown()) adjustSelectedRankSpacing(step);
+            else adjustSelectedFormationSpacing(step);
             return true;
         }
         if(layoutEditorOpen&&layoutEditorIconPickerOpen) {
