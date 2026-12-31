@@ -5308,7 +5308,7 @@ public class TroopsMod {
                 double spacing = 1.7D;
                 int columns = 0;
                 double depthScale = squad.formationDepthScale;
-                double rankSpacing = spacing;
+                double rankSpacing = squad.formationRankSpacing;
                 if (o.queue()) {
                     try {
                         String[] orientation = o.target().split("\\|", -1);
@@ -5394,6 +5394,7 @@ public class TroopsMod {
                 // NPC/worker-only rosters. Combat look controls never own formation yaw.
                 squad.formation = formation;
                 squad.formationSpacing = spacing;
+                squad.formationRankSpacing = rankSpacing;
                 squad.formationColumns = columns;
                 squad.formationDepthScale = depthScale;
                 squad.formationLocked = true;
@@ -5641,6 +5642,7 @@ public class TroopsMod {
                     if (battleGroup != null) {
                         battleGroup.formation = formation.type;
                         battleGroup.formationSpacing = formation.spacing;
+                        battleGroup.formationRankSpacing = formation.rankSpacing;
                         battleGroup.formationColumns = formation.columns;
                         battleGroup.formationDepthScale = formation.depthScale;
                         battleGroup.formationLocked = true;

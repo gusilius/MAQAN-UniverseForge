@@ -155,6 +155,8 @@ public final class Squads {
         public Formations.Type formation = Formations.Type.BLOCK; public Stance stance = Stance.DEFENSIVE;
         /** Persistent distance between canonical formation slots (blocks). */
         public double formationSpacing = 1.7D;
+        /** Independent distance between formation ranks, persisted with the canonical squad. */
+        public double formationRankSpacing = 1.7D;
         public int formationColumns;
         /** Longitudinal scale of the explicitly deployed formation footprint. */
         public double formationDepthScale = 1.0D;
@@ -509,6 +511,7 @@ public final class Squads {
             garrison.realm = newRealm;
             garrison.formation = source.formation;
             garrison.formationSpacing = source.formationSpacing;
+            garrison.formationRankSpacing = source.formationRankSpacing;
             garrison.formationColumns = source.formationColumns;
             garrison.formationDepthScale = source.formationDepthScale;
             garrison.formationLocked = source.formationLocked;
@@ -596,6 +599,7 @@ public final class Squads {
             if (overlay.roster.isEmpty()) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
+                overlay.formationRankSpacing = canonical.formationRankSpacing;
                 overlay.formationColumns = canonical.formationColumns;
                 overlay.formationDepthScale = canonical.formationDepthScale;
                 overlay.stance = canonical.stance;
@@ -1023,7 +1027,7 @@ public final class Squads {
         n.initial = movedInitial;
         from.initial = Math.max(from.members.size(), oldInitial - movedInitial);
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
-        n.formation=from.formation;n.formationSpacing=from.formationSpacing;n.formationColumns=from.formationColumns;n.formationDepthScale=from.formationDepthScale;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
+        n.formation=from.formation;n.formationSpacing=from.formationSpacing;n.formationRankSpacing=from.formationRankSpacing;n.formationColumns=from.formationColumns;n.formationDepthScale=from.formationDepthScale;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
         for (String member : n.members) {
             String key = "TROOP:" + member;
             Integer slot = from.formationSlots.remove(key);
@@ -1043,7 +1047,7 @@ public final class Squads {
         LinkedHashSet<MemberRef> moving = new LinkedHashSet<>(selected); moving.removeIf(member -> member == null || !from.roster.contains(member));
         if (moving.isEmpty()) return null;
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
-        target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationColumns = from.formationColumns; target.formationDepthScale = from.formationDepthScale; target.formationLocked = from.formationLocked; target.stance = from.stance;
+        target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationRankSpacing = from.formationRankSpacing; target.formationColumns = from.formationColumns; target.formationDepthScale = from.formationDepthScale; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
         // Both halves continue the same queued plan independently. Keep the local
         // epoch and move only the selected members' execution projections.
@@ -1098,6 +1102,7 @@ public final class Squads {
             double centerDistance = Math.hypot(a.cx - b.cx, a.cz - b.cz);
             double yawDelta = Math.abs(((a.yaw - b.yaw + 540.0) % 360.0) - 180.0);
             if (a.formation != b.formation || Math.abs(a.formationSpacing - b.formationSpacing) > 0.05D
+                    || Math.abs(a.formationRankSpacing - b.formationRankSpacing) > 0.05D
                     || a.formationColumns != b.formationColumns
                     || Math.abs(a.formationDepthScale - b.formationDepthScale) > 0.05D
                     || centerDistance > 4.0 || yawDelta > 15.0) return false;
@@ -1118,7 +1123,7 @@ public final class Squads {
             a.advanceOrderGeneration();
         }
         if (!a.formationLocked && b.formationLocked) {
-            a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationColumns = b.formationColumns; a.formationDepthScale = b.formationDepthScale; a.formationLocked = true;
+            a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationRankSpacing = b.formationRankSpacing; a.formationColumns = b.formationColumns; a.formationDepthScale = b.formationDepthScale; a.formationLocked = true;
             a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
         } else if (a.formationLocked && b.formationLocked) {
             double total = Math.max(1, oldASize + movingMembers.size());
@@ -1381,6 +1386,7 @@ public final class Squads {
                     .append(",\"realm\":").append(jsonString(s.realm))
                     .append(",\"formation\":").append(jsonString(s.formation.name()))
                      .append(",\"formationSpacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
+                    .append(",\"formationRankSpacing\":").append(Double.isFinite(s.formationRankSpacing) ? Math.max(0.5D, Math.min(8.0D, s.formationRankSpacing)) : 1.7D)
                     .append(",\"formationColumns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
                     .append(",\"formationDepthScale\":").append(Double.isFinite(s.formationDepthScale) ? Math.max(0.5D, Math.min(3.0D, s.formationDepthScale)) : 1.0D)
                     .append(",\"formationLocked\":").append(s.formationLocked)
@@ -1503,6 +1509,9 @@ public final class Squads {
             s.formationLocked = Boolean.TRUE.equals(e.get("formationLocked"));
             if (e.get("formationSpacing") instanceof Number spacing && Double.isFinite(spacing.doubleValue()))
                 s.formationSpacing = Math.max(1.35D, Math.min(2.15D, spacing.doubleValue()));
+            if (e.get("formationRankSpacing") instanceof Number rankSpacing && Double.isFinite(rankSpacing.doubleValue()))
+                s.formationRankSpacing = Math.max(0.5D, Math.min(8.0D, rankSpacing.doubleValue()));
+            else s.formationRankSpacing = s.formationSpacing;
             if (e.get("formationColumns") instanceof Number columns)
                 s.formationColumns = Math.max(0, Math.min(MAX_SIZE, columns.intValue()));
             if (e.get("formationDepthScale") instanceof Number depth && Double.isFinite(depth.doubleValue()))

@@ -365,8 +365,8 @@ final class TroopController {
                             double[] canonical = w;
                             if (canonical == null && confirmedStuck) {
                                 List<double[]> desiredSlots = Formations.place(
-                                        Formations.slots(s.formation, Math.max(1, s.formationSlots.size()),
-                                                spacing(s), s.formationColumns), o.x(), o.z(), yaw);
+                                        Formations.slotsWithSpacing(s.formation, Math.max(1, s.formationSlots.size()),
+                                                spacing(s), s.formationRankSpacing, s.formationColumns, s.formationDepthScale), o.x(), o.z(), yaw);
                                 if (slot < desiredSlots.size()) canonical = desiredSlots.get(slot);
                             }
                             if (canonical != null && (w != null || confirmedStuck
@@ -791,7 +791,7 @@ final class TroopController {
 
     private record FormationPlanKey(net.minecraft.world.level.LevelReader level, String squadId,
                                     long rosterRevision, long centerX, long centerZ, long yaw,
-                                    int type, long spacing, int columns, int slotCount) {}
+                                    int type, long spacing, long rankSpacing, long depthScale, int columns, int slotCount) {}
     private record CachedFormationPlan(List<double[]> positions, Set<Long> dependencyChunks) {}
 
     /** Bounded server-thread LRU: geometry and terrain resolution are shared by all order paths. */
@@ -829,12 +829,14 @@ final class TroopController {
         FormationPlanKey key = new FormationPlanKey(level, squad.id,
                 squad.formationRevision(), Double.doubleToLongBits(cx), Double.doubleToLongBits(cz),
                 Double.doubleToLongBits(yaw), squad.formation.ordinal(),
-                Double.doubleToLongBits(formationSpacing), squad.formationColumns, slotCount);
+                Double.doubleToLongBits(formationSpacing), Double.doubleToLongBits(squad.formationRankSpacing),
+                Double.doubleToLongBits(squad.formationDepthScale), squad.formationColumns, slotCount);
         CachedFormationPlan cached = FORMATION_PLANS.get(key);
         if (cached != null && dependenciesLoaded(level, cached.dependencyChunks())) return cached.positions();
 
         List<double[]> desired = Formations.place(
-                Formations.slots(squad.formation, slotCount, formationSpacing, squad.formationColumns),
+                Formations.slotsWithSpacing(squad.formation, slotCount, formationSpacing, squad.formationRankSpacing,
+                        squad.formationColumns, squad.formationDepthScale),
                 cx, cz, yaw);
         List<double[]> resolved = new ArrayList<>(java.util.Collections.nCopies(desired.size(), null));
         List<double[]> reserved = new ArrayList<>();
