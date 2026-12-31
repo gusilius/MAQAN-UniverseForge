@@ -156,6 +156,8 @@ public final class Squads {
         /** Persistent distance between canonical formation slots (blocks). */
         public double formationSpacing = 1.7D;
         public int formationColumns;
+        /** Longitudinal scale of the explicitly deployed formation footprint. */
+        public double formationDepthScale = 1.0D;
         /** Once explicitly formed, members keep their assigned slots while idle/holding. */
         public boolean formationLocked;
         public final Deque<Order> queue = new ArrayDeque<>();
@@ -508,6 +510,7 @@ public final class Squads {
             garrison.formation = source.formation;
             garrison.formationSpacing = source.formationSpacing;
             garrison.formationColumns = source.formationColumns;
+            garrison.formationDepthScale = source.formationDepthScale;
             garrison.formationLocked = source.formationLocked;
             garrison.stance = source.stance;
             garrison.morale = source.morale;
@@ -1374,6 +1377,7 @@ public final class Squads {
                     .append(",\"formation\":").append(jsonString(s.formation.name()))
                      .append(",\"formationSpacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"formationColumns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
+                    .append(",\"formationDepthScale\":").append(Double.isFinite(s.formationDepthScale) ? Math.max(0.5D, Math.min(3.0D, s.formationDepthScale)) : 1.0D)
                     .append(",\"formationLocked\":").append(s.formationLocked)
                     .append(",\"formationSlots\":[");
             boolean firstSlot = true;
@@ -1496,6 +1500,8 @@ public final class Squads {
                 s.formationSpacing = Math.max(1.35D, Math.min(2.15D, spacing.doubleValue()));
             if (e.get("formationColumns") instanceof Number columns)
                 s.formationColumns = Math.max(0, Math.min(MAX_SIZE, columns.intValue()));
+            if (e.get("formationDepthScale") instanceof Number depth && Double.isFinite(depth.doubleValue()))
+                s.formationDepthScale = Math.max(0.5D, Math.min(3.0D, depth.doubleValue()));
             if (e.get("formationSlots") instanceof List<?> slotEntries) {
                 Set<Integer> usedSlots = new HashSet<>();
                 for (Object rawSlot : slotEntries) {
