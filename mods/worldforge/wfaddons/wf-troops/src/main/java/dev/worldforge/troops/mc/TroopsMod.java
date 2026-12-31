@@ -5307,7 +5307,7 @@ public class TroopsMod {
                 double facing = squad.yaw;
                 double spacing = 1.7D;
                 int columns = 0;
-                double depthScale = 1.0D;
+                double depthScale = squad.formationDepthScale;
                 if (o.queue()) {
                     try {
                         String[] orientation = o.target().split("\\|", -1);
@@ -5392,6 +5392,7 @@ public class TroopsMod {
                 squad.formation = formation;
                 squad.formationSpacing = spacing;
                 squad.formationColumns = columns;
+                squad.formationDepthScale = depthScale;
                 squad.formationLocked = true;
                 squad.yaw = net.minecraft.util.Mth.wrapDegrees((float) facing);
                 squad.cx = cx;
@@ -5638,6 +5639,7 @@ public class TroopsMod {
                         battleGroup.formation = formation.type;
                         battleGroup.formationSpacing = formation.spacing;
                         battleGroup.formationColumns = formation.columns;
+                        battleGroup.formationDepthScale = formation.depthScale;
                         battleGroup.formationLocked = true;
                         battleGroup.yaw = formation.yaw;
                         battleGroup.cx = formation.centerX;
