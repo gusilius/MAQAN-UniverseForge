@@ -4223,7 +4223,7 @@ public final class CommandScreen extends Screen {
             g.fill(left, top, left + 380, top + 3, 0xFFE0B86F);
             g.renderOutline(left, top, 380, 334, 0xFF8D7751);
             g.drawString(font, "НАСТРОЙКА ГОРЯЧИХ КЛАВИШ", left + 12, top + 10, 0xFFFFD995);
-            g.drawString(font, "Выберите действие, затем нажмите новую клавишу", left + 12, top + 22, 0xFFB6C3D0);
+            g.drawString(font, "Выберите действие, затем нажмите клавишу или сочетание Ctrl/Shift/Alt", left + 12, top + 22, 0xFFB6C3D0);
             for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) {
                 int y = top + 34 + i * 22;
                 boolean selected = i == hotkeyCaptureIndex;
@@ -5181,8 +5181,10 @@ public final class CommandScreen extends Screen {
                 for (String id : COMMAND_HOTKEY_IDS) {
                     String raw = p.getProperty(id);
                     if (raw == null) continue;
-                    int key = Integer.parseInt(raw);
-                    if (key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST) COMMAND_HOTKEYS.put(id, key);
+                    int stored = Integer.parseInt(raw);
+                    int key = stored & 0xFFFF;
+                    int modifierMask = (stored >>> 16) & 0x7;
+                    if (key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && modifierMask <= 7) COMMAND_HOTKEYS.put(id, stored);
                 }
             }
         } catch (Exception ignored) { }
@@ -5198,15 +5200,31 @@ public final class CommandScreen extends Screen {
         } catch (Exception ignored) { }
     }
 
-    private static boolean commandHotkey(String id, int key) { loadCommandHotkeys(); return COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN) == key; }
+    private static int commandModifierMask() {
+        long window = Minecraft.getInstance().getWindow().getWindow();
+        int mask = 0;
+        if (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS) mask |= 1;
+        if (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS) mask |= 2;
+        if (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_ALT) == GLFW.GLFW_PRESS) mask |= 4;
+        return mask;
+    }
+    private static int packCommandHotkey(int key, int modifierMask) { return (modifierMask << 16) | (key & 0xFFFF); }
+    private static boolean commandHotkey(String id, int key) {
+        loadCommandHotkeys();
+        int binding = COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN);
+        return (binding & 0xFFFF) == key && ((binding >>> 16) & 0x7) == commandModifierMask();
+    }
     private static String commandHotkeyName(String id) {
         loadCommandHotkeys();
-        int key = COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN);
+        int binding = COMMAND_HOTKEYS.getOrDefault(id, GLFW.GLFW_KEY_UNKNOWN);
+        int key = binding & 0xFFFF, mask = (binding >>> 16) & 0x7;
         String name = key == GLFW.GLFW_KEY_UNKNOWN ? "—" : GLFW.glfwGetKeyName(key, 0);
-        return name == null || name.isBlank() ? (key == GLFW.GLFW_KEY_UNKNOWN ? "—" : "KEY " + key) : name.toUpperCase(java.util.Locale.ROOT);
+        String keyName = name == null || name.isBlank() ? (key == GLFW.GLFW_KEY_UNKNOWN ? "—" : "KEY " + key) : name.toUpperCase(java.util.Locale.ROOT);
+        String prefix = ((mask & 2) != 0 ? "CTRL+" : "") + ((mask & 1) != 0 ? "SHIFT+" : "") + ((mask & 4) != 0 ? "ALT+" : "");
+        return prefix + keyName;
     }
     private void hotkeyCaptureMessage() {
-        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Настройка клавиш: " + COMMAND_HOTKEY_LABELS[hotkeyCaptureIndex] + " · ←/→ выбор · нажмите новую клавишу · Backspace — стандартная · Esc — выход"), true);
+        if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Настройка клавиш: " + COMMAND_HOTKEY_LABELS[hotkeyCaptureIndex] + " · ←/→ выбор · нажмите сочетание Ctrl/Shift/Alt · Backspace — стандартная · Esc — выход"), true);
     }
     @Override
     public boolean keyPressed(int key, int scan, int mods) {
@@ -5216,10 +5234,17 @@ public final class CommandScreen extends Screen {
             if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) { hotkeyCaptureIndex = Math.floorMod(hotkeyCaptureIndex + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), COMMAND_HOTKEY_IDS.length); hotkeyCaptureArmed = false; return true; }
             if (key == GLFW.GLFW_KEY_BACKSPACE) { COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], COMMAND_HOTKEY_DEFAULTS[hotkeyCaptureIndex]); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true; }
             if (hotkeyCaptureArmed && key > GLFW.GLFW_KEY_UNKNOWN && key <= GLFW.GLFW_KEY_LAST && key != GLFW.GLFW_KEY_LEFT_SHIFT && key != GLFW.GLFW_KEY_RIGHT_SHIFT && key != GLFW.GLFW_KEY_LEFT_CONTROL && key != GLFW.GLFW_KEY_RIGHT_CONTROL && key != GLFW.GLFW_KEY_LEFT_ALT && key != GLFW.GLFW_KEY_RIGHT_ALT) {
+                int modifierMask = ((mods & GLFW.GLFW_MOD_SHIFT) != 0 ? 1 : 0)
+                        | ((mods & GLFW.GLFW_MOD_CONTROL) != 0 ? 2 : 0)
+                        | ((mods & GLFW.GLFW_MOD_ALT) != 0 ? 4 : 0);
+                int packed = packCommandHotkey(key, modifierMask);
                 boolean conflict = false;
-                for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) if (i != hotkeyCaptureIndex && COMMAND_HOTKEYS.getOrDefault(COMMAND_HOTKEY_IDS[i], COMMAND_HOTKEY_DEFAULTS[i]) == key) { conflict = true; break; }
-                if (conflict) { if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Эта клавиша уже назначена другой команде"), true); return true; }
-                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], key); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true;
+                for (int i = 0; i < COMMAND_HOTKEY_IDS.length; i++) {
+                    int existing = COMMAND_HOTKEYS.getOrDefault(COMMAND_HOTKEY_IDS[i], COMMAND_HOTKEY_DEFAULTS[i]);
+                    if (i != hotkeyCaptureIndex && (existing & 0xFFFF) == key && ((existing >>> 16) & 0x7) == modifierMask) { conflict = true; break; }
+                }
+                if (conflict) { if (minecraft.player != null) minecraft.player.displayClientMessage(Component.literal("Это сочетание уже назначено другой команде"), true); return true; }
+                COMMAND_HOTKEYS.put(COMMAND_HOTKEY_IDS[hotkeyCaptureIndex], packed); saveCommandHotkeys(); hotkeyCaptureArmed = false; return true;
             }
             return true;
         }
