@@ -5184,7 +5184,6 @@ public final class CommandScreen extends Screen {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_F10) { hotkeyCaptureOpen = true; hotkeyCaptureIndex = 0; hotkeyCaptureMessage(); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_R) { ghostRotation = (ghostRotation + 1) & 3; requestBuilds(); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_Z) { ghostHeight = Math.max(-64, ghostHeight - 1); return true; }
         if (picked != null && key == GLFW.GLFW_KEY_X) { ghostHeight = Math.min(64, ghostHeight + 1); return true; }
