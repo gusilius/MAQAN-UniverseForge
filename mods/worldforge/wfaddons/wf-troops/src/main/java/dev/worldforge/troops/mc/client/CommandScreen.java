@@ -2691,12 +2691,12 @@ public final class CommandScreen extends Screen {
             case "Рабочие" -> " · выбрать рабочих";
             case "СТОП" -> " · " + commandHotkeyName("stop") + " — остановить выбранные подразделения";
             case "Удерживать" -> " · " + commandHotkeyName("hold") + " / J — удерживать текущую позицию";
-            case "Сменить строй", "Следующий строй" -> " · C — сменить строй; Q / E — повернуть на 15°";
+            case "Строй", "Сменить строй", "Следующий строй" -> " · C — сменить строй; Q / E — повернуть на 15°";
             case "Патруль" -> " · " + commandHotkeyName("patrol") + " — задать точку патруля; Shift — добавить приказ в очередь";
             case "Атака", "Атаковать" -> " · " + commandHotkeyName("attack_move") + " — атака с продвижением к точке под курсором";
             case "Отступить" -> " · " + commandHotkeyName("retreat") + " — отступление выбранных подразделений";
             case "Стойка" -> " · " + commandHotkeyName("stance") + " — сменить боевую стойку";
-            case "Строй", "Сменить строй", "Следующий строй" -> " · " + commandHotkeyName("formation") + " — сменить построение";
+
             case "Создать отряд", "Отделить в отряд" -> " · " + commandHotkeyName("create_squad") + " — создать постоянный отряд";
             case "Командир: приказ" -> " · " + commandHotkeyName("appoint_leader") + " — назначить командира";
             case "Фокус", "Центрировать" -> " · " + commandHotkeyName("focus_selection") + " — центрировать камеру на выделении";
