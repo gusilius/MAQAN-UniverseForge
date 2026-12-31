@@ -723,6 +723,8 @@ public final class CommandScreen extends Screen {
     private List<String> lastDraggedFrontIds = List.of();
     private double lastDraggedFrontYaw;
     private boolean formationEdgeDrag, formationEdgeDragMoved;
+    private boolean formationDepthDrag, formationDepthDragMoved;
+    private double formationDepthMouseX, formationDepthMouseY;
     private boolean formationEdgeMoveLeft;
     private double formationEdgeMouseX, formationEdgeMouseY;
     private Vec3 formationEdgeDragPoint;
@@ -4418,6 +4420,7 @@ public final class CommandScreen extends Screen {
 
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
         if (button == 0) {
+            if (beginFormationDepthDrag(x, y)) return true;
             if (beginFormationEdgeDrag(x, y)) return true;
             if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
             if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
@@ -4784,6 +4787,15 @@ public final class CommandScreen extends Screen {
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
         if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
+        if (button == 0 && formationDepthDrag) {
+            formationDepthDrag = false;
+            if (formationDepthDragMoved) {
+                OrderPacket depthOrder = formationOrder(selectedFormationIds());
+                if (depthOrder != null) CommandMode.send(depthOrder);
+            }
+            formationDepthDragMoved = false;
+            return true;
+        }
         if (button == 0 && formationEdgeDrag) {
             boolean moved = formationEdgeDragMoved;
             formationEdgeDrag = false;
@@ -5218,6 +5230,11 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if(layoutEditorOpen)return true;
+        if (button == 0 && formationDepthDrag) {
+            formationDepthDragMoved |= Math.hypot(x - formationDepthMouseX, y - formationDepthMouseY) >= 4.0D;
+            if (formationDepthDragMoved) updateFormationDepthFromPointer(x, y);
+            return true;
+        }
         if (button == 0 && formationEdgeDrag) {
             formationEdgeDragMoved |= Math.hypot(x - formationEdgeMouseX, y - formationEdgeMouseY) >= 6.0D;
             Vec3 point = formationGroundAt(x, y);
@@ -6350,6 +6367,31 @@ public final class CommandScreen extends Screen {
     }
 
     /** Starts a frontage-handle drag only while the exact deployed group remains selected. */
+    private boolean beginFormationDepthDrag(double x, double y) {
+        if (!mouseOverFormationDepthHandle(x, y)) return false;
+        formationDepthDrag = true;
+        formationDepthDragMoved = false;
+        formationDepthMouseX = x;
+        formationDepthMouseY = y;
+        return true;
+    }
+
+    private void updateFormationDepthFromPointer(double x, double y) {
+        Vec3 pointer = formationGroundAt(x, y);
+        Vec3 handle = formationDepthHandleWorldPoint();
+        if (pointer == null || handle == null) return;
+        int count = Math.max(1, selectedFormationSize());
+        int columns = Math.max(1, lastDraggedColumns > 0 ? lastDraggedColumns : count);
+        int rows = (int)Math.ceil(count / (double)columns);
+        double baseDepth = Math.max(1.0D, (rows - 1) * Math.max(0.5D, lastDraggedRankSpacing));
+        double yaw = Math.toRadians(lastDraggedFrontYaw);
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw);
+        double delta = (pointer.x - handle.x) * fx + (pointer.z - handle.z) * fz;
+        lastDraggedDepthScale = net.minecraft.util.Mth.clamp(
+                lastDraggedDepthScale + delta / baseDepth, 0.5D, 3.0D);
+        lastDraggedDepthScale = Math.round(lastDraggedDepthScale * 100.0D) / 100.0D;
+    }
+
     private boolean beginFormationEdgeDrag(double x, double y) {
         restoreSelectedFormationFront();
         if (lastDraggedFrontLeft == null || lastDraggedFrontRight == null
