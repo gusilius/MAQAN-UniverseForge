@@ -6519,19 +6519,66 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    /** Hovering any member previews one shared squad contour and aggregate headcount. */
+    /** Hovering a member shows one collective contour and one live headcount for the group. */
     private void drawHoveredSquadContour(GuiGraphics g, int w, int h,
                                          net.minecraft.world.phys.HitResult cursorHit) {
         if (!(cursorHit instanceof net.minecraft.world.phys.EntityHitResult entityHit)
                 || !(entityHit.getEntity() instanceof LivingEntity living) || !living.isAlive()) return;
         String hoveredId = living.getUUID().toString();
+
+        Set<String> selected = new LinkedHashSet<>(CommandMode.selected());
+        if (selected.contains(hoveredId)) {
+            if (selected.size() > 1) {
+                drawSquadContour(g, w, h, "__temporary_selection__", selected);
+                drawSquadCountBadge(g, w, h, selected);
+                return;
+            }
+            SquadCard selectedCard = persistentSquadCards.stream()
+                    .filter(value -> !value.temporary() && value.members().contains(hoveredId))
+                    .findFirst().orElse(null);
+            if (selectedCard != null) {
+                Set<String> members = new LinkedHashSet<>(selectedCard.members());
+                drawSquadCountBadge(g, w, h, members);
+                return;
+            }
+            drawSquadCountBadge(g, w, h, selected);
+            return;
+        }
+
         SquadCard card = persistentSquadCards.stream()
                 .filter(value -> !value.temporary() && value.members().contains(hoveredId))
                 .findFirst().orElse(null);
         if (card == null) return;
-        if (card.id().equals(selectedPersistentSquadId)
-                && new LinkedHashSet<>(card.members()).equals(new LinkedHashSet<>(selectedFormationIds()))) return;
-        drawSquadContour(g, w, h, card.id(), new HashSet<>(card.members()));
+        Set<String> members = new LinkedHashSet<>(card.members());
+        drawSquadContour(g, w, h, card.id(), members);
+        drawSquadCountBadge(g, w, h, members);
+    }
+
+    /** A single count badge is anchored to the live centroid of the whole group. */
+    private void drawSquadCountBadge(GuiGraphics g, int w, int h, Set<String> memberIds) {
+        if (minecraft == null || minecraft.level == null || memberIds == null || memberIds.isEmpty()) return;
+        double x = 0.0D, y = 0.0D, z = 0.0D;
+        int count = 0;
+        for (net.minecraft.world.entity.Entity entity : minecraft.level.entitiesForRendering()) {
+            if (entity instanceof LivingEntity living && living.isAlive()
+                    && memberIds.contains(entity.getUUID().toString())) {
+                x += living.getX();
+                y += living.getY() + living.getBbHeight() + 0.35D;
+                z += living.getZ();
+                count++;
+            }
+        }
+        if (count == 0) return;
+        double[] point = projectWorld(x / count - CommandMode.cam.x, y / count - CommandMode.cam.y,
+                z / count - CommandMode.cam.z, w, h);
+        if (point[2] <= 0.0D) return;
+        String label = Integer.toString(count);
+        int tw = font.width(label), bw = Math.max(22, tw + 12);
+        int bx = net.minecraft.util.Mth.clamp((int)Math.round(point[0] - bw * 0.5D), 3, Math.max(3, w - bw - 3));
+        int by = net.minecraft.util.Mth.clamp((int)Math.round(point[1] - 19.0D), 3, Math.max(3, h - 17));
+        g.fill(bx, by, bx + bw, by + 15, 0xE5101720);
+        g.renderOutline(bx, by, bw, 15, 0xFF63D8C2);
+        g.drawString(font, label, bx + (bw - tw) / 2, by + 3, 0xFFFFFFFF, false);
     }
 
     private record SquadGroundPoint(double x, double z) {}
