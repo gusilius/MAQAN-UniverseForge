@@ -2472,6 +2472,7 @@ public final class CommandScreen extends Screen {
         // animates. No scale transform can make the visible tile disagree with its hitbox.
         drawActionIcon(g, icon, b.x, b.y, b.w, b.h);
         drawLiveCommandGlyph(g, b, icon);
+        drawDockHotkeyBadge(g, b);
         if (!enabled) {
             g.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + b.h - 1, 0x9905080D);
             g.renderOutline(b.x, b.y, b.w, b.h, 0xFF424A57);
@@ -2543,6 +2544,36 @@ public final class CommandScreen extends Screen {
             hoveredTooltipKey = "";
             hoveredTooltipSince = 0;
         }
+    }
+
+    /** Compact shortcut badge keeps discoverable commands visible without expanding the dock. */
+    private void drawDockHotkeyBadge(GuiGraphics g, Btn b) {
+        String key = dockHotkeyBadge(b.label);
+        if (key.isEmpty() || b.w < 28 || b.h < 24) return;
+        int textWidth = font.width(key);
+        int badgeWidth = Math.min(b.w - 4, textWidth + 8);
+        int x = b.x + b.w - badgeWidth - 3;
+        int y = b.y + b.h - 13;
+        g.fill(x, y, x + badgeWidth, y + 10, 0xCC101820);
+        g.renderOutline(x, y, badgeWidth, 10, 0x997F9BAA);
+        g.drawString(font, key, x + Math.max(3, (badgeWidth - textWidth) / 2), y + 1, 0xFFF4E8C8, false);
+    }
+
+    private String dockHotkeyBadge(String label) {
+        if (label.startsWith("Группа ")) return label.substring("Группа ".length()).trim();
+        if (label.startsWith("Строй: ")) return "Q/E";
+        return switch (label) {
+            case "Все войска" -> "Ctrl+A";
+            case "СТОП" -> "Z";
+            case "Удерживать" -> "X";
+            case "Патруль" -> "P";
+            case "Атака", "Атаковать" -> "A";
+            case "Отступить" -> "T";
+            case "Стойка" -> "M";
+            case "Создать отряд", "Отделить в отряд" -> "F";
+            case "Командир: приказ" -> "V";
+            default -> "";
+        };
     }
 
     private String dockHotkeyHint(String label) {
