@@ -707,6 +707,8 @@ public final class CommandScreen extends Screen {
     private int lastDraggedColumns;
     private int lastDraggedType = -1;
     private double lastDraggedSpacing = 1.7D;
+    private double formationDragDepthScale = 1.0D;
+    private double lastDraggedDepthScale = 1.0D;
     private int workMode = -1;
     private int workOverlay = 2;    private boolean workPaletteOpen;
     /** The '+' command-card slot switches between unit orders and commander abilities. */
@@ -4700,10 +4702,11 @@ public final class CommandScreen extends Screen {
                                 formationMoveDragEnd.x, formationMoveDragEnd.z) - 90.0D;
                 int type = lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation;
                 double spacing = lastDraggedSpacing > 0 ? lastDraggedSpacing : CommandMode.formationSpacing;
+                double depthScale = lastDraggedDepthScale;
                 rememberFormationYaw(selectedFormationIds(), yaw);
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(), 0,
                         formationMoveDragEnd.x, formationMoveDragEnd.z,
-                        yaw + "|" + spacing + "|" + columns, true, type));
+                        yaw + "|" + spacing + "|" + columns + "|" + depthScale, true, type));
                 if (minecraft.player != null) minecraft.player.displayClientMessage(
                         Component.literal("Перемещение строем · сохранена растянутая формация"), true);
             }
@@ -4734,10 +4737,12 @@ public final class CommandScreen extends Screen {
                 lastDraggedColumns = drag.columns();
                 lastDraggedType = CommandMode.formation;
                 lastDraggedSpacing = CommandMode.formationSpacing;
+                lastDraggedDepthScale = formationDragDepthScale;
+                int columns = lastDraggedColumns > 0 ? lastDraggedColumns : drag.columns();
                 rememberFormationYaw(selectedFormationIds(), drag.yaw());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, drag.centerX(), drag.centerZ(),
-                        drag.yaw() + "|" + CommandMode.formationSpacing + "|" + drag.columns(),
+                        drag.yaw() + "|" + CommandMode.formationSpacing + "|" + columns + "|" + formationDragDepthScale,
                         true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
                         "Построение задано · направление " + Math.round(drag.yaw()) + "°"), true);
@@ -5112,7 +5117,21 @@ public final class CommandScreen extends Screen {
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
         if (formationDrag) {
-            CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
+            int count = Math.max(1, selectedFormationSize());
+            if (hasShiftDown()) {
+                Formations.Drag current = Formations.drag(formationDragStart.x, formationDragStart.z,
+                        formationDragEnd == null ? formationDragStart.x : formationDragEnd.x,
+                        formationDragEnd == null ? formationDragStart.z : formationDragEnd.z,
+                        count, CommandMode.formationSpacing, CommandMode.RIG.yaw);
+                int base = lastDraggedColumns > 0 ? lastDraggedColumns : current.columns();
+                lastDraggedColumns = net.minecraft.util.Mth.clamp(base + (delta > 0 ? 1 : -1), 1, count);
+            } else if (hasControlDown()) {
+                formationDragDepthScale = net.minecraft.util.Mth.clamp(
+                        formationDragDepthScale + (delta > 0 ? -0.10D : 0.10D), 0.5D, 3.0D);
+                formationDragDepthScale = Math.round(formationDragDepthScale * 100.0D) / 100.0D;
+            } else {
+                CommandMode.adjustFormationSpacing(delta > 0 ? -0.10D : 0.10D);
+            }
             formationDragEnd = formationGroundAt(mx, my);
             if (formationDragEnd == null) formationDragEnd = formationDragStart;
             return true;
@@ -5988,9 +6007,13 @@ public final class CommandScreen extends Screen {
                 previewRmb ? CommandMode.formation : (lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation),
                 Formations.Type.values().length)];
         double previewSpacing = previewRmb ? CommandMode.formationSpacing : lastDraggedSpacing;
+        double previewDepthScale = previewRmb ? formationDragDepthScale : lastDraggedDepthScale;
+        if (previewRmb && lastDraggedColumns > 0) requestedColumns = lastDraggedColumns;
+        double previewCenterX = previewRmb ? (previewStart.x + end.x) * 0.5D : end.x;
+        double previewCenterZ = previewRmb ? (previewStart.z + end.z) * 0.5D : end.z;
         List<Formations.Slot> slots = Formations.slots(type, formationSize,
-                previewSpacing, requestedColumns);
-        List<double[]> desiredSlots = Formations.place(slots, end.x, end.z, yaw);
+                previewSpacing, requestedColumns, previewDepthScale);
+        List<double[]> desiredSlots = Formations.place(slots, previewCenterX, previewCenterZ, yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
         List<FormationSlotAvailability.Failure> failures = new ArrayList<>(desiredSlots.size());
         List<double[]> reservedSlots = new ArrayList<>();
