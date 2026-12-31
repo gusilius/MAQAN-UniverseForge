@@ -834,4 +834,69 @@ class SquadRosterTest {
         assertTrue(receipt.generation() < loaded.orderGeneration(),
                 "historical death receipt must retain the command generation in which death occurred");
     }
+
+    @Test
+    void mixedBattleGroupUsesItsOwnPresetAndRetainsItWhenReissued() {
+        Squads squads = new Squads();
+        Squads.Squad first = squads.create("owner", "First", java.util.List.of("a", "b"));
+        Squads.Squad second = squads.create("owner", "Second", java.util.List.of("c", "d"));
+        first.formation = Formations.Type.LINE;
+        first.formationSpacing = 1.35D;
+        first.formationRankSpacing = 2.2D;
+        first.formationColumns = 2;
+        first.formationDepthScale = 1.4D;
+        first.formationFrontSpan = 4.0D;
+        first.yaw = 80.0D;
+        second.formation = Formations.Type.WEDGE;
+        second.formationSpacing = 2.1D;
+        second.formationRankSpacing = 3.4D;
+        second.formationColumns = 4;
+        second.formationDepthScale = 2.2D;
+        second.formationFrontSpan = 12.0D;
+        second.yaw = -80.0D;
+
+        Squads.Order firstOrder = new Squads.Order(Squads.Kind.MOVE, 20, 30, "");
+        Squads.Squad group = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "b", "c", "d"), firstOrder);
+        assertNotNull(group);
+        assertTrue(group.transientSelection);
+        assertEquals(Formations.Type.BLOCK, group.formation,
+                "a new mixed group must not inherit whichever source preset was iterated first");
+        assertEquals(1.7D, group.formationSpacing, 1.0e-9D);
+        assertEquals(1.7D, group.formationRankSpacing, 1.0e-9D);
+        assertEquals(0, group.formationColumns);
+        assertEquals(1.0D, group.formationDepthScale, 1.0e-9D);
+        assertEquals(0.0D, group.formationFrontSpan, 1.0e-9D);
+        assertEquals(0.0D, group.yaw, 1.0e-8D,
+                "opposing source facings must use a stable circular-mean fallback");
+
+        group.formation = Formations.Type.LINE;
+        group.formationSpacing = 1.48D;
+        group.formationRankSpacing = 2.65D;
+        group.formationColumns = 5;
+        group.formationDepthScale = 1.85D;
+        group.formationFrontSpan = 10.5D;
+        group.formationLocked = true;
+        group.yaw = 123.0D;
+        group.cx = 42.0D;
+        group.cz = 64.0D;
+
+        Squads.Squad reissued = squads.commandBattleGroup("owner",
+                java.util.List.of("a", "b", "c", "d"),
+                new Squads.Order(Squads.Kind.GUARD, 45, 65, ""));
+        assertNotNull(reissued);
+        assertNotSame(group, reissued);
+        assertEquals(Formations.Type.LINE, reissued.formation);
+        assertEquals(1.48D, reissued.formationSpacing, 1.0e-9D);
+        assertEquals(2.65D, reissued.formationRankSpacing, 1.0e-9D);
+        assertEquals(5, reissued.formationColumns);
+        assertEquals(1.85D, reissued.formationDepthScale, 1.0e-9D);
+        assertEquals(10.5D, reissued.formationFrontSpan, 1.0e-9D);
+        assertTrue(reissued.formationLocked);
+        assertEquals(123.0D, reissued.yaw, 1.0e-9D);
+        assertEquals(42.0D, reissued.cx, 1.0e-9D);
+        assertEquals(64.0D, reissued.cz, 1.0e-9D);
+        assertEquals(java.util.List.of("a", "b"), first.members);
+        assertEquals(java.util.List.of("c", "d"), second.members);
+    }
 }
