@@ -63,6 +63,16 @@ public final class Formations {
         return slots(type, n, spacing, columns);
     }
 
+    /** Drag-deployed footprint with independently adjustable front width and rank depth. */
+    public static List<Slot> slots(Type type, int n, double spacing, int columns, double depthScale) {
+        if (!Double.isFinite(depthScale) || depthScale < 0.5D || depthScale > 3.0D)
+            throw new IllegalArgumentException("invalid formation depth scale");
+        List<Slot> out = slots(type, n, spacing, columns);
+        if (Math.abs(depthScale - 1.0D) > 1.0e-6D)
+            out.replaceAll(slot -> new Slot(slot.x(), slot.z() * depthScale));
+        return out;
+    }
+
     /** Drag-deployed rectangular footprint; columns are the width selected by the user. */
     public static List<Slot> slots(Type type, int n, double spacing, int columns) {
         List<Slot> out = new ArrayList<>();
