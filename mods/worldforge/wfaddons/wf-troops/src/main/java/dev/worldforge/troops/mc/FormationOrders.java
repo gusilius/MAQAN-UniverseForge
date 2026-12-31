@@ -34,6 +34,7 @@ final class FormationOrders {
         final Formations.Type type;
         final double spacing;
         final int columns;
+        final double depthScale;
         // One global plan for the complete selected battle group. Per-squad
         // layouts made several selected squads overlap and disagreed with the client ghost.
         private List<double[]> groupPositions;
@@ -42,7 +43,7 @@ final class FormationOrders {
         private final java.util.Map<Squads.Squad, List<Participant>> participantsBySquad = new java.util.IdentityHashMap<>();
 
         private Context(List<Participant> participants, double centerX, double centerZ,
-                        double yaw, Formations.Type type, double spacing, int columns, ServerLevel level) {
+                        double yaw, Formations.Type type, double spacing, int columns, double depthScale, ServerLevel level) {
             this.participants = List.copyOf(participants);
             this.centerX = centerX;
             this.centerZ = centerZ;
@@ -50,6 +51,7 @@ final class FormationOrders {
             this.type = type;
             this.spacing = Math.max(1.35D, Math.min(2.15D, spacing));
             this.columns = Math.max(0, Math.min(Squads.MAX_SIZE, columns));
+            this.depthScale = Math.max(0.5D, Math.min(3.0D, depthScale));
             this.level = level;
             Map<Squads.Squad, List<Participant>> grouped = new java.util.IdentityHashMap<>();
             for (int i = 0; i < this.participants.size(); i++) {
@@ -83,7 +85,7 @@ final class FormationOrders {
         List<double[]> positions(Squads.Squad squad) {
             if (groupPositions == null) {
                 List<double[]> desired = Formations.place(
-                        Formations.slots(type, participants.size(), spacing, columns),
+                        Formations.slots(type, participants.size(), spacing, columns, depthScale),
                         destinationCenter(squad)[0], destinationCenter(squad)[1], yaw);
                 List<double[]> resolved = new ArrayList<>(desired.size());
                 for (double[] point : desired)
@@ -142,6 +144,7 @@ final class FormationOrders {
         double yaw = selected.get(0).entity().getYRot();
         double spacing = 1.7D;
         int columns = 0;
+        double depthScale = 1.0D;
         boolean explicit = packet.queue();
         if (explicit) {
             try {
@@ -149,15 +152,17 @@ final class FormationOrders {
                 yaw = Double.parseDouble(orientation[0]);
                 if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
                 if (orientation.length > 2) columns = Integer.parseInt(orientation[2]);
-                if (orientation.length > 3) return null;
+                if (orientation.length > 3) depthScale = Double.parseDouble(orientation[3]);
+                if (orientation.length > 4) return null;
             } catch (RuntimeException invalid) { return null; }
         }
         if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yaw)
                 || !Double.isFinite(spacing) || spacing < 1.35D || spacing > 2.15D
+                || !Double.isFinite(depthScale) || depthScale < 0.5D || depthScale > 3.0D
                 || columns < 0 || columns > Squads.MAX_SIZE) return null;
         Context context = new Context(selected, x, z, yaw,
                 Formations.Type.values()[Math.floorMod(packet.arg(), Formations.Type.values().length)],
-                spacing, columns, player.serverLevel());
+                spacing, columns, depthScale, player.serverLevel());
         context.anchorWasExplicit = explicit;
         context.explicitX = packet.x();
         context.explicitZ = packet.z();
