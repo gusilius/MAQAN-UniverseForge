@@ -6237,6 +6237,8 @@ public final class CommandScreen extends Screen {
     private void restoreSelectedFormationFront() {
         List<String> selected = selectedFormationIds();
         if (selected.isEmpty()) return;
+        if (lastDraggedFrontLeft != null && new LinkedHashSet<>(lastDraggedFrontIds)
+                .equals(new LinkedHashSet<>(selected))) return;
         Set<String> selectedSet = new LinkedHashSet<>(selected);
         SquadCard match = persistentSquadCards.stream()
                 .filter(card -> !card.temporary() && new LinkedHashSet<>(card.members()).equals(selectedSet))
@@ -6247,10 +6249,18 @@ public final class CommandScreen extends Screen {
         double yaw = match.yaw();
         double axisX = -Math.cos(Math.toRadians(yaw));
         double axisZ = -Math.sin(Math.toRadians(yaw));
-        lastDraggedFrontLeft = new Vec3(match.centerX() - axisX * span * 0.5D, 0.0D,
-                match.centerZ() - axisZ * span * 0.5D);
-        lastDraggedFrontRight = new Vec3(match.centerX() + axisX * span * 0.5D, 0.0D,
-                match.centerZ() + axisZ * span * 0.5D);
+        double leftX = match.centerX() - axisX * span * 0.5D;
+        double leftZ = match.centerZ() - axisZ * span * 0.5D;
+        double rightX = match.centerX() + axisX * span * 0.5D;
+        double rightZ = match.centerZ() + axisZ * span * 0.5D;
+        double leftY = minecraft != null && minecraft.level != null
+                ? minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        net.minecraft.util.Mth.floor(leftX), net.minecraft.util.Mth.floor(leftZ)) : 0.0D;
+        double rightY = minecraft != null && minecraft.level != null
+                ? minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        net.minecraft.util.Mth.floor(rightX), net.minecraft.util.Mth.floor(rightZ)) : 0.0D;
+        lastDraggedFrontLeft = new Vec3(leftX, leftY, leftZ);
+        lastDraggedFrontRight = new Vec3(rightX, rightY, rightZ);
         lastDraggedFrontYaw = yaw;
         lastDraggedSpacing = match.spacing();
         lastDraggedRankSpacing = match.rankSpacing();
