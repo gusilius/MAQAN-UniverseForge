@@ -5649,7 +5649,8 @@ public class TroopsMod {
                         battleGroup.formationRankSpacing = formation.rankSpacing;
                         battleGroup.formationColumns = formation.columns;
                         battleGroup.formationDepthScale = formation.depthScale;
-                        battleGroup.formationFrontSpan = Math.max(0, formation.columns - 1) * formation.spacing;
+                        battleGroup.formationFrontSpan = formation.frontSpan > 0.0D
+                                ? formation.frontSpan : Math.max(0, formation.columns - 1) * formation.spacing;
                         battleGroup.formationLocked = true;
                         battleGroup.yaw = formation.yaw;
                         battleGroup.cx = formation.centerX;

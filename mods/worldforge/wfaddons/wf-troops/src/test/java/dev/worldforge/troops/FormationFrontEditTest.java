@@ -57,6 +57,18 @@ class FormationFrontEditTest {
     }
 
     @Test
+    void exactFrontSpanScalesOnlyLateralAxis() {
+        List<Formations.Slot> adjusted = Formations.slotsWithSpacing(
+                Formations.Type.LINE, 8, 1.7D, 2.0D, 4, 1.5D, 12.0D);
+        double minX = adjusted.stream().mapToDouble(Formations.Slot::x).min().orElseThrow();
+        double maxX = adjusted.stream().mapToDouble(Formations.Slot::x).max().orElseThrow();
+        double minZ = adjusted.stream().mapToDouble(Formations.Slot::z).min().orElseThrow();
+        double maxZ = adjusted.stream().mapToDouble(Formations.Slot::z).max().orElseThrow();
+        assertEquals(12.0D, maxX - minX, 1.0e-8D);
+        assertEquals(6.0D, maxZ - minZ, 1.0e-8D);
+    }
+
+    @Test
     void frontAndSpacingHelpersRejectInvalidInputs() {
         assertThrows(IllegalArgumentException.class,
                 () -> Formations.frontEdit(Double.NaN, 0, 1, 0, 4, 1.7D, 0));
@@ -65,5 +77,8 @@ class FormationFrontEditTest {
         assertThrows(IllegalArgumentException.class,
                 () -> Formations.slotsWithSpacing(Formations.Type.LINE, 4,
                         Double.NaN, 1.0D, 2, 1.0D));
+        assertThrows(IllegalArgumentException.class,
+                () -> Formations.slotsWithSpacing(Formations.Type.LINE, 4,
+                        1.7D, 1.7D, 2, 1.0D, Double.NaN));
     }
 }

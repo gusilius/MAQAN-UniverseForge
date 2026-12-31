@@ -6216,8 +6216,14 @@ public final class CommandScreen extends Screen {
         if (previewRmb && lastDraggedColumns > 0) requestedColumns = lastDraggedColumns;
         double previewCenterX = previewRmb ? (previewStart.x + end.x) * 0.5D : end.x;
         double previewCenterZ = previewRmb ? (previewStart.z + end.z) * 0.5D : end.z;
+        double previewFrontSpan = 0.0D;
+        if (!previewRmb && lastDraggedFrontLeft != null && lastDraggedFrontRight != null
+                && new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds())))
+            previewFrontSpan = Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
+                    lastDraggedFrontRight.z - lastDraggedFrontLeft.z);
+        else if (previewRmb) previewFrontSpan = Math.hypot(dx, dz);
         List<Formations.Slot> slots = Formations.slotsWithSpacing(type, formationSize,
-                previewSpacing, previewRankSpacing, requestedColumns, previewDepthScale);
+                previewSpacing, previewRankSpacing, requestedColumns, previewDepthScale, previewFrontSpan);
         List<double[]> desiredSlots = Formations.place(slots, previewCenterX, previewCenterZ, yaw);
         List<double[]> worldSlots = new ArrayList<>(desiredSlots.size());
         List<FormationSlotAvailability.Failure> failures = new ArrayList<>(desiredSlots.size());

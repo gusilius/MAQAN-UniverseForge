@@ -92,6 +92,26 @@ public final class Formations {
         return List.copyOf(scaled);
     }
 
+    /** Same topology with an independently editable, exact front-line span. */
+    public static List<Slot> slotsWithSpacing(Type type, int participants,
+                                               double lateralSpacing, double rankSpacing,
+                                               int columns, double depthScale, double frontSpan) {
+        if (!Double.isFinite(frontSpan) || frontSpan < 0.0D || frontSpan > 512.0D)
+            throw new IllegalArgumentException("invalid formation front span");
+        List<Slot> base = slotsWithSpacing(type, participants, lateralSpacing, rankSpacing, columns, depthScale);
+        if (frontSpan <= 0.0D || base.size() < 2) return base;
+        double minX = base.stream().mapToDouble(Slot::x).min().orElse(0.0D);
+        double maxX = base.stream().mapToDouble(Slot::x).max().orElse(0.0D);
+        double currentSpan = maxX - minX;
+        if (currentSpan <= 1.0e-8D) return base;
+        double centerX = (minX + maxX) * 0.5D;
+        double scale = frontSpan / currentSpan;
+        List<Slot> adjusted = new ArrayList<>(base.size());
+        for (Slot slot : base)
+            adjusted.add(new Slot(centerX + (slot.x() - centerX) * scale, slot.z()));
+        return List.copyOf(adjusted);
+    }
+
     public static Drag drag(double startX, double startZ, double endX, double endZ,
                             int participants, double spacing, double fallbackYaw) {
         if (participants <= 0 || !Double.isFinite(startX) || !Double.isFinite(startZ)
