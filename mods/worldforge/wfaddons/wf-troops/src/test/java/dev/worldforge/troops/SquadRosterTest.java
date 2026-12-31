@@ -963,10 +963,10 @@ class SquadRosterTest {
         // The source's durable snapshot is the authoritative fixture; it contains the
         // canonical roster plus the temporary layout, but not a persistent overlay squad.
         restored.fromJson(original.toJson());
-        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection).count());
+        assertEquals(0, restored.allIncludingTransient().stream().filter(group -> group.transientSelection).count());
         assertEquals(0, restored.restorePendingTransientGroups(member ->
                 member.kind() == Squads.MemberKind.TROOP ? troopId : ""));
-        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection).count());
+        assertEquals(0, restored.allIncludingTransient().stream().filter(group -> group.transientSelection).count());
     }
 
     @Test
@@ -995,7 +995,7 @@ class SquadRosterTest {
         java.util.Map<Squads.MemberRef, String> physical = java.util.Map.of(character, characterEntityId);
         assertEquals(1, restored.restorePendingTransientGroups(member ->
                 member.kind() == Squads.MemberKind.TROOP ? troopId : physical.getOrDefault(member, "")));
-        java.util.List<Squads.Squad> groups = restored.all().stream()
+        java.util.List<Squads.Squad> groups = restored.allIncludingTransient().stream()
                 .filter(group -> group.transientSelection).toList();
         assertEquals(1, groups.size());
         Squads.Squad group = groups.get(0);
@@ -1008,7 +1008,7 @@ class SquadRosterTest {
         assertEquals(37.0D, group.yaw, 1.0e-9D);
         assertEquals(3, group.formationSlots.get("TROOP:" + troopId));
         assertEquals(7, group.formationSlots.get("CHARACTER:" + characterId));
-        assertEquals(1, restored.all().stream().filter(groupEntry -> !groupEntry.transientSelection).count());
+        assertEquals(1, restored.allIncludingTransient().stream().filter(groupEntry -> !groupEntry.transientSelection).count());
         assertEquals(canonicalRosterSize(restored, "owner"), 2);
     }
 
@@ -1035,7 +1035,7 @@ class SquadRosterTest {
                 member.kind() == Squads.MemberKind.TROOP ? troopId : characterEntityId;
         assertEquals(1, restored.restorePendingTransientGroups(resolver));
         assertEquals(0, restored.restorePendingTransientGroups(resolver));
-        assertEquals(1, restored.all().stream().filter(group -> group.transientSelection
+        assertEquals(1, restored.allIncludingTransient().stream().filter(group -> group.transientSelection
                 && !group.finishedTransient).count());
     }
 
@@ -1053,9 +1053,9 @@ class SquadRosterTest {
         Squads restored = new Squads();
         restored.fromJson(source.toJson());
         assertEquals(0, restored.restorePendingTransientGroups(member -> troopId));
-        assertEquals(0, restored.all().stream().filter(group -> group.transientSelection
+        assertEquals(0, restored.allIncludingTransient().stream().filter(group -> group.transientSelection
                 && !group.finishedTransient).count());
-        assertEquals(1, restored.all().stream().filter(group -> !group.transientSelection).count());
+        assertEquals(1, restored.allIncludingTransient().stream().filter(group -> !group.transientSelection).count());
     }
 
     @Test
@@ -1063,8 +1063,8 @@ class SquadRosterTest {
         Squads squads = new Squads();
         Squads.MemberRef first = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-a");
         Squads.MemberRef second = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-b");
-        Squads.Squad a = squads.createMixed("owner", "A", java.util.List.of(), java.util.List.of(first));
-        Squads.Squad b = squads.createMixed("owner", "B", java.util.List.of(), java.util.List.of(second));
+        Squads.Squad a = squads.createMixed("owner", "A", java.util.List.of("troop-a", "troop-a2"), java.util.List.of(first));
+        Squads.Squad b = squads.createMixed("owner", "B", java.util.List.of("troop-b", "troop-b2"), java.util.List.of(second));
         String physical = "00000000-0000-0000-0000-000000000501";
         assertTrue(squads.bindRecipient(first, physical));
         assertFalse(squads.bindRecipient(second, physical));
