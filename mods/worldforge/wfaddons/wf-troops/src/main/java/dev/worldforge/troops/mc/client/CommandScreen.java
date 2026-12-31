@@ -6481,7 +6481,7 @@ public final class CommandScreen extends Screen {
         }
     }
 
-    private static boolean isExactFormationSlot(double[] resolved, double[] desired) {}
+    private static boolean isExactFormationSlot(double[] resolved, double[] desired) {
         return resolved != null && desired != null
                 && Math.abs(resolved[0] - (Math.floor(desired[0]) + 0.5D)) < 1.0e-6D
                 && Math.abs(resolved[1] - (Math.floor(desired[1]) + 0.5D)) < 1.0e-6D;
