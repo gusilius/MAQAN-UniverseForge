@@ -5286,11 +5286,11 @@ public final class CommandScreen extends Screen {
             if (formationDragEnd == null) formationDragEnd = formationDragStart;
             return true;
         }
+        if (!overPanel(x, y) && mouseOverFormationDepthHandle(x, y)) {
+            adjustSelectedDepthScale(delta > 0 ? -0.10D : 0.10D);
+            return true;
+        }
         if (formationCommandPage && !overPanel(x, y) && !selectedFormationIds().isEmpty()) {
-            if (mouseOverFormationDepthHandle(x, y)) {
-                adjustSelectedDepthScale(delta > 0 ? -0.10D : 0.10D);
-                return true;
-            }
             double step = delta > 0 ? -0.10D : 0.10D;
             if (hasShiftDown()) adjustSelectedFormationColumns(delta > 0 ? 1 : -1);
             else if (hasControlDown()) adjustSelectedDepthScale(step);
