@@ -725,6 +725,8 @@ public final class CommandScreen extends Screen {
     private boolean formationEdgeDrag, formationEdgeDragMoved;
     private boolean formationDepthDrag, formationDepthDragMoved;
     private double formationDepthMouseX, formationDepthMouseY;
+    private double formationDepthStartScale = 1.0D;
+    private Vec3 formationDepthStartPoint;
     private boolean formationEdgeMoveLeft;
     private double formationEdgeMouseX, formationEdgeMouseY;
     private Vec3 formationEdgeDragPoint;
@@ -4789,6 +4791,7 @@ public final class CommandScreen extends Screen {
         if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
         if (button == 0 && formationDepthDrag) {
             formationDepthDrag = false;
+            formationDepthStartPoint = null;
             if (formationDepthDragMoved) {
                 OrderPacket depthOrder = formationOrder(selectedFormationIds());
                 if (depthOrder != null) CommandMode.send(depthOrder);
@@ -6373,12 +6376,14 @@ public final class CommandScreen extends Screen {
         formationDepthDragMoved = false;
         formationDepthMouseX = x;
         formationDepthMouseY = y;
-        return true;
+        formationDepthStartScale = lastDraggedDepthScale;
+        formationDepthStartPoint = formationDepthHandleWorldPoint();
+        return formationDepthStartPoint != null;
     }
 
     private void updateFormationDepthFromPointer(double x, double y) {
         Vec3 pointer = formationGroundAt(x, y);
-        Vec3 handle = formationDepthHandleWorldPoint();
+        Vec3 handle = formationDepthStartPoint;
         if (pointer == null || handle == null) return;
         int count = Math.max(1, selectedFormationSize());
         int columns = Math.max(1, lastDraggedColumns > 0 ? lastDraggedColumns : count);
@@ -6388,7 +6393,7 @@ public final class CommandScreen extends Screen {
         double fx = -Math.sin(yaw), fz = Math.cos(yaw);
         double delta = (pointer.x - handle.x) * fx + (pointer.z - handle.z) * fz;
         lastDraggedDepthScale = net.minecraft.util.Mth.clamp(
-                lastDraggedDepthScale + delta / baseDepth, 0.5D, 3.0D);
+                formationDepthStartScale + delta / baseDepth, 0.5D, 3.0D);
         lastDraggedDepthScale = Math.round(lastDraggedDepthScale * 100.0D) / 100.0D;
     }
 
