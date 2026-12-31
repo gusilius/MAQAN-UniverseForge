@@ -899,14 +899,12 @@ public class TroopsMod {
             for (Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob) || mob.isRemoved() || !mob.isAlive()) continue;
                 if (mob instanceof TroopEntity) continue;
-                if (ExternalMobController.isAdopted(mob)) {
-                    Squads.MemberRef external = ExternalMobController.memberRefForRoster(mob);
-                    if (external != null) {
-                        Squads.Squad canonical = SQUADS.memberSquadOf(external);
-                        if (canonical != null && canonical.owner.equals(mob.getPersistentData()
-                                .getCompound("wf_army_member").getString("owner")))
-                            SQUADS.bindRecipient(external, mob.getUUID().toString());
-                    }
+                Squads.MemberRef external = ExternalMobController.memberRefForRoster(mob);
+                if (external != null) {
+                    Squads.Squad canonical = SQUADS.memberSquadOf(external);
+                    if (canonical != null && canonical.owner.equals(mob.getPersistentData()
+                            .getCompound("wf_army_member").getString("owner")))
+                        SQUADS.bindRecipient(external, mob.getUUID().toString());
                 }
                 if (ModList.get().isLoaded("wf_people")) {
                     Squads.MemberRef character = NpcBodyOrders.memberRefForRoster(mob);
