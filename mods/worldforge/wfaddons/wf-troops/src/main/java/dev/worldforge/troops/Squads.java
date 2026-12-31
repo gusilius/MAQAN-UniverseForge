@@ -197,6 +197,12 @@ public final class Squads {
     private final Map<String, Squad> squads = new LinkedHashMap<>();
     private final Map<String, String> transientByMember = new HashMap<>();
     private final Map<MemberRef, String> transientByRosterMember = new HashMap<>();
+    /** Formation-only checkpoints for temporary groups; never become canonical squads. */
+    private final Map<String, SavedTransientLayout> savedTransientLayouts = new LinkedHashMap<>();
+    private record SavedTransientLayout(String owner, List<MemberRef> roster, Formations.Type formation,
+                                        double spacing, double rankSpacing, int columns, double depthScale,
+                                        double frontSpan, boolean locked, Stance stance, String realm,
+                                        double cx, double cz, double yaw, Map<String, Integer> slots) {}
     /** Source squads fully leased by explicit multi-squad battle-group commands. */
     private final Map<String, String> transientBySourceSquad = new HashMap<>();
     private int counter = 1;
@@ -910,6 +916,9 @@ public final class Squads {
                         && owner.equals(candidate.owner) && candidate.roster.containsAll(selected))
                 .min(Comparator.comparingInt(candidate -> candidate.roster.size()))
                 .orElse(null);
+        SavedTransientLayout savedLayout = priorOverlay == null ? savedTransientLayouts.values().stream()
+                .filter(layout -> owner.equals(layout.owner()) && layout.roster().containsAll(selected))
+                .min(Comparator.comparingInt(layout -> layout.roster().size())).orElse(null) : null;
 
         for (MemberRef member : selected) {
             if (member.kind() == MemberKind.TROOP) {
@@ -970,6 +979,23 @@ public final class Squads {
                 double[] deployment = priorOverlay.deploymentSlots.get(formationSlotKey(member));
                 if (deployment != null) overlay.deploymentSlots.put(formationSlotKey(member), deployment.clone());
             }
+        } else if (savedLayout != null) {
+            overlay.formation = savedLayout.formation();
+            overlay.formationSpacing = savedLayout.spacing();
+            overlay.formationRankSpacing = savedLayout.rankSpacing();
+            overlay.formationColumns = savedLayout.columns();
+            overlay.formationDepthScale = savedLayout.depthScale();
+            overlay.formationFrontSpan = savedLayout.frontSpan();
+            overlay.formationLocked = savedLayout.locked();
+            overlay.stance = savedLayout.stance();
+            overlay.realm = savedLayout.realm();
+            overlay.cx = savedLayout.cx(); overlay.cz = savedLayout.cz(); overlay.yaw = savedLayout.yaw();
+            for (MemberRef member : selected) {
+                String key = formationSlotKey(member);
+                Integer slot = savedLayout.slots().get(key);
+                if (slot != null) overlay.formationSlots.put(key, slot);
+            }
+            savedTransientLayouts.remove(transientLayoutKey(savedLayout.owner(), savedLayout.roster()));
         }
         Map<Squad, Map<MemberRef, Integer>> sourceSlotMaps = new IdentityHashMap<>();
         boolean[] reservedSlots = new boolean[MAX_SIZE];
@@ -1448,7 +1474,7 @@ public final class Squads {
 
     // ---- сохранение ----
     public String toJson() {
-        StringBuilder b = new StringBuilder("{\"v\":\"wf-squads/2\",\"counter\":")
+        StringBuilder b = new StringBuilder("{\"v\":\"wf-squads/3\",\"counter\":")
                 .append(Math.max(1, counter)).append(",\"squads\":[");
         boolean first = true;
         for (Squad s : squads.values()) {
@@ -1550,13 +1576,71 @@ public final class Squads {
             }
             b.append("]}");
         }
+        b.append("],\"transientLayouts\":[");
+        Map<String, SavedTransientLayout> layouts = new LinkedHashMap<>(savedTransientLayouts);
+        for (Squad squad : squads.values()) {
+            if (squad == null || !squad.transientSelection || squad.finishedTransient) continue;
+            List<MemberRef> persistentRoster = squad.roster.stream()
+                    .filter(member -> member.kind() != MemberKind.PLAYER_BODY).toList();
+            if (persistentRoster.isEmpty()) continue;
+            Map<String, Integer> slots = new LinkedHashMap<>();
+            for (MemberRef member : persistentRoster) {
+                Integer slot = squad.formationSlots.get(formationSlotKey(member));
+                if (slot != null && slot >= 0 && slot < MAX_SIZE) slots.put(formationSlotKey(member), slot);
+            }
+            SavedTransientLayout layout = new SavedTransientLayout(squad.owner, List.copyOf(persistentRoster),
+                    squad.formation, squad.formationSpacing, squad.formationRankSpacing,
+                    squad.formationColumns, squad.formationDepthScale, squad.formationFrontSpan,
+                    squad.formationLocked, squad.stance, squad.realm, squad.cx, squad.cz, squad.yaw, Map.copyOf(slots));
+            layouts.put(transientLayoutKey(layout.owner(), layout.roster()), layout);
+        }
+        boolean firstLayout = true;
+        for (SavedTransientLayout layout : layouts.values()) {
+            if (layout.roster().isEmpty() || layout.roster().size() > MAX_SIZE) continue;
+            if (!firstLayout) b.append(','); firstLayout = false;
+            b.append("{\"owner\":").append(jsonString(layout.owner()))
+                    .append(",\"formation\":").append(jsonString(layout.formation().name()))
+                    .append(",\"spacing\":").append(finiteNumber(layout.spacing(), 1.7D))
+                    .append(",\"rankSpacing\":").append(finiteNumber(layout.rankSpacing(), 1.7D))
+                    .append(",\"columns\":").append(Math.max(0, Math.min(MAX_SIZE, layout.columns())))
+                    .append(",\"depthScale\":").append(finiteNumber(layout.depthScale(), 1.0D))
+                    .append(",\"frontSpan\":").append(finiteNumber(layout.frontSpan(), 0.0D))
+                    .append(",\"locked\":").append(layout.locked())
+                    .append(",\"stance\":").append(jsonString(layout.stance().name()))
+                    .append(",\"realm\":").append(jsonString(layout.realm()))
+                    .append(",\"cx\":").append(finiteNumber(layout.cx(), 0.0D))
+                    .append(",\"cz\":").append(finiteNumber(layout.cz(), 0.0D))
+                    .append(",\"yaw\":").append(finiteNumber(layout.yaw(), 0.0D))
+                    .append(",\"roster\":[");
+            for (int i = 0; i < layout.roster().size(); i++) {
+                if (i > 0) b.append(','); MemberRef member = layout.roster().get(i);
+                b.append("{\"kind\":").append(jsonString(member.kind().name()))
+                        .append(",\"id\":").append(jsonString(member.id())).append('}');
+            }
+            b.append("],\"slots\":[");
+            boolean firstSlot = true;
+            for (Map.Entry<String, Integer> slot : layout.slots().entrySet()) {
+                if (slot.getValue() == null || slot.getValue() < 0 || slot.getValue() >= MAX_SIZE) continue;
+                if (!firstSlot) b.append(','); firstSlot = false;
+                b.append("{\"id\":").append(jsonString(slot.getKey()))
+                        .append(",\"slot\":").append(slot.getValue()).append('}');
+            }
+            b.append("]}");
+        }
         return b.append("]}").toString();
+    }
+
+    private static String transientLayoutKey(String owner, Collection<MemberRef> roster) {
+        return owner + "|" + roster.stream().filter(Objects::nonNull)
+                .map(member -> member.kind().name() + ":" + member.id()).sorted()
+                .reduce((a, b) -> a + "|" + b).orElse("");
     }
 
     /** Повреждённые записи пропускаются; одна плохая запись не уничтожает все сохранённые отряды. */
     @SuppressWarnings("unchecked")
     public void fromJson(String json) {
-        squads.clear(); transientByMember.clear();
+        squads.clear(); transientByMember.clear(); transientByRosterMember.clear();
+        savedTransientLayouts.clear();
         counter = 1;
         Object root;
         try {
@@ -1568,6 +1652,51 @@ public final class Squads {
         Object rawCounter = raw.get("counter");
         if (rawCounter instanceof Number n && n.doubleValue() >= 1 && n.doubleValue() <= Integer.MAX_VALUE)
             counter = Math.max(1, n.intValue());
+        if (raw.get("transientLayouts") instanceof List<?> savedLayouts) {
+            for (Object rawLayout : savedLayouts) {
+                if (!(rawLayout instanceof Map<?, ?> data)) continue;
+                String layoutOwner = data.get("owner") instanceof String value ? value.trim() : "";
+                if (layoutOwner.isEmpty()) continue;
+                List<MemberRef> roster = new ArrayList<>();
+                if (data.get("roster") instanceof List<?> members) for (Object rawMember : members) {
+                    if (!(rawMember instanceof Map<?, ?> memberData)) continue;
+                    try {
+                        MemberKind kind = MemberKind.valueOf(String.valueOf(memberData.get("kind")));
+                        if (kind == MemberKind.PLAYER_BODY) continue;
+                        String memberId = memberData.get("id") instanceof String value ? value : "";
+                        MemberRef member = new MemberRef(kind, memberId);
+                        if (!roster.contains(member) && roster.size() < MAX_SIZE) roster.add(member);
+                    } catch (RuntimeException ignored) { }
+                }
+                if (roster.isEmpty()) continue;
+                Formations.Type formation;
+                try { formation = Formations.Type.valueOf(String.valueOf(data.get("formation"))); }
+                catch (RuntimeException ignored) { formation = Formations.Type.BLOCK; }
+                Stance stance;
+                try { stance = Stance.valueOf(String.valueOf(data.get("stance"))); }
+                catch (RuntimeException ignored) { stance = Stance.DEFENSIVE; }
+                Map<String, Integer> slots = new LinkedHashMap<>(); Set<Integer> used = new HashSet<>();
+                if (data.get("slots") instanceof List<?> slotEntries) for (Object rawSlot : slotEntries) {
+                    if (!(rawSlot instanceof Map<?, ?> slotData)
+                            || !(slotData.get("id") instanceof String slotId)
+                            || !(slotData.get("slot") instanceof Number slotNumber)) continue;
+                    int slot = slotNumber.intValue();
+                    if (slot < 0 || slot >= MAX_SIZE || !used.add(slot)) continue;
+                    slots.put(slotId, slot);
+                }
+                SavedTransientLayout layout = new SavedTransientLayout(layoutOwner, List.copyOf(roster), formation,
+                        Math.max(1.35D, Math.min(2.15D, finiteNumber(data.get("spacing"), 1.7D))),
+                        Math.max(0.5D, Math.min(8.0D, finiteNumber(data.get("rankSpacing"), 1.7D))),
+                        Math.max(0, Math.min(MAX_SIZE, (int) finiteNumber(data.get("columns"), 0))),
+                        Math.max(0.5D, Math.min(3.0D, finiteNumber(data.get("depthScale"), 1.0D))),
+                        Math.max(0.0D, Math.min(512.0D, finiteNumber(data.get("frontSpan"), 0.0D))),
+                        Boolean.TRUE.equals(data.get("locked")), stance,
+                        data.get("realm") instanceof String value ? value : "",
+                        finiteNumber(data.get("cx"), 0.0D), finiteNumber(data.get("cz"), 0.0D),
+                        finiteNumber(data.get("yaw"), 0.0D), Map.copyOf(slots));
+                savedTransientLayouts.put(transientLayoutKey(layout.owner(), layout.roster()), layout);
+            }
+        }
         if (!(raw.get("squads") instanceof List<?> entries)) return;
 
         Set<String> seenIds = new HashSet<>();
