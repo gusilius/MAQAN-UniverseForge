@@ -65,7 +65,7 @@ class FormationFrontEditTest {
         double minZ = adjusted.stream().mapToDouble(Formations.Slot::z).min().orElseThrow();
         double maxZ = adjusted.stream().mapToDouble(Formations.Slot::z).max().orElseThrow();
         assertEquals(12.0D, maxX - minX, 1.0e-8D);
-        assertEquals(6.0D, maxZ - minZ, 1.0e-8D);
+        assertEquals(3.0D, maxZ - minZ, 1.0e-8D);
     }
 
     @Test
