@@ -5352,7 +5352,7 @@ public class TroopsMod {
                         || columns < 0 || columns > Squads.MAX_SIZE)
                     return ActionResult.fail("Параметры построения вне допустимого диапазона");
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
-                        cx, cz, facing + "|" + spacing + "|" + columns + "|" + depthScale + "|" + rankSpacing, true, formation.ordinal(), o.requestId());
+                        cx, cz, facing + "|" + spacing + "|" + columns + "|" + depthScale + "|" + rankSpacing + "|" + frontSpan, true, formation.ordinal(), o.requestId());
                 FormationOrders.Context formationContext = FormationOrders.collect(p, formationPacket);
                 if (formationContext == null) return ActionResult.fail("Не удалось собрать участников построения");
                 List<double[]> formationWorld = formationContext.positions(squad);

@@ -304,7 +304,8 @@ public final class CommandScreen extends Screen {
     }
     // стройка
     private record SquadCard(String id, String name, int count, String formation, double spacing,
-                              int columns, double yaw, String stance, String order,
+                              int columns, double yaw, double rankSpacing, double depthScale,
+                              double frontSpan, double centerX, double centerZ, String stance, String order,
                               int queuedOrders, String leader, boolean temporary,
                               String state, String reason, int loaded, int total,
                               int moving, int blocked, int waiting,
@@ -442,6 +443,11 @@ public final class CommandScreen extends Screen {
                         row.get("columns") instanceof Number columns ? columns.intValue() : 0,
                         row.get("yaw") instanceof Number yaw && Double.isFinite(yaw.doubleValue())
                                 ? net.minecraft.util.Mth.wrapDegrees(yaw.doubleValue()) : 0.0D,
+                        row.get("rankSpacing") instanceof Number rankSpacing ? rankSpacing.doubleValue() : 1.7D,
+                        row.get("depthScale") instanceof Number depthScale ? depthScale.doubleValue() : 1.0D,
+                        row.get("frontSpan") instanceof Number frontSpan ? frontSpan.doubleValue() : 0.0D,
+                        row.get("cx") instanceof Number centerX ? centerX.doubleValue() : 0.0D,
+                        row.get("cz") instanceof Number centerZ ? centerZ.doubleValue() : 0.0D,
                         String.valueOf(row.containsKey("stance") ? row.get("stance") : ""),
                         String.valueOf(row.containsKey("order") ? row.get("order") : ""),
                         row.get("queueCount") instanceof Number queued ? Math.max(0, queued.intValue()) : 0,
@@ -6227,8 +6233,35 @@ public final class CommandScreen extends Screen {
         g.drawString(font, label, tx + 2, ty, 0xFFFFE6A0, false);
     }
 
+    /** Rehydrates frontage handles from the server-owned canonical squad card after screen/world reload. */
+    private void restoreSelectedFormationFront() {
+        List<String> selected = selectedFormationIds();
+        if (selected.isEmpty()) return;
+        Set<String> selectedSet = new LinkedHashSet<>(selected);
+        SquadCard match = persistentSquadCards.stream()
+                .filter(card -> !card.temporary() && new LinkedHashSet<>(card.members()).equals(selectedSet))
+                .findFirst().orElse(null);
+        if (match == null) return;
+        double span = match.frontSpan() > 0.0D ? match.frontSpan()
+                : Math.max(0, match.columns() - 1) * match.spacing();
+        double yaw = match.yaw();
+        double axisX = -Math.cos(Math.toRadians(yaw));
+        double axisZ = -Math.sin(Math.toRadians(yaw));
+        lastDraggedFrontLeft = new Vec3(match.centerX() - axisX * span * 0.5D, 0.0D,
+                match.centerZ() - axisZ * span * 0.5D);
+        lastDraggedFrontRight = new Vec3(match.centerX() + axisX * span * 0.5D, 0.0D,
+                match.centerZ() + axisZ * span * 0.5D);
+        lastDraggedFrontYaw = yaw;
+        lastDraggedSpacing = match.spacing();
+        lastDraggedRankSpacing = match.rankSpacing();
+        lastDraggedDepthScale = match.depthScale();
+        lastDraggedColumns = match.columns();
+        lastDraggedFrontIds = List.copyOf(selected);
+    }
+
     /** Starts a frontage-handle drag only while the exact deployed group remains selected. */
     private boolean beginFormationEdgeDrag(double x, double y) {
+        restoreSelectedFormationFront();
         if (lastDraggedFrontLeft == null || lastDraggedFrontRight == null
                 || lastDraggedFrontIds.isEmpty() || minecraft == null || minecraft.level == null
                 || CommandMode.cam == null
