@@ -727,6 +727,9 @@ public final class CommandScreen extends Screen {
     private double formationDepthMouseX, formationDepthMouseY;
     private double formationDepthStartScale = 1.0D;
     private Vec3 formationDepthStartPoint;
+    private boolean formationRankDrag, formationRankDragMoved;
+    private double formationRankMouseX, formationRankMouseY, formationRankStartSpacing = 1.7D;
+    private Vec3 formationRankStartPoint;
     private boolean formationEdgeMoveLeft;
     private double formationEdgeMouseX, formationEdgeMouseY;
     private Vec3 formationEdgeDragPoint;
@@ -4423,6 +4426,7 @@ public final class CommandScreen extends Screen {
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
         if (button == 0) {
             if (beginFormationDepthDrag(x, y)) return true;
+            if (beginFormationRankDrag(x, y)) return true;
             if (beginFormationEdgeDrag(x, y)) return true;
             if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
             if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
@@ -4789,6 +4793,16 @@ public final class CommandScreen extends Screen {
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
         if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
+        if (button == 0 && formationRankDrag) {
+            formationRankDrag = false;
+            formationRankStartPoint = null;
+            if (formationRankDragMoved) {
+                OrderPacket rankOrder = formationOrder(selectedFormationIds());
+                if (rankOrder != null) CommandMode.send(rankOrder);
+            }
+            formationRankDragMoved = false;
+            return true;
+        }
         if (button == 0 && formationDepthDrag) {
             formationDepthDrag = false;
             formationDepthStartPoint = null;
@@ -5233,6 +5247,11 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if(layoutEditorOpen)return true;
+        if (button == 0 && formationRankDrag) {
+            formationRankDragMoved |= Math.hypot(x - formationRankMouseX, y - formationRankMouseY) >= 4.0D;
+            if (formationRankDragMoved) updateFormationRankFromPointer(x, y);
+            return true;
+        }
         if (button == 0 && formationDepthDrag) {
             formationDepthDragMoved |= Math.hypot(x - formationDepthMouseX, y - formationDepthMouseY) >= 4.0D;
             if (formationDepthDragMoved) updateFormationDepthFromPointer(x, y);
@@ -6381,6 +6400,33 @@ public final class CommandScreen extends Screen {
         return formationDepthStartPoint != null;
     }
 
+    private boolean beginFormationRankDrag(double x, double y) {
+        if (!mouseOverFormationRankHandle(x, y)) return false;
+        formationRankDrag = true;
+        formationRankDragMoved = false;
+        formationRankMouseX = x;
+        formationRankMouseY = y;
+        formationRankStartSpacing = lastDraggedRankSpacing > 0.0D
+                ? lastDraggedRankSpacing : CommandMode.formationSpacing;
+        formationRankStartPoint = formationRankHandleWorldPoint();
+        return formationRankStartPoint != null;
+    }
+
+    private void updateFormationRankFromPointer(double x, double y) {
+        Vec3 pointer = formationGroundAt(x, y);
+        Vec3 handle = formationRankStartPoint;
+        if (pointer == null || handle == null) return;
+        int count = Math.max(1, selectedFormationSize());
+        int columns = Math.max(1, lastDraggedColumns > 0 ? lastDraggedColumns : count);
+        int rows = (int)Math.ceil(count / (double)columns);
+        double yaw = Math.toRadians(lastDraggedFrontYaw);
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw);
+        double delta = (pointer.x - handle.x) * fx + (pointer.z - handle.z) * fz;
+        lastDraggedRankSpacing = net.minecraft.util.Mth.clamp(
+                formationRankStartSpacing + delta / Math.max(1, rows - 1), 0.5D, 8.0D);
+        lastDraggedRankSpacing = Math.round(lastDraggedRankSpacing * 100.0D) / 100.0D;
+    }
+
     private void updateFormationDepthFromPointer(double x, double y) {
         Vec3 pointer = formationGroundAt(x, y);
         Vec3 handle = formationDepthStartPoint;
@@ -6476,6 +6522,33 @@ public final class CommandScreen extends Screen {
         return new Vec3(cx - fx * depth * 0.5D, y + 0.35D, cz - fz * depth * 0.5D);
     }
 
+    private Vec3 formationRankHandleWorldPoint() {
+        Vec3 center = formationDepthHandleWorldPoint();
+        if (center == null) return null;
+        double yaw = Math.toRadians(lastDraggedFrontYaw);
+        double rx = -Math.cos(yaw), rz = -Math.sin(yaw);
+        double span = lastDraggedFrontLeft != null && lastDraggedFrontRight != null
+                ? Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
+                        lastDraggedFrontRight.z - lastDraggedFrontLeft.z) : 2.0D;
+        return new Vec3(center.x + rx * (span * 0.5D + 1.8D), center.y, center.z + rz * (span * 0.5D + 1.8D));
+    }
+
+    private double[] formationRankHandleScreenPoint() {
+        if (lastDraggedFrontIds.isEmpty()
+                || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds()))
+                || CommandMode.cam == null) return null;
+        Vec3 point = formationRankHandleWorldPoint();
+        if (point == null) return null;
+        double[] projected = projectWorld(point.x - CommandMode.cam.x, point.y - CommandMode.cam.y,
+                point.z - CommandMode.cam.z, width, height);
+        return projected[2] > 0.0D ? projected : null;
+    }
+
+    private boolean mouseOverFormationRankHandle(double x, double y) {
+        double[] point = formationRankHandleScreenPoint();
+        return point != null && Math.hypot(x - point[0], y - point[1]) <= 15.0D;
+    }
+
     private double[] formationDepthHandleScreenPoint() {
         if (lastDraggedFrontIds.isEmpty()
                 || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds()))
@@ -6513,6 +6586,18 @@ public final class CommandScreen extends Screen {
             g.fill(tx - 5, ty - 3, tx + tw + 5, ty + 12, 0xE510141D);
             g.renderOutline(tx - 5, ty - 3, tw + 10, 15, 0xFFD6B36F);
             g.drawString(font, values, tx, ty, 0xFFFFE7A5, false);
+        }
+        double[] rankHandle = formationRankHandleScreenPoint();
+        if (rankHandle != null) {
+            int rx = (int)Math.round(rankHandle[0]), ry = (int)Math.round(rankHandle[1]);
+            g.fill(rx - 8, ry - 8, rx + 9, ry + 9, 0xE510141D);
+            g.renderOutline(rx - 8, ry - 8, 17, 17, 0xFFFFC46B);
+            line(g, rx - 4, ry, rx + 4, ry, 0xFFFFC46B);
+            line(g, rx, ry - 4, rx, ry + 4, 0xFFFFC46B);
+            String rankHint = "ИНТЕРВАЛ РЯДОВ · " + String.format(java.util.Locale.ROOT, "%.2f", lastDraggedRankSpacing);
+            int rankWidth = font.width(rankHint);
+            g.fill(rx + 11, ry - 7, rx + 17 + rankWidth, ry + 8, 0xD910141D);
+            g.drawString(font, rankHint, rx + 14, ry - 4, 0xFFFFD99A, false);
         }
         double[] depth = formationDepthHandleScreenPoint();
         if (depth != null) {
