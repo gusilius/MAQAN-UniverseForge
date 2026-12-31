@@ -160,6 +160,8 @@ public final class Squads {
         public int formationColumns;
         /** Longitudinal scale of the explicitly deployed formation footprint. */
         public double formationDepthScale = 1.0D;
+        /** Persisted frontage width in world blocks; zero means derive from legacy columns/spacing. */
+        public double formationFrontSpan;
         /** Once explicitly formed, members keep their assigned slots while idle/holding. */
         public boolean formationLocked;
         public final Deque<Order> queue = new ArrayDeque<>();
@@ -514,6 +516,7 @@ public final class Squads {
             garrison.formationRankSpacing = source.formationRankSpacing;
             garrison.formationColumns = source.formationColumns;
             garrison.formationDepthScale = source.formationDepthScale;
+            garrison.formationFrontSpan = source.formationFrontSpan;
             garrison.formationLocked = source.formationLocked;
             garrison.stance = source.stance;
             garrison.morale = source.morale;
@@ -602,6 +605,8 @@ public final class Squads {
                 overlay.formationRankSpacing = canonical.formationRankSpacing;
                 overlay.formationColumns = canonical.formationColumns;
                 overlay.formationDepthScale = canonical.formationDepthScale;
+                overlay.formationFrontSpan = canonical.formationFrontSpan;
+                overlay.formationFrontSpan = canonical.formationFrontSpan;
                 overlay.stance = canonical.stance;
                 overlay.realm = canonical.realm;
                 overlay.cx = canonical.cx;
@@ -1028,7 +1033,7 @@ public final class Squads {
         n.initial = movedInitial;
         from.initial = Math.max(from.members.size(), oldInitial - movedInitial);
         n.morale = oldMorale; n.routed = from.routed; n.realm = from.realm;
-        n.formation=from.formation;n.formationSpacing=from.formationSpacing;n.formationRankSpacing=from.formationRankSpacing;n.formationColumns=from.formationColumns;n.formationDepthScale=from.formationDepthScale;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
+        n.formation=from.formation;n.formationSpacing=from.formationSpacing;n.formationRankSpacing=from.formationRankSpacing;n.formationColumns=from.formationColumns;n.formationDepthScale=from.formationDepthScale;n.formationFrontSpan=from.formationFrontSpan;n.formationLocked=from.formationLocked;n.stance=from.stance;n.cx=from.cx;n.cz=from.cz;n.yaw=from.yaw;
         for (String member : n.members) {
             String key = "TROOP:" + member;
             Integer slot = from.formationSlots.remove(key);
@@ -1048,7 +1053,7 @@ public final class Squads {
         LinkedHashSet<MemberRef> moving = new LinkedHashSet<>(selected); moving.removeIf(member -> member == null || !from.roster.contains(member));
         if (moving.isEmpty()) return null;
         Squad target = new Squad("s" + counter++, from.name + " (часть)", from.owner);
-        target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationRankSpacing = from.formationRankSpacing; target.formationColumns = from.formationColumns; target.formationDepthScale = from.formationDepthScale; target.formationLocked = from.formationLocked; target.stance = from.stance;
+        target.realm = from.realm; target.formation = from.formation; target.formationSpacing = from.formationSpacing; target.formationRankSpacing = from.formationRankSpacing; target.formationColumns = from.formationColumns; target.formationDepthScale = from.formationDepthScale; target.formationFrontSpan = from.formationFrontSpan; target.formationLocked = from.formationLocked; target.stance = from.stance;
         target.cx = from.cx; target.cz = from.cz; target.yaw = from.yaw; target.morale = from.morale; target.routed = from.routed;
         // Both halves continue the same queued plan independently. Keep the local
         // epoch and move only the selected members' execution projections.
@@ -1106,6 +1111,7 @@ public final class Squads {
                     || Math.abs(a.formationRankSpacing - b.formationRankSpacing) > 0.05D
                     || a.formationColumns != b.formationColumns
                     || Math.abs(a.formationDepthScale - b.formationDepthScale) > 0.05D
+                    || Math.abs(a.formationFrontSpan - b.formationFrontSpan) > 0.5D
                     || centerDistance > 4.0 || yawDelta > 15.0) return false;
         }
 
@@ -1124,7 +1130,7 @@ public final class Squads {
             a.advanceOrderGeneration();
         }
         if (!a.formationLocked && b.formationLocked) {
-            a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationRankSpacing = b.formationRankSpacing; a.formationColumns = b.formationColumns; a.formationDepthScale = b.formationDepthScale; a.formationLocked = true;
+            a.formation = b.formation; a.formationSpacing = b.formationSpacing; a.formationRankSpacing = b.formationRankSpacing; a.formationColumns = b.formationColumns; a.formationDepthScale = b.formationDepthScale; a.formationFrontSpan = b.formationFrontSpan; a.formationLocked = true;
             a.cx = b.cx; a.cz = b.cz; a.yaw = b.yaw;
         } else if (a.formationLocked && b.formationLocked) {
             double total = Math.max(1, oldASize + movingMembers.size());
@@ -1276,6 +1282,11 @@ public final class Squads {
                     .append(",\"formation\":").append(jsonString(s.formation.title))
                     .append(",\"spacing\":").append(Double.isFinite(s.formationSpacing) ? Math.max(1.35D, Math.min(2.15D, s.formationSpacing)) : 1.7D)
                     .append(",\"columns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
+                    .append(",\"rankSpacing\":").append(Double.isFinite(s.formationRankSpacing) ? Math.max(0.5D, Math.min(8.0D, s.formationRankSpacing)) : 1.7D)
+                    .append(",\"depthScale\":").append(Double.isFinite(s.formationDepthScale) ? Math.max(0.5D, Math.min(3.0D, s.formationDepthScale)) : 1.0D)
+                    .append(",\"frontSpan\":").append(Double.isFinite(s.formationFrontSpan) ? Math.max(0.0D, Math.min(512.0D, s.formationFrontSpan)) : 0.0D)
+                    .append(",\"cx\":").append(Double.isFinite(s.cx) ? s.cx : 0.0D)
+                    .append(",\"cz\":").append(Double.isFinite(s.cz) ? s.cz : 0.0D)
                     .append(",\"yaw\":").append(Double.isFinite(s.yaw) ? s.yaw : 0.0D)
                     .append(",\"stance\":").append(jsonString(s.stance.title))
                     .append(",\"order\":").append(jsonString(order == null ? "Нет активного приказа" : order.kind().title))
@@ -1390,6 +1401,7 @@ public final class Squads {
                     .append(",\"formationRankSpacing\":").append(Double.isFinite(s.formationRankSpacing) ? Math.max(0.5D, Math.min(8.0D, s.formationRankSpacing)) : 1.7D)
                     .append(",\"formationColumns\":").append(Math.max(0, Math.min(MAX_SIZE, s.formationColumns)))
                     .append(",\"formationDepthScale\":").append(Double.isFinite(s.formationDepthScale) ? Math.max(0.5D, Math.min(3.0D, s.formationDepthScale)) : 1.0D)
+                    .append(",\"formationFrontSpan\":").append(Double.isFinite(s.formationFrontSpan) ? Math.max(0.0D, Math.min(512.0D, s.formationFrontSpan)) : 0.0D)
                     .append(",\"formationLocked\":").append(s.formationLocked)
                     .append(",\"formationSlots\":[");
             boolean firstSlot = true;
@@ -1517,6 +1529,8 @@ public final class Squads {
                 s.formationColumns = Math.max(0, Math.min(MAX_SIZE, columns.intValue()));
             if (e.get("formationDepthScale") instanceof Number depth && Double.isFinite(depth.doubleValue()))
                 s.formationDepthScale = Math.max(0.5D, Math.min(3.0D, depth.doubleValue()));
+            if (e.get("formationFrontSpan") instanceof Number frontSpan && Double.isFinite(frontSpan.doubleValue()))
+                s.formationFrontSpan = Math.max(0.0D, Math.min(512.0D, frontSpan.doubleValue()));
             if (e.get("formationSlots") instanceof List<?> slotEntries) {
                 Set<Integer> usedSlots = new HashSet<>();
                 for (Object rawSlot : slotEntries) {

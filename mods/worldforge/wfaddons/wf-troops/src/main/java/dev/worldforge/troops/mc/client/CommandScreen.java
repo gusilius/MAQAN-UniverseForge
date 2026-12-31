@@ -4727,7 +4727,9 @@ public final class CommandScreen extends Screen {
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(), 0,
                         resized.centerX(), resized.centerZ(),
                         resized.yaw() + "|" + lastDraggedSpacing + "|" + resized.columns() + "|"
-                                + lastDraggedDepthScale + "|" + lastDraggedRankSpacing, true,
+                                + lastDraggedDepthScale + "|" + lastDraggedRankSpacing + "|"
+                                + Math.hypot(lastDraggedFrontRight.x - lastDraggedFrontLeft.x,
+                                        lastDraggedFrontRight.z - lastDraggedFrontLeft.z), true,
                         lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation));
                 if (minecraft.player != null) minecraft.player.displayClientMessage(
                         Component.literal("Фронт перестроен · противоположный край зафиксирован"), true);
@@ -4802,7 +4804,7 @@ public final class CommandScreen extends Screen {
                 rememberFormationYaw(selectedFormationIds(), drag.yaw());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
                         0, drag.centerX(), drag.centerZ(),
-                        drag.yaw() + "|" + CommandMode.formationSpacing + "|" + columns + "|" + formationDragDepthScale + "|" + formationDragRankSpacing,
+                        drag.yaw() + "|" + CommandMode.formationSpacing + "|" + columns + "|" + formationDragDepthScale + "|" + formationDragRankSpacing + "|" + Math.hypot(end.x - formationDragStart.x, end.z - formationDragStart.z),
                         true, CommandMode.formation));
                 minecraft.player.displayClientMessage(Component.literal(
                         "Построение задано · направление " + Math.round(drag.yaw()) + "°"), true);

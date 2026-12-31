@@ -5309,6 +5309,7 @@ public class TroopsMod {
                 int columns = 0;
                 double depthScale = squad.formationDepthScale;
                 double rankSpacing = squad.formationRankSpacing;
+                double frontSpan = squad.formationFrontSpan;
                 if (o.queue()) {
                     try {
                         String[] orientation = o.target().split("\\|", -1);
@@ -5317,7 +5318,8 @@ public class TroopsMod {
                         if (orientation.length > 2) columns = Integer.parseInt(orientation[2]);
                         if (orientation.length > 3) depthScale = Double.parseDouble(orientation[3]);
                         if (orientation.length > 4) rankSpacing = Double.parseDouble(orientation[4]);
-                        if (orientation.length > 5) return ActionResult.fail("Некорректные параметры построения");
+                        if (orientation.length > 5) frontSpan = Double.parseDouble(orientation[5]);
+                        if (orientation.length > 6) return ActionResult.fail("Некорректные параметры построения");
                     } catch (RuntimeException invalid) { return ActionResult.fail("Некорректные параметры построения"); }
                 } else {
                     for (String id : loaded) {
@@ -5346,6 +5348,7 @@ public class TroopsMod {
                 if (!Double.isFinite(facing) || !Double.isFinite(spacing) || !Double.isFinite(depthScale)
                         || !Double.isFinite(rankSpacing) || rankSpacing < 0.5D || rankSpacing > 8.0D
                         || spacing < 1.35D || spacing > 2.15D || depthScale < 0.5D || depthScale > 3.0D
+                        || !Double.isFinite(frontSpan) || frontSpan < 0.0D || frontSpan > 512.0D
                         || columns < 0 || columns > Squads.MAX_SIZE)
                     return ActionResult.fail("Параметры построения вне допустимого диапазона");
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
@@ -5397,6 +5400,7 @@ public class TroopsMod {
                 squad.formationRankSpacing = rankSpacing;
                 squad.formationColumns = columns;
                 squad.formationDepthScale = depthScale;
+                squad.formationFrontSpan = frontSpan > 0.0D ? frontSpan : Math.max(0, columns - 1) * spacing;
                 squad.formationLocked = true;
                 squad.yaw = net.minecraft.util.Mth.wrapDegrees((float) facing);
                 squad.cx = cx;
@@ -5645,6 +5649,7 @@ public class TroopsMod {
                         battleGroup.formationRankSpacing = formation.rankSpacing;
                         battleGroup.formationColumns = formation.columns;
                         battleGroup.formationDepthScale = formation.depthScale;
+                        battleGroup.formationFrontSpan = Math.max(0, formation.columns - 1) * formation.spacing;
                         battleGroup.formationLocked = true;
                         battleGroup.yaw = formation.yaw;
                         battleGroup.cx = formation.centerX;

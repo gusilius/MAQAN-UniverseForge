@@ -158,7 +158,7 @@ final class FormationOrders {
                 if (orientation.length > 2) columns = Integer.parseInt(orientation[2]);
                 if (orientation.length > 3) depthScale = Double.parseDouble(orientation[3]);
                 if (orientation.length > 4) rankSpacing = Double.parseDouble(orientation[4]);
-                if (orientation.length > 5) return null;
+                if (orientation.length > 6) return null;
             } catch (RuntimeException invalid) { return null; }
         }
         if (!Double.isFinite(x) || !Double.isFinite(z) || !Double.isFinite(yaw)
