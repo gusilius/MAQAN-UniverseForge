@@ -741,6 +741,14 @@ public final class Squads {
         catch (IllegalArgumentException invalid) { return false; }
         Squad squad = memberSquadOf(member);
         if (squad == null || squad.transientSelection || !squad.roster.contains(member)) return false;
+        // A runtime entity UUID must never resolve to two different canonical members,
+        // even when those members belong to different permanent squads.
+        for (Squad candidate : squads.values()) {
+            if (candidate.transientSelection) continue;
+            for (Map.Entry<MemberRef, String> binding : candidate.recipientEntities.entrySet()) {
+                if (physicalEntityId.equals(binding.getValue()) && !member.equals(binding.getKey())) return false;
+            }
+        }
         squad.recipientEntities.put(member, physicalEntityId);
         return true;
     }

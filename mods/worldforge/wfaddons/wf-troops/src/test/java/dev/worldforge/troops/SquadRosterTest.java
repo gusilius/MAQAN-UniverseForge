@@ -1057,4 +1057,19 @@ class SquadRosterTest {
                 && !group.finishedTransient).count());
         assertEquals(1, restored.all().stream().filter(group -> !group.transientSelection).count());
     }
+
+    @Test
+    void physicalRecipientUuidCannotBeBoundToTwoCanonicalMembers() {
+        Squads squads = new Squads();
+        Squads.MemberRef first = new Squads.MemberRef(Squads.MemberKind.CHARACTER, "character-a");
+        Squads.MemberRef second = new Squads.MemberRef(Squads.MemberKind.WORKER, "worker-b");
+        Squads.Squad a = squads.createMixed("owner", "A", java.util.List.of(), java.util.List.of(first));
+        Squads.Squad b = squads.createMixed("owner", "B", java.util.List.of(), java.util.List.of(second));
+        String physical = "00000000-0000-0000-0000-000000000501";
+        assertTrue(squads.bindRecipient(first, physical));
+        assertFalse(squads.bindRecipient(second, physical));
+        assertTrue(squads.bindRecipient(second, "00000000-0000-0000-0000-000000000502"));
+        assertEquals(physical, squads.recipientEntityId(a, first));
+        assertEquals("00000000-0000-0000-0000-000000000502", squads.recipientEntityId(b, second));
+    }
 }
