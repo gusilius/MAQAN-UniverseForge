@@ -5308,6 +5308,7 @@ public class TroopsMod {
                 double spacing = 1.7D;
                 int columns = 0;
                 double depthScale = squad.formationDepthScale;
+                double rankSpacing = spacing;
                 if (o.queue()) {
                     try {
                         String[] orientation = o.target().split("\\|", -1);
@@ -5315,7 +5316,8 @@ public class TroopsMod {
                         if (orientation.length > 1) spacing = Double.parseDouble(orientation[1]);
                         if (orientation.length > 2) columns = Integer.parseInt(orientation[2]);
                         if (orientation.length > 3) depthScale = Double.parseDouble(orientation[3]);
-                        if (orientation.length > 4) return ActionResult.fail("Некорректные параметры построения");
+                        if (orientation.length > 4) rankSpacing = Double.parseDouble(orientation[4]);
+                        if (orientation.length > 5) return ActionResult.fail("Некорректные параметры построения");
                     } catch (RuntimeException invalid) { return ActionResult.fail("Некорректные параметры построения"); }
                 } else {
                     for (String id : loaded) {
@@ -5342,11 +5344,12 @@ public class TroopsMod {
                     if (count > 0) { cx = sumX / count; cz = sumZ / count; }
                 }
                 if (!Double.isFinite(facing) || !Double.isFinite(spacing) || !Double.isFinite(depthScale)
+                        || !Double.isFinite(rankSpacing) || rankSpacing < 0.5D || rankSpacing > 8.0D
                         || spacing < 1.35D || spacing > 2.15D || depthScale < 0.5D || depthScale > 3.0D
                         || columns < 0 || columns > Squads.MAX_SIZE)
                     return ActionResult.fail("Параметры построения вне допустимого диапазона");
                 OrderPacket formationPacket = new OrderPacket(OrderPacket.FORMATION, loaded, 0,
-                        cx, cz, facing + "|" + spacing + "|" + columns + "|" + depthScale, true, formation.ordinal(), o.requestId());
+                        cx, cz, facing + "|" + spacing + "|" + columns + "|" + depthScale + "|" + rankSpacing, true, formation.ordinal(), o.requestId());
                 FormationOrders.Context formationContext = FormationOrders.collect(p, formationPacket);
                 if (formationContext == null) return ActionResult.fail("Не удалось собрать участников построения");
                 List<double[]> formationWorld = formationContext.positions(squad);

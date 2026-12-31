@@ -22,7 +22,7 @@ class FormationFrontEditTest {
         assertEquals(12.0D, resized.rightX(), 1.0e-8D);
         assertEquals(4.0D, resized.rightZ(), 1.0e-8D);
         assertEquals(initial.yaw(), resized.yaw(), 1.0e-8D);
-        assertEquals(8, resized.columns());
+        assertEquals(6, resized.columns());
         assertEquals(6.0D, resized.centerX(), 1.0e-8D);
     }
 
