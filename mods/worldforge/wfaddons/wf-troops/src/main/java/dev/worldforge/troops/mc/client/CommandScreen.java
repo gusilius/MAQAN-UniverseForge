@@ -712,6 +712,14 @@ public final class CommandScreen extends Screen {
     /** Independent distance between ranks; defaults to lateral spacing for legacy layouts. */
     private double formationDragRankSpacing = 1.7D;
     private double lastDraggedRankSpacing = 1.7D;
+    /** Last deployed front endpoints; handles edit this exact frontage without rotating it. */
+    private Vec3 lastDraggedFrontLeft, lastDraggedFrontRight;
+    private List<String> lastDraggedFrontIds = List.of();
+    private double lastDraggedFrontYaw;
+    private boolean formationEdgeDrag, formationEdgeDragMoved;
+    private boolean formationEdgeMoveLeft;
+    private double formationEdgeMouseX, formationEdgeMouseY;
+    private Vec3 formationEdgeDragPoint;
     private int workMode = -1;
     private int workOverlay = 2;    private boolean workPaletteOpen;
     /** The '+' command-card slot switches between unit orders and commander abilities. */
@@ -4332,6 +4340,7 @@ public final class CommandScreen extends Screen {
 
         if(!embeddedInMaqan && button==0&&onZoomSlider(x,y)){zoomDragging=true;setZoomFromMouse(x);return true;}
         if (button == 0) {
+            if (beginFormationEdgeDrag(x, y)) return true;
             if (overThemeButton(x,y)) { cycleInterfaceTheme(); return true; }
             if (overMiniMap(x,y)) { focusMiniMap(x,y); return true; }
             // Command-card hitboxes take priority over the broad selected-unit
@@ -4697,11 +4706,46 @@ public final class CommandScreen extends Screen {
     public boolean mouseReleased(double x, double y, int button) {
         mx = x; my = y;
         if (button == 0 && npcPreviewDragging) { npcPreviewDragging = false; return true; }
+        if (button == 0 && formationEdgeDrag) {
+            boolean moved = formationEdgeDragMoved;
+            formationEdgeDrag = false;
+            formationEdgeDragMoved = false;
+            Vec3 movedPoint = formationGroundAt(x, y);
+            if (movedPoint == null) movedPoint = formationEdgeDragPoint;
+            if (moved && movedPoint != null && lastDraggedFrontLeft != null && lastDraggedFrontRight != null) {
+                int count = Math.max(1, selectedFormationSize());
+                Formations.FrontEdit current = Formations.frontEdit(lastDraggedFrontLeft.x, lastDraggedFrontLeft.z,
+                        lastDraggedFrontRight.x, lastDraggedFrontRight.z, count,
+                        Math.max(0.5D, lastDraggedSpacing), lastDraggedFrontYaw);
+                Formations.FrontEdit resized = Formations.resizeFront(current, movedPoint.x, movedPoint.z,
+                        formationEdgeMoveLeft, count, Math.max(0.5D, lastDraggedSpacing));
+                if (formationEdgeMoveLeft) lastDraggedFrontLeft = new Vec3(resized.leftX(), movedPoint.y, resized.leftZ());
+                else lastDraggedFrontRight = new Vec3(resized.rightX(), movedPoint.y, resized.rightZ());
+                double centerY = (lastDraggedFrontLeft.y + lastDraggedFrontRight.y) * 0.5D;
+                lastDraggedFrontYaw = resized.yaw();
+                lastDraggedColumns = resized.columns();
+                CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(), 0,
+                        resized.centerX(), resized.centerZ(),
+                        resized.yaw() + "|" + lastDraggedSpacing + "|" + resized.columns() + "|"
+                                + lastDraggedDepthScale + "|" + lastDraggedRankSpacing, true,
+                        lastDraggedType >= 0 ? lastDraggedType : CommandMode.formation));
+                if (minecraft.player != null) minecraft.player.displayClientMessage(
+                        Component.literal("Фронт перестроен · противоположный край зафиксирован"), true);
+            }
+            formationEdgeDragPoint = null;
+            return true;
+        }
         if (button == 0 && formationMoveDragCandidate) {
             boolean moved = formationMoveDragMoved;
             formationMoveDragCandidate = false;
             formationMoveDragMoved = false;
             if (moved && formationMoveDragStart != null && formationMoveDragEnd != null) {
+                double translateX = formationMoveDragEnd.x - formationMoveDragStart.x;
+                double translateZ = formationMoveDragEnd.z - formationMoveDragStart.z;
+                if (lastDraggedFrontLeft != null && lastDraggedFrontRight != null) {
+                    lastDraggedFrontLeft = lastDraggedFrontLeft.add(translateX, 0.0D, translateZ);
+                    lastDraggedFrontRight = lastDraggedFrontRight.add(translateX, 0.0D, translateZ);
+                }
                 int count = selectedFormationSize();
                 int columns = lastDraggedColumns > 0 ? lastDraggedColumns
                         : Math.max(1, Math.min(count, (int)Math.ceil(Math.sqrt(count * 1.4D))));
@@ -4750,6 +4794,10 @@ public final class CommandScreen extends Screen {
                 lastDraggedSpacing = CommandMode.formationSpacing;
                 lastDraggedDepthScale = formationDragDepthScale;
                 lastDraggedRankSpacing = formationDragRankSpacing;
+                lastDraggedFrontLeft = formationDragStart;
+                lastDraggedFrontRight = end;
+                lastDraggedFrontYaw = drag.yaw();
+                lastDraggedFrontIds = List.copyOf(selectedFormationIds());
                 int columns = lastDraggedColumns > 0 ? lastDraggedColumns : drag.columns();
                 rememberFormationYaw(selectedFormationIds(), drag.yaw());
                 CommandMode.send(new OrderPacket(OrderPacket.FORMATION, selectedFormationIds(),
@@ -5090,6 +5138,12 @@ public final class CommandScreen extends Screen {
             return true;
         }
         if(layoutEditorOpen)return true;
+        if (button == 0 && formationEdgeDrag) {
+            formationEdgeDragMoved |= Math.hypot(x - formationEdgeMouseX, y - formationEdgeMouseY) >= 6.0D;
+            Vec3 point = formationGroundAt(x, y);
+            if (point != null) formationEdgeDragPoint = point;
+            return true;
+        }
         if (button == 0 && formationMoveDragCandidate) {
             formationMoveDragMoved |= Math.hypot(x - formationMoveMouseX, y - formationMoveMouseY) >= 6.0D;
             if (formationMoveDragMoved) {
@@ -5757,6 +5811,7 @@ public final class CommandScreen extends Screen {
             drawSelectedUnitMarkers(g, w, h);
             drawSelectedSquadMarker(g, w, h);
             drawFormationDragPreview(g, w, h);
+            drawFormationEdgeHandles(g, w, h);
             if (!overPanel(mxi,myi) && workMode < 0 && picked == null) {
                 // Hover is driven by one raycast result, just like a click. Never
                 // ask separate friendly/enemy/block pickers to reinterpret the pixel.
@@ -6168,6 +6223,59 @@ public final class CommandScreen extends Screen {
         g.fill(tx - 4, ty - 3, tx + tw, ty + 13, 0xDD101820);
         g.renderOutline(tx - 4, ty - 3, tw + 4, 16, 0xFFE6C875);
         g.drawString(font, label, tx + 2, ty, 0xFFFFE6A0, false);
+    }
+
+    /** Starts a frontage-handle drag only while the exact deployed group remains selected. */
+    private boolean beginFormationEdgeDrag(double x, double y) {
+        if (lastDraggedFrontLeft == null || lastDraggedFrontRight == null
+                || lastDraggedFrontIds.isEmpty() || minecraft == null || minecraft.level == null
+                || CommandMode.cam == null
+                || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds())))
+            return false;
+        double[] left = projectFormationHandle(lastDraggedFrontLeft, width, height);
+        double[] right = projectFormationHandle(lastDraggedFrontRight, width, height);
+        boolean hitLeft = left[2] > 0.0D && Math.hypot(x - left[0], y - left[1]) <= 13.0D;
+        boolean hitRight = right[2] > 0.0D && Math.hypot(x - right[0], y - right[1]) <= 13.0D;
+        if (!hitLeft && !hitRight) return false;
+        formationEdgeMoveLeft = hitLeft;
+        formationEdgeDrag = true;
+        formationEdgeDragMoved = false;
+        formationEdgeMouseX = x;
+        formationEdgeMouseY = y;
+        formationEdgeDragPoint = hitLeft ? lastDraggedFrontLeft : lastDraggedFrontRight;
+        return true;
+    }
+
+    private double[] projectFormationHandle(Vec3 point, int w, int h) {
+        return projectWorld(point.x - CommandMode.cam.x,
+                point.y + 0.22D - CommandMode.cam.y,
+                point.z - CommandMode.cam.z, w, h);
+    }
+
+    /** Persistent front-edge handles for the currently selected deployed formation. */
+    private void drawFormationEdgeHandles(GuiGraphics g, int w, int h) {
+        if (lastDraggedFrontLeft == null || lastDraggedFrontRight == null
+                || lastDraggedFrontIds.isEmpty() || minecraft == null || CommandMode.cam == null
+                || !new LinkedHashSet<>(lastDraggedFrontIds).equals(new LinkedHashSet<>(selectedFormationIds())))
+            return;
+        Vec3 leftPoint = formationEdgeDrag && formationEdgeMoveLeft && formationEdgeDragPoint != null
+                ? formationEdgeDragPoint : lastDraggedFrontLeft;
+        Vec3 rightPoint = formationEdgeDrag && !formationEdgeMoveLeft && formationEdgeDragPoint != null
+                ? formationEdgeDragPoint : lastDraggedFrontRight;
+        double[] left = projectFormationHandle(leftPoint, w, h);
+        double[] right = projectFormationHandle(rightPoint, w, h);
+        if (left[2] <= 0.0D || right[2] <= 0.0D) return;
+        line(g, left[0], left[1], right[0], right[1], 0xFFFFD36B);
+        drawFormationEdgeHandle(g, left[0], left[1], formationEdgeDrag && formationEdgeMoveLeft);
+        drawFormationEdgeHandle(g, right[0], right[1], formationEdgeDrag && !formationEdgeMoveLeft);
+    }
+
+    private void drawFormationEdgeHandle(GuiGraphics g, double x, double y, boolean active) {
+        int px = (int) Math.round(x), py = (int) Math.round(y);
+        int color = active ? 0xFFFFF1B8 : 0xFFFFC65A;
+        g.fill(px - 6, py - 6, px + 7, py + 7, 0xCC101820);
+        g.renderOutline(px - 6, py - 6, 13, 13, color);
+        g.fill(px - 2, py - 2, px + 3, py + 3, color);
     }
 
     private static boolean isExactFormationSlot(double[] resolved, double[] desired) {
