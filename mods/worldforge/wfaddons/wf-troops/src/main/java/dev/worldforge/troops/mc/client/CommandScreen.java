@@ -245,6 +245,13 @@ public final class CommandScreen extends Screen {
     private boolean heightEditing;
     private String heightInput = "";
     private boolean embeddedInMaqan;
+    private boolean hotkeyCaptureOpen;
+    private int hotkeyCaptureIndex;
+    private static boolean commandHotkeysLoaded;
+    private static final String[] COMMAND_HOTKEY_IDS = {"stop", "hold", "patrol", "attack_move", "retreat", "stance"};
+    private static final String[] COMMAND_HOTKEY_LABELS = {"Остановить", "Удерживать", "Патруль", "Атака с продвижением", "Отступить", "Боевая стойка"};
+    private static final int[] COMMAND_HOTKEY_DEFAULTS = {GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_X, GLFW.GLFW_KEY_P, GLFW.GLFW_KEY_A, GLFW.GLFW_KEY_T, GLFW.GLFW_KEY_M};
+    private static final Map<String, Integer> COMMAND_HOTKEYS = new HashMap<>();
     private String hoveredTooltipKey = "";
     private long hoveredTooltipSince;
     // Lightweight frame-time based easing for command-card hover states. This is
