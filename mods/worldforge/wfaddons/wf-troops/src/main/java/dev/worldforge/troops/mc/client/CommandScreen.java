@@ -2605,9 +2605,7 @@ public final class CommandScreen extends Screen {
             case "Строй", "Сменить строй", "Следующий строй" -> " · " + commandHotkeyName("formation") + " — сменить построение";
             case "Создать отряд", "Отделить в отряд" -> " · " + commandHotkeyName("create_squad") + " — создать постоянный отряд";
             case "Командир: приказ" -> " · " + commandHotkeyName("appoint_leader") + " — назначить командира";
-            case "Создать отряд", "Отделить в отряд" -> " · F — создать / объединить постоянный отряд";
-            case "Командир: приказ" -> " · V — назначить командира выбранного отряда";
-            case "Фокус", "Центрировать" -> " · Space — центрировать камеру на выделении";
+            case "Фокус", "Центрировать" -> " · " + commandHotkeyName("focus_selection") + " — центрировать камеру на выделении";
             case "Выход" -> " · Esc — закрыть командный экран";
             default -> "";
         };
@@ -5510,21 +5508,6 @@ public final class CommandScreen extends Screen {
         if (commandHotkey("create_squad", key)) { createOrMergeSquad(); return true; }
         if (commandHotkey("appoint_leader", key)) { appointSelectedLeader(ctrl); return true; }
         if (commandHotkey("release", key)) { CommandMode.send(new OrderPacket(OrderPacket.RELEASE, sel, 0, 0, 0, "", false, 0)); return true; }
-        switch (key) {
-            case GLFW.GLFW_KEY_C -> {
-                if (commandableFormationSelection.isEmpty()) {
-                    minecraft.player.displayClientMessage(Component.literal("Выберите солдат, NPC или рабочих для построения"), true);
-                    return true;
-                }
-                CommandMode.formation = (CommandMode.formation + 1) % Formations.Type.values().length;
-                OrderPacket order = formationOrder(commandableFormationSelection);
-                if (order != null) CommandMode.send(order);
-            }
-            case GLFW.GLFW_KEY_F -> createOrMergeSquad();
-            case GLFW.GLFW_KEY_V -> appointSelectedLeader(ctrl);
-            case GLFW.GLFW_KEY_DELETE -> CommandMode.send(new OrderPacket(OrderPacket.RELEASE, sel, 0, 0, 0, "", false, 0));
-            default -> {}
-        }
         return true;
     }
 
