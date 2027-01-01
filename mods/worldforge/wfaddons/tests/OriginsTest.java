@@ -23,7 +23,7 @@ public class OriginsTest {
         ok(d.races.keySet().stream().filter(id -> id.matches(".*_(ashen|dusk|sun|frost|deep|river|wood|steppe|mountain|cave|coastal|volcanic|nocturnal|keen|stout|swift|enduring|regenerative|longlived|small|large|migratory|social|arcane)$")).count() == 10080,
                 "10 080 производных вариантов имеют уникальные ID и родительские связи");
         long baseRaceCount = d.races.values().stream().filter(r -> r.parent().isEmpty()).count();
-        ok(d.races.size() == 452 && baseRaceCount == 420, "каталог содержит ровно 420 базовых рас и 32 совместимые подрасы: " + baseRaceCount + "/" + d.races.size());
+        ok(d.races.size() == 10532 && baseRaceCount == 420, "каталог содержит 420 базовых рас и 10 112 дочерних вариантов: " + baseRaceCount + "/" + d.races.size());
 
         StatApi.resetForTests();
         ProgressDefs pd = ProgressTest.defs();
@@ -57,6 +57,30 @@ public class OriginsTest {
         missing.race = "human";
         ok(o.peek("p:missing") == null, "чтение отсутствующего владельца не материализует запись");
         ok(StatApi.tag(P, "race").equals("orc"), "метка расы в шине");
+
+        // Player-authored race lineage: bounded, one-time, saveable, and based on a real species.
+        String CUSTOM = "p:custom-race";
+        ok(o.createCustomRace(CUSTOM, "elf", "Сумеречный странник",
+                        Map.of("stealth_pct", 3.0, "max_health", -1.0),
+                        List.of("Сумеречное зрение", "Тихая поступь"),
+                        List.of("Чувствует слабый свет")),
+                "игрок создаёт собственный вид на основе выбранной базовой расы");
+        ok(o.build(CUSTOM).race.equals("elf") && o.build(CUSTOM).customRaceName.equals("Сумеречный странник")
+                        && o.mods(CUSTOM).getOrDefault("stealth_pct", 0.0) == 11.0
+                        && o.mods(CUSTOM).getOrDefault("max_health", 0.0) == -4.0,
+                "собственный вид сохраняет наследие эльфа и добавляет ограниченные поправки");
+        ok(!o.createCustomRace(CUSTOM, "orc", "Второй вид", Map.of(), List.of(), List.of())
+                        && o.build(CUSTOM).customRaceName.equals("Сумеречный странник"),
+                "нельзя повторно перезаписать собственную расу");
+        ok(!o.createCustomRace("p:bad-custom", "elf", "X", Map.of(), List.of(), List.of())
+                        && !o.createCustomRace("p:bad-custom", "elf", "Слишком сильный", Map.of("max_health", 500.0), List.of(), List.of()),
+                "валидация отклоняет короткое имя и чрезмерные биологические бонусы");
+        Origins customRestore = new Origins(d);
+        customRestore.fromJson(o.toJson());
+        ok(customRestore.build(CUSTOM).customRaceName.equals("Сумеречный странник")
+                        && customRestore.build(CUSTOM).geneticTraits.equals(List.of("Сумеречное зрение", "Тихая поступь"))
+                        && customRestore.mods(CUSTOM).equals(o.mods(CUSTOM)),
+                "собственная раса, признаки и характеристики переживают сохранение");
 
         // классы
         var opts = o.options(P);
