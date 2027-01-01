@@ -237,9 +237,9 @@ public final class GlbModelLoader {
                     int count = positions.length / 3;
                     float[] normals = attributes.has("NORMAL") ? readFloats(index(attributes, "NORMAL"), 3) : new float[0];
                     float[] uv = attributes.has("TEXCOORD_0") ? readFloats(index(attributes, "TEXCOORD_0"), 2) : new float[0];
-                    int[] joints = attributes.has("JOINTS_0") ? readInts(index(attributes, "JOINTS_0"), 4) : new int[0];
+                    int[] joints = attributes.has("JOINTS_0") ? readJointIndices(index(attributes, "JOINTS_0")) : new int[0];
                     float[] weights = attributes.has("WEIGHTS_0") ? readFloats(index(attributes, "WEIGHTS_0"), 4) : new float[0];
-                    int[] joints1 = attributes.has("JOINTS_1") ? readInts(index(attributes, "JOINTS_1"), 4) : new int[0];
+                    int[] joints1 = attributes.has("JOINTS_1") ? readJointIndices(index(attributes, "JOINTS_1")) : new int[0];
                     float[] weights1 = attributes.has("WEIGHTS_1") ? readFloats(index(attributes, "WEIGHTS_1"), 4) : new float[0];
                     if (normals.length != 0 && normals.length != count * 3) throw new IOException("NORMAL count differs from POSITION");
                     if (uv.length != 0 && uv.length != count * 2) throw new IOException("TEXCOORD_0 count differs from POSITION");
@@ -435,6 +435,17 @@ public final class GlbModelLoader {
             float[] result = new float[count * components];
             for (int i = 0; i < result.length; i++) result[i] = componentFloat(data, componentType, accessorBoolean(accessor, "normalized"));
             return result;
+        }
+
+        /** glTF JOINTS_n attributes are unsigned byte or unsigned short VEC4 values. */
+        private int[] readJointIndices(int accessorIndex) throws IOException {
+            JsonObject accessor = accessor(accessorIndex);
+            int componentType = integer(accessor, "componentType", -1);
+            if (componentType != 5121 && componentType != 5123)
+                throw new IOException("JOINTS attributes must use UNSIGNED_BYTE or UNSIGNED_SHORT");
+            if (accessorBoolean(accessor, "normalized"))
+                throw new IOException("JOINTS attributes must not be normalized");
+            return readInts(accessorIndex, 4);
         }
 
         private int[] readInts(int accessorIndex, int expectedComponents) throws IOException {
