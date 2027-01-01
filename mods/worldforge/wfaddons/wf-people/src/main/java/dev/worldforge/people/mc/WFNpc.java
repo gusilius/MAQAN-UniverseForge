@@ -1025,7 +1025,7 @@ public class WFNpc extends PathfinderMob {
                             npc.hasCommandedMove = false;
                             npc.notifyController("патруль остановлен: обратный маршрут недоступен");
                         }
-                        npc.getNavigation().stop();
+                        if (!npc.biologicalFlightActive) npc.getNavigation().stop();
                         repath = 0;
                         return;
                     }
@@ -1052,7 +1052,7 @@ public class WFNpc extends PathfinderMob {
                         }
                         return;
                     }
-                    npc.getNavigation().stop();
+                    if (!npc.biologicalFlightActive) npc.getNavigation().stop();
                     repath = 0;
                     failedPaths = 0;
                 }
