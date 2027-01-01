@@ -150,6 +150,43 @@ public class OriginsScreen extends Screen {
         g.pose().popPose();
     }
 
+    private void cycleBiology(int field) {
+        String[] values = BIOLOGY_VALUES[field];
+        int current = Arrays.asList(values).indexOf(biologyDraft[field]);
+        for (int step = 1; step <= values.length; step++) {
+            String[] candidate = biologyDraft.clone();
+            candidate[field] = values[(Math.max(0, current) + step) % values.length];
+            if (field == 0) {
+                if (candidate[0].equals("avian")) candidate[2] = "flight";
+                else if (candidate[0].equals("aquatic")) candidate[2] = "swimming";
+                else if (candidate[0].equals("serpentine")) candidate[2] = "slithering";
+                else if (candidate[0].equals("insectoid") && candidate[1].equals("skin")) candidate[1] = "chitin";
+            }
+            if (compatibleBiology(candidate)) {
+                System.arraycopy(candidate, 0, biologyDraft, 0, biologyDraft.length);
+                return;
+            }
+        }
+    }
+
+    private static boolean compatibleBiology(String[] values) {
+        String body = values[0], cover = values[1], move = values[2];
+        return (!body.equals("avian") || move.equals("flight"))
+                && (!body.equals("aquatic") || move.equals("swimming"))
+                && (!body.equals("serpentine") || move.equals("slithering"))
+                && (!body.equals("insectoid") || !cover.equals("skin"));
+    }
+
+    private static String displayBiology(int field, String value) {
+        return switch (field) {
+            case 0 -> switch (value) { case "humanoid" -> "Гуманоидное"; case "quadruped" -> "Четвероногое"; case "serpentine" -> "Змеевидное"; case "avian" -> "Птичье"; case "aquatic" -> "Водное"; default -> "Насекомоподобное"; };
+            case 1 -> switch (value) { case "skin" -> "Кожа"; case "fur" -> "Мех"; case "scales" -> "Чешуя"; case "feathers" -> "Перья"; case "chitin" -> "Хитин"; case "stone" -> "Камень"; default -> "Гладкий покров"; };
+            case 2 -> switch (value) { case "bipedal" -> "Ходьба на двух ногах"; case "quadrupedal" -> "Бег на четырёх конечностях"; case "flight" -> "Полёт"; case "swimming" -> "Плавание"; case "burrowing" -> "Рытьё"; default -> "Ползание"; };
+            case 3 -> switch (value) { case "sight" -> "Зрение"; case "darkvision" -> "Тёмное зрение"; case "echolocation" -> "Эхолокация"; case "scent" -> "Обоняние"; case "vibration" -> "Чувство вибрации"; default -> "Тепловое чувство"; };
+            default -> switch (value) { case "temperate" -> "Умеренная"; case "cold" -> "Холодная"; case "arid" -> "Засушливая"; case "aquatic" -> "Водная"; case "subterranean" -> "Подземная"; default -> "Воздушная"; };
+        };
+    }
+
     private String raceName(String id) { for (var r : races) if (str(r, "id").equals(id)) return str(r, "name"); return id; }
     private String className(String id) { for (var c : classes) if (str(c, "id").equals(id)) return str(c, "name"); return id; }
 
@@ -264,21 +301,34 @@ public class OriginsScreen extends Screen {
         int ty = wrap(g, str(r, "desc"), rx + 10, top + 38, rw - 20, WFUi.TX) + 6;
         if (customHeritage) {
             Map<String, Object> biology = stringObjectMap(m.get("biology"));
-            String profile = String.join(",", str(biology, "body"), str(biology, "cover"),
-                    str(biology, "move"), str(biology, "sense"), str(biology, "habitat"));
-            if (customBiology != null && !customBiology.isFocused()) customBiology.setValue(profile);
-            if (customBiology != null) customBiology.setVisible(true);
-            ty = wrap(g, "Биология: " + (profile.replace(",,,,", "не задана")), rx + 10, ty, rw - 20, WFUi.INFO) + 3;
-            button(g, rx + rw - 170, top + bh - 65, 150, "Сохранить биологию",
-                    customBiology != null && customBiology.getValue().split(",", -1).length == 5,
-                    mx, my, () -> {
-                        if (customBiology != null) cmd.accept("wforigin biology " + customBiology.getValue());
-                    }, "Порядок: строение, покров, передвижение, чувство, среда");
-            for (Object trait : list(m, "geneticTraits")) { if (ty > top + bh - 68) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
-            for (Object ability : list(m, "geneticAbilities")) { if (ty > top + bh - 68) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
+            String owner = str(m, "race") + "|" + displayName;
+            if (!owner.equals(biologyDraftOwner)) {
+                String[] keys = {"body", "cover", "move", "sense", "habitat"};
+                for (int i = 0; i < keys.length; i++) {
+                    String saved = str(biology, keys[i]);
+                    biologyDraft[i] = Arrays.asList(BIOLOGY_VALUES[i]).contains(saved) ? saved : BIOLOGY_VALUES[i][0];
+                }
+                biologyDraftOwner = owner;
+            }
+            String[] labels = {"Строение тела", "Покров", "Передвижение", "Органы чувств", "Среда обитания"};
+            int panelY = top + bh - 151;
+            g.drawString(font, "БИОЛОГИЧЕСКИЙ ПРОФИЛЬ", rx + 10, panelY - 12, WFUi.GOLD_DIM);
+            for (int i = 0; i < labels.length; i++) {
+                final int field = i;
+                int rowY = panelY + i * 20;
+                g.drawString(font, labels[i], rx + 10, rowY + 3, WFUi.TX);
+                button(g, rx + 160, rowY, rw - 172, displayBiology(i, biologyDraft[i]),
+                        true, mx, my, () -> cycleBiology(field), "Нажмите, чтобы выбрать следующий вариант");
+            }
+            boolean valid = compatibleBiology(biologyDraft);
+            button(g, rx + rw - 170, top + bh - 22, 150, "Сохранить профиль", valid,
+                    mx, my, () -> cmd.accept("wforigin biology " + String.join(",", biologyDraft)),
+                    valid ? "Применить биологию собственного вида" : "Несовместимые строение тела и передвижение");
+            if (!valid) g.drawString(font, "Несовместимое сочетание параметров", rx + 10, top + bh - 18, WFUi.BAD);
+            for (Object trait : list(m, "geneticTraits")) { if (ty > panelY - 20) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
+            for (Object ability : list(m, "geneticAbilities")) { if (ty > panelY - 20) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
         }
         for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
-        if (!customHeritage && customBiology != null) customBiology.setVisible(false);
         String id = str(r, "id");
         String currentRace = str(m, "race");
         String customName = str(m, "raceDisplayName");
