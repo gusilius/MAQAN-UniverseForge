@@ -8,6 +8,15 @@ import java.util.Objects;
  * registry or random per-tick population growth is introduced.
  */
 public final class FamilyPlanning {
+    @FunctionalInterface
+    public interface BirthHeritage {
+        void onBirth(Character mother, Character father, String childId, int year, long worldDay, long worldSeed);
+    }
+    private static volatile BirthHeritage birthHeritage = (mother, father, childId, year, worldDay, worldSeed) -> {};
+    /** Optional origins integration; wf-people has no dependency on wf-origins. */
+    public static void registerBirthHeritage(BirthHeritage handler) {
+        birthHeritage = handler == null ? (mother, father, childId, year, worldDay, worldSeed) -> {} : handler;
+    }
     private static final String PREFIX = "family.pregnancy.";
     private static final int MAX_MOTHER_CHILDREN = 9;
     private static final int MAX_FATHER_CHILDREN = 14;
@@ -114,6 +123,11 @@ public final class FamilyPlanning {
 
     /** Clears pregnancy state after birth or an explicitly handled pregnancy loss. */
     public static void complete(Character mother, Character father, int year, String childId) {
+        complete(mother, father, year, childId, 0L, 0L);
+    }
+
+    public static void complete(Character mother, Character father, int year, String childId,
+                                long worldDay, long worldSeed) {
         if (mother == null) return;
         for (String key : new String[]{"father_id", "start_day", "due_day", "conception_year"})
             mother.props.remove(PREFIX + key);
@@ -123,6 +137,9 @@ public final class FamilyPlanning {
             father.props.put("family.last_birth_year", year);
             father.props.put("family.last_event", "child-born:" + childId);
         }
+        // Called only after a real birth has been recorded. False means ordinary
+        // race assignment proceeds unchanged through the existing population path.
+        birthHeritage.onBirth(mother, father, childId, year, worldDay, worldSeed);
     }
 
     public static void cancel(Character mother, Character father, String reason, int year) {
