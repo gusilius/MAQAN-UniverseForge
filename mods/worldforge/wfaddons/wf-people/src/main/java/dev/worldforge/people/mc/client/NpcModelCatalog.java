@@ -368,27 +368,59 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
         if (selectedSlots == null || selectedSlots.isEmpty()) return java.util.List.of();
         GlbModelLoader.Model model = decoded(id).orElse(null);
         if (model == null) return java.util.List.of("model_not_decoded");
+
         java.util.Set<String> nodeNames = model.nodes().stream().map(GlbModelLoader.Node::name)
                 .filter(java.util.Objects::nonNull).map(NpcModelCatalog::normalizeToken)
                 .collect(java.util.stream.Collectors.toSet());
         java.util.Set<String> chosen = selectedSlots.keySet().stream()
                 .map(NpcModelCatalog::normalizeToken).collect(java.util.stream.Collectors.toSet());
         java.util.List<String> diagnostics = new java.util.ArrayList<>();
+        java.util.Map<String, String> nodeOwners = new java.util.LinkedHashMap<>();
+
+        if (chosen.size() != selectedSlots.size())
+            diagnostics.add("duplicate_body_slot");
         for (Map.Entry<String, String> selection : selectedSlots.entrySet()) {
             String slot = normalizeToken(selection.getKey());
             BodyPart part = definition.bodyParts().get(slot);
-            if (part == null || !part.node().equals(selection.getValue())) {
+            if (part == null || selection.getValue() == null
+                    || !part.node().equalsIgnoreCase(selection.getValue().trim())) {
                 diagnostics.add("unknown_body_part:" + slot);
                 continue;
             }
-            if (!nodeNames.contains(normalizeToken(part.node())))
+            String nodeKey = normalizeToken(part.node());
+            if (!nodeNames.contains(nodeKey))
                 diagnostics.add("body_part_node_missing:" + slot + "=" + part.node());
-            for (String required : part.requires())
-                if (!chosen.contains(required)) diagnostics.add("body_part_requires:" + slot + "->" + required);
-            for (String excluded : part.excludes())
-                if (chosen.contains(excluded)) diagnostics.add("body_part_conflict:" + slot + "->" + excluded);
+            String previousOwner = nodeOwners.putIfAbsent(nodeKey, slot);
+            if (previousOwner != null && !previousOwner.equals(slot))
+                diagnostics.add("body_part_node_reused:" + previousOwner + "+" + slot);
+
+            for (String required : part.requires()) {
+                if (!definition.bodyParts().containsKey(required))
+                    diagnostics.add("body_part_requirement_unknown:" + slot + "->" + required);
+                else if (!chosen.contains(required))
+                    diagnostics.add("body_part_requires:" + slot + "->" + required);
+            }
+            for (String excluded : part.excludes()) {
+                if (!definition.bodyParts().containsKey(excluded))
+                    diagnostics.add("body_part_exclusion_unknown:" + slot + "->" + excluded);
+                else if (chosen.contains(excluded))
+                    diagnostics.add("body_part_conflict:" + slot + "->" + excluded);
+            }
         }
-        return java.util.List.copyOf(diagnostics);
+        // Exclusions are symmetric at validation time, even if only one manifest
+        // entry declares the incompatibility. This prevents order-dependent edits.
+        for (String slot : chosen) {
+            BodyPart part = definition.bodyParts().get(slot);
+            if (part == null) continue;
+            for (String other : chosen) {
+                if (slot.equals(other)) continue;
+                BodyPart otherPart = definition.bodyParts().get(other);
+                if (otherPart != null && otherPart.excludes().contains(slot)
+                        && !part.excludes().contains(other))
+                    diagnostics.add("body_part_conflict:" + slot + "->" + other);
+            }
+        }
+        return diagnostics.stream().distinct().toList();
     }
 
     private static String string(JsonObject json, String key, String fallback) {
