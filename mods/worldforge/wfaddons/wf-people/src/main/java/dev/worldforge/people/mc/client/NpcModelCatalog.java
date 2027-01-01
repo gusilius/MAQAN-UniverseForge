@@ -38,29 +38,59 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
         }
     }
 
+    /** A named, reusable node group inside a GLB model, intended as a modular body component. */
+    public record BodyPart(
+            String slot,
+            String node,
+            String family,
+            java.util.Set<String> requires,
+            java.util.Set<String> excludes
+    ) {
+        public BodyPart {
+            slot = normalizeToken(slot);
+            node = node == null ? "" : node.trim();
+            family = normalizeToken(family);
+            requires = normalizeTokens(requires);
+            excludes = normalizeTokens(excludes);
+        }
+    }
+
+    private static String normalizeToken(String value) {
+        return value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static java.util.Set<String> normalizeTokens(java.util.Set<String> values) {
+        if (values == null || values.isEmpty()) return java.util.Set.of();
+        return values.stream().map(NpcModelCatalog::normalizeToken)
+                .filter(value -> !value.isBlank())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     public record Definition(
             ResourceLocation id,
             ResourceLocation model,
             ResourceLocation texture,
             float scale,
             Map<String, String> animations,
-            Map<String, String> tags
+            Map<String, String> tags,
+            Map<String, BodyPart> bodyParts
     ) {
         public Definition {
             animations = Collections.unmodifiableMap(new LinkedHashMap<>(animations));
             tags = Collections.unmodifiableMap(new LinkedHashMap<>(tags));
+            bodyParts = Collections.unmodifiableMap(new LinkedHashMap<>(bodyParts));
         }
 
         /** Backward-compatible constructor for manifests/tests created before tags were introduced. */
         public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
                           float scale, Map<String, String> animations) {
-            this(id, model, texture, scale, animations, Map.of());
+            this(id, model, texture, scale, animations, Map.of(), Map.of());
         }
 
         /** Convenience constructor for minimal test and programmatic profiles. */
         public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
                           float scale) {
-            this(id, model, texture, scale, Map.of(), Map.of());
+            this(id, model, texture, scale, Map.of(), Map.of(), Map.of());
         }
     }
 
@@ -267,13 +297,79 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
                 }
             }
 
-            Definition definition = new Definition(id, model, texture, scale, animations, tags);
+            Map<String, BodyPart> bodyParts = new LinkedHashMap<>();
+            JsonElement rawParts = json.get("body_parts");
+            if (rawParts != null && rawParts.isJsonObject()) {
+                for (Map.Entry<String, JsonElement> partEntry : rawParts.getAsJsonObject().entrySet()) {
+                    String slot = partEntry.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!slot.matches("[a-z0-9_.-]{1,32}") || !partEntry.getValue().isJsonObject()) continue;
+                    JsonObject part = partEntry.getValue().getAsJsonObject();
+                    String node = string(part, "node", "");
+                    String family = string(part, "family", slot);
+                    if (node.isBlank() || node.length() > 96) continue;
+                    java.util.Set<String> requires = stringSet(part.getAsJsonArray("requires"));
+                    java.util.Set<String> excludes = stringSet(part.getAsJsonArray("excludes"));
+                    bodyParts.putIfAbsent(slot, new BodyPart(slot, node, family, requires, excludes));
+                }
+            }
+
+            Definition definition = new Definition(id, model, texture, scale, animations, tags, bodyParts);
             if (loaded.putIfAbsent(id.toString(), definition) != null)
                 throw new IllegalArgumentException("duplicate model id: " + id);
         } catch (Exception failure) {
             PeopleMod.LOGGER.warn("wf_people: skipped NPC model manifest {}: {}",
                     manifestLocation, failure.getMessage());
         }
+    }
+
+    private static java.util.Set<String> stringSet(JsonArray values) {
+        if (values == null) return java.util.Set.of();
+        java.util.Set<String> result = new java.util.LinkedHashSet<>();
+        for (JsonElement value : values) {
+            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+                String token = value.getAsString().trim().toLowerCase(java.util.Locale.ROOT);
+                if (token.matches("[a-z0-9_.-]{1,32}")) result.add(token);
+            }
+        }
+        return java.util.Set.copyOf(result);
+    }
+
+    /** Returns the model's modular slots in stable order for editors and providers. */
+    public static Map<String, BodyPart> bodyParts(String id) {
+        return find(id).map(Definition::bodyParts).orElse(Map.of());
+    }
+
+    /**
+     * Checks a proposed slot selection against required/excluded slots and node availability.
+     * A missing node invalidates only that part, never the complete base model.
+     */
+    public static java.util.List<String> validateBodyComposition(String id, Map<String, String> selectedSlots) {
+        Definition definition = find(id).orElse(null);
+        if (definition == null) return java.util.List.of("profile_not_found");
+        if (selectedSlots == null || selectedSlots.isEmpty()) return java.util.List.of();
+        GlbModelLoader.Model model = decoded(id).orElse(null);
+        if (model == null) return java.util.List.of("model_not_decoded");
+        java.util.Set<String> nodeNames = model.nodes().stream().map(GlbModelLoader.Node::name)
+                .filter(java.util.Objects::nonNull).map(NpcModelCatalog::normalizeToken)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Set<String> chosen = selectedSlots.keySet().stream()
+                .map(NpcModelCatalog::normalizeToken).collect(java.util.stream.Collectors.toSet());
+        java.util.List<String> diagnostics = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> selection : selectedSlots.entrySet()) {
+            String slot = normalizeToken(selection.getKey());
+            BodyPart part = definition.bodyParts().get(slot);
+            if (part == null || !part.node().equals(selection.getValue())) {
+                diagnostics.add("unknown_body_part:" + slot);
+                continue;
+            }
+            if (!nodeNames.contains(normalizeToken(part.node())))
+                diagnostics.add("body_part_node_missing:" + slot + "=" + part.node());
+            for (String required : part.requires())
+                if (!chosen.contains(required)) diagnostics.add("body_part_requires:" + slot + "->" + required);
+            for (String excluded : part.excludes())
+                if (chosen.contains(excluded)) diagnostics.add("body_part_conflict:" + slot + "->" + excluded);
+        }
+        return java.util.List.copyOf(diagnostics);
     }
 
     private static String string(JsonObject json, String key, String fallback) {
