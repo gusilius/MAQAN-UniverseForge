@@ -20,7 +20,7 @@ public class OriginsScreen extends Screen {
     private int tab, refresh, retrainIn, scrollR, scrollP;
     private String selClass = "", selRace = "", selProf = "";
     private final Consumer<String> cmd;
-    private EditBox customRaceName;
+    private EditBox customRaceName, customBiology;
 
     private record Hit(int x, int y, int w, int h, Runnable run, String tip) {}
     private final List<Hit> hits = new ArrayList<>();
@@ -40,6 +40,12 @@ public class OriginsScreen extends Screen {
         customRaceName.setHint(Component.literal("Имя собственного вида (3–40 символов)"));
         customRaceName.setVisible(false);
         addRenderableWidget(customRaceName);
+        customBiology = new EditBox(font, detailsX + 10, y + H - 116, detailsWidth - 195, 16,
+                Component.literal("body,cover,move,sense,habitat"));
+        customBiology.setMaxLength(128);
+        customBiology.setHint(Component.literal("humanoid,scales,bipedal,sight,temperate"));
+        customBiology.setVisible(false);
+        addRenderableWidget(customBiology);
     }
 
     public void setModel(String payload) {
@@ -257,10 +263,22 @@ public class OriginsScreen extends Screen {
         if (!str(r, "parent").isEmpty()) g.drawString(font, "подраса: " + raceName(str(r, "parent")), rx + 30, top + 20, WFUi.MUTED);
         int ty = wrap(g, str(r, "desc"), rx + 10, top + 38, rw - 20, WFUi.TX) + 6;
         if (customHeritage) {
+            Map<String, Object> biology = stringObjectMap(m.get("biology"));
+            String profile = String.join(",", str(biology, "body"), str(biology, "cover"),
+                    str(biology, "move"), str(biology, "sense"), str(biology, "habitat"));
+            if (customBiology != null && !customBiology.isFocused()) customBiology.setValue(profile);
+            if (customBiology != null) customBiology.setVisible(true);
+            ty = wrap(g, "Биология: " + (profile.replace(",,,,", "не задана")), rx + 10, ty, rw - 20, WFUi.INFO) + 3;
+            button(g, rx + rw - 170, top + bh - 65, 150, "Сохранить биологию",
+                    customBiology != null && customBiology.getValue().split(",", -1).length == 5,
+                    mx, my, () -> {
+                        if (customBiology != null) cmd.accept("wforigin biology " + str(r, "id") + " " + customBiology.getValue());
+                    }, "Порядок: строение, покров, передвижение, чувство, среда");
             for (Object trait : list(m, "geneticTraits")) { if (ty > top + bh - 68) break; ty = wrap(g, "Наследие: " + trait, rx + 10, ty, rw - 20, WFUi.GOOD) + 2; }
             for (Object ability : list(m, "geneticAbilities")) { if (ty > top + bh - 68) break; ty = wrap(g, "Способность: " + ability, rx + 10, ty, rw - 20, WFUi.INFO) + 2; }
         }
         for (var e : stringObjectMap(r.get("innate")).entrySet()) { g.drawString(font, "• " + e.getKey() + ": " + e.getValue(), rx + 10, ty, WFUi.GOOD); ty += 11; }
+        if (!customHeritage && customBiology != null) customBiology.setVisible(false);
         String id = str(r, "id");
         String currentRace = str(m, "race");
         String customName = str(m, "raceDisplayName");
