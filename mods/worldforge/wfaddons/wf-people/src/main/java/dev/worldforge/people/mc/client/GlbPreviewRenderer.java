@@ -209,6 +209,7 @@ public final class GlbPreviewRenderer {
         if (basePose == null || baseModel.nodes().isEmpty() || component.nodes().isEmpty()) return null;
         // Skinned components must describe the same joint set and parent topology.
         // Otherwise their inverse-bind matrices would deform vertices against a different rig.
+        if (!skinRigDiagnosticsForModels(baseModel, component).isEmpty()) return null;
         if (!compatibleSkinRig(baseModel, component, attachmentName)) return null;
         Map<String, Integer> baseIndices = new java.util.HashMap<>();
         Set<String> duplicateBaseNames = new HashSet<>();
@@ -242,6 +243,75 @@ public final class GlbPreviewRenderer {
         // A single coincidental name is not enough to treat two assets as sharing a rig.
         if (mapped.size() < 2) return null;
         return new GlbAnimationSampler.Pose(mapped, basePose.timeSeconds(), basePose.durationSeconds());
+    }
+
+    /** Human-readable validation for the editor; does not mutate either model. */
+    public static java.util.List<String> skinRigDiagnostics(String baseId, String componentId) {
+        GlbModelLoader.Model base = NpcModelCatalog.decoded(baseId).orElse(null);
+        GlbModelLoader.Model component = NpcModelCatalog.decoded(componentId).orElse(null);
+        if (base == null) return java.util.List.of("base_model_not_decoded");
+        if (component == null) return java.util.List.of("component_model_not_decoded");
+        if (component.skins().isEmpty()) return java.util.List.of();
+        java.util.List<String> issues = new java.util.ArrayList<>();
+        Map<String, Integer> baseNames = uniqueNodeNames(base);
+        for (int skinIndex = 0; skinIndex < component.skins().size(); skinIndex++) {
+            GlbModelLoader.Skin skin = component.skins().get(skinIndex);
+            if (skin.joints().length == 0) { issues.add("skin[" + skinIndex + "]:empty_joint_list"); continue; }
+            float[] inverse = skin.inverseBindMatrices();
+            if (inverse.length != 0 && inverse.length < skin.joints().length * 16)
+                issues.add("skin[" + skinIndex + "]:inverse_bind_count_mismatch");
+            for (int j = 0; j < skin.joints().length; j++) {
+                int nodeIndex = skin.joints()[j];
+                if (nodeIndex < 0 || nodeIndex >= component.nodes().size()) {
+                    issues.add("skin[" + skinIndex + "]:joint_index_out_of_range:" + j); continue;
+                }
+                GlbModelLoader.Node node = component.nodes().get(nodeIndex);
+                String name = node.name() == null ? "#" + nodeIndex : node.name();
+                String key = name.trim().toLowerCase(java.util.Locale.ROOT);
+                Integer baseIndex = baseNames.get(key);
+                if (baseIndex == null) { issues.add("joint_missing_or_ambiguous:" + name); continue; }
+                if (!matrixNear(localMatrix(node, null, nodeIndex), localMatrix(base.nodes().get(baseIndex), null, baseIndex), 1.0e-3F))
+                    issues.add("rest_pose_mismatch:" + name);
+                if (inverse.length >= (j + 1) * 16) {
+                    for (int k = 0; k < 16; k++) if (!Float.isFinite(inverse[j * 16 + k])) {
+                        issues.add("inverse_bind_non_finite:" + name); break;
+                    }
+                }
+            }
+        }
+        return issues.stream().distinct().limit(64).toList();
+    }
+
+    private static boolean matrixNear(Matrix4f a, Matrix4f b, float epsilon) {
+        float[] av = new float[16], bv = new float[16]; a.get(av); b.get(bv);
+        for (int i = 0; i < 16; i++) if (!Float.isFinite(av[i]) || !Float.isFinite(bv[i])
+                || Math.abs(av[i] - bv[i]) > epsilon) return false;
+        return true;
+    }
+
+    private static java.util.List<String> skinRigDiagnosticsForModels(
+            GlbModelLoader.Model base, GlbModelLoader.Model component) {
+        if (component.skins().isEmpty()) return java.util.List.of();
+        Map<String, Integer> baseNames = uniqueNodeNames(base);
+        java.util.List<String> issues = new java.util.ArrayList<>();
+        for (GlbModelLoader.Skin skin : component.skins()) {
+            float[] inverse = skin.inverseBindMatrices();
+            if (inverse.length != 0 && inverse.length < skin.joints().length * 16) return java.util.List.of("inverse_bind_count_mismatch");
+            for (int j = 0; j < skin.joints().length; j++) {
+                int index = skin.joints()[j];
+                if (index < 0 || index >= component.nodes().size()) return java.util.List.of("joint_index_out_of_range");
+                GlbModelLoader.Node node = component.nodes().get(index);
+                if (node.name() == null) return java.util.List.of("joint_name_missing");
+                Integer baseIndex = baseNames.get(node.name().trim().toLowerCase(java.util.Locale.ROOT));
+                if (baseIndex == null) return java.util.List.of("joint_missing_or_ambiguous:" + node.name());
+                if (!matrixNear(localMatrix(node, null, index), localMatrix(base.nodes().get(baseIndex), null, baseIndex), 1.0e-3F))
+                    return java.util.List.of("rest_pose_mismatch:" + node.name());
+                if (inverse.length >= (j + 1) * 16)
+                    for (int k = 0; k < 16; k++) if (!Float.isFinite(inverse[j * 16 + k]))
+                        return java.util.List.of("inverse_bind_non_finite:" + node.name());
+            }
+        }
+        return issues;
     }
 
     private static boolean compatibleSkinRig(GlbModelLoader.Model base,
