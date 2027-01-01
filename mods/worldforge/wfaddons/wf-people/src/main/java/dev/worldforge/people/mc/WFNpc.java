@@ -93,6 +93,8 @@ public class WFNpc extends PathfinderMob {
     private boolean biologicalFlightLanding;
     private int biologicalFlightTicks;
     private BlockPos biologicalLandingPos;
+    /** Throttles collision-triggered route recovery to avoid pathfinder churn. */
+    private long biologicalFlightRepathAt = Long.MIN_VALUE;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
     /** Server-authoritative Shift-queued destinations; bounded and persisted with the NPC. */
@@ -1291,6 +1293,22 @@ public class WFNpc extends PathfinderMob {
                     velocity.x * horizontal, lift, velocity.z * horizontal);
             Vec3 collisionSafeVelocity = constrainBiologicalFlightVelocity(
                     serverLevel, requestedFlightVelocity);
+            // When a wall blocks the commanded horizontal leg, ask the existing
+            // strategic waypoint planner for a reachable detour. Keep a cooldown so
+            // a tight corner cannot trigger path construction every tick.
+            boolean horizontalBlocked = Math.abs(requestedFlightVelocity.x) > 0.015D
+                    && Math.abs(collisionSafeVelocity.x) < Math.abs(requestedFlightVelocity.x) * 0.25D
+                    || Math.abs(requestedFlightVelocity.z) > 0.015D
+                    && Math.abs(collisionSafeVelocity.z) < Math.abs(requestedFlightVelocity.z) * 0.25D;
+            if (!biologicalFlightLanding && horizontalBlocked && hasCommandedMove
+                    && serverLevel.getGameTime() >= biologicalFlightRepathAt) {
+                biologicalFlightRepathAt = serverLevel.getGameTime() + 20L;
+                if (setNextCommandWaypoint(serverLevel)) {
+                    // setNextCommandWaypoint updates the active leg and resets the
+                    // navigator; ManualMoveGoal resumes it on its next tick.
+                    getNavigation().stop();
+                }
+            }
             // A blocked upward impulse is not retained: this prevents repeated
             // acceleration against ceilings while allowing horizontal escape.
             setDeltaMovement(collisionSafeVelocity);
