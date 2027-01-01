@@ -34,7 +34,7 @@ public class OriginsScreen extends Screen {
         int y = (height - H) / 2;
         int detailsX = x + 10 + 280 + 20;
         int detailsWidth = W - 280 - 30;
-        customRaceName = new EditBox(font, detailsX + 10, y + H - 49, detailsWidth - 195, 16,
+        customRaceName = new EditBox(font, detailsX + 10, y + H - 72, detailsWidth - 195, 16,
                 Component.literal("Имя собственного вида"));
         customRaceName.setMaxLength(40);
         customRaceName.setHint(Component.literal("Имя собственного вида (3–40 символов)"));
