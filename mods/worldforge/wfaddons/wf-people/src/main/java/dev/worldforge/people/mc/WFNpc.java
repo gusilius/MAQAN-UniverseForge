@@ -88,6 +88,11 @@ public class WFNpc extends PathfinderMob {
     private int commandedBlockProgress;
     private double commandedWorkSkillMultiplier = 1.0D;
     private boolean hasCommandedMove;
+    /** Bounded wing-powered travel layered over the existing path navigation. */
+    private boolean biologicalFlightActive;
+    private boolean biologicalFlightLanding;
+    private int biologicalFlightTicks;
+    private BlockPos biologicalLandingPos;
     private double commandedMoveX, commandedMoveZ;
     private double commandedFinalX, commandedFinalZ;
     /** Server-authoritative Shift-queued destinations; bounded and persisted with the NPC. */
@@ -374,6 +379,13 @@ public class WFNpc extends PathfinderMob {
         commandedBlockFailed = false;
         setTarget(null);
         hasCommandedMove = true;
+        if (organMaturity("wings") >= 0.45D && organEnergy() >= 20.0D
+                && distanceToSqr(x, getY(), z) >= 144.0D) {
+            biologicalFlightActive = true;
+            biologicalFlightLanding = false;
+            biologicalFlightTicks = 0;
+            biologicalLandingPos = null;
+        }
         getNavigation().stop();
         return true;
     }
@@ -1082,36 +1094,107 @@ public class WFNpc extends PathfinderMob {
      * Biological locomotion uses the existing PathfinderMob travel pipeline. Wings provide
      * a controlled glide (not creative flight); fins improve submerged movement.
      */
-    @Override
-    public void travel(Vec3 input) {
-        if (isEffectiveAi() && !level().isClientSide) {
-            double finMaturity = organMaturity("fins");
-            if (isInWater() && finMaturity >= 0.20D) {
-                double boost = 1.0D + 0.22D * finMaturity;
-                input = new Vec3(input.x * boost, input.y, input.z * boost);
-            }
-
-            double wingMaturity = organMaturity("wings");
-            if (!onGround() && !isInWater() && !isFallFlying() && wingMaturity >= 0.25D
-                    && getDeltaMovement().y < -0.08D && organEnergy() > 0.0D) {
-                Vec3 velocity = getDeltaMovement();
-                double horizontal = 1.0D + 0.08D * wingMaturity;
-                double descentLimit = -0.12D - 0.10D * (1.0D - wingMaturity);
-                setDeltaMovement(velocity.x * horizontal,
-                        Math.max(velocity.y, descentLimit), velocity.z * horizontal);
-                fallDistance = Math.max(0.0F, fallDistance - 0.35F * (float) wingMaturity);
-                setOrganEnergy(organEnergy() - (0.10D + 0.12D * wingMaturity));
-            } else if (onGround() && tickCount % 10 == 0) {
-                setOrganEnergy(organEnergy() + 1.0D);
-            }
-
-            double tailMaturity = organMaturity("tail");
-            if (tailMaturity >= 0.25D && input.lengthSqr() > 1.0E-5D) {
-                input = new Vec3(input.x * (1.0D + 0.04D * tailMaturity),
-                        input.y, input.z * (1.0D + 0.04D * tailMaturity));
+    private BlockPos findSafeBiologicalLanding(ServerLevel serverLevel, double centerX, double centerZ) {
+        int baseX = net.minecraft.util.Mth.floor(centerX);
+        int baseZ = net.minecraft.util.Mth.floor(centerZ);
+        for (int radius = 0; radius <= 6; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                BlockPos feet = serverLevel.getHeightmapPos(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        new BlockPos(baseX + dx, serverLevel.getMinBuildHeight(), baseZ + dz));
+                BlockPos floor = feet.below();
+                if (!serverLevel.hasChunkAt(feet) || !serverLevel.getBlockState(floor).isFaceSturdy(
+                        serverLevel, floor, net.minecraft.core.Direction.UP)) continue;
+                if (!serverLevel.getFluidState(feet).isEmpty()
+                        || !serverLevel.getFluidState(feet.above()).isEmpty()) continue;
+                AABB box = getBoundingBox().move(feet.getX() + 0.5D - getX(),
+                        feet.getY() - getY(), feet.getZ() + 0.5D - getZ());
+                if (serverLevel.noCollision(this, box)) return feet.immutable();
             }
         }
+        return null;
+    }
+
+    /**
+     * Wings provide bounded powered flight only during an accepted long navigation order.
+     * Pathfinder navigation retains horizontal authority; this state machine supplies lift,
+     * glide and a collision-checked landing target.
+     */
+    @Override
+    public void travel(Vec3 input) {
+        boolean serverAi = isEffectiveAi() && !level().isClientSide;
+        double wings = serverAi ? organMaturity("wings") : 0.0D;
+        if (serverAi) {
+            double fins = organMaturity("fins");
+            if (isInWater() && fins >= 0.20D) {
+                double boost = 1.0D + 0.22D * fins;
+                input = new Vec3(input.x * boost, input.y, input.z * boost);
+            }
+            double tail = organMaturity("tail");
+            if (tail >= 0.25D && input.lengthSqr() > 1.0E-5D)
+                input = new Vec3(input.x * (1.0D + 0.04D * tail), input.y,
+                        input.z * (1.0D + 0.04D * tail));
+        }
         super.travel(input);
+        if (!serverAi) return;
+        if (onGround()) {
+            if (tickCount % 10 == 0) setOrganEnergy(organEnergy() + 1.0D);
+            biologicalFlightActive = false;
+            biologicalFlightLanding = false;
+            biologicalFlightTicks = 0;
+            biologicalLandingPos = null;
+            return;
+        }
+        if (biologicalFlightActive && wings >= 0.45D && !isInWater() && !isPassenger()) {
+            if (!(level() instanceof ServerLevel serverLevel)) return;
+            biologicalFlightTicks++;
+            if (organEnergy() <= 0.0D || biologicalFlightTicks >= 360
+                    || !hasCommandedMove) biologicalFlightLanding = true;
+            if (!biologicalFlightLanding && distanceToSqr(commandedFinalX, getY(), commandedFinalZ) < 100.0D)
+                biologicalFlightLanding = true;
+            if (biologicalFlightLanding && biologicalLandingPos == null) {
+                biologicalLandingPos = findSafeBiologicalLanding(serverLevel,
+                        hasCommandedMove ? commandedFinalX : getX(),
+                        hasCommandedMove ? commandedFinalZ : getZ());
+                if (biologicalLandingPos == null) biologicalFlightLanding = false;
+            }
+            Vec3 velocity = getDeltaMovement();
+            double lift;
+            if (biologicalFlightLanding && biologicalLandingPos != null) {
+                double targetY = biologicalLandingPos.getY() + 0.15D;
+                lift = getY() > targetY + 0.35D ? -0.075D : -0.025D;
+                getNavigation().moveTo(biologicalLandingPos.getX() + 0.5D,
+                        biologicalLandingPos.getY(), biologicalLandingPos.getZ() + 0.5D, 0.9D);
+            } else {
+                double targetY = getNavigation().getPath() == null ? getY() + 2.5D
+                        : getNavigation().getPath().getNextNode().y + 2.5D;
+                lift = getY() < targetY ? 0.095D : -0.012D;
+            }
+            double horizontal = 1.0D + 0.10D * wings;
+            setDeltaMovement(velocity.x * horizontal, lift, velocity.z * horizontal);
+            fallDistance = 0.0F;
+            setOrganEnergy(organEnergy() - (biologicalFlightLanding ? 0.10D : 0.20D + 0.15D * wings));
+            if (biologicalLandingPos != null
+                    && distanceToSqr(biologicalLandingPos.getX() + 0.5D, getY(),
+                    biologicalLandingPos.getZ() + 0.5D) < 1.0D
+                    && getY() <= biologicalLandingPos.getY() + 1.25D) {
+                getNavigation().stop();
+                biologicalFlightActive = false;
+                biologicalFlightLanding = false;
+                biologicalFlightTicks = 0;
+                biologicalLandingPos = null;
+            }
+        } else if (wings >= 0.25D && !isInWater() && getDeltaMovement().y < -0.08D
+                && organEnergy() > 0.0D) {
+            Vec3 velocity = getDeltaMovement();
+            double horizontal = 1.0D + 0.08D * wings;
+            double descentLimit = -0.12D - 0.10D * (1.0D - wings);
+            setDeltaMovement(velocity.x * horizontal, Math.max(velocity.y, descentLimit),
+                    velocity.z * horizontal);
+            fallDistance = Math.max(0.0F, fallDistance - 0.35F * (float) wings);
+            setOrganEnergy(organEnergy() - (0.10D + 0.12D * wings));
+        }
     }
 
     /**
