@@ -1062,7 +1062,7 @@ public final class Squads {
                 overlay.formationSlots.put(formationSlotKey(member), targetSlot);
                 reservedSlots[targetSlot] = true;
             }
-            if (overlay.roster.isEmpty() && canonical != null && priorOverlay == null && bySquad.size() <= 1) {
+            if (overlay.roster.isEmpty() && canonical != null && priorOverlay == null && savedLayout == null && bySquad.size() <= 1) {
                 overlay.formation = canonical.formation;
                 overlay.formationSpacing = canonical.formationSpacing;
                 overlay.formationRankSpacing = canonical.formationRankSpacing;
