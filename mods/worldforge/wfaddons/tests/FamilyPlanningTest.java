@@ -39,7 +39,13 @@ public final class FamilyPlanningTest {
         check(storedFather.equals(father.id), "pregnancy retains the biological father's canonical ID");
         check(FamilyPlanning.dueFatherId(mother, 100_000L + 269L).isEmpty(),
                 "birth is not due before gestation completes");
-        FamilyPlanning.complete(mother, father, year + 1, "child-test");
+        final String[] heritageChild = {""};
+        FamilyPlanning.registerBirthHeritage((m, f, childId, birthYear, worldDay, worldSeed) -> {
+            if (m == mother && f == father && birthYear == year + 1) heritageChild[0] = childId;
+        });
+        FamilyPlanning.complete(mother, father, year + 1, "child-test", 100_270L, 77L);
+        FamilyPlanning.registerBirthHeritage(null);
+        check(heritageChild[0].equals("child-test"), "optional race-heritage hook runs only after a real birth is completed");
         check(!FamilyPlanning.isPregnant(mother), "pregnancy state is cleared after birth");
         check(((Number) mother.props.get("family.last_birth_year")).intValue() == year + 1,
                 "birth cooldown is persisted");
