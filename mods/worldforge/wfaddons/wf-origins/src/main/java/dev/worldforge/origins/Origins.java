@@ -94,6 +94,13 @@ public final class Origins {
             Map<String, String> t = new LinkedHashMap<>();
             if (b == null) return t;
             if (!b.race.isEmpty()) t.put("race", b.race);
+            if (!b.bodyPlan.isEmpty()) t.put("origin.body_plan", b.bodyPlan);
+            if (!b.covering.isEmpty()) t.put("origin.covering", b.covering);
+            if (!b.locomotion.isEmpty()) t.put("origin.locomotion", b.locomotion);
+            if (!b.primarySense.isEmpty()) t.put("origin.primary_sense", b.primarySense);
+            if (!b.habitat.isEmpty()) t.put("origin.habitat", b.habitat);
+            if (!b.geneticTraits.isEmpty()) t.put("origin.genetic_traits", String.join("|", b.geneticTraits));
+            if (!b.geneticAbilities.isEmpty()) t.put("origin.genetic_abilities", String.join("|", b.geneticAbilities));
             if (!b.cls.isEmpty()) { t.put("class", b.cls); t.put("class_tier", String.valueOf(activeDefs.classes().get(b.cls) == null ? 0 : activeDefs.classes().get(b.cls).tier())); }
             if (!b.prof.isEmpty()) t.put("profession", b.prof.keySet().iterator().next());
             return t;
@@ -579,6 +586,25 @@ public final class Origins {
             for (int i = 0; i <= rk; i++) p.ranks().get(i).mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         }
         b.inheritedMods.forEach((k, v) -> out.merge(k, v, Double::sum));
+        // Feed phenotype effects through the existing StatApi provider, not a second controller.
+        switch (b.locomotion) {
+            case "flight" -> out.merge("flight_control", 0.10, Double::sum);
+            case "swimming" -> out.merge("swim_speed", 0.15, Double::sum);
+            case "burrowing" -> out.merge("digging_speed", 0.10, Double::sum);
+            case "quadrupedal" -> out.merge("movement_speed", 0.05, Double::sum);
+            case "slithering" -> out.merge("movement_speed", 0.03, Double::sum);
+            default -> { }
+        }
+        switch (b.primarySense) {
+            case "darkvision" -> out.merge("dark_vision", 1.0, Double::sum);
+            case "echolocation" -> out.merge("perception_range", 0.10, Double::sum);
+            case "scent" -> out.merge("tracking", 0.10, Double::sum);
+            case "vibration" -> out.merge("ground_sense", 1.0, Double::sum);
+            case "thermal" -> out.merge("thermal_sense", 1.0, Double::sum);
+            default -> { }
+        }
+        if (b.covering.equals("scales") || b.covering.equals("chitin") || b.covering.equals("stone"))
+            out.merge("natural_armor", b.covering.equals("stone") ? 2.0 : 1.0, Double::sum);
         for (OriginDefs.Synergy y : activeSynergies(owner)) y.mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         return out;
     }
