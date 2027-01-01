@@ -1572,6 +1572,14 @@ public class WFNpc extends PathfinderMob {
         tag.putBoolean("wf_has_post", hasPost);
         tag.putBoolean("wf_post_override", playerCommandOverridesPost);
         tag.putBoolean("wf_attack_move", attackMoveOrder);
+        // Persist the active leg as well as the queued tail. Without these fields an
+        // entity restored after chunk unload keeps flight state but loses its actual
+        // destination, causing an unnecessary landing or a stranded movement order.
+        tag.putBoolean("wf_has_commanded_move", hasCommandedMove);
+        tag.putDouble("wf_command_move_x", commandedMoveX);
+        tag.putDouble("wf_command_move_z", commandedMoveZ);
+        tag.putDouble("wf_command_final_x", commandedFinalX);
+        tag.putDouble("wf_command_final_z", commandedFinalZ);
         tag.putBoolean("wf_patrol", patrolOrder);
         tag.putBoolean("wf_patrol_returning", patrolReturning);
         tag.putBoolean("wf_hold", holdPosition);
@@ -1620,7 +1628,22 @@ public class WFNpc extends PathfinderMob {
         hasPost = tag.getBoolean("wf_has_post");
         playerCommandOverridesPost = tag.getBoolean("wf_post_override");
         attackMoveOrder = tag.getBoolean("wf_attack_move");
-        patrolOrder = tag.getBoolean("wf_patrol");
+        double savedMoveX = tag.getDouble("wf_command_move_x");
+        double savedMoveZ = tag.getDouble("wf_command_move_z");
+        double savedFinalX = tag.getDouble("wf_command_final_x");
+        double savedFinalZ = tag.getDouble("wf_command_final_z");
+        boolean validSavedMove = Double.isFinite(savedMoveX) && Double.isFinite(savedMoveZ)
+                && Double.isFinite(savedFinalX) && Double.isFinite(savedFinalZ)
+                && Math.abs(savedMoveX) <= 30_000_000 && Math.abs(savedMoveZ) <= 30_000_000
+                && Math.abs(savedFinalX) <= 30_000_000 && Math.abs(savedFinalZ) <= 30_000_000;
+        hasCommandedMove = tag.getBoolean("wf_has_commanded_move") && validSavedMove;
+        if (validSavedMove) {
+            commandedMoveX = savedMoveX;
+            commandedMoveZ = savedMoveZ;
+            commandedFinalX = savedFinalX;
+            commandedFinalZ = savedFinalZ;
+        }
+        patrolOrder = tag.getBoolean("wf_patrol") && hasCommandedMove;
         patrolReturning = tag.getBoolean("wf_patrol_returning");
         holdPosition = tag.getBoolean("wf_hold");
         guardOrder = tag.getBoolean("wf_guard");
