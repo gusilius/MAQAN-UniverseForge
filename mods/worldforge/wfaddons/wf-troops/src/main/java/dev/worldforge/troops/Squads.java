@@ -1095,7 +1095,7 @@ public final class Squads {
         }
         if (overlay.roster.isEmpty()) return null;
         overlay.initial = overlay.roster.size();
-        if (priorOverlay == null && bySquad.size() > 1) {
+        if (priorOverlay == null && savedLayout == null && bySquad.size() > 1) {
             // A newly assembled mixed group starts from a neutral group-owned preset;
             // source squad presets may differ and must not be selected by iteration order.
             overlay.formation = Formations.Type.BLOCK;
