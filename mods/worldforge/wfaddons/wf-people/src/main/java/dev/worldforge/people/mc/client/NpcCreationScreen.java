@@ -59,6 +59,8 @@ public final class NpcCreationScreen extends Screen {
     private float previewSeconds;
     private double lastMouseX;
     private String message = "Выберите модель и настройте внешний вид.";
+    private final java.util.Set<String> hiddenBodyNodes = new java.util.LinkedHashSet<>();
+    private int bodyPartCursor;
 
     public NpcCreationScreen() { this(null); }
 
@@ -105,6 +107,7 @@ public final class NpcCreationScreen extends Screen {
         selectedEntityTypeId = "";
         clearMobPreview();
         applyProviderAnimationDefaults(id);
+        hiddenBodyNodes.clear(); bodyPartCursor = 0;
         message = "Выбран визуальный профиль " + id + ".";
     }
 
@@ -291,12 +294,25 @@ public final class NpcCreationScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal("ШАБЛОН: " + (templateId.getValue().isBlank() ? "выбрать" : templateId.getValue())),
                 b -> cycleSavedTemplate())
                 .bounds(left + 170, top + 386, 174, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("ЧАСТИ ТЕЛА · СЛЕДУЮЩАЯ"), b -> cycleBodyPart())
+                .bounds(left + 12, top + 386, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
                 .bounds(left + 12, top + 408, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 408, 120, 18).build());
     }
 
+
+    private void cycleBodyPart() {
+        String id = profile();
+        java.util.List<NpcModelCatalog.BodyPart> parts = NpcModelCatalog.bodyParts(id).values().stream()
+                .sorted(java.util.Comparator.comparing(NpcModelCatalog.BodyPart::section).thenComparing(NpcModelCatalog.BodyPart::slot)).toList();
+        if (parts.isEmpty()) { message = "У этой GLB-модели нет body_parts в model.json."; return; }
+        NpcModelCatalog.BodyPart part = parts.get(Math.floorMod(bodyPartCursor++, parts.size()));
+        if (hiddenBodyNodes.contains(part.node().toLowerCase(java.util.Locale.ROOT))) hiddenBodyNodes.remove(part.node().toLowerCase(java.util.Locale.ROOT));
+        else hiddenBodyNodes.add(part.node().toLowerCase(java.util.Locale.ROOT));
+        message = "Раздел " + part.section() + " · " + part.slot() + " · " + (hiddenBodyNodes.contains(part.node().toLowerCase(java.util.Locale.ROOT)) ? "скрыта" : "показана");
+    }
 
     private void addCatalogAbility(String abilityId) {
         if (abilityId == null || abilityId.isBlank() || abilities == null) return;
@@ -721,7 +737,7 @@ public final class NpcCreationScreen extends Screen {
                     : GlbPreviewRenderer.renderAnimated(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, previewPlayback.clip(), previewSeconds * previewPlayback.speed(),
-                    previewPlayback.loop(), partialTick)));
+                    previewPlayback.loop(), partialTick, hiddenBodyNodes)));
             if (!drawn) {
                 boolean providerKnown = previewId != null && !GeckoLibModelProviderRegistry.matching(previewId).isEmpty();
                 g.drawCenteredString(font, providerKnown ? "Provider preview недоступен" : "Модель не декодирована",

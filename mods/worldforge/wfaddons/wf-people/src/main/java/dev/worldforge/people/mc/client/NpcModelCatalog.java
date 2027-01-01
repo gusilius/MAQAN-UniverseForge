@@ -46,6 +46,7 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             java.util.Set<String> requires,
             java.util.Set<String> excludes
     ) {
+        public String section() { return sectionForSlot(slot); }
         public BodyPart {
             slot = normalizeToken(slot);
             node = node == null ? "" : node.trim();
@@ -53,6 +54,18 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
             requires = normalizeTokens(requires);
             excludes = normalizeTokens(excludes);
         }
+    }
+
+    /** Maps manifest slot IDs into the six stable editor sections. */
+    public static String sectionForSlot(String rawSlot) {
+        String slot = normalizeToken(rawSlot);
+        if (java.util.Set.of("head", "torso", "skeleton", "proportions", "body", "base").contains(slot)) return "foundation";
+        if (java.util.Set.of("arms", "hands", "legs", "feet", "paws", "extra_limbs", "limbs").contains(slot)) return "limbs";
+        if (java.util.Set.of("wings", "tail", "horns", "fins", "tentacles", "spikes", "features").contains(slot)) return "features";
+        if (java.util.Set.of("skin", "fur", "feathers", "scales", "chitin", "stone_plates", "covering").contains(slot)) return "covering";
+        if (java.util.Set.of("eyes", "ears", "mouth", "sensory_organs", "antennae", "gills", "head_parts").contains(slot)) return "head";
+        if (slot.startsWith("animation.") || slot.equals("animations")) return "animations";
+        return "features";
     }
 
     private static String normalizeToken(String value) {
@@ -85,6 +98,11 @@ public final class NpcModelCatalog extends SimplePreparableReloadListener<NpcMod
         public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
                           float scale, Map<String, String> animations) {
             this(id, model, texture, scale, animations, Map.of(), Map.of());
+        }
+
+        public Definition(ResourceLocation id, ResourceLocation model, ResourceLocation texture,
+                          float scale, Map<String, String> animations, Map<String, String> tags) {
+            this(id, model, texture, scale, animations, tags, Map.of());
         }
 
         /** Convenience constructor for minimal test and programmatic profiles. */
