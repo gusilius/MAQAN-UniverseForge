@@ -85,8 +85,39 @@ final class CharacterMorphInheritanceTest {
 
         assertEquals("0:dominant,1:recessive", child.props.get("visual.morph_modes"));
         String phenotype = (String) child.props.get("visual.morph_weights");
-        assertTrue(phenotype.contains("0:0.8"));
-        assertFalse(phenotype.contains("1:"));
+        String genome = (String) child.props.get("visual.morph_genome");
+        assertNotNull(genome);
+        java.util.Map<Integer, float[]> allelesByLocus = new java.util.HashMap<>();
+        for (String entry : genome.split(",")) {
+            String[] pair = entry.split(":");
+            String[] alleles = pair[1].split("/");
+            allelesByLocus.put(Integer.parseInt(pair[0]),
+                    new float[]{Float.parseFloat(alleles[0]), Float.parseFloat(alleles[1])});
+        }
+        float[] dominantAlleles = allelesByLocus.get(0);
+        assertNotNull(dominantAlleles);
+        float expectedDominant = CharacterRegistry.expressMorphAlleles(
+                dominantAlleles[0], dominantAlleles[1], "dominant");
+        assertTrue(phenotype.contains("0:"));
+        float actualDominant = Float.parseFloat(phenotype.substring(
+                phenotype.indexOf("0:") + 2).split(",")[0]);
+        assertEquals(expectedDominant, actualDominant, 0.0001F);
+
+        // A rare mutation may create a recessive allele from a zero-valued parent;
+        // validate the saved expression against the inherited alleles instead of
+        // assuming the recessive locus is always absent.
+        float[] recessiveAlleles = allelesByLocus.get(1);
+        assertNotNull(recessiveAlleles);
+        float expectedRecessive = CharacterRegistry.expressMorphAlleles(
+                recessiveAlleles[0], recessiveAlleles[1], "recessive");
+        String recessiveEntry = java.util.Arrays.stream(phenotype.split(","))
+                .filter(value -> value.startsWith("1:")).findFirst().orElse(null);
+        if (Math.abs(expectedRecessive) < 0.0001F) {
+            assertNull(recessiveEntry);
+        } else {
+            assertNotNull(recessiveEntry);
+            assertEquals(expectedRecessive, Float.parseFloat(recessiveEntry.substring(2)), 0.0001F);
+        }
     }
 
     @Test
