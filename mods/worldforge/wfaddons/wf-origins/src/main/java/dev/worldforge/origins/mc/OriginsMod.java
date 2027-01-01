@@ -156,6 +156,9 @@ public class OriginsMod {
                                 .then(Commands.argument("name", StringArgumentType.greedyString())
                                         .executes(c -> act(c.getSource(), "custom",
                                                 StringArgumentType.getString(c, "base") + "|" + StringArgumentType.getString(c, "name"))))))
+                .then(Commands.literal("biology")
+                        .then(Commands.argument("profile", StringArgumentType.greedyString())
+                                .executes(c -> act(c.getSource(), "biology", StringArgumentType.getString(c, "profile")))))
                 .then(Commands.literal("class").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "class", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("learn").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "learn", StringArgumentType.getString(c, "id")))))
                 .then(Commands.literal("drop").then(Commands.argument("id", StringArgumentType.word()).executes(c -> act(c.getSource(), "drop", StringArgumentType.getString(c, "id")))))
@@ -234,6 +237,14 @@ public class OriginsMod {
                                     ok = ORIGINS.createCustomRace(o, base, name, Map.of(), List.of(), List.of());
                                     message = ok ? "Собственное происхождение создано на основе " + base + "." : ORIGINS.lastError;
                                 }
+                            }
+                            case "biology" -> {
+                                String[] values = id.split(",", -1);
+                                ok = values.length == 5 && ORIGINS.setCustomBiology(o, values[0].trim(), values[1].trim(),
+                                        values[2].trim(), values[3].trim(), values[4].trim());
+                                message = ok ? "Биологический профиль собственного вида сохранён."
+                                        : values.length == 5 ? ORIGINS.lastError
+                                        : "Формат: /wforigin biology <body,cover,move,sense,habitat>";
                             }
                             case "class" -> { ok = ORIGINS.chooseClass(o, id); message = "Класс выбран."; }
                             case "learn" -> { ok = ORIGINS.learn(o, id); message = "Профессия изучена."; }
