@@ -155,7 +155,7 @@ public final class GlbModelLoader {
             List<Node> nodes = decodeNodes();
             List<Skin> skins = decodeSkins();
             validateScene(meshes, nodes, skins);
-            List<Animation> animations = decodeAnimations();
+            List<Animation> animations = decodeAnimations(meshes);
             float duration = 0;
             for (Animation animation : animations)
                 for (AnimationSampler sampler : animation.samplers())
@@ -424,7 +424,7 @@ public final class GlbModelLoader {
                     throw new IOException("Inverse bind matrix contains a non-finite value");
         }
 
-        private List<Animation> decodeAnimations() throws IOException {
+        private List<Animation> decodeAnimations(List<Mesh> meshes) throws IOException {
             List<Animation> result = new ArrayList<>();
             for (JsonElement element : array(root, "animations")) {
                 JsonObject animation = element.getAsJsonObject();
