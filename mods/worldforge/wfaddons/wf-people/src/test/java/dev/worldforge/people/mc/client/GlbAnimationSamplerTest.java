@@ -49,6 +49,22 @@ class GlbAnimationSamplerTest {
         assertEquals(Math.sqrt(0.5), q[2], 0.001);
     }
 
+    @Test void samplesMorphWeightsWithoutChangingNodeTrs() {
+        var node = new GlbModelLoader.Node("face", 0, -1, new int[0],
+                new float[]{0,0,0}, new float[]{0,0,0,1}, new float[]{1,1,1},
+                new float[0], new float[]{0.2F, 0.4F});
+        var sampler = new GlbModelLoader.AnimationSampler(new float[]{0, 1},
+                new float[]{0.0F, 0.5F, 1.0F, 0.25F}, "LINEAR", 2);
+        var animation = new GlbModelLoader.Animation("face", List.of(sampler),
+                List.of(new GlbModelLoader.AnimationChannel(0, 0, "weights")));
+        var mesh = new GlbModelLoader.Mesh("face", List.of(), new float[]{0.2F, 0.4F});
+        var model = new GlbModelLoader.Model(List.of(mesh), List.of(node), List.of(), List.of(),
+                List.of(), List.of(), List.of(animation), 1, 0, 0);
+        var pose = GlbAnimationSampler.sample(model, "face", 0.5F, false);
+        assertArrayEquals(new float[]{0.5F, 0.625F}, pose.morphWeights().get(0), 0.0001F);
+        assertArrayEquals(new float[]{0,0,0}, pose.nodes().get(0).translation(), 0.0001F);
+    }
+
     @Test void loopAndClampTimeAreDeterministic() {
         assertEquals(0.25F, GlbAnimationSampler.normalizeTime(2.25F, 2, true), 0.0001F);
         assertEquals(2.0F, GlbAnimationSampler.normalizeTime(9, 2, false));
