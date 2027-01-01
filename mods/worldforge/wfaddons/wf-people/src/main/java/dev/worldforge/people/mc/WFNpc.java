@@ -1103,6 +1103,22 @@ public class WFNpc extends PathfinderMob {
      * Biological locomotion uses the existing PathfinderMob travel pipeline. Wings provide
      * a controlled glide (not creative flight); fins improve submerged movement.
      */
+    private Vec3 constrainBiologicalFlightVelocity(ServerLevel serverLevel, Vec3 velocity) {
+        AABB body = getBoundingBox();
+        double x = velocity.x;
+        double y = velocity.y;
+        double z = velocity.z;
+        // Test axes independently so a ceiling does not cancel forward movement and
+        // a wall does not prevent a safe vertical descent.
+        if (Math.abs(y) > 1.0E-4D && !serverLevel.noCollision(this, body.move(0.0D, y, 0.0D)))
+            y = 0.0D;
+        if (Math.abs(x) > 1.0E-4D && !serverLevel.noCollision(this, body.move(x, y, 0.0D)))
+            x = 0.0D;
+        if (Math.abs(z) > 1.0E-4D && !serverLevel.noCollision(this, body.move(x, y, z)))
+            z = 0.0D;
+        return new Vec3(x, y, z);
+    }
+
     private boolean isSafeBiologicalLanding(ServerLevel serverLevel, BlockPos feet) {
         if (feet == null || !serverLevel.hasChunkAt(feet) || !serverLevel.hasChunkAt(feet.above()))
             return false;
@@ -1271,7 +1287,13 @@ public class WFNpc extends PathfinderMob {
                 }
             }
             double horizontal = 1.0D + 0.10D * wings;
-            setDeltaMovement(velocity.x * horizontal, lift, velocity.z * horizontal);
+            Vec3 requestedFlightVelocity = new Vec3(
+                    velocity.x * horizontal, lift, velocity.z * horizontal);
+            Vec3 collisionSafeVelocity = constrainBiologicalFlightVelocity(
+                    serverLevel, requestedFlightVelocity);
+            // A blocked upward impulse is not retained: this prevents repeated
+            // acceleration against ceilings while allowing horizontal escape.
+            setDeltaMovement(collisionSafeVelocity);
             fallDistance = 0.0F;
             setOrganEnergy(organEnergy() - (biologicalFlightLanding ? 0.10D : 0.20D + 0.15D * wings));
             if (biologicalLandingPos != null
