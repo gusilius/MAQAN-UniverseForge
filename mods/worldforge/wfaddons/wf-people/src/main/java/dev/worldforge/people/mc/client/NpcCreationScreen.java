@@ -335,6 +335,32 @@ public final class NpcCreationScreen extends Screen {
                 + " · вес " + String.format(java.util.Locale.ROOT, "%.2f", previewMorphWeights[morphTargetCursor]);
     }
 
+    private String serializeMorphPreview() {
+        StringBuilder value = new StringBuilder();
+        for (int i = 0; i < previewMorphWeights.length; i++) {
+            float weight = previewMorphWeights[i];
+            if (!Float.isFinite(weight) || Math.abs(weight) < 0.0001F) continue;
+            if (!value.isEmpty()) value.append(',');
+            value.append(i).append(':').append(Float.toString(weight));
+        }
+        return value.isEmpty() ? "none" : value.toString();
+    }
+
+    private void restoreMorphPreview(String raw) {
+        resetMorphPreview(profile());
+        if (raw == null || raw.isBlank() || raw.equalsIgnoreCase("none")) return;
+        for (String entry : raw.split(",", -1)) {
+            String[] pair = entry.trim().split(":", -1);
+            if (pair.length != 2) continue;
+            try {
+                int index = Integer.parseInt(pair[0].trim());
+                float weight = Float.parseFloat(pair[1].trim());
+                if (index >= 0 && index < previewMorphWeights.length && Float.isFinite(weight))
+                    previewMorphWeights[index] = Math.max(-1.0F, Math.min(1.0F, weight));
+            } catch (NumberFormatException ignored) { }
+        }
+    }
+
     private void adjustMorph(float delta) {
         if (previewMorphWeights.length == 0) { resetMorphPreview(profile()); }
         if (previewMorphWeights.length == 0) { message = "У модели нет morph targets."; return; }
@@ -630,8 +656,9 @@ public final class NpcCreationScreen extends Screen {
                     }).filter(value -> !value.endsWith("="))
                     .collect(java.util.stream.Collectors.joining(",")));
         }
+        restoreMorphPreview(String.valueOf(data.getOrDefault("morphWeights", "")));
         editingProfileLoaded = true;
-        message = "Профиль загружен по UUID. Изменения применятся к этому же мобу.";
+        message = "Профиль загружен по UUID. Морфы восстановлены; изменения применятся к этому же мобу.";
     }
 
     private void saveExistingNpc() {
@@ -656,7 +683,7 @@ public final class NpcCreationScreen extends Screen {
                 skills.getValue().isBlank() ? "none" : skills.getValue().trim(),
                 equipment.getValue().isBlank() ? "none" : equipment.getValue().trim(),
                 combatStats.getValue().isBlank() ? "none" : combatStats.getValue().trim(),
-                profile(), animationMapping.getValue().trim());
+                profile(), animationMapping.getValue().trim(), serializeMorphPreview());
         message = "Отправлено сохранение профиля. Сущность не пересоздаётся.";
     }
 
