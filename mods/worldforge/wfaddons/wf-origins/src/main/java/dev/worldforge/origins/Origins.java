@@ -34,6 +34,8 @@ public final class Origins {
         public final List<String> lineage = new ArrayList<>();
         public final List<String> geneticTraits = new ArrayList<>();
         public final List<String> geneticAbilities = new ArrayList<>();
+        /** Expressed optional-organ potential, keyed by stable organ IDs; values are 0..1. */
+        public final Map<String, Double> organPotential = new LinkedHashMap<>();
         public String customRaceName = "";
         /** Explicit, validated phenotype choices for player-authored lineages. */
         public String bodyPlan = "", covering = "", locomotion = "", primarySense = "", habitat = "";
@@ -78,6 +80,7 @@ public final class Origins {
         out.lineage.addAll(source.lineage);
         out.geneticTraits.addAll(source.geneticTraits);
         out.geneticAbilities.addAll(source.geneticAbilities);
+        out.organPotential.putAll(source.organPotential);
         out.customRaceName = source.customRaceName;
         out.bodyPlan = source.bodyPlan; out.covering = source.covering; out.locomotion = source.locomotion;
         out.primarySense = source.primarySense; out.habitat = source.habitat;
@@ -101,6 +104,10 @@ public final class Origins {
             if (!b.habitat.isEmpty()) t.put("origin.habitat", b.habitat);
             if (!b.geneticTraits.isEmpty()) t.put("origin.genetic_traits", String.join("|", b.geneticTraits));
             if (!b.geneticAbilities.isEmpty()) t.put("origin.genetic_abilities", String.join("|", b.geneticAbilities));
+            if (!b.organPotential.isEmpty()) {
+                t.put("origin.organ_potential", encodeOrganPotential(b.organPotential));
+                t.put("origin.organs", String.join("|", expressedOrgans(b)));
+            }
             if (!b.cls.isEmpty()) { t.put("class", b.cls); t.put("class_tier", String.valueOf(activeDefs.classes().get(b.cls) == null ? 0 : activeDefs.classes().get(b.cls).tier())); }
             if (!b.prof.isEmpty()) t.put("profession", b.prof.keySet().iterator().next());
             return t;
@@ -375,6 +382,7 @@ public final class Origins {
         }
         if (!child.lineage.contains(firstParent)) child.lineage.add(firstParent);
         if (!child.lineage.contains(secondParent)) child.lineage.add(secondParent);
+        inheritOptionalOrgans(child, first, second, rng);
         inheritSmallFragments(child, first, rng);
         inheritSmallFragments(child, second, rng);
         try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
@@ -383,6 +391,68 @@ public final class Origins {
             mutation.commit();
         }
         return true;
+    }
+
+    private static final Map<String, Set<String>> ORGAN_BODY_COMPATIBILITY = Map.of(
+            "wings", Set.of("avian", "humanoid", "insectoid"),
+            "tail", Set.of("humanoid", "mammalian", "avian", "aquatic", "serpentine", "insectoid"),
+            "horns", Set.of("humanoid", "mammalian", "avian", "serpentine"),
+            "extra_arms", Set.of("humanoid", "insectoid"),
+            "fins", Set.of("aquatic"),
+            "antennae", Set.of("insectoid"),
+            "tusks", Set.of("humanoid", "mammalian", "serpentine")
+    );
+
+    /** Validates and stores an optional organ's expressed developmental potential. */
+    public synchronized boolean setOrganPotential(String owner, String organ, double value) {
+        Build current = builds.get(owner);
+        Set<String> compatible = ORGAN_BODY_COMPATIBILITY.get(organ);
+        if (current == null || compatible == null || !Double.isFinite(value) || value < 0.0D || value > 1.0D
+                || !compatible.contains(current.bodyPlan)) {
+            lastError = "Орган несовместим с биологическим планом или имеет недопустимое значение.";
+            return false;
+        }
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            if (value < 0.0001D) current.organPotential.remove(organ);
+            else current.organPotential.put(organ, value);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private static void inheritOptionalOrgans(Build child, Build first, Build second, Random rng) {
+        Set<String> organs = new TreeSet<>();
+        if (first != null) organs.addAll(first.organPotential.keySet());
+        if (second != null) organs.addAll(second.organPotential.keySet());
+        for (String organ : organs) {
+            Set<String> compatible = ORGAN_BODY_COMPATIBILITY.get(organ);
+            if (compatible == null || !compatible.contains(child.bodyPlan)) continue;
+            double a = first == null ? 0.0D : first.organPotential.getOrDefault(organ, 0.0D);
+            double b = second == null ? 0.0D : second.organPotential.getOrDefault(organ, 0.0D);
+            // Each parent independently contributes one expressed allele. A small
+            // developmental threshold prevents trace values from creating an organ.
+            double inheritedA = rng.nextBoolean() ? a : 0.0D;
+            double inheritedB = rng.nextBoolean() ? b : 0.0D;
+            double expressed = Math.max(inheritedA, inheritedB);
+            if (expressed >= 0.25D) child.organPotential.put(organ, Math.min(1.0D, expressed));
+        }
+    }
+
+    private static List<String> expressedOrgans(Build build) {
+        List<String> result = new ArrayList<>();
+        for (var entry : build.organPotential.entrySet())
+            if (entry.getValue() >= 0.25D) result.add(entry.getKey());
+        Collections.sort(result);
+        return result;
+    }
+
+    private static String encodeOrganPotential(Map<String, Double> organs) {
+        List<String> keys = new ArrayList<>(organs.keySet());
+        Collections.sort(keys);
+        List<String> values = new ArrayList<>();
+        for (String key : keys) values.add(key + ":" + Double.toString(organs.get(key)));
+        return String.join("|", values);
     }
 
     private static Build chooseCompatiblePhenotype(Build first, Build second, String inheritedRace, Random rng) {
@@ -846,6 +916,7 @@ public final class Origins {
             m.put("lineage", new ArrayList<Object>(b.lineage));
             m.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
             m.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
+            m.put("organPotential", new LinkedHashMap<String, Double>(b.organPotential));
             m.put("raceDisplayName", b.customRaceName);
             m.put("biology", biologyJson(b));
             root.put(e.getKey(), m);
@@ -901,6 +972,20 @@ public final class Origins {
             readStringList(data.get("lineage"), b.lineage, owner, "родословная");
             readStringList(data.get("geneticTraits"), b.geneticTraits, owner, "генетические признаки");
             readStringList(data.get("geneticAbilities"), b.geneticAbilities, owner, "наследуемые способности");
+            Object organs = data.get("organPotential");
+            if (organs != null && !(organs instanceof Map<?, ?>))
+                throw new IllegalArgumentException("Повреждён генетический потенциал органов: " + owner);
+            if (organs instanceof Map<?, ?> organValues) {
+                if (organValues.size() > ORGAN_BODY_COMPATIBILITY.size())
+                    throw new IllegalArgumentException("Слишком много генетических органов: " + owner);
+                for (var item : organValues.entrySet()) {
+                    if (!(item.getKey() instanceof String organ) || !ORGAN_BODY_COMPATIBILITY.containsKey(organ)
+                            || !(item.getValue() instanceof Number value) || !Double.isFinite(value.doubleValue())
+                            || value.doubleValue() < 0.0D || value.doubleValue() > 1.0D)
+                        throw new IllegalArgumentException("Некорректный генетический орган: " + owner);
+                    b.organPotential.put(organ, value.doubleValue());
+                }
+            }
             Object displayName = data.get("raceDisplayName");
             if (displayName != null && !(displayName instanceof String))
                 throw new IllegalArgumentException("Некорректное имя наследия: " + owner);
@@ -918,6 +1003,10 @@ public final class Origins {
                         || b.primarySense.isEmpty() || b.habitat.isEmpty()
                         || !validBiology(b.bodyPlan, b.covering, b.locomotion, b.primarySense, b.habitat)))
                     throw new IllegalArgumentException("Недопустимый биологический профиль: " + owner);
+            }
+            for (String organ : b.organPotential.keySet()) {
+                if (!b.bodyPlan.isEmpty() && !ORGAN_BODY_COMPATIBILITY.get(organ).contains(b.bodyPlan))
+                    throw new IllegalArgumentException("Орган несовместим с биологическим планом: " + owner + "/" + organ);
             }
             // A datapack may temporarily remove an ID. Preserve it as dormant progression
             // instead of rejecting the entire world save; it can become active again on a later reload.
