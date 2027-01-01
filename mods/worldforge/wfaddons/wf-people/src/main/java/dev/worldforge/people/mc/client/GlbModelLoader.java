@@ -40,6 +40,10 @@ public final class GlbModelLoader {
                             int[] joints, float[] weights, int[] joints1, float[] weights1,
                             List<MorphTarget> morphTargets, int material) {
         public Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
+                         int[] joints, float[] weights, int[] joints1, float[] weights1, int material) {
+            this(positions, normals, uv, indices, joints, weights, joints1, weights1, List.of(), material);
+        }
+        public Primitive(float[] positions, float[] normals, float[] uv, int[] indices,
                          int[] joints, float[] weights, int material) {
             this(positions, normals, uv, indices, joints, weights, new int[0], new float[0], List.of(), material);
         }
