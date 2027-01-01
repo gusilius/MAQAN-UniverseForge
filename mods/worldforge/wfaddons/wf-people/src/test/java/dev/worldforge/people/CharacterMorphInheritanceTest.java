@@ -94,4 +94,57 @@ final class CharacterMorphInheritanceTest {
         assertFalse(phenotype.contains("1:"));
     }
 
+    @Test
+    void childInheritsOneCoherentBiologyPackageAndOptionalGeneticTraits() {
+        CharacterRegistry registry = new CharacterRegistry();
+        Character father = registry.create("Father", "", "test", "m", 0);
+        Character mother = registry.create("Mother", "", "test", "f", 0);
+        putBiology(father, "avian", "feathers", "flight", "sight", "aerial");
+        putBiology(mother, "aquatic", "scales", "swimming", "echolocation", "aquatic");
+        father.props.put("origin.genetic_traits", "hollow_bones|keen_vision");
+        mother.props.put("origin.genetic_traits", "gill_breathing|pressure_resistance");
+        father.props.put("origin.genetic_abilities", "glide|screech");
+        mother.props.put("origin.genetic_abilities", "water_breathing|sonar");
+
+        Character child = registry.addChild(father, mother, "Child", "f", 20);
+
+        String body = (String) child.props.get("origin.body_plan");
+        String covering = (String) child.props.get("origin.covering");
+        String locomotion = (String) child.props.get("origin.locomotion");
+        String sense = (String) child.props.get("origin.primary_sense");
+        String habitat = (String) child.props.get("origin.habitat");
+        assertNotNull(child.props.get("origin.phenotype_inherited_from"));
+        assertTrue((body.equals("avian") && covering.equals("feathers")
+                && locomotion.equals("flight") && sense.equals("sight") && habitat.equals("aerial"))
+                || (body.equals("aquatic") && covering.equals("scales")
+                && locomotion.equals("swimming") && sense.equals("echolocation") && habitat.equals("aquatic")));
+        assertNotNull(child.props.get("origin.genetic_traits"));
+        assertNotNull(child.props.get("origin.genetic_abilities"));
+    }
+
+    @Test
+    void childCanInheritBiologyFromOnlyOneBiologicalParent() {
+        CharacterRegistry registry = new CharacterRegistry();
+        Character father = registry.create("Father", "", "test", "m", 0);
+        Character mother = registry.create("Mother", "", "test", "f", 0);
+        putBiology(father, "serpentine", "scales", "slithering", "thermal", "arid");
+
+        Character child = registry.addChild(father, mother, "Child", "m", 20);
+
+        assertEquals("serpentine", child.props.get("origin.body_plan"));
+        assertEquals("scales", child.props.get("origin.covering"));
+        assertEquals("slithering", child.props.get("origin.locomotion"));
+        assertEquals("thermal", child.props.get("origin.primary_sense"));
+        assertEquals("arid", child.props.get("origin.habitat"));
+    }
+
+    private static void putBiology(Character character, String body, String covering,
+                                   String locomotion, String sense, String habitat) {
+        character.props.put("origin.body_plan", body);
+        character.props.put("origin.covering", covering);
+        character.props.put("origin.locomotion", locomotion);
+        character.props.put("origin.primary_sense", sense);
+        character.props.put("origin.habitat", habitat);
+    }
+
 }
