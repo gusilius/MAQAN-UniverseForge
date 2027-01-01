@@ -61,6 +61,8 @@ public final class NpcCreationScreen extends Screen {
     private String message = "Выберите модель и настройте внешний вид.";
     private final java.util.Set<String> hiddenBodyNodes = new java.util.LinkedHashSet<>();
     private int bodyPartCursor;
+    private float[] previewMorphWeights = new float[0];
+    private int morphTargetCursor;
 
     public NpcCreationScreen() { this(null); }
 
@@ -107,6 +109,7 @@ public final class NpcCreationScreen extends Screen {
         selectedEntityTypeId = "";
         clearMobPreview();
         applyProviderAnimationDefaults(id);
+        resetMorphPreview(id);
         hiddenBodyNodes.clear(); bodyPartCursor = 0;
         message = "Выбран визуальный профиль " + id + ".";
     }
@@ -298,10 +301,48 @@ public final class NpcCreationScreen extends Screen {
                 .bounds(left + 12, top + 386, 150, 18).build());
         addRenderableWidget(Button.builder(Component.literal("СОХРАНИТЬ ШАБЛОН"), b -> saveTemplate())
                 .bounds(left + 12, top + 408, 150, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("МОРФ ◀"), b -> cycleMorphTarget(-1))
+                .bounds(left + 170, top + 408, 54, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("МОРФ ▶"), b -> cycleMorphTarget(1))
+                .bounds(left + 226, top + 408, 54, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("−"), b -> adjustMorph(-0.1F))
+                .bounds(left + 282, top + 408, 26, 18).build());
+        addRenderableWidget(Button.builder(Component.literal("+"), b -> adjustMorph(0.1F))
+                .bounds(left + 310, top + 408, 26, 18).build());
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), b -> onClose())
                 .bounds(left + 224, top + 408, 120, 18).build());
     }
 
+
+    private void resetMorphPreview(String id) {
+        GlbModelLoader.Model model = NpcModelCatalog.decoded(id).orElse(null);
+        int count = 0;
+        if (model != null) for (GlbModelLoader.Mesh mesh : model.meshes())
+            count = Math.max(count, mesh.weights().length);
+        previewMorphWeights = new float[count];
+        if (model != null && count > 0 && !model.meshes().isEmpty()) {
+            float[] defaults = model.meshes().get(0).weights();
+            System.arraycopy(defaults, 0, previewMorphWeights, 0, Math.min(defaults.length, count));
+        }
+        morphTargetCursor = 0;
+    }
+
+    private void cycleMorphTarget(int direction) {
+        if (previewMorphWeights.length == 0) { resetMorphPreview(profile()); }
+        if (previewMorphWeights.length == 0) { message = "У модели нет morph targets."; return; }
+        morphTargetCursor = Math.floorMod(morphTargetCursor + direction, previewMorphWeights.length);
+        message = "Morph target " + (morphTargetCursor + 1) + "/" + previewMorphWeights.length
+                + " · вес " + String.format(java.util.Locale.ROOT, "%.2f", previewMorphWeights[morphTargetCursor]);
+    }
+
+    private void adjustMorph(float delta) {
+        if (previewMorphWeights.length == 0) { resetMorphPreview(profile()); }
+        if (previewMorphWeights.length == 0) { message = "У модели нет morph targets."; return; }
+        previewMorphWeights[morphTargetCursor] = Math.max(-1.0F,
+                Math.min(1.0F, previewMorphWeights[morphTargetCursor] + delta));
+        message = "Morph " + (morphTargetCursor + 1) + " = "
+                + String.format(java.util.Locale.ROOT, "%.2f", previewMorphWeights[morphTargetCursor]);
+    }
 
     private void cycleBodyPart() {
         String id = profile();
@@ -757,10 +798,10 @@ public final class NpcCreationScreen extends Screen {
                     ? GlbPreviewRenderer.renderProfile(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, partialTick)
-                    : GlbPreviewRenderer.renderAnimated(g, profile(),
+                    : GlbPreviewRenderer.renderMorphPreview(g, profile(),
                     left + 228, top + 31, 112, 154, GlbPreviewRenderer.View.FULL_BODY,
                     yaw, zoom, previewPlayback.clip(), previewSeconds * previewPlayback.speed(),
-                    previewPlayback.loop(), partialTick, hiddenBodyNodes)));
+                    previewPlayback.loop(), partialTick, hiddenBodyNodes, previewMorphWeights)));
             if (!drawn) {
                 boolean providerKnown = previewId != null && !GeckoLibModelProviderRegistry.matching(previewId).isEmpty();
                 g.drawCenteredString(font, providerKnown ? "Provider preview недоступен" : "Модель не декодирована",
@@ -778,6 +819,10 @@ public final class NpcCreationScreen extends Screen {
             } else g.drawCenteredString(font, "Нет GLB · будет стандартный NPC", left + 284, top + 105, 0xFF8998A8);
         }
         g.drawString(font, "Масштаб " + Math.round(zoom * 100) + "%", left + 224, top + 194, 0xFFB9C7D8);
+        g.drawString(font, previewMorphWeights.length == 0 ? "Морфы: нет"
+                : "Морф " + (morphTargetCursor + 1) + "/" + previewMorphWeights.length + " = "
+                + String.format(java.util.Locale.ROOT, "%.2f", previewMorphWeights[morphTargetCursor]),
+                left + 224, top + 216, 0xFF9ED7B0);
         ResourceLocation selectedVisual = ResourceLocation.tryParse(profile());
         String rendererStatus = selectedVisual == null
                 ? (!selectedEntityTypeId.isBlank() ? "Исходный renderer: " + selectedEntityTypeId
