@@ -190,9 +190,53 @@ public final class GlbPreviewRenderer {
                     (float) Math.toRadians(r[0]), (float) Math.toRadians(r[1]), (float) Math.toRadians(r[2])));
             pose.scale(s[0], s[1], s[2]);
             pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
-            renderModelNodes(pose, buffers, componentId, component, null, java.util.Set.of());
+            GlbAnimationSampler.Pose componentPose = retargetPoseByNodeName(baseModel, basePose, component);
+            renderModelNodes(pose, buffers, componentId, component, componentPose, java.util.Set.of());
             pose.popPose();
         }
+    }
+
+    /**
+     * Retargets the currently sampled base-body pose onto a modular component by
+     * stable glTF node names. Only unambiguous names present in both models are
+     * transferred; unmatched component nodes retain their own bind/rest transforms.
+     * This lets independently authored wings, tails and limbs inherit the base
+     * skeleton's local bone motion without forcing the component to share node indices.
+     */
+    private static GlbAnimationSampler.Pose retargetPoseByNodeName(
+            GlbModelLoader.Model baseModel, GlbAnimationSampler.Pose basePose,
+            GlbModelLoader.Model component) {
+        if (basePose == null || baseModel.nodes().isEmpty() || component.nodes().isEmpty()) return null;
+        Map<String, Integer> baseIndices = new java.util.HashMap<>();
+        Set<String> duplicateBaseNames = new HashSet<>();
+        for (int i = 0; i < baseModel.nodes().size(); i++) {
+            String name = baseModel.nodes().get(i).name();
+            if (name == null || name.isBlank()) continue;
+            String key = name.trim().toLowerCase(java.util.Locale.ROOT);
+            if (baseIndices.putIfAbsent(key, i) != null) duplicateBaseNames.add(key);
+        }
+        duplicateBaseNames.forEach(baseIndices::remove);
+
+        Map<String, Integer> componentIndices = new java.util.HashMap<>();
+        Set<String> duplicateComponentNames = new HashSet<>();
+        for (int i = 0; i < component.nodes().size(); i++) {
+            String name = component.nodes().get(i).name();
+            if (name == null || name.isBlank()) continue;
+            String key = name.trim().toLowerCase(java.util.Locale.ROOT);
+            if (componentIndices.putIfAbsent(key, i) != null) duplicateComponentNames.add(key);
+        }
+        duplicateComponentNames.forEach(componentIndices::remove);
+
+        Map<Integer, GlbAnimationSampler.Transform> mapped = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : componentIndices.entrySet()) {
+            Integer sourceIndex = baseIndices.get(entry.getKey());
+            if (sourceIndex == null) continue;
+            GlbAnimationSampler.Transform transform = basePose.nodes().get(sourceIndex);
+            if (transform != null) mapped.put(entry.getValue(), transform);
+        }
+        // A single coincidental name is not enough to treat two assets as sharing a rig.
+        if (mapped.size() < 2) return null;
+        return new GlbAnimationSampler.Pose(mapped, basePose.timeSeconds(), basePose.durationSeconds());
     }
 
     private static void renderModelNodes(PoseStack pose, MultiBufferSource buffers,
