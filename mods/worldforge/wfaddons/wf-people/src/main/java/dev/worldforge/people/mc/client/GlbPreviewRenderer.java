@@ -190,7 +190,7 @@ public final class GlbPreviewRenderer {
                     (float) Math.toRadians(r[0]), (float) Math.toRadians(r[1]), (float) Math.toRadians(r[2])));
             pose.scale(s[0], s[1], s[2]);
             pose.last().normal().set(new Matrix3f(pose.last().pose()).invert().transpose());
-            GlbAnimationSampler.Pose componentPose = retargetPoseByNodeName(baseModel, basePose, component);
+            GlbAnimationSampler.Pose componentPose = retargetPoseByNodeName(baseModel, basePose, component, part.attachment());
             renderModelNodes(pose, buffers, componentId, component, componentPose, java.util.Set.of());
             pose.popPose();
         }
@@ -205,7 +205,7 @@ public final class GlbPreviewRenderer {
      */
     private static GlbAnimationSampler.Pose retargetPoseByNodeName(
             GlbModelLoader.Model baseModel, GlbAnimationSampler.Pose basePose,
-            GlbModelLoader.Model component) {
+            GlbModelLoader.Model component, String attachmentName) {
         if (basePose == null || baseModel.nodes().isEmpty() || component.nodes().isEmpty()) return null;
         Map<String, Integer> baseIndices = new java.util.HashMap<>();
         Set<String> duplicateBaseNames = new HashSet<>();
@@ -229,6 +229,8 @@ public final class GlbPreviewRenderer {
 
         Map<Integer, GlbAnimationSampler.Transform> mapped = new java.util.LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : componentIndices.entrySet()) {
+            if (attachmentName != null && !attachmentName.equalsIgnoreCase("root")
+                    && entry.getKey().equals(attachmentName.trim().toLowerCase(java.util.Locale.ROOT))) continue;
             Integer sourceIndex = baseIndices.get(entry.getKey());
             if (sourceIndex == null) continue;
             GlbAnimationSampler.Transform transform = basePose.nodes().get(sourceIndex);
