@@ -44,6 +44,32 @@ public final class NpcVisualAdapterRegistry {
                     return "GLB загружен, но WFNpc renderer принадлежит Epic Fight; совместный world-render bridge ещё не подключён";
                 return "GLB декодирован; доступен обычный WFNpc renderer";
             }
+            @Override public String capabilitySummary() {
+                return "GLB-модель, анимация и наследуемые модульные органы из body_parts";
+            }
+            @Override public boolean renderEntity(WFNpc npc, ResourceLocation visualId,
+                                                  PoseStack poseStack, MultiBufferSource buffer,
+                                                  float netHeadYaw, int packedLight,
+                                                  String animationState, float animationSeconds) {
+                if (npc == null) return false;
+                NpcAnimationMapping.Playback playback = NpcAnimationMapping.resolvePlayback(
+                        animationState, NpcModelCatalog.animationMapping(visualId.toString()))
+                        .orElseGet(() -> new NpcAnimationMapping.Playback(
+                                animationState == null || animationState.isBlank() ? "idle" : animationState,
+                                1.0F, NpcAnimationMapping.defaultLoop(animationState),
+                                NpcAnimationMapping.priority(animationState)));
+                return GlbPreviewRenderer.renderEntity(poseStack, buffer, visualId.toString(),
+                        netHeadYaw, npc.getBbHeight(), packedLight, playback, animationSeconds,
+                        npc.visualOrganProfile());
+            }
+            @Override public boolean renderEntity(WFNpc npc, ResourceLocation visualId,
+                                                  PoseStack poseStack, MultiBufferSource buffer,
+                                                  float netHeadYaw, int packedLight,
+                                                  NpcAnimationMapping.Playback playback, float animationSeconds) {
+                return npc != null && GlbPreviewRenderer.renderEntity(poseStack, buffer, visualId.toString(),
+                        netHeadYaw, npc.getBbHeight(), packedLight, playback, animationSeconds,
+                        npc.visualOrganProfile());
+            }
         });
     }
 
