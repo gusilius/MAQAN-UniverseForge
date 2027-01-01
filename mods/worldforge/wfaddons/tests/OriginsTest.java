@@ -17,6 +17,8 @@ public class OriginsTest {
         List<String> bad = d.validate();
         ok(bad.isEmpty(), "данные корректны " + bad);
         ok(d.races.size() >= 13 && d.classes.size() >= 20 && d.professions.size() >= 14, "объём: рас " + d.races.size() + ", классов " + d.classes.size() + ", профессий " + d.professions.size());
+        long baseRaceCount = d.races.values().stream().filter(r -> r.parent().isEmpty()).count();
+        ok(d.races.size() == 452 && baseRaceCount == 420, "каталог содержит ровно 420 базовых рас и 32 совместимые подрасы: " + baseRaceCount + "/" + d.races.size());
 
         StatApi.resetForTests();
         ProgressDefs pd = ProgressTest.defs();
