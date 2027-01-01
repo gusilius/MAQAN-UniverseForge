@@ -29,9 +29,19 @@ public final class Origins {
         public final List<String> history = new ArrayList<>();
         public int retrainDay;
         public final Map<String, Integer> prof = new LinkedHashMap<>();
+        /** Genetic overlays are deliberately small and persisted independently of datapack race IDs. */
+        public final Map<String, Double> inheritedMods = new LinkedHashMap<>();
+        public final List<String> lineage = new ArrayList<>();
+        public final List<String> geneticTraits = new ArrayList<>();
+        public final List<String> geneticAbilities = new ArrayList<>();
+        public String customRaceName = "";
     }
 
     public static final int MAX_PROFESSIONS = 2, RETRAIN_DAYS = 30;
+    /** A mixed-heritage birth is a 0.2% event, not the default result of a cross-race union. */
+    public static final int MIXED_HERITAGE_ONE_IN = 500;
+    /** Magical grafting is even rarer and must be explicitly invoked by a future spell system. */
+    public static final int ARCANE_HERITAGE_ONE_IN = 1000;
 
     public final OriginDefs defs;
     private volatile OriginDefs.Snapshot activeDefs;
@@ -62,6 +72,11 @@ public final class Origins {
         out.history.addAll(source.history);
         out.retrainDay = source.retrainDay;
         out.prof.putAll(source.prof);
+        out.inheritedMods.putAll(source.inheritedMods);
+        out.lineage.addAll(source.lineage);
+        out.geneticTraits.addAll(source.geneticTraits);
+        out.geneticAbilities.addAll(source.geneticAbilities);
+        out.customRaceName = source.customRaceName;
         return out;
     }
 
@@ -165,6 +180,90 @@ public final class Origins {
                 dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
             Build target = builds.computeIfAbsent(owner, ignored -> new Build());
             target.race = id;
+            mutation.commit();
+        }
+        return true;
+    }
+
+    /**
+     * Called by the existing relationship/birth flow after a child has actually been born.
+     * Returns false for an ordinary child; the caller should then use its normal race assignment.
+     * Only 1 in 500 births receives a stable, mixed genetic overlay.
+     */
+    public synchronized boolean inheritChild(String childOwner, String firstParent, String secondParent, long seed) {
+        if (childOwner == null || childOwner.isBlank() || firstParent == null || secondParent == null
+                || firstParent.isBlank() || secondParent.isBlank() || firstParent.equals(secondParent))
+            throw new IllegalArgumentException("Для наследования нужны два разных родителя и владелец ребёнка");
+        if (builds.containsKey(childOwner)) { lastError = "Происхождение ребёнка уже назначено."; return false; }
+        Build a = builds.get(firstParent), b = builds.get(secondParent);
+        if (a == null || b == null || a.race.isEmpty() || b.race.isEmpty()
+                || !activeDefs.races().containsKey(a.race) || !activeDefs.races().containsKey(b.race)) {
+            lastError = "У обоих родителей должны быть определённые расы."; return false;
+        }
+        Random rng = new Random(seed);
+        if (rng.nextInt(MIXED_HERITAGE_ONE_IN) != 0) return false;
+        Build child = new Build();
+        child.race = rng.nextBoolean() ? a.race : b.race;
+        child.lineage.add(firstParent); child.lineage.add(secondParent);
+        inheritFromParent(child, a, firstParent, rng);
+        inheritFromParent(child, b, secondParent, rng);
+        child.customRaceName = "Смешанное наследие: " + activeDefs.races().get(child.race).name();
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            builds.put(childOwner, child);
+            mutation.commit();
+        }
+        return true;
+    }
+
+    private void inheritFromParent(Build child, Build parent, String parentOwner, Random rng) {
+        List<OriginDefs.Race> chain = activeDefs.raceChain(parent.race);
+        if (chain.isEmpty()) return;
+        List<Map.Entry<String, Double>> stats = new ArrayList<>();
+        LinkedHashMap<String, String> abilities = new LinkedHashMap<>();
+        for (OriginDefs.Race race : chain) {
+            for (var stat : race.mods().entrySet()) stats.add(stat);
+            abilities.putAll(race.innate());
+        }
+        if (!stats.isEmpty()) {
+            Map.Entry<String, Double> stat = stats.get(rng.nextInt(stats.size()));
+            double inherited = stat.getValue() * (0.20 + rng.nextDouble() * 0.20);
+            if (Math.abs(inherited) > 0.0001) child.inheritedMods.merge(stat.getKey(), inherited, Double::sum);
+            child.geneticTraits.add("Наследие " + activeDefs.races().get(parent.race).name() + ": " + stat.getKey());
+        }
+        if (!abilities.isEmpty()) {
+            List<String> keys = new ArrayList<>(abilities.keySet());
+            String key = keys.get(rng.nextInt(keys.size()));
+            child.geneticAbilities.add(abilities.get(key) + " (родитель " + parentOwner + ")");
+        }
+    }
+
+    /**
+     * Future spell systems may call this after a successful ritual. The donor race contributes
+     * one weak stat and one inherited ability; the ritual succeeds only once in 1,000 attempts.
+     */
+    public synchronized boolean weaveHeritage(String owner, String donorRace, long seed) {
+        Build target = builds.get(owner);
+        OriginDefs.Race donor = activeDefs.races().get(donorRace);
+        if (target == null || target.race.isEmpty() || donor == null || target.geneticTraits.contains("arcane:" + donorRace)) {
+            lastError = "Нужен существующий носитель и известная раса-донор."; return false;
+        }
+        Random rng = new Random(seed);
+        if (rng.nextInt(ARCANE_HERITAGE_ONE_IN) != 0) return false;
+        try (var mutation = dev.worldforge.mod.api.WorldForgeApi.revisions().begin(
+                dev.worldforge.mod.api.DomainMutationRevisions.Domain.ORIGINS)) {
+            if (!donor.mods().isEmpty()) {
+                List<Map.Entry<String, Double>> stats = new ArrayList<>(donor.mods().entrySet());
+                var stat = stats.get(rng.nextInt(stats.size()));
+                target.inheritedMods.merge(stat.getKey(), stat.getValue() * 0.15, Double::sum);
+            }
+            if (!donor.innate().isEmpty()) {
+                List<String> keys = new ArrayList<>(donor.innate().keySet());
+                String key = keys.get(rng.nextInt(keys.size()));
+                target.geneticAbilities.add(donor.innate().get(key) + " (магическое наследие " + donor.name() + ")");
+            }
+            target.geneticTraits.add("arcane:" + donorRace);
+            if (target.customRaceName.isEmpty()) target.customRaceName = "Преображённое наследие: " + activeDefs.races().get(target.race).name();
             mutation.commit();
         }
         return true;
@@ -352,6 +451,7 @@ public final class Origins {
             int rk = rank(owner, e.getKey());
             for (int i = 0; i <= rk; i++) p.ranks().get(i).mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         }
+        b.inheritedMods.forEach((k, v) -> out.merge(k, v, Double::sum));
         for (OriginDefs.Synergy y : activeSynergies(owner)) y.mods().forEach((k, v) -> out.merge(k, v, Double::sum));
         return out;
     }
@@ -431,6 +531,10 @@ public final class Origins {
         Build b = state(owner);
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("race", b.race); root.put("class", b.cls); root.put("history", new ArrayList<Object>(b.history));
+        root.put("raceDisplayName", b.customRaceName);
+        root.put("lineage", new ArrayList<Object>(b.lineage));
+        root.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
+        root.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
         List<Object> opts = new ArrayList<>();
         for (var e : options(owner).entrySet()) opts.add(new LinkedHashMap<String, Object>(Map.of("id", e.getKey().id(), "name", e.getKey().name(), "desc", e.getKey().desc(), "tier", e.getKey().tier(), "why", e.getValue() == null ? "" : e.getValue())));
         root.put("options", opts);
@@ -496,9 +600,26 @@ public final class Origins {
             Build b = e.getValue();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("race", b.race); m.put("class", b.cls); m.put("history", new ArrayList<Object>(b.history)); m.put("retrain", b.retrainDay); m.put("prof", new LinkedHashMap<String, Object>(b.prof));
+            m.put("inheritedMods", new LinkedHashMap<String, Object>(b.inheritedMods));
+            m.put("lineage", new ArrayList<Object>(b.lineage));
+            m.put("geneticTraits", new ArrayList<Object>(b.geneticTraits));
+            m.put("geneticAbilities", new ArrayList<Object>(b.geneticAbilities));
+            m.put("raceDisplayName", b.customRaceName);
             root.put(e.getKey(), m);
         }
         return Json.write(root);
+    }
+
+    private static void readStringList(Object raw, List<String> target, String owner, String label) {
+        if (raw == null) return;
+        if (!(raw instanceof List<?> values) || values.size() > 16)
+            throw new IllegalArgumentException("Повреждена " + label + ": " + owner);
+        Set<String> unique = new HashSet<>();
+        for (Object value : values) {
+            if (!(value instanceof String item) || item.isBlank() || item.length() > 512 || !unique.add(item))
+                throw new IllegalArgumentException("Некорректная " + label + ": " + owner);
+            target.add(item);
+        }
     }
 
     public synchronized void fromJson(String json) {
@@ -518,6 +639,22 @@ public final class Origins {
                 throw new IllegalArgumentException("Некорректная раса или класс: " + owner);
             b.race = race == null ? "" : (String) race;
             b.cls = cls == null ? "" : (String) cls;
+            Object inherited = data.get("inheritedMods");
+            if (inherited != null && !(inherited instanceof Map<?, ?>))
+                throw new IllegalArgumentException("Повреждены наследуемые характеристики: " + owner);
+            if (inherited instanceof Map<?, ?> values) for (var item : values.entrySet()) {
+                if (!(item.getKey() instanceof String key) || key.isBlank() || !(item.getValue() instanceof Number value)
+                        || !Double.isFinite(value.doubleValue()) || Math.abs(value.doubleValue()) > 10000)
+                    throw new IllegalArgumentException("Некорректная наследуемая характеристика: " + owner);
+                b.inheritedMods.put(key, value.doubleValue());
+            }
+            readStringList(data.get("lineage"), b.lineage, owner, "родословная");
+            readStringList(data.get("geneticTraits"), b.geneticTraits, owner, "генетические признаки");
+            readStringList(data.get("geneticAbilities"), b.geneticAbilities, owner, "наследуемые способности");
+            Object displayName = data.get("raceDisplayName");
+            if (displayName != null && !(displayName instanceof String))
+                throw new IllegalArgumentException("Некорректное имя наследия: " + owner);
+            b.customRaceName = displayName == null ? "" : (String) displayName;
             // A datapack may temporarily remove an ID. Preserve it as dormant progression
             // instead of rejecting the entire world save; it can become active again on a later reload.
             Object retrain = data.get("retrain");
