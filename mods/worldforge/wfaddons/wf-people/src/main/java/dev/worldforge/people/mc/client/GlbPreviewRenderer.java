@@ -149,6 +149,35 @@ public final class GlbPreviewRenderer {
                 view, yaw, zoom, animationPose, hiddenNodes);
     }
 
+    /** Preview-only morph override used by the NPC editor; does not mutate cached model data. */
+    public static boolean renderMorphPreview(GuiGraphics graphics, String modelId,
+                                             int x, int y, int width, int height, View view,
+                                             float yaw, float zoom, String clip, float seconds,
+                                             boolean loop, float partialTick, Set<String> hiddenNodes,
+                                             float[] weights) {
+        GlbModelLoader.Model model = resolveModel(modelId);
+        if (model == null || model.meshes().isEmpty() || !RenderSystem.isOnRenderThread()) return false;
+        GlbAnimationSampler.Pose pose = null;
+        if (clip != null && !clip.isBlank()) {
+            try { pose = GlbAnimationSampler.sample(model, clip, seconds, loop); }
+            catch (RuntimeException ignored) { pose = null; }
+        }
+        if (weights != null && weights.length > 0) {
+            Map<Integer, float[]> overrides = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < model.nodes().size(); i++) {
+                GlbModelLoader.Node node = model.nodes().get(i);
+                if (node.mesh() < 0 || node.mesh() >= model.meshes().size()) continue;
+                int count = model.meshes().get(node.mesh()).weights().length;
+                if (count == weights.length) overrides.put(i, weights.clone());
+            }
+            Map<Integer, GlbAnimationSampler.Transform> transforms = pose == null ? Map.of() : pose.nodes();
+            pose = new GlbAnimationSampler.Pose(transforms, overrides,
+                    pose == null ? seconds : pose.timeSeconds(), pose == null ? 0 : pose.durationSeconds());
+        }
+        return renderProfileInternal(graphics, modelId, model, x, y, width, height,
+                view, yaw, zoom, pose, hiddenNodes == null ? Set.of() : hiddenNodes);
+    }
+
     /**
      * Draws external modular parts after the base model. A component is resolved only
      * through the existing catalog, so resource reload, decoding and texture ownership
