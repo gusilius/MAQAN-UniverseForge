@@ -51,6 +51,20 @@ public class OriginsMod {
 
     public OriginsMod(FMLJavaModLoadingContext context) {
         context.getModEventBus().addListener((FMLCommonSetupEvent e) -> e.enqueueWork(ORIGINS::publish));
+        dev.worldforge.people.FamilyPlanning.registerBirthHeritage((mother, father, childId, year, worldDay, worldSeed) -> {
+            if (mother == null || father == null || childId == null || childId.isBlank()) return;
+            String childOwner = "n:" + childId;
+            String motherOwner = "n:" + mother.id;
+            String fatherOwner = "n:" + father.id;
+            long seed = 0x4D4151414E4L ^ year ^ worldDay
+                    ^ ((long) mother.globalId.hashCode() << 32) ^ father.globalId.hashCode()
+                    ^ childId.hashCode();
+            try {
+                ORIGINS.inheritChild(childOwner, motherOwner, fatherOwner, seed);
+            } catch (RuntimeException ex) {
+                LOGGER.warn("wf_origins: не удалось применить редкое наследие ребёнка {}: {}", childId, ex.toString());
+            }
+        });
         MinecraftForge.EVENT_BUS.register(this);
     }
 
