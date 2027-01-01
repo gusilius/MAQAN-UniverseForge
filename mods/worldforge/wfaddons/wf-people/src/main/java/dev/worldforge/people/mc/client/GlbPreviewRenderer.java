@@ -186,6 +186,12 @@ public final class GlbPreviewRenderer {
     private static void renderExternalBodyParts(PoseStack pose, MultiBufferSource buffers,
                                                 String baseId, GlbModelLoader.Model baseModel,
                                                 GlbAnimationSampler.Pose basePose) {
+        renderExternalBodyParts(pose, buffers, baseId, baseModel, basePose, null);
+    }
+
+    private static void renderExternalBodyParts(PoseStack pose, MultiBufferSource buffers,
+                                                String baseId, GlbModelLoader.Model baseModel,
+                                                GlbAnimationSampler.Pose basePose, String expressedOrgans) {
         NpcModelCatalog.Definition definition = NpcModelCatalog.find(baseId).orElse(null);
         if (definition == null || definition.bodyParts().isEmpty() || baseModel.nodes().isEmpty()) return;
         Map<String, Matrix4f> anchors = new java.util.HashMap<>();
@@ -202,7 +208,9 @@ public final class GlbPreviewRenderer {
             if (matrix != null && node.name() != null)
                 anchors.putIfAbsent(node.name().toLowerCase(java.util.Locale.ROOT), matrix);
         }
+        Set<String> activeOrgans = parseOrganProfile(expressedOrgans);
         for (NpcModelCatalog.BodyPart part : definition.bodyParts().values()) {
+            if (!organSlotEnabled(part.slot(), activeOrgans)) continue;
             if (part.sourceModel() == null) continue;
             String componentId = NpcModelCatalog.findDecodedProfileByModel(part.sourceModel()).orElse(null);
             if (componentId == null) continue;
@@ -223,6 +231,32 @@ public final class GlbPreviewRenderer {
             renderModelNodes(pose, buffers, componentId, component, componentPose, java.util.Set.of());
             pose.popPose();
         }
+    }
+
+    private static Set<String> parseOrganProfile(String encoded) {
+        if (encoded == null || encoded.isBlank()) return Set.of();
+        Set<String> result = new HashSet<>();
+        for (String token : encoded.split("\\|", -1)) {
+            String value = token.trim().toLowerCase(java.util.Locale.ROOT);
+            if (value.matches("[a-z0-9_]{1,32}")) result.add(value);
+        }
+        return Set.copyOf(result);
+    }
+
+    private static boolean organSlotEnabled(String rawSlot, Set<String> activeOrgans) {
+        String slot = rawSlot == null ? "" : rawSlot.trim().toLowerCase(java.util.Locale.ROOT);
+        String organ = switch (slot) {
+            case "wing", "wings" -> "wings";
+            case "tail", "tails" -> "tail";
+            case "horn", "horns" -> "horns";
+            case "extra_arm", "extra_arms", "extra_limbs" -> "extra_arms";
+            case "fin", "fins" -> "fins";
+            case "antenna", "antennae" -> "antennae";
+            case "tusk", "tusks", "fangs" -> "tusks";
+            default -> null;
+        };
+        // Ordinary cosmetic/body slots are not genetic organ gates.
+        return organ == null || activeOrgans.contains(organ);
     }
 
     /**
@@ -585,6 +619,15 @@ public final class GlbPreviewRenderer {
     public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
                                        float entityYaw, float entityHeight, int packedLight,
                                        NpcAnimationMapping.Playback playback, float animationSeconds) {
+        return renderEntity(pose, buffers, modelId, entityYaw, entityHeight, packedLight,
+                playback, animationSeconds, null);
+    }
+
+    /** World-render path with the NPC's expressed inherited-organ profile. */
+    public static boolean renderEntity(PoseStack pose, MultiBufferSource buffers, String modelId,
+                                       float entityYaw, float entityHeight, int packedLight,
+                                       NpcAnimationMapping.Playback playback, float animationSeconds,
+                                       String expressedOrgans) {
         if (modelId == null || modelId.isBlank() || pose == null || buffers == null
                 || !RenderSystem.isOnRenderThread()) return false;
         GlbModelLoader.Model model = resolveModel(modelId);
@@ -627,6 +670,7 @@ public final class GlbPreviewRenderer {
         ACTIVE_LIGHT.set(packedLight);
         try {
             renderModelNodes(pose, buffers, modelId, model, animationPose);
+            renderExternalBodyParts(pose, buffers, modelId, model, animationPose, expressedOrgans);
         } finally {
             ACTIVE_LIGHT.set(previousLight);
             pose.popPose();
