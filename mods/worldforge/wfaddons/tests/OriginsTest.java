@@ -75,12 +75,25 @@ public class OriginsTest {
         ok(!o.createCustomRace("p:bad-custom", "elf", "X", Map.of(), List.of(), List.of())
                         && !o.createCustomRace("p:bad-custom", "elf", "Слишком сильный", Map.of("max_health", 500.0), List.of(), List.of()),
                 "валидация отклоняет короткое имя и чрезмерные биологические бонусы");
+        ok(o.setCustomBiology(CUSTOM, "humanoid", "scales", "bipedal", "darkvision", "subterranean"),
+                "собственный вид получает согласованный биологический профиль");
+        ok(o.build(CUSTOM).bodyPlan.equals("humanoid") && o.build(CUSTOM).covering.equals("scales")
+                        && o.build(CUSTOM).locomotion.equals("bipedal") && o.build(CUSTOM).primarySense.equals("darkvision")
+                        && o.build(CUSTOM).habitat.equals("subterranean"),
+                "строение, покровы, передвижение, чувства и среда сохраняются в Build");
+        ok(!o.setCustomBiology(CUSTOM, "avian", "feathers", "swimming", "sight", "aerial")
+                        && !o.setCustomBiology(CUSTOM, "humanoid", "skin", "teleport", "sight", "temperate"),
+                "несовместимое строение и неизвестные способы передвижения отклоняются");
+        ok(o.setCustomBiology(CUSTOM, "avian", "feathers", "flight", "sight", "aerial"),
+                "совместимый летающий фенотип разрешён");
         Origins customRestore = new Origins(d);
         customRestore.fromJson(o.toJson());
         ok(customRestore.build(CUSTOM).customRaceName.equals("Сумеречный странник")
                         && customRestore.build(CUSTOM).geneticTraits.equals(List.of("Сумеречное зрение", "Тихая поступь"))
-                        && customRestore.mods(CUSTOM).equals(o.mods(CUSTOM)),
-                "собственная раса, признаки и характеристики переживают сохранение");
+                        && customRestore.mods(CUSTOM).equals(o.mods(CUSTOM))
+                        && customRestore.build(CUSTOM).bodyPlan.equals("avian")
+                        && customRestore.build(CUSTOM).locomotion.equals("flight"),
+                "собственная раса, признаки, биология и характеристики переживают сохранение");
 
         // классы
         var opts = o.options(P);
