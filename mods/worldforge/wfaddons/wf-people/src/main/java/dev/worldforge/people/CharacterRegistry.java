@@ -1658,6 +1658,7 @@ public final class CharacterRegistry {
 
     private static void inheritOriginList(Character child, Character father, Character mother,
                                           String key, SplittableRandom random) {
+        TreeSet<String> candidates = new TreeSet<>();
         TreeSet<String> inherited = new TreeSet<>();
         for (Character parent : List.of(father, mother)) {
             String encoded = originTag(parent, key);
@@ -1665,8 +1666,16 @@ public final class CharacterRegistry {
             String[] values = encoded.split("\\|", -1);
             for (String raw : values) {
                 String value = raw.trim();
-                if (!value.isEmpty() && random.nextBoolean()) inherited.add(value);
+                if (value.isEmpty()) continue;
+                candidates.add(value);
+                if (random.nextBoolean()) inherited.add(value);
             }
+        }
+        // Keep inheritance optional, but avoid losing the entire trait/ability set
+        // when every independent allele-selection coin flip happens to be false.
+        if (inherited.isEmpty() && !candidates.isEmpty()) {
+            int selected = random.nextInt(candidates.size());
+            inherited.add(candidates.stream().skip(selected).findFirst().orElseThrow());
         }
         if (!inherited.isEmpty()) child.props.put(key, String.join("|", inherited));
     }
